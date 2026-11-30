@@ -90,3 +90,41 @@ t1:
 		t.Errorf("t1: top-level task plan not desugared: %s", bodies["t1"])
 	}
 }
+
+// TestNestedStageStepDesugar pins sdk#662: the contract's stage step list is keyed `step:`
+// (spec/schema/stage.cue #StageStep, D-FLOW-1), so the nested desugar must walk it exactly as
+// it walks `plan:`. Authored plugin-verb sugar inside a stage step is otherwise accepted by the
+// pipeline plugin's own walk but refused by the host's closed-schema load.
+func TestNestedStageStepDesugar(t *testing.T) {
+	src := `
+p1:
+  pipeline:
+    description: d
+    stage:
+      render:
+        step:
+          - run: render the greeting
+            task: {task: hello}
+`
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+		t.Fatal(err)
+	}
+	th := spec.Threaded{Kinds: map[string]bool{"pipeline": true, "task": true}}
+	_, pp, err := ParseDoc(&doc, th)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(pp.Nodes) != 1 {
+		t.Fatalf("expected 1 parsed node, got %d", len(pp.Nodes))
+	}
+	body := string(pp.Nodes[0].Body)
+	t.Logf("%s(%s): %s", pp.Nodes[0].Name, pp.Nodes[0].Disc, body)
+
+	if !strings.Contains(body, `"plugin":"task","plugin_input":{"task":"hello"}`) {
+		t.Errorf("stage step not desugared — the verb sugar is still authored: %s", body)
+	}
+	if strings.Contains(body, `"task":{"task":"hello"}`) {
+		t.Errorf("authored task: sugar survived the desugar inside a stage step: %s", body)
+	}
+}
