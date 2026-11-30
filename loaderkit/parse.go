@@ -354,7 +354,7 @@ func desugarEntityPlan(entity string, body *yaml.Node, t spec.Threaded) error {
 			return fmt.Errorf("node %q: plan must be a step LIST (got yaml kind %v); run: charly migrate", entity, plan.Kind)
 		}
 		for i, st := range plan.Content {
-			if err := desugarStep(entity, i, st, t); err != nil {
+			if err := desugarStep(entity, "plan", i, st, t); err != nil {
 				return err
 			}
 		}
@@ -371,11 +371,12 @@ func desugarEntityPlan(entity string, body *yaml.Node, t spec.Threaded) error {
 			}
 		}
 	}
-	// NESTED plans: a `kind: pipeline` body carries `plan:` blocks inside its steps
-	// (a `task: {plan: …}` nested task, a parallel branch, an inline entity), and every
-	// one of them authors the SAME `<word>: <input>` sugar as the top-level plan. Walk
-	// the body kind-blind and desugar each one, stopping at a member-kind key (the loader
-	// never desugars inside a resource member, and `plan:`/`instrument:` are handled above).
+	// NESTED step lists: a `kind: pipeline` body carries `plan:` blocks inside its steps
+	// (a `task: {plan: …}` nested task, a parallel branch, an inline entity) and each
+	// CONTRACT STAGE's `step:` arm (#StageStep), and every one of them authors the SAME
+	// `<word>: <input>` sugar as the top-level plan. Walk the body kind-blind and desugar
+	// each one, stopping at a member-kind key (the loader never desugars inside a resource
+	// member, and `plan:`/`instrument:` are handled above).
 	for i := 0; i+1 < len(body.Content); i += 2 {
 		k := body.Content[i].Value
 		if k == "plan" || k == "instrument" || classifyKind(k, true, t) {
@@ -388,12 +389,13 @@ func desugarEntityPlan(entity string, body *yaml.Node, t spec.Threaded) error {
 	return nil
 }
 
-// desugarNestedPlans is the recursive, KIND-BLIND desugar of nested `plan:` step lists: it
-// walks any sequence/mapping subtree and rewrites every nested plan's `<word>: <input>`
-// plugin-verb sugar into the internal plugin/plugin_input pair, exactly as the top-level
-// plan: does. A member-kind key stops the walk (see classifyKind/memberDisc) — the loader
-// does not desugar inside a resource member, so neither does this. `path` is the dotted
-// path from the entity body, used only for the error context.
+// desugarNestedPlans is the recursive, KIND-BLIND desugar of nested step lists: a `plan:`
+// step list, or the contract stage's `step:` arm (#StageStep, spec/schema/stage.cue,
+// D-FLOW-1). It walks any sequence/mapping subtree and rewrites every nested step's
+// `<word>: <input>` plugin-verb sugar into the internal plugin/plugin_input pair, exactly
+// as the top-level plan: does. A member-kind key stops the walk (see classifyKind/memberDisc)
+// — the loader does not desugar inside a resource member, so neither does this. `path` is the
+// dotted path from the entity body, used only for the error context.
 func desugarNestedPlans(entity, path string, n *yaml.Node, t spec.Threaded) error {
 	switch n.Kind {
 	case yaml.SequenceNode:
@@ -408,10 +410,12 @@ func desugarNestedPlans(entity, path string, n *yaml.Node, t spec.Threaded) erro
 			if classifyKind(k, true, t) {
 				continue
 			}
-			if k == "plan" && v.Kind == yaml.SequenceNode && len(v.Content) > 0 && v.Content[0].Kind == yaml.MappingNode {
+			// `plan:` is a step list everywhere; `step:` is the CONTRACT stage's step arm
+			// (#StageStep) — the same #Step grammar, so it takes the same desugar (sdk#662).
+			if (k == "plan" || k == "step") && v.Kind == yaml.SequenceNode && len(v.Content) > 0 && v.Content[0].Kind == yaml.MappingNode {
 				for j, st := range v.Content {
-					if err := desugarStep(entity, j, st, t); err != nil {
-						return fmt.Errorf("%s.plan: %w", path, err)
+					if err := desugarStep(entity, k, j, st, t); err != nil {
+						return fmt.Errorf("%s.%s: %w", path, k, err)
 					}
 				}
 				continue
@@ -424,13 +428,14 @@ func desugarNestedPlans(entity, path string, n *yaml.Node, t spec.Threaded) erro
 	return nil
 }
 
-// desugarStep rewrites one plan step's `<word>: <input>` plugin-verb sugar into the internal
-// plugin/plugin_input pair. Faithful port of core's desugarStep.
-func desugarStep(entity string, idx int, st *yaml.Node, t spec.Threaded) error {
+// desugarStep rewrites one step's `<word>: <input>` plugin-verb sugar into the internal
+// plugin/plugin_input pair. `listKey` names the enclosing step list (`plan`, `step`, or the
+// exported seam's `steps`) for error context only. Faithful port of core's desugarStep.
+func desugarStep(entity, listKey string, idx int, st *yaml.Node, t spec.Threaded) error {
 	if st.Kind != yaml.MappingNode {
-		return fmt.Errorf("node %q: plan[%d] must be a mapping step", entity, idx)
+		return fmt.Errorf("node %q: %s[%d] must be a mapping step", entity, listKey, idx)
 	}
-	path := fmt.Sprintf("plan[%d]", idx)
+	path := fmt.Sprintf("%s[%d]", listKey, idx)
 	sugarKeys, err := sugarKeyIndexes(entity, path, st, nil)
 	if err != nil {
 		return err
@@ -442,16 +447,16 @@ func desugarStep(entity string, idx int, st *yaml.Node, t spec.Threaded) error {
 		}
 	}
 	if intents == 0 {
-		return fmt.Errorf("node %q: plan[%d] has no intent keyword (run/check/agent-run/agent-check/include)", entity, idx)
+		return fmt.Errorf("node %q: %s[%d] has no intent keyword (run/check/agent-run/agent-check/include)", entity, listKey, idx)
 	}
 	if intents > 1 {
-		return fmt.Errorf("node %q: plan[%d] has multiple intent keywords — a step has exactly one", entity, idx)
+		return fmt.Errorf("node %q: %s[%d] has multiple intent keywords — a step has exactly one", entity, listKey, idx)
 	}
 	if len(sugarKeys) == 0 {
 		return nil
 	}
 	if len(sugarKeys) > 1 {
-		return fmt.Errorf("node %q: plan[%d] carries multiple non-#Op keys (%s) — a step takes at most ONE plugin-verb sugar key", entity, idx, sugarKeyNames(st, sugarKeys))
+		return fmt.Errorf("node %q: %s[%d] carries multiple non-#Op keys (%s) — a step takes at most ONE plugin-verb sugar key", entity, listKey, idx, sugarKeyNames(st, sugarKeys))
 	}
 	return desugarVerbKey(entity, path, st, sugarKeys[0], t)
 }
@@ -490,7 +495,7 @@ func DesugarSteps(entity string, doc *yaml.Node, t spec.Threaded) error {
 		if isWireFormStep(st) {
 			continue
 		}
-		if err := desugarStep(entity, i, st, t); err != nil {
+		if err := desugarStep(entity, "steps", i, st, t); err != nil {
 			return err
 		}
 	}
