@@ -267,12 +267,7 @@ func (g *Generator) generateDataImageContainerfile(boxName string, img *buildkit
 	// Volume labels (so charly config knows what volumes data targets)
 	volumes, _ := g.CollectBoxVolume(boxName, img.Home)
 	if len(volumes) > 0 {
-		labelVols := make([]spec.LabelVolumeEntry, 0, len(volumes))
-		for _, v := range volumes {
-			shortName := strings.TrimPrefix(v.VolumeName, "charly-"+boxName+"-")
-			labelVols = append(labelVols, spec.LabelVolumeEntry{Name: shortName, Path: v.ContainerPath})
-		}
-		writeJSONLabel(&b, spec.LabelVolume, labelVols)
+		writeJSONLabel(&b, spec.LabelVolume, labelVolumeEntries(volumes, boxName))
 	}
 
 	// Candy versions

@@ -34,56 +34,66 @@ func TestEncryptedPlainDir(t *testing.T) {
 	}
 }
 
-// TestResolveVolumeBacking_HostPath locks the bind/encrypted host-path strategy
-// (resolveVolumeHostPath) — the single helper ResolveVolumeBacking's two passes
-// (label-matched + deploy-only) share. Each case asserts the correct branch.
+// TestResolveVolumeBacking_HostPath locks the bind/encrypted host-path strategy.
 func TestResolveVolumeBacking_HostPath(t *testing.T) {
-	const storageDir, encPath, volsPath = "charly-app-data", "/enc", "/vols"
+	const storageDir, encPath, volsPath, imageBox = "charly-app-data", "/enc", "/vols", "app"
 	for _, c := range []struct {
-		name string
-		dv   vmshared.DeployVolumeConfig
-		want string
+		name   string
+		dv     vmshared.DeployVolumeConfig
+		shared bool
+		want   string
 	}{
-		{"bind-default", vmshared.DeployVolumeConfig{Type: "bind"}, filepath.Join(volsPath, storageDir, "data")},
-		{"bind-host", vmshared.DeployVolumeConfig{Type: "bind", Host: "/srv/data"}, kit.ExpandHostHome("/srv/data")},
-		{"encrypted-default", vmshared.DeployVolumeConfig{Type: "encrypted"}, EncryptedPlainDir(encPath, storageDir, "data")},
-		{"encrypted-host", vmshared.DeployVolumeConfig{Type: "encrypted", Host: "/srv/sec"}, filepath.Join(kit.ExpandHostHome("/srv/sec"), "plain")},
+		{"bind-default", vmshared.DeployVolumeConfig{Type: "bind"}, false, filepath.Join(volsPath, storageDir, "data")},
+		{"bind-host", vmshared.DeployVolumeConfig{Type: "bind", Host: "/srv/data"}, false, kit.ExpandHostHome("/srv/data")},
+		{"encrypted-default", vmshared.DeployVolumeConfig{Type: "encrypted"}, false, EncryptedPlainDir(encPath, storageDir, "data")},
+		{"encrypted-host", vmshared.DeployVolumeConfig{Type: "encrypted", Host: "/srv/sec"}, false, filepath.Join(kit.ExpandHostHome("/srv/sec"), "plain")},
+		{"shared-bind-host", vmshared.DeployVolumeConfig{Type: "bind", Host: "/srv/models"}, true, kit.ExpandHostHome("/srv/models")},
+		{"shared-encrypted-default", vmshared.DeployVolumeConfig{Type: "encrypted"}, true, EncryptedPlainDir(encPath, "shared-"+imageBox, "data")},
+		{"shared-bind-auto", vmshared.DeployVolumeConfig{Type: "bind"}, true, filepath.Join(volsPath, "shared", imageBox, "data")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := resolveVolumeHostPath(c.dv, "data", storageDir, encPath, volsPath); got != c.want {
+			if got := resolveVolumeHostPath(c.dv, "data", storageDir, c.shared, imageBox, encPath, volsPath); got != c.want {
 				t.Errorf("resolveVolumeHostPath = %q, want %q", got, c.want)
 			}
 		})
 	}
 }
 
-// TestResolveVolumeBacking exercises the full backing resolution: a named volume with
-// no deploy override stays a named volume; a bind/encrypted override becomes a bind
-// mount; a deploy-only volume (no matching label, carries Path) is added as a bind.
+// TestResolveVolumeBacking: an exclusive label volume stays per-deploy (named or bind); a
+// shared one is box-wide (named or bind/encrypted). A deploy entry that names no label is
+// not a volume here (ValidateResolvedVolumes rejects it).
 func TestResolveVolumeBacking(t *testing.T) {
-	const boxName, instance = "app", ""
+	const imageBox, deployName, instance = "app", "app", ""
 	labelVols := []VolumeMount{
-		{VolumeName: DeployVolumePrefix(boxName, instance) + "data", ContainerPath: "/data"},
-		{VolumeName: DeployVolumePrefix(boxName, instance) + "cache", ContainerPath: "/cache"},
+		{VolumeName: DeployVolumePrefix(deployName, instance) + "data", ContainerPath: "/data"},
+		{VolumeName: DeployVolumePrefix(deployName, instance) + "cache", ContainerPath: "/cache"},
+		{VolumeName: "charly-" + imageBox + "-models", ContainerPath: "/models", Sharing: "shared"},
+		{VolumeName: "charly-" + imageBox + "-weights", ContainerPath: "/weights", Sharing: "shared"},
 	}
 	deployVols := []vmshared.DeployVolumeConfig{
-		{Name: "data", Type: "bind", Host: "/srv/data"},    // override → bind mount
-		{Name: "logs", Type: "bind", Path: "/var/log/app"}, // deploy-only → bind mount
-		// "cache" has no deploy override → stays a named volume
+		{Name: "data", Type: "bind", Host: "/srv/data"},
+		{Name: "weights", Type: "encrypted", Host: "/srv/weights"},
 	}
-	volumes, binds := ResolveVolumeBacking(boxName, instance, labelVols, deployVols, "/home/user", "/enc", "/vols")
+	volumes, binds := ResolveVolumeBacking(imageBox, deployName, instance, labelVols, deployVols, "/enc", "/vols")
 
-	if len(volumes) != 1 || volumes[0].VolumeName != DeployVolumePrefix(boxName, instance)+"cache" {
-		t.Fatalf("named volumes = %+v, want only the un-overridden cache", volumes)
+	gotVols := map[string]VolumeMount{}
+	for _, v := range volumes {
+		gotVols[v.VolumeName] = v
+	}
+	if _, ok := gotVols[DeployVolumePrefix(deployName, instance)+"cache"]; !ok {
+		t.Errorf("exclusive named 'cache' missing: %+v", volumes)
+	}
+	if _, ok := gotVols[SharedVolumeName(imageBox, "models")]; !ok {
+		t.Errorf("shared named 'models' missing: %+v", volumes)
 	}
 	got := map[string]ResolvedBindMount{}
 	for _, b := range binds {
 		got[b.Name] = b
 	}
-	if b, ok := got["data"]; !ok || b.HostPath != kit.ExpandHostHome("/srv/data") || b.ContPath != "/data" {
-		t.Errorf("label-matched bind 'data' = %+v, want host=%q cont=/data", got["data"], kit.ExpandHostHome("/srv/data"))
+	if b, ok := got["data"]; !ok || b.HostPath != kit.ExpandHostHome("/srv/data") || b.ContPath != "/data" || b.Shared {
+		t.Errorf("exclusive bind 'data' = %+v", got["data"])
 	}
-	if b, ok := got["logs"]; !ok || b.HostPath != filepath.Join("/vols", DeployStorageDir(boxName, instance), "logs") {
-		t.Errorf("deploy-only bind 'logs' = %+v, want default per-deploy host path", got["logs"])
+	if b, ok := got["weights"]; !ok || !b.Shared || !b.Encrypted || b.HostPath != filepath.Join(kit.ExpandHostHome("/srv/weights"), "plain") {
+		t.Errorf("shared encrypted 'weights' = %+v", got["weights"])
 	}
 }

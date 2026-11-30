@@ -43,6 +43,7 @@ type ResolvedBindMount struct {
 	HostPath  string // effective host path (plain: expanded host, encrypted: plain dir)
 	ContPath  string // container path (expanded)
 	Encrypted bool   // for status/mount checks
+	Shared    bool   // a box-wide store mounted by every deployment of the box
 	ReadOnly  bool   // emitted as :ro — host files the workload must never write (driver libraries)
 }
 

@@ -1,6 +1,10 @@
 package deploykit
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/opencharly/spec/spec"
+)
 
 // TestVolumeNameBelongsTo is the regression guard for the volume-teardown /
 // listing over-match: a base deploy's volume prefix (charly-<base>-) is itself a
@@ -70,5 +74,37 @@ func TestSiblingVolumePrefixes_ExcludesSelf(t *testing.T) {
 	// back to the bare prefix, matching the pre-existing best-effort contract.
 	if got := SiblingVolumePrefixes(nil, "app", ""); got != nil {
 		t.Errorf("SiblingVolumePrefixes(nil, ...) = %v, want nil", got)
+	}
+}
+
+// TestVolumeNameBelongsTo_SharedNeverOwned: a shared store is box-wide, so no deployment may
+// claim it for teardown or listing. The colliding-key case is the guard's real branch: a deploy
+// named `shared` has prefix `charly-shared-`, which DOES match a shared store's name without the
+// guard.
+func TestVolumeNameBelongsTo_SharedNeverOwned(t *testing.T) {
+	if VolumeNameBelongsTo(SharedVolumeName("app", "models"), "app", "", nil) {
+		t.Fatal("a shared volume must never belong to a deployment")
+	}
+	if VolumeNameBelongsTo(SharedVolumeName("app", "models"), "shared", "", nil) {
+		t.Fatal("a shared volume must never belong to a deployment whose prefix collides with the reserved namespace")
+	}
+	if !VolumeNameBelongsTo("charly-app-data", "app", "", nil) {
+		t.Fatal("an exclusive base-deploy volume must belong to it")
+	}
+}
+
+// TestScopeVolumesToDeployKey_LeavesShared: an instance rescope moves the exclusive label
+// volume to the deploy prefix and leaves the shared one at its box identity.
+func TestScopeVolumesToDeployKey_LeavesShared(t *testing.T) {
+	meta := &spec.BoxMetadata{Box: "app", Volume: []spec.VolumeMount{
+		{VolumeName: "charly-app-models", ContainerPath: "/models", Sharing: "shared"},
+		{VolumeName: "charly-app-data", ContainerPath: "/data"},
+	}}
+	ScopeVolumesToDeployKey(meta, "app", "one")
+	if got := meta.Volume[0].VolumeName; got != "charly-app-models" {
+		t.Errorf("shared volume was rescoped to %q", got)
+	}
+	if got := meta.Volume[1].VolumeName; got != "charly-app-one-data" {
+		t.Errorf("exclusive volume = %q, want charly-app-one-data", got)
 	}
 }

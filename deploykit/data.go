@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/opencharly/sdk/kit"
@@ -72,6 +73,8 @@ func (k seedKind) label() string {
 type seedTarget struct {
 	bareName string // bare volume name (no "charly-<image>-" prefix)
 	kind     seedKind
+	// shared marks a box-wide store mounted by every deployment of the box.
+	shared bool
 	// mountSource is passed to -v <src>:/seed. For bind: absolute host path.
 	// For named: the full volume name (e.g. "charly-jupyter-workspace"). Podman
 	// auto-discriminates based on whether the value starts with '/'.
@@ -108,9 +111,11 @@ var (
 // --mount type=image to expose the staging filesystem and a lightweight helper
 // image (busybox) to run cp. Bind-mount targets use the simpler podman
 // create + podman cp path.
+// lockDir serializes shared-volume seeding behind a box-wide lock; pass the state root's lock
+// directory. An empty lockDir skips the lock and is valid only for tests and single-instance callers.
 func ProvisionData(engine string, imageRef string, meta *spec.BoxMetadata,
 	bindMounts []ResolvedBindMount, namedVolumes []spec.VolumeMount,
-	deployName, instance string, mode DataProvisionMode) (int, error) {
+	deployName, instance, lockDir string, mode DataProvisionMode) (int, error) {
 
 	if len(meta.DataEntries) == 0 {
 		return 0, nil
@@ -133,11 +138,16 @@ func ProvisionData(engine string, imageRef string, meta *spec.BoxMetadata,
 	// instance deploy.
 	targets := make(map[string]seedTarget, len(bindMounts)+len(namedVolumes))
 	for _, nv := range namedVolumes {
-		bare := kit.BareVolumeName(nv.VolumeName, deployName, instance)
+		boxName := deployName
+		if nv.Sharing == "shared" {
+			boxName = meta.Box
+		}
+		bare := kit.BareVolumeName(nv.VolumeName, boxName, instance)
 		targets[bare] = seedTarget{
 			bareName:    bare,
 			kind:        seedKindNamed,
 			mountSource: nv.VolumeName,
+			shared:      nv.Sharing == "shared",
 		}
 	}
 	for _, bm := range bindMounts {
@@ -145,7 +155,25 @@ func ProvisionData(engine string, imageRef string, meta *spec.BoxMetadata,
 			bareName:    bm.Name,
 			kind:        seedKindBind,
 			mountSource: bm.HostPath,
+			shared:      bm.Shared,
 		}
+	}
+
+	// A shared store is seeded by every deployment of the box; serialize the seed so two
+	// instances cannot interleave a copy. The lock is box-wide and lives in the state root.
+	hasShared := false
+	for _, t := range targets {
+		if t.shared {
+			hasShared = true
+			break
+		}
+	}
+	if hasShared && lockDir != "" {
+		release, err := kit.AcquireFileLock(filepath.Join(lockDir, "seed-shared-"+kit.SanitizeDeployName(meta.Box)+".lock"), true)
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = release() }()
 	}
 
 	seeded := 0
@@ -170,6 +198,12 @@ func ProvisionData(engine string, imageRef string, meta *spec.BoxMetadata,
 		}
 		displayName = displayName + " (" + target.kind.label() + ")"
 
+		entryMode := mode
+		if target.shared && entryMode == DataProvisionForce {
+			fmt.Fprintf(os.Stderr, "  %s: shared store, forcing merge (no overwrite)\n", displayName)
+			entryMode = DataProvisionMerge
+		}
+
 		// Gate on mode.
 		//
 		// For bind targets we check the per-entry subdirectory so that
@@ -179,7 +213,7 @@ func ProvisionData(engine string, imageRef string, meta *spec.BoxMetadata,
 		// volume without exec'ing into a container, and the practical
 		// semantic ("treat the whole volume as empty on first seed") is
 		// sufficient for the primary use case.
-		switch mode {
+		switch entryMode {
 		case DataProvisionInitial:
 			var empty bool
 			switch target.kind {
@@ -218,9 +252,9 @@ func ProvisionData(engine string, imageRef string, meta *spec.BoxMetadata,
 
 		var err error
 		if meta.DataImage {
-			err = provisionFromScratchImage(engine, imageRef, entry, target, mode)
+			err = provisionFromScratchImage(engine, imageRef, entry, target, entryMode)
 		} else {
-			err = provisionFromRunnableImage(engine, imageRef, meta, entry, target, mode)
+			err = provisionFromRunnableImage(engine, imageRef, meta, entry, target, entryMode)
 		}
 		if err != nil {
 			return seeded, fmt.Errorf("provisioning %s: %w", displayName, err)

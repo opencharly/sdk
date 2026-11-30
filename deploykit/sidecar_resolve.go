@@ -28,7 +28,7 @@ func ResolvedSidecarFromSpec(s spec.ResolvedSidecar) ResolvedSidecar {
 		rs.Security = *s.Security
 	}
 	for _, v := range s.Volume {
-		rs.Volume = append(rs.Volume, VolumeMount(v))
+		rs.Volume = append(rs.Volume, VolumeMount{VolumeName: v.VolumeName, ContainerPath: v.ContainerPath})
 	}
 	for _, sec := range s.Secret {
 		rs.Secret = append(rs.Secret, CollectedSecret{

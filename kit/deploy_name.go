@@ -26,6 +26,9 @@ func SanitizeDeployName(s string) string {
 // without a kit→deploykit import (deploykit already imports kit — the reverse
 // direction would cycle). deploykit's own caller now calls kit.BareVolumeName.
 func BareVolumeName(volumeName, boxName, instance string) string {
+	if p := "charly-shared-" + boxName + "-"; strings.HasPrefix(volumeName, p) {
+		return volumeName[len(p):]
+	}
 	if instance != "" {
 		if p := "charly-" + boxName + "-" + instance + "-"; strings.HasPrefix(volumeName, p) {
 			return volumeName[len(p):]
