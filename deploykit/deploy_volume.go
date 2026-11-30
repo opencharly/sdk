@@ -97,7 +97,7 @@ func bareLabelVolumeName(vol VolumeMount, imageBox, deployName, instance string)
 	}
 	name := strings.TrimPrefix(vol.VolumeName, DeployVolumePrefix(deployName, instance))
 	if name == vol.VolumeName {
-		name = strings.TrimPrefix(vol.VolumeName, "charly-"+imageBox+"-")
+		name = volname.BareBoxVolumeName(vol.VolumeName, imageBox)
 	}
 	return name
 }
