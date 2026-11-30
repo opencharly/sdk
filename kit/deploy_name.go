@@ -39,8 +39,6 @@ func BareVolumeName(volumeName, boxName, instance string) string {
 			return volumeName[len(p):]
 		}
 	}
-	if p := "charly-" + boxName + "-"; strings.HasPrefix(volumeName, p) {
-		return volumeName[len(p):]
-	}
-	return volumeName
+	// The box scope is spec/volname's rule too (D-VOL-3) — one home for the label's name.
+	return volname.BareBoxVolumeName(volumeName, boxName)
 }
