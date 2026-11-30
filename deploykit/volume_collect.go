@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/volname"
 )
 
 // volume_collect.go — the box-VOLUME aggregator (relocated from charly/volumes.go in the
@@ -46,7 +47,7 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 				continue
 			}
 			mounts = append(mounts, VolumeMount{
-				VolumeName:    "charly-" + boxName + "-" + vol.Name,
+				VolumeName:    volname.BoxVolumeName(boxName, vol.Name),
 				ContainerPath: expandVolumeHome(vol.Path, home),
 				Sharing:       vol.Sharing,
 			})

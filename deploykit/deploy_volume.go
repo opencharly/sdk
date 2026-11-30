@@ -159,7 +159,7 @@ func VolumeNameBelongsTo(name, deployKey, instance string, siblingPrefixes []str
 // EncryptedVolumeName returns the directory name for an encrypted volume:
 // charly-<box>-<name>.
 func EncryptedVolumeName(boxName, name string) string {
-	return "charly-" + boxName + "-" + name
+	return volname.BoxVolumeName(boxName, name)
 }
 
 // EncryptedCipherDir returns the cipher (encrypted-blob) directory for an encrypted
