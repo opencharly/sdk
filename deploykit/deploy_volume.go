@@ -60,6 +60,40 @@ func DeployStorageDir(deployKey, instance string) string {
 	return deployKey + "-" + instance
 }
 
+// SharedVolumeMarker is the reserved namespace of a shared volume: a named volume,
+// bind store or encrypted store of the image box, mounted by every deployment of it.
+const SharedVolumeMarker = "charly-shared-"
+
+// SharedVolumePrefix is the realized prefix of every shared volume of imageBox.
+func SharedVolumePrefix(imageBox string) string { return SharedVolumeMarker + imageBox + "-" }
+
+// SharedVolumeName is the realized name of the shared volume `name` of imageBox.
+func SharedVolumeName(imageBox, name string) string { return SharedVolumePrefix(imageBox) + name }
+
+// BareSharedVolumeName strips either the realized shared prefix or the baked
+// charly-<imageBox>- prefix from a label volume, yielding the authored name.
+func BareSharedVolumeName(volumeName, imageBox string) string {
+	if p := SharedVolumePrefix(imageBox); strings.HasPrefix(volumeName, p) {
+		return volumeName[len(p):]
+	}
+	if p := "charly-" + imageBox + "-"; strings.HasPrefix(volumeName, p) {
+		return volumeName[len(p):]
+	}
+	return volumeName
+}
+
+// IsSharedVolumeName reports whether name is in the reserved shared namespace.
+func IsSharedVolumeName(name string) bool { return strings.HasPrefix(name, SharedVolumeMarker) }
+
+// EffectiveVolumeSharing normalizes a candy volume's sharing: an absent value and
+// "exclusive" are exclusive; "shared" is shared.
+func EffectiveVolumeSharing(sharing string) string {
+	if sharing == "shared" {
+		return "shared"
+	}
+	return "exclusive"
+}
+
 // SiblingVolumePrefixes returns the volume prefixes of every deploy in dc OTHER
 // than (deployKey, instance).
 //
@@ -99,6 +133,9 @@ func SiblingVolumePrefixes(dc *DeployConfig, deployKey, instance string) []strin
 // near-miss. Pure — the single owner of the "is this mine?" decision shared by
 // podman-volume teardown, encrypted-dir teardown, and volume listing (R3).
 func VolumeNameBelongsTo(name, deployKey, instance string, siblingPrefixes []string) bool {
+	if IsSharedVolumeName(name) {
+		return false
+	}
 	self := DeployVolumePrefix(deployKey, instance)
 	if !strings.HasPrefix(name, self) {
 		return false
@@ -130,87 +167,86 @@ func EncryptedPlainDir(storagePath, boxName, name string) string {
 }
 
 // resolveVolumeHostPath computes the host-side path for a bind/encrypted deploy volume —
-// the single home for the host-path strategy (R3), shared by ResolveVolumeBacking's two
-// passes (label-matched + deploy-only), which previously carried byte-identical copies of
-// this switch differing only in the name argument.
+// the single home for the host-path strategy (R3), shared by ResolveVolumeBacking.
 //
 //	encrypted + explicit Host:  <Host>/plain
-//	encrypted + default:        <encStoragePath>/<storageDir>/plain  (per-deploy)
+//	encrypted + default:        <encStoragePath>/<storageDir>/plain  (exclusive, per-deploy)
+//	encrypted + shared:         <encStoragePath>/charly-shared-<imageBox>-<name>/plain
 //	bind + explicit Host:       <Host>
-//	bind + default:             <volumesPath>/<storageDir>/<name>    (per-deploy)
-func resolveVolumeHostPath(dv vmshared.DeployVolumeConfig, name, storageDir, encStoragePath, volumesPath string) string {
-	switch {
-	case dv.Type == "encrypted":
+//	bind + default:             <volumesPath>/<storageDir>/<name>    (exclusive, per-deploy)
+//	bind + shared:              <volumesPath>/shared/<imageBox>/<name> (validator requires Host)
+func resolveVolumeHostPath(dv vmshared.DeployVolumeConfig, name, storageDir string, shared bool, imageBox, encStoragePath, volumesPath string) string {
+	if dv.Type == "encrypted" {
 		if dv.Host != "" {
 			return filepath.Join(kit.ExpandHostHome(dv.Host), "plain")
 		}
+		if shared {
+			return EncryptedPlainDir(encStoragePath, "shared-"+imageBox, name)
+		}
 		return EncryptedPlainDir(encStoragePath, storageDir, name)
-	case dv.Host != "":
-		return kit.ExpandHostHome(dv.Host)
-	default:
-		return filepath.Join(volumesPath, storageDir, name)
 	}
+	if dv.Host != "" {
+		return kit.ExpandHostHome(dv.Host)
+	}
+	if shared {
+		return filepath.Join(volumesPath, "shared", imageBox, name)
+	}
+	return filepath.Join(volumesPath, storageDir, name)
 }
 
-// ResolveVolumeBacking splits image volumes into named volumes and bind mounts based on
-// the deploy's charly.yml volume configuration. Volumes without a deploy override stay
-// named volumes; a type=bind/encrypted override becomes a ResolvedBindMount; deploy-only
-// volumes (carrying Path, absent from any label) are added as binds. PURE — the host
-// resolves labelVolumes (ExtractMetadata) + deployVolumes (charly.yml) and calls this in
-// the config-resolve seam; the pod plugin consumes the result.
-func ResolveVolumeBacking(boxName, instance string, labelVolumes []VolumeMount, deployVolumes []vmshared.DeployVolumeConfig, home string, encStoragePath string, volumesPath string) ([]VolumeMount, []ResolvedBindMount) {
+// ResolveVolumeBacking splits a box's label volumes into named volumes and bind mounts.
+// imageBox is the box the artifact was built from (the shared identity); deployName is this
+// realization's deploy key. A label volume's sharing is the candy's contract; the local deploy
+// entry only chooses the backing and host location and never carries the sharing. Volumes
+// without a bind/encrypted override stay named volumes: exclusive per deploy, shared per image
+// box. A deploy entry that names no declared volume is a validation error
+// (ValidateResolvedVolumes), never a volume of its own.
+func ResolveVolumeBacking(imageBox, deployName, instance string, labelVolumes []VolumeMount, deployVolumes []vmshared.DeployVolumeConfig, encStoragePath string, volumesPath string) ([]VolumeMount, []ResolvedBindMount) {
 	deployByName := make(map[string]vmshared.DeployVolumeConfig, len(deployVolumes))
 	for _, dv := range deployVolumes {
 		deployByName[dv.Name] = dv
 	}
 
-	matched := make(map[string]bool)
-
 	var volumes []VolumeMount
 	var bindMounts []ResolvedBindMount
 
 	for _, vol := range labelVolumes {
-		// Extract the short name from the deploy-scoped prefix (charly-<deploy>-<name>).
-		shortName := strings.TrimPrefix(vol.VolumeName, DeployVolumePrefix(boxName, instance))
-
-		dv, hasOverride := deployByName[shortName]
-		if hasOverride {
-			matched[shortName] = true
+		sharing := EffectiveVolumeSharing(vol.Sharing)
+		var shortName string
+		if sharing == "shared" {
+			shortName = BareSharedVolumeName(vol.VolumeName, imageBox)
+		} else {
+			shortName = strings.TrimPrefix(vol.VolumeName, DeployVolumePrefix(deployName, instance))
+			if shortName == vol.VolumeName {
+				shortName = strings.TrimPrefix(vol.VolumeName, "charly-"+imageBox+"-")
+			}
 		}
 
+		dv, hasOverride := deployByName[shortName]
 		if hasOverride && (dv.Type == "bind" || dv.Type == "encrypted") {
-			hostPath := resolveVolumeHostPath(dv, shortName, DeployStorageDir(boxName, instance), encStoragePath, volumesPath)
+			hostPath := resolveVolumeHostPath(dv, shortName, DeployStorageDir(deployName, instance), sharing == "shared", imageBox, encStoragePath, volumesPath)
 			bindMounts = append(bindMounts, ResolvedBindMount{
 				Name:      shortName,
 				HostPath:  hostPath,
 				ContPath:  vol.ContainerPath,
 				Encrypted: dv.Type == "encrypted",
+				Shared:    sharing == "shared",
 			})
-		} else {
-			volumes = append(volumes, vol)
-		}
-	}
-
-	// Add deploy-only volumes (not in any candy, must carry Path).
-	for _, dv := range deployVolumes {
-		if matched[dv.Name] || dv.Path == "" {
 			continue
 		}
-		containerPath := kit.ExpandPath(dv.Path, home)
-		if dv.Type == "bind" || dv.Type == "encrypted" {
-			hostPath := resolveVolumeHostPath(dv, dv.Name, DeployStorageDir(boxName, instance), encStoragePath, volumesPath)
-			bindMounts = append(bindMounts, ResolvedBindMount{
-				Name:      dv.Name,
-				HostPath:  hostPath,
-				ContPath:  containerPath,
-				Encrypted: dv.Type == "encrypted",
-			})
-		} else {
+
+		if sharing == "shared" {
 			volumes = append(volumes, VolumeMount{
-				VolumeName:    DeployVolumePrefix(boxName, instance) + dv.Name,
-				ContainerPath: containerPath,
+				VolumeName:    SharedVolumeName(imageBox, shortName),
+				ContainerPath: vol.ContainerPath,
+				Sharing:       "shared",
 			})
+			continue
 		}
+		volumes = append(volumes, VolumeMount{
+			VolumeName:    DeployVolumePrefix(deployName, instance) + shortName,
+			ContainerPath: vol.ContainerPath,
+		})
 	}
 
 	return volumes, bindMounts

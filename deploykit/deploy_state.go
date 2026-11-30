@@ -447,6 +447,9 @@ func ScopeVolumesToDeployKey(meta *spec.BoxMetadata, deployName, instance string
 		return
 	}
 	for i := range meta.Volume {
+		if meta.Volume[i].Sharing == "shared" {
+			continue
+		}
 		if rest, ok := strings.CutPrefix(meta.Volume[i].VolumeName, oldPrefix); ok {
 			meta.Volume[i].VolumeName = newPrefix + rest
 		}

@@ -104,7 +104,7 @@ func TestProvisionDataNoEntries(t *testing.T) {
 	fake := installFakeRunner(t)
 	meta := &spec.BoxMetadata{Box: "jupyter"}
 
-	n, err := ProvisionData("podman", "jupyter-img", meta, nil, nil, "jupyter", "", DataProvisionInitial)
+	n, err := ProvisionData("podman", "jupyter-img", meta, nil, nil, "jupyter", "", "", DataProvisionInitial)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestProvisionDataNoVolumes(t *testing.T) {
 	fake := installFakeRunner(t)
 	meta := makeJupyterMeta(false)
 
-	n, err := ProvisionData("podman", "jupyter-img", meta, nil, nil, "jupyter", "", DataProvisionInitial)
+	n, err := ProvisionData("podman", "jupyter-img", meta, nil, nil, "jupyter", "", "", DataProvisionInitial)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestProvisionDataBindOnly_InitialEmpty(t *testing.T) {
 		{Name: "workspace", HostPath: hostDir, ContPath: "/workspace"},
 	}
 
-	n, err := ProvisionData("podman", "jupyter-img", meta, bindMounts, nil, "jupyter", "", DataProvisionInitial)
+	n, err := ProvisionData("podman", "jupyter-img", meta, bindMounts, nil, "jupyter", "", "", DataProvisionInitial)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestProvisionDataBindOnly_InitialNonEmpty(t *testing.T) {
 		{Name: "workspace", HostPath: hostDir},
 	}
 
-	n, err := ProvisionData("podman", "jupyter-img", meta, bindMounts, nil, "jupyter", "", DataProvisionInitial)
+	n, err := ProvisionData("podman", "jupyter-img", meta, bindMounts, nil, "jupyter", "", "", DataProvisionInitial)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestProvisionDataBindOnly_Merge(t *testing.T) {
 	meta := makeJupyterMeta(false)
 	bindMounts := []ResolvedBindMount{{Name: "workspace", HostPath: hostDir}}
 
-	n, err := ProvisionData("podman", "jupyter-img", meta, bindMounts, nil, "jupyter", "", DataProvisionMerge)
+	n, err := ProvisionData("podman", "jupyter-img", meta, bindMounts, nil, "jupyter", "", "", DataProvisionMerge)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -227,7 +227,7 @@ func TestProvisionDataNamedOnly_InitialEmpty(t *testing.T) {
 		{VolumeName: "charly-jupyter-workspace", ContainerPath: "/workspace"},
 	}
 
-	n, err := ProvisionData("podman", "jupyter-img", meta, nil, namedVolumes, "jupyter", "", DataProvisionInitial)
+	n, err := ProvisionData("podman", "jupyter-img", meta, nil, namedVolumes, "jupyter", "", "", DataProvisionInitial)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -263,7 +263,7 @@ func TestProvisionDataNamedOnly_InitialNonEmpty(t *testing.T) {
 	meta := makeJupyterMeta(false)
 	namedVolumes := []spec.VolumeMount{{VolumeName: "charly-jupyter-workspace"}}
 
-	n, err := ProvisionData("podman", "jupyter-img", meta, nil, namedVolumes, "jupyter", "", DataProvisionInitial)
+	n, err := ProvisionData("podman", "jupyter-img", meta, nil, namedVolumes, "jupyter", "", "", DataProvisionInitial)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestProvisionDataNamedOnly_Merge(t *testing.T) {
 	meta := makeJupyterMeta(false)
 	namedVolumes := []spec.VolumeMount{{VolumeName: "charly-jupyter-workspace"}}
 
-	n, err := ProvisionData("podman", "jupyter-img", meta, nil, namedVolumes, "jupyter", "", DataProvisionMerge)
+	n, err := ProvisionData("podman", "jupyter-img", meta, nil, namedVolumes, "jupyter", "", "", DataProvisionMerge)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -293,6 +293,46 @@ func TestProvisionDataNamedOnly_Merge(t *testing.T) {
 	}
 	if !runCall.containsSubstring("cp -an") {
 		t.Errorf("expected cp -an, got args=%v", runCall.args)
+	}
+}
+
+// TestProvisionDataSharedNamed_ForceDowngradesToMerge: a shared named volume is resolved
+// from its box identity (not the deploy name), seeded through the shared volume name, and a
+// force seed is downgraded to merge so it never overwrites the box's common store.
+func TestProvisionDataSharedNamed_ForceDowngradesToMerge(t *testing.T) {
+	fake := installFakeRunner(t)
+	mountDir := t.TempDir()
+	fake.outHandler = func(name string, args ...string) ([]byte, error) {
+		if name == "podman" && len(args) >= 2 && args[0] == "volume" && args[1] == "inspect" {
+			return []byte(mountDir + "\n"), nil
+		}
+		return nil, nil
+	}
+
+	meta := &spec.BoxMetadata{
+		Box:         "app",
+		DataEntries: []spec.LabelDataEntry{{Volume: "models", Staging: "/data/models"}},
+	}
+	namedVolumes := []spec.VolumeMount{
+		{VolumeName: "charly-shared-app-models", ContainerPath: "/models", Sharing: "shared"},
+	}
+
+	n, err := ProvisionData("podman", "app-img", meta, nil, namedVolumes, "app", "", t.TempDir(), DataProvisionForce)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("expected 1 seeded, got %d", n)
+	}
+	runCall := fake.findRunCall()
+	if runCall == nil {
+		t.Fatal("expected podman run for the shared named volume")
+	}
+	if !runCall.containsArg("charly-shared-app-models:/seed") {
+		t.Errorf("expected -v charly-shared-app-models:/seed, got args=%v", runCall.args)
+	}
+	if !runCall.containsSubstring("cp -an") {
+		t.Errorf("shared force seed must downgrade to merge (cp -an), got args=%v", runCall.args)
 	}
 }
 
@@ -320,7 +360,7 @@ func TestProvisionDataMixed(t *testing.T) {
 		{VolumeName: "charly-multi-models"},
 	}
 
-	n, err := ProvisionData("podman", "multi-img", meta, bindMounts, namedVolumes, "multi", "", DataProvisionInitial)
+	n, err := ProvisionData("podman", "multi-img", meta, bindMounts, namedVolumes, "multi", "", "", DataProvisionInitial)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -372,7 +412,7 @@ func TestProvisionDataUnknownVolumeWarns(t *testing.T) {
 	}
 	bindMounts := []ResolvedBindMount{{Name: "workspace", HostPath: t.TempDir()}}
 
-	n, err := ProvisionData("podman", "jupyter-img", meta, bindMounts, nil, "jupyter", "", DataProvisionInitial)
+	n, err := ProvisionData("podman", "jupyter-img", meta, bindMounts, nil, "jupyter", "", "", DataProvisionInitial)
 	_ = w.Close()
 	captured := make([]byte, 4096)
 	nb, _ := r.Read(captured)
@@ -408,7 +448,7 @@ func TestProvisionDataScratchImageNamedVolume(t *testing.T) {
 	meta := makeJupyterMeta(true) // DataImage = true
 	namedVolumes := []spec.VolumeMount{{VolumeName: "charly-jupyter-workspace"}}
 
-	n, err := ProvisionData("podman", "scratch-data-img", meta, nil, namedVolumes, "jupyter", "", DataProvisionMerge)
+	n, err := ProvisionData("podman", "scratch-data-img", meta, nil, namedVolumes, "jupyter", "", "", DataProvisionMerge)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -445,7 +485,7 @@ func TestProvisionDataScratchImageBindMount(t *testing.T) {
 	meta := makeJupyterMeta(true)
 	bindMounts := []ResolvedBindMount{{Name: "workspace", HostPath: hostDir}}
 
-	n, err := ProvisionData("podman", "scratch-data-img", meta, bindMounts, nil, "jupyter", "", DataProvisionInitial)
+	n, err := ProvisionData("podman", "scratch-data-img", meta, bindMounts, nil, "jupyter", "", "", DataProvisionInitial)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -495,7 +535,7 @@ func TestProvisionDataEntryDestSubdir(t *testing.T) {
 	}
 	bindMounts := []ResolvedBindMount{{Name: "workspace", HostPath: hostDir}}
 
-	n, err := ProvisionData("podman", "jupyter-img", meta, bindMounts, nil, "jupyter", "", DataProvisionInitial)
+	n, err := ProvisionData("podman", "jupyter-img", meta, bindMounts, nil, "jupyter", "", "", DataProvisionInitial)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

@@ -1,6 +1,7 @@
 package deploykit
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/opencharly/spec/spec"
@@ -22,8 +23,11 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 		return nil, err
 	}
 
-	// Collect volumes, dedup by name (first wins), skip excluded names
-	seen := make(map[string]bool)
+	// Collect volumes, dedup by name (first wins), skip excluded names. A duplicate with a
+	// DIFFERENT sharing is a stack defect, not a silent first-wins: a shared store and a
+	// per-deploy store are different directories, so the two declarations cannot both hold.
+	seenSharing := make(map[string]string)
+	declaredBy := make(map[string]string)
 	var mounts []VolumeMount
 	for _, candyName := range allCandyNames {
 		layer, ok := layers[candyName]
@@ -31,13 +35,22 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 			continue
 		}
 		for _, vol := range layer.Volume() {
-			if seen[vol.Name] || excludeNames[vol.Name] {
+			if excludeNames[vol.Name] {
 				continue
 			}
-			seen[vol.Name] = true
+			sharing := EffectiveVolumeSharing(vol.Sharing)
+			if prev, seen := seenSharing[vol.Name]; seen {
+				if prev != sharing {
+					return nil, fmt.Errorf("volume %q: %s declares sharing %q, %s declares sharing %q", vol.Name, declaredBy[vol.Name], prev, candyName, sharing)
+				}
+				continue
+			}
+			seenSharing[vol.Name] = sharing
+			declaredBy[vol.Name] = candyName
 			mounts = append(mounts, VolumeMount{
 				VolumeName:    "charly-" + boxName + "-" + vol.Name,
 				ContainerPath: expandVolumeHome(vol.Path, home),
+				Sharing:       vol.Sharing,
 			})
 		}
 	}

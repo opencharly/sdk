@@ -270,7 +270,7 @@ func (g *Generator) generateDataImageContainerfile(boxName string, img *buildkit
 		labelVols := make([]spec.LabelVolumeEntry, 0, len(volumes))
 		for _, v := range volumes {
 			shortName := strings.TrimPrefix(v.VolumeName, "charly-"+boxName+"-")
-			labelVols = append(labelVols, spec.LabelVolumeEntry{Name: shortName, Path: v.ContainerPath})
+			labelVols = append(labelVols, spec.LabelVolumeEntry{Name: shortName, Path: v.ContainerPath, Sharing: v.Sharing})
 		}
 		writeJSONLabel(&b, spec.LabelVolume, labelVols)
 	}
