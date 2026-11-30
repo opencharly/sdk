@@ -55,7 +55,11 @@ func LoadDeployConfigViaExecutor(ctx context.Context, ex *sdk.Executor, dir stri
 		// reap" instead of the expected "no orphaned ephemerals"); restored.
 		return &deploykit.DeployConfig{}, nil
 	}
-	return deploykit.ProjectDeployConfig(uf), nil
+	dc := deploykit.ProjectDeployConfig(uf)
+	if dc == nil {
+		return &deploykit.DeployConfig{}, nil
+	}
+	return dc, nil
 }
 
 // hostDeployConfigDir returns the per-host deploy-overlay config directory
