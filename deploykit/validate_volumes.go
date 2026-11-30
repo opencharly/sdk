@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/sdk/vmshared"
 )
 
@@ -17,7 +18,7 @@ func ValidateResolvedVolumes(imageBox, deployName, instance string, labelVolumes
 		sharing := EffectiveVolumeSharing(vol.Sharing)
 		var short string
 		if sharing == "shared" {
-			short = BareSharedVolumeName(vol.VolumeName, imageBox)
+			short = kit.BareVolumeName(vol.VolumeName, imageBox, "")
 		} else {
 			short = strings.TrimPrefix(vol.VolumeName, DeployVolumePrefix(deployName, instance))
 			if short == vol.VolumeName {

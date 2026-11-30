@@ -70,18 +70,6 @@ func SharedVolumePrefix(imageBox string) string { return SharedVolumeMarker + im
 // SharedVolumeName is the realized name of the shared volume `name` of imageBox.
 func SharedVolumeName(imageBox, name string) string { return SharedVolumePrefix(imageBox) + name }
 
-// BareSharedVolumeName strips either the realized shared prefix or the baked
-// charly-<imageBox>- prefix from a label volume, yielding the authored name.
-func BareSharedVolumeName(volumeName, imageBox string) string {
-	if p := SharedVolumePrefix(imageBox); strings.HasPrefix(volumeName, p) {
-		return volumeName[len(p):]
-	}
-	if p := "charly-" + imageBox + "-"; strings.HasPrefix(volumeName, p) {
-		return volumeName[len(p):]
-	}
-	return volumeName
-}
-
 // IsSharedVolumeName reports whether name is in the reserved shared namespace.
 func IsSharedVolumeName(name string) bool { return strings.HasPrefix(name, SharedVolumeMarker) }
 
@@ -214,7 +202,7 @@ func ResolveVolumeBacking(imageBox, deployName, instance string, labelVolumes []
 		sharing := EffectiveVolumeSharing(vol.Sharing)
 		var shortName string
 		if sharing == "shared" {
-			shortName = BareSharedVolumeName(vol.VolumeName, imageBox)
+			shortName = kit.BareVolumeName(vol.VolumeName, imageBox, "")
 		} else {
 			shortName = strings.TrimPrefix(vol.VolumeName, DeployVolumePrefix(deployName, instance))
 			if shortName == vol.VolumeName {

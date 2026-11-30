@@ -38,15 +38,13 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 			if excludeNames[vol.Name] {
 				continue
 			}
-			sharing := EffectiveVolumeSharing(vol.Sharing)
-			if prev, seen := seenSharing[vol.Name]; seen {
-				if prev != sharing {
-					return nil, fmt.Errorf("volume %q: %s declares sharing %q, %s declares sharing %q", vol.Name, declaredBy[vol.Name], prev, candyName, sharing)
-				}
+			added, err := addVolumeSharing(seenSharing, declaredBy, vol.Name, EffectiveVolumeSharing(vol.Sharing), candyName)
+			if err != nil {
+				return nil, err
+			}
+			if !added {
 				continue
 			}
-			seenSharing[vol.Name] = sharing
-			declaredBy[vol.Name] = candyName
 			mounts = append(mounts, VolumeMount{
 				VolumeName:    "charly-" + boxName + "-" + vol.Name,
 				ContainerPath: expandVolumeHome(vol.Path, home),
@@ -58,6 +56,22 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 	// Sort by volume name for deterministic output
 	sortVolumeMounts(mounts)
 	return mounts, nil
+}
+
+// addVolumeSharing records a volume's normalized sharing. It returns added=false for a
+// duplicate declaration, and an error when the duplicate declares a DIFFERENT sharing —
+// a shared store and a per-deploy store are different directories, so the stack cannot
+// hold both.
+func addVolumeSharing(seen map[string]string, declaredBy map[string]string, name, sharing, candy string) (bool, error) {
+	if prev, ok := seen[name]; ok {
+		if prev != sharing {
+			return false, fmt.Errorf("volume %q: %s declares sharing %q, %s declares sharing %q", name, declaredBy[name], prev, candy, sharing)
+		}
+		return false, nil
+	}
+	seen[name] = sharing
+	declaredBy[name] = candy
+	return true, nil
 }
 
 // expandVolumeHome replaces ~ and $HOME with the resolved home directory.
