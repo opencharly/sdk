@@ -82,6 +82,20 @@ func EffectiveVolumeSharing(sharing string) string {
 	return "exclusive"
 }
 
+// bareLabelVolumeName resolves a label volume's authored name from its scoped name. A shared
+// volume is box-wide (its shared or baked box prefix strips); an exclusive one is deploy-scoped
+// (strip the deploy prefix, falling back to the box prefix for an unscoped label).
+func bareLabelVolumeName(vol VolumeMount, imageBox, deployName, instance string) string {
+	if EffectiveVolumeSharing(vol.Sharing) == "shared" {
+		return kit.BareVolumeName(vol.VolumeName, imageBox, "")
+	}
+	name := strings.TrimPrefix(vol.VolumeName, DeployVolumePrefix(deployName, instance))
+	if name == vol.VolumeName {
+		name = strings.TrimPrefix(vol.VolumeName, "charly-"+imageBox+"-")
+	}
+	return name
+}
+
 // SiblingVolumePrefixes returns the volume prefixes of every deploy in dc OTHER
 // than (deployKey, instance).
 //
@@ -200,15 +214,7 @@ func ResolveVolumeBacking(imageBox, deployName, instance string, labelVolumes []
 
 	for _, vol := range labelVolumes {
 		sharing := EffectiveVolumeSharing(vol.Sharing)
-		var shortName string
-		if sharing == "shared" {
-			shortName = kit.BareVolumeName(vol.VolumeName, imageBox, "")
-		} else {
-			shortName = strings.TrimPrefix(vol.VolumeName, DeployVolumePrefix(deployName, instance))
-			if shortName == vol.VolumeName {
-				shortName = strings.TrimPrefix(vol.VolumeName, "charly-"+imageBox+"-")
-			}
-		}
+		shortName := bareLabelVolumeName(vol, imageBox, deployName, instance)
 
 		dv, hasOverride := deployByName[shortName]
 		if hasOverride && (dv.Type == "bind" || dv.Type == "encrypted") {

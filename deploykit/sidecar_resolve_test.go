@@ -33,6 +33,11 @@ func TestResolvedSidecarFromSpec(t *testing.T) {
 	if len(got.Volume) != 1 || got.Volume[0].VolumeName != "state" {
 		t.Errorf("Volume not adapted: %+v", got.Volume)
 	}
+	// A sidecar volume is exclusive by construction: the spec's resolved sidecar volume has no
+	// sharing field, so the adapted mount must not carry one.
+	if got.Volume[0].Sharing != "" {
+		t.Errorf("sidecar volume must be exclusive, got Sharing=%q", got.Volume[0].Sharing)
+	}
 	if len(got.Secret) != 1 || got.Secret[0].Name != "ts-authkey" || got.Secret[0].SecretName != "charly-versa-ts-authkey" {
 		t.Errorf("Secret not adapted: %+v", got.Secret)
 	}

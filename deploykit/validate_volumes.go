@@ -2,9 +2,7 @@ package deploykit
 
 import (
 	"fmt"
-	"strings"
 
-	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/sdk/vmshared"
 )
 
@@ -15,17 +13,7 @@ import (
 func ValidateResolvedVolumes(imageBox, deployName, instance string, labelVolumes []VolumeMount, deployVolumes []vmshared.DeployVolumeConfig) error {
 	declared := make(map[string]VolumeMount, len(labelVolumes))
 	for _, vol := range labelVolumes {
-		sharing := EffectiveVolumeSharing(vol.Sharing)
-		var short string
-		if sharing == "shared" {
-			short = kit.BareVolumeName(vol.VolumeName, imageBox, "")
-		} else {
-			short = strings.TrimPrefix(vol.VolumeName, DeployVolumePrefix(deployName, instance))
-			if short == vol.VolumeName {
-				short = strings.TrimPrefix(vol.VolumeName, "charly-"+imageBox+"-")
-			}
-		}
-		declared[short] = vol
+		declared[bareLabelVolumeName(vol, imageBox, deployName, instance)] = vol
 	}
 
 	for _, dv := range deployVolumes {
