@@ -20,3 +20,13 @@ func labelVolumeEntries(volumes []VolumeMount, boxName string) []spec.LabelVolum
 func labelVolumeEntry(v VolumeMount, boxName string) spec.LabelVolumeEntry {
 	return spec.LabelVolumeEntry{Name: bareLabelVolumeName(v, boxName, boxName, ""), Path: v.ContainerPath, Sharing: v.Sharing}
 }
+
+// bakedLabelVolume is the render-prep (build) path's label volume list. It exists as its own
+// function so the path that dropped `sharing` is directly testable: a revert to an inline
+// Name+Path construction fails TestBakedLabelVolumeCarriesSharing.
+func bakedLabelVolume(volumes []VolumeMount, boxName string) []spec.LabelVolumeEntry {
+	if len(volumes) == 0 {
+		return nil
+	}
+	return labelVolumeEntries(volumes, boxName)
+}

@@ -199,9 +199,7 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) *spe
 	// LabelVolumeEntry{Name, Path} (the ai.opencharly.volume label shape), NOT the deploy-side
 	// VolumeMount{VolumeName, ContainerPath} — the formatter emits the wire form byte-for-byte.
 	volumes, _ := CollectBoxVolume(g.Config, g.Candies, boxName, img.Home, nil)
-	if len(volumes) > 0 {
-		meta.Volume = labelVolumeEntries(volumes, boxName)
-	}
+	meta.Volume = bakedLabelVolume(volumes, boxName)
 
 	// Aliases: collected from candies + image-level config.
 	aliases, _ := CollectBoxAlias(g.Config, g.Candies, boxName)
