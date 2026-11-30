@@ -111,6 +111,8 @@ var (
 // --mount type=image to expose the staging filesystem and a lightweight helper
 // image (busybox) to run cp. Bind-mount targets use the simpler podman
 // create + podman cp path.
+// lockDir serializes shared-volume seeding behind a box-wide lock; pass the state root's lock
+// directory. An empty lockDir skips the lock and is valid only for tests and single-instance callers.
 func ProvisionData(engine string, imageRef string, meta *spec.BoxMetadata,
 	bindMounts []ResolvedBindMount, namedVolumes []spec.VolumeMount,
 	deployName, instance, lockDir string, mode DataProvisionMode) (int, error) {

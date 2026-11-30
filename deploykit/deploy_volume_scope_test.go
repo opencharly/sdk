@@ -78,10 +78,15 @@ func TestSiblingVolumePrefixes_ExcludesSelf(t *testing.T) {
 }
 
 // TestVolumeNameBelongsTo_SharedNeverOwned: a shared store is box-wide, so no deployment may
-// claim it for teardown or listing, while an exclusive base-deploy name still belongs to it.
+// claim it for teardown or listing. The colliding-key case is the guard's real branch: a deploy
+// named `shared` has prefix `charly-shared-`, which DOES match a shared store's name without the
+// guard.
 func TestVolumeNameBelongsTo_SharedNeverOwned(t *testing.T) {
 	if VolumeNameBelongsTo(SharedVolumeName("app", "models"), "app", "", nil) {
 		t.Fatal("a shared volume must never belong to a deployment")
+	}
+	if VolumeNameBelongsTo(SharedVolumeName("app", "models"), "shared", "", nil) {
+		t.Fatal("a shared volume must never belong to a deployment whose prefix collides with the reserved namespace")
 	}
 	if !VolumeNameBelongsTo("charly-app-data", "app", "", nil) {
 		t.Fatal("an exclusive base-deploy volume must belong to it")
