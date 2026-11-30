@@ -200,12 +200,7 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) *spe
 	// VolumeMount{VolumeName, ContainerPath} — the formatter emits the wire form byte-for-byte.
 	volumes, _ := CollectBoxVolume(g.Config, g.Candies, boxName, img.Home, nil)
 	if len(volumes) > 0 {
-		labelVols := make([]spec.LabelVolumeEntry, 0, len(volumes))
-		for _, v := range volumes {
-			shortName := strings.TrimPrefix(v.VolumeName, "charly-"+boxName+"-")
-			labelVols = append(labelVols, spec.LabelVolumeEntry{Name: shortName, Path: v.ContainerPath})
-		}
-		meta.Volume = labelVols
+		meta.Volume = labelVolumeEntries(volumes, boxName)
 	}
 
 	// Aliases: collected from candies + image-level config.
