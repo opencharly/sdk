@@ -1,6 +1,10 @@
 package kit
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/opencharly/spec/volname"
+)
 
 // SanitizeDeployName turns a deploy name like "vm:arch" or "stack.web.db"
 // into a shell-safe, path-safe, kubeconfig-context-safe identifier.
@@ -26,7 +30,8 @@ func SanitizeDeployName(s string) string {
 // without a kit→deploykit import (deploykit already imports kit — the reverse
 // direction would cycle). deploykit's own caller now calls kit.BareVolumeName.
 func BareVolumeName(volumeName, boxName, instance string) string {
-	if p := "charly-shared-" + boxName + "-"; strings.HasPrefix(volumeName, p) {
+	// The shared-namespace prefix is spec/volname's, not a literal here (D-VOL-3).
+	if p := volname.SharedVolumePrefix(boxName); strings.HasPrefix(volumeName, p) {
 		return volumeName[len(p):]
 	}
 	if instance != "" {
