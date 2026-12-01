@@ -103,7 +103,7 @@ func buildRunArgs(detach bool, engine string, rootful bool, imageRef string, uid
 	// the image's declared user applies.
 	workloadUser := kit.WorkloadUserFor(capability, rootful)
 	switch {
-	case hasCapability && capability.SupportsUsernsKeepID && capability.UsernsKeepIDArg != "" && uid > 0:
+	case hasCapability && capability.SupportsUsernsKeepID && capability.UsernsKeepIDArg != "":
 		// podman: map the invoking user in, so host files and named volumes stay the caller's.
 		args = append(args, fmt.Sprintf("%s:uid=%d,gid=%d", capability.UsernsKeepIDArg, uid, gid))
 	case hasCapability && workloadUser != "":

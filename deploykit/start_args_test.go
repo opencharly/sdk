@@ -125,6 +125,7 @@ func TestBuildStartArgsNoSupervisord(t *testing.T) {
 		"podman", "run", "-d", "--rm",
 		"--name", "charly-charly-fedora",
 		"-w", "/workspace",
+		"--userns=keep-id:uid=0,gid=0",
 		"ghcr.io/opencharly/charly-fedora:latest",
 		"sleep", "infinity",
 	}
