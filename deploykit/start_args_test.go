@@ -28,6 +28,7 @@ func TestBuildStartArgsPodman(t *testing.T) {
 		"podman", "run", "-d", "--rm",
 		"--name", "charly-fedora-test",
 		"-w", "/workspace",
+		"--userns=keep-id:uid=1000,gid=1000",
 		"ghcr.io/opencharly/fedora-test:latest",
 		"supervisord", "-n", "-c", "/etc/supervisord.conf",
 	}
@@ -92,6 +93,7 @@ func TestBuildStartArgsWithGPUPodman(t *testing.T) {
 		"--name", "charly-ollama",
 		"-w", "/workspace",
 		"--device", "nvidia.com/gpu=all",
+		"--userns=keep-id:uid=1000,gid=1000",
 		"ghcr.io/opencharly/ollama:latest",
 		"supervisord", "-n", "-c", "/etc/supervisord.conf",
 	}
