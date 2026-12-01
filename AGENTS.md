@@ -26,7 +26,7 @@ resolve, never a licence to pick whichever is convenient.
 InstallPlan steps, `buildkit/` renders a Containerfile, `loaderkit/` parses the
 unified config, and `vmshared/` carries the VM types (`kit/`, `enginekit/` and
 `agentkit/` the same way). A hand-written shape in the SDK that DESIGN.md does not
-define is a **defect, not an implementation detail** — and R5's cutover rule means it
+define is a **defect, not an implementation detail** — and C6's cutover rule means it
 goes when the DESIGN shape lands, not later.
 
 Canonical files:
@@ -41,7 +41,7 @@ Canonical files:
   matrix for `amd64`, `arm64`, `arm`, `386`).
 - `README.md` — user overview only; never agent guidance.
 
-## Load these skills first (R0)
+## Load these skills first (C0)
 
 - `/charly-internals:plugin` — the plugin/provider model, the two authoring
   shapes, placement, and this SDK's exported surface.

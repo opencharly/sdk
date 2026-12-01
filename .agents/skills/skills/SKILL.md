@@ -17,8 +17,8 @@ how to update them.
 
 The umbrella `AGENTS.md` is the single, harness-neutral rulebook: every
 harness reads it directly, and the trigger → skill dispatcher lives in its
-Part I ("R0. Skills first"). A subrepo's `AGENTS.md` carries only that repo's
-extra rows (e.g. `charly/AGENTS.md`'s "R0 for the core"), never a copy.
+Part I ("C0. Skills first"). A subrepo's `AGENTS.md` carries only that repo's
+extra rows (e.g. `charly/AGENTS.md`'s "C0 for the core"), never a copy.
 When multiple triggers apply, load all matching skills before acting.
 Full index: `marketplace/README.md`.
 
@@ -43,7 +43,7 @@ entity therefore alters a GENERATED artifact — it is a **config** change, and 
 
 The gate is the generated artifact, not a structure check. `charly box validate`
 proves the YAML parses; it does NOT prove the routing the change exists to add, and
-A1/R10 forbid deferring the effect to the nightly refresh bot. Run the corpus's own
+A1/C11 forbid deferring the effect to the nightly refresh bot. Run the corpus's own
 generator and paste the emitted rows:
 
 ```bash
@@ -139,10 +139,10 @@ fails outright on a project-scoped plugin.
 | New candy or box added | Create skill via `charly box new candy` scaffold or manual SKILL.md |
 | Bug fix changes behavior | Document the fix in affected skills |
 | Cross-skill behavior discovered | Update Cross-References in all affected skills |
-| A doc / skill / comment diverges from observed reality (discovered by ANY means — not only a bed or a deleted identifier) | Treat as an incident (R1): RCA it, then sweep EVERY sibling doc/skill/comment carrying the same false/outdated/misleading claim and fix them all in the current cutover (blocking, R1). The rows below are special cases of this |
+| A doc / skill / comment diverges from observed reality (discovered by ANY means — not only a bed or a deleted identifier) | Treat as an incident (C1): RCA it, then sweep EVERY sibling doc/skill/comment carrying the same false/outdated/misleading claim and fix them all in the current cutover (blocking, C1). The rows below are special cases of this |
 | A live bed contradicts a skill's claim (Risk Driven Development found it stale) | Fix the stale skill in the same change — RDD keeps the living docs honest; for a high-risk claim the running system is ground truth, not the doc |
-| Removed identifier still referenced in skill paragraph (R5 self-test failed) | Update / delete the paragraph in the same commit as the removal (R5) |
-| Project-rulebook heading / R-number / clause name changes (they are a public API) | Sweep every mirroring surface in the same commit — see "Mirroring surfaces" below (R5) |
+| Removed identifier still referenced in skill paragraph (C6 self-test failed) | Update / delete the paragraph in the same commit as the removal (C6) |
+| Project-rulebook heading / R-number / clause name changes (they are a public API) | Sweep every mirroring surface in the same commit — see "Mirroring surfaces" below (C6) |
 | Rule DETAIL accretes inside the project rulebook (matrix, catalog, worked example growing in place) | Move the detail to its owning skill (see the Authoritative-copy registry); the project rulebook keeps the mandate + a `*Detail:*` pointer |
 
 ## Skills are PUBLISHED — the corpus is a public surface
@@ -213,7 +213,7 @@ Part II #5. What follows is only the how.
 
 2. **Leave the `skill:` node carrying ROUTING only.** Its sibling node in the owning repo's
    `charly.yml` keeps `family`/`owner`/`triggers` (plus `category`, and `type: agent` with
-   `model`/`tools` for a sub-agent definition) — that is what the R0 dispatcher, the corpus family
+   `model`/`tools` for a sub-agent definition) — that is what the C0 dispatcher, the corpus family
    and the OCI-label association consume. The prose fields `description:`/`content:`/`references:` are
    the TRANSITIONAL in-line form: `spec/schema/skill.cue` still declares them and a node that carries
    them instead of a file is still read, but they are being removed — author in the FILE and delete
@@ -358,7 +358,7 @@ A skill is either a single `SKILL.md`, or an entry `SKILL.md` plus sibling `refe
 | Command usage, flags, examples | `/charly-core:<cmd>` or `/charly-build:<cmd>` skill |
 | Layer properties, packages, ports | per-pod plugin (`/charly-jupyter:<name>`, `/charly-coder:<name>`, …) or split-foundation plugin (`/charly-distros:*`, `/charly-languages:*`, `/charly-infrastructure:*`, `/charly-tools:*`) for base layers |
 | Image composition, deployment, verification | per-pod plugin or `/charly-distros:<name>` / `/charly-infrastructure:<name>` for base images |
-| Skill disambiguation (which skill to use) | the active harness root rulebook's R0 Skill Dispatcher |
+| Skill disambiguation (which skill to use) | the active harness root rulebook's C0 Skill Dispatcher |
 | Detailed operational patterns | Relevant `/charly-core:*` / `/charly-build:*` / `/charly-check:*` / `/charly-automation:*` / kind-plugin skill |
 | Hard rule / gate / mandate (the WHAT and the MUST) | the umbrella `AGENTS.md` when org-wide, a subrepo's `AGENTS.md` when specific to that repo — stated ONCE, with an owning-skill pointer |
 | Operationalization / matrix / catalog / worked example (the HOW) | The ONE owning skill (see the Authoritative-copy registry below) |
@@ -422,15 +422,15 @@ language.
 
 | Matrix / catalog / definition | Sole owner |
 |---|---|
-| "R10 gate by change class" matrix (incl. the class → gate → tier cross-walk) + "Flag discipline" catalog | `/charly-check:check` |
-| R1–R5, R12 and the spike model ("Spike-first": the round, the `### Spike` block, the exemptions, the RDD/ADE/SDD "which instrument when" table), RDD, ADE operationalization (forbidden patterns, risk table, worked examples) | `/charly-internals:strict-policy` |
+| "C11 gate by change class" matrix (incl. the class → gate → tier cross-walk) + "Flag discipline" catalog | `/charly-check:check` |
+| C1, C4, C5, C6, C7, C2 and the spike model ("Spike-first": the round, the `### Spike` block, the exemptions, the RDD/ADE/SDD "which instrument when" table), RDD, ADE operationalization (forbidden patterns, risk table, worked examples) | `/charly-internals:strict-policy` |
 | SDD operationalization (the schema→generated-code pipeline map, the schema-change recipe, the generation-coverage current state) | `/charly-internals:go` |
 | Hard-cutover workflow, forbidden patterns, deliverables | `/charly-internals:cutover-policy` |
-| `disposable:` / `preemptible:` flag semantics, "What counts as an R10 run" | `/charly-internals:disposable` |
+| `disposable:` / `preemptible:` flag semantics, "What counts as an C11 run" | `/charly-internals:disposable` |
 | Landing mechanics (branch loop, the two-step PR + `pr-validator` merge/tag, CalVer-generated-at-merge, branch protection, multi-repo order) | `/charly-internals:git-workflow` |
 | Agent/workflow/team primitives, hooks doctrine | `/charly-internals:agents` |
 | Kernel/plugin doctrine (core = kernel; every capability a plugin candy), the two authoring shapes, placement, the three-lane transport doctrine, the seams catalog, **the kernel/plugin boundary law** (E/M/B/D/R) + the incomplete-seam mandate | `/charly-internals:plugin` |
-| Skill Dispatcher, RDD/ADE/SDD mandates, R0–R12, acceptance checklist, attribution tiers, Documentation-only change class anchor, "What the validator checks" table, "Commit, push, land" | the umbrella `AGENTS.md`, Part I (`charly/AGENTS.md` carries only the charly-core rules: core dispatcher rows, the kernel/plugin boundary law, the core SDD pipeline, R9 + the core Go gate) |
+| Skill Dispatcher, RDD/ADE/SDD mandates, C0–C12, acceptance checklist, attribution tiers, Documentation-only change class anchor, "What the validator checks" table, "Commit, push, land" | the umbrella `AGENTS.md`, Part I (`charly/AGENTS.md` carries only the charly-core rules: core dispatcher rows, the kernel/plugin boundary law, the core SDD pipeline, C10 + the core Go gate) |
 
 A registry owner may hold its canonical text in a `references/<file>.md` split file rather than the top-level `SKILL.md` body (see "Progressive disclosure" above) — the row still names the SKILL as sole owner regardless of which file inside it carries the detail.
 
@@ -440,7 +440,7 @@ A registry owner may hold its canonical text in a `references/<file>.md` split f
 clause", "gate by change class", "Documentation-only change class",
 "documentation reviewed" tier, "Acceptance checklist", "Commit, push,
 land", "What the validator checks", …) are a public API.** These surfaces reference them and MUST be
-swept in the same commit as any rename or removal (R5):
+swept in the same commit as any rename or removal (C6):
 
 - the 2 hooks in `.claude/hooks/` (`pre-commit-gate.sh`, `pre-push-gate.sh` — deterministic
   command-mechanics gates only; there is no reminder-hook layer),
@@ -602,7 +602,7 @@ skill's grep self-test caught). Audit and fix them as follows:
    - substring artifacts (`mcp.go` contains `p.go`; `localpkg.go` contains `pkg.go`),
    - legitimate non-charly refs (upstream files like `storage_dest.go`),
    - prose anti-pattern examples (a skill *mentioning* `deprecated.go` as a thing to avoid).
-4. **Claim-keyed sweep (R5)**: a stale claim is fixed across EVERY skill that repeats it,
+4. **Claim-keyed sweep (C6)**: a stale claim is fixed across EVERY skill that repeats it,
    not just the file where it surfaced — `git -C plugins grep '<claim>'` returns only
    CHANGELOG context afterwards. **Key the grep to the CLAIM CLASS — every wording AND
    syntactic variant of the false claim — NOT the one surfacing string you just edited:
