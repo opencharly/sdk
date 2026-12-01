@@ -142,7 +142,7 @@ fails outright on a project-scoped plugin.
 | A doc / skill / comment diverges from observed reality (discovered by ANY means — not only a bed or a deleted identifier) | Treat as an incident (C1): RCA it, then sweep EVERY sibling doc/skill/comment carrying the same false/outdated/misleading claim and fix them all in the current cutover (blocking, C1). The rows below are special cases of this |
 | A live bed contradicts a skill's claim (Risk Driven Development found it stale) | Fix the stale skill in the same change — RDD keeps the living docs honest; for a high-risk claim the running system is ground truth, not the doc |
 | Removed identifier still referenced in skill paragraph (C6 self-test failed) | Update / delete the paragraph in the same commit as the removal (C6) |
-| Project-rulebook heading / R-number / clause name changes (they are a public API) | Sweep every mirroring surface in the same commit — see "Mirroring surfaces" below (C6) |
+| Project-rulebook heading / rule-id / clause name changes (they are a public API) | Sweep every mirroring surface in the same commit — see "Mirroring surfaces" below (C6) |
 | Rule DETAIL accretes inside the project rulebook (matrix, catalog, worked example growing in place) | Move the detail to its owning skill (see the Authoritative-copy registry); the project rulebook keeps the mandate + a `*Detail:*` pointer |
 
 ## Skills are PUBLISHED — the corpus is a public surface
@@ -426,7 +426,7 @@ language.
 | C1, C4, C5, C6, C7, C2 and the spike model ("Spike-first": the round, the `### Spike` block, the exemptions, the RDD/ADE/SDD "which instrument when" table), RDD, ADE operationalization (forbidden patterns, risk table, worked examples) | `/charly-internals:strict-policy` |
 | SDD operationalization (the schema→generated-code pipeline map, the schema-change recipe, the generation-coverage current state) | `/charly-internals:go` |
 | Hard-cutover workflow, forbidden patterns, deliverables | `/charly-internals:cutover-policy` |
-| `disposable:` / `preemptible:` flag semantics, "What counts as an C11 run" | `/charly-internals:disposable` |
+| `disposable:` / `preemptible:` flag semantics, "What counts as a C11 run" | `/charly-internals:disposable` |
 | Landing mechanics (branch loop, the two-step PR + `pr-validator` merge/tag, CalVer-generated-at-merge, branch protection, multi-repo order) | `/charly-internals:git-workflow` |
 | Agent/workflow/team primitives, hooks doctrine | `/charly-internals:agents` |
 | Kernel/plugin doctrine (core = kernel; every capability a plugin candy), the two authoring shapes, placement, the three-lane transport doctrine, the seams catalog, **the kernel/plugin boundary law** (E/M/B/D/R) + the incomplete-seam mandate | `/charly-internals:plugin` |
@@ -436,7 +436,7 @@ A registry owner may hold its canonical text in a `references/<file>.md` split f
 
 ## Mirroring surfaces — sweep when rulebook wording changes
 
-**The project rulebook's section headings, R-numbers, and named clauses ("flag-override
+**The project rulebook's section headings, rule-ids, and named clauses ("flag-override
 clause", "gate by change class", "Documentation-only change class",
 "documentation reviewed" tier, "Acceptance checklist", "Commit, push,
 land", "What the validator checks", …) are a public API.** These surfaces reference them and MUST be
