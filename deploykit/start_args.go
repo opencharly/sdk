@@ -92,22 +92,24 @@ func buildRunArgs(detach bool, engine string, rootful bool, imageRef string, uid
 			args = append(args, "-v", m)
 		}
 	}
-	if len(bindMounts) > 0 {
-		// The workload user is a MODE-SPECIFIC capability fact. WorkloadUserFor
-		// selects the ROOTLESS or ROOTFUL field for THIS launch — never assume
-		// rootless. Rootless containerd (nerdctl) runs as container-uid 0 because
-		// uid 0 IS the invoking host user in the rootless userns; rootful forces
-		// no user, so the image's declared user applies.
-		workloadUser := kit.WorkloadUserFor(capability, rootful)
-		switch {
-		case hasCapability && capability.SupportsUsernsKeepID && capability.UsernsKeepIDArg != "":
-			// podman: map the invoking user in, so host files stay the caller's.
-			args = append(args, fmt.Sprintf("%s:uid=%d,gid=%d", capability.UsernsKeepIDArg, uid, gid))
-		case hasCapability && workloadUser != "":
-			// no keep-id: run the workload as the mode-specific user and host
-			// bind-mount files keep the host uid identity.
-			args = append(args, "--user", workloadUser)
-		}
+	// The workload user is a MODE-SPECIFIC capability fact, and it applies to EVERY pod — not
+	// only one with a bind mount. The mapping decides whose uid the data carries: measured on a
+	// NAMED volume, the engine's default userns wrote a file created by container uid 1000 as host
+	// 100999 (a subuid), while keep-id wrote host 1000 — the local user. So the user map is part of
+	// "no charly pod runs as container root, and every byte it writes is the operator's", not a
+	// bind-mount convenience. WorkloadUserFor selects the ROOTLESS or ROOTFUL field for THIS
+	// launch — never assume rootless. Rootless containerd (nerdctl) runs as container-uid 0
+	// because uid 0 IS the invoking host user in the rootless userns; rootful forces no user, so
+	// the image's declared user applies.
+	workloadUser := kit.WorkloadUserFor(capability, rootful)
+	switch {
+	case hasCapability && capability.SupportsUsernsKeepID && capability.UsernsKeepIDArg != "":
+		// podman: map the invoking user in, so host files and named volumes stay the caller's.
+		args = append(args, fmt.Sprintf("%s:uid=%d,gid=%d", capability.UsernsKeepIDArg, uid, gid))
+	case hasCapability && workloadUser != "":
+		// no keep-id: run the workload as the mode-specific user and host
+		// bind-mount files keep the host uid identity.
+		args = append(args, "--user", workloadUser)
 	}
 	for _, e := range envVars {
 		args = append(args, "-e", e)

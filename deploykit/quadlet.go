@@ -227,9 +227,12 @@ func emitContainerSection(b *strings.Builder, cfg QuadletConfig, name string) {
 	// uid=1000, write ok, host owner 1000:1000; keep-id + a devices-only CDI spec + the three driver
 	// binds -> cuInit=0 on the RTX 4080 SUPER; keep-id + the stock nvidia-ctk spec (mounts) -> exit
 	// 126; userns=host --user 1000 with an idmapped volume -> denied.
-	if len(cfg.BindMounts) > 0 {
-		fmt.Fprintf(b, "UserNS=keep-id:uid=%d,gid=%d\n", cfg.UID, cfg.GID)
-	}
+	// EVERY pod unit, bind or not: the user-namespace shape is what decides whether a NAMED
+	// volume's writes land as the invoking user or a subuid (measured: default userns -> host
+	// 100999; keep-id -> host 1000), and this renderer emits podman only, whose capability row
+	// declares the keep-id spelling. A uid of 0 is a REAL case (an image whose user is root), and
+	// `keep-id:uid=0` maps container 0 to the invoking host user — the same law.
+	fmt.Fprintf(b, "UserNS=keep-id:uid=%d,gid=%d\n", cfg.UID, cfg.GID)
 	for _, e := range cfg.Env {
 		if before, after, ok := strings.Cut(e, "="); ok {
 			if strings.ContainsAny(after, `"{}[] `) {

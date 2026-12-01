@@ -28,6 +28,7 @@ func TestBuildStartArgsPodman(t *testing.T) {
 		"podman", "run", "-d", "--rm",
 		"--name", "charly-fedora-test",
 		"-w", "/workspace",
+		"--userns=keep-id:uid=1000,gid=1000",
 		"ghcr.io/opencharly/fedora-test:latest",
 		"supervisord", "-n", "-c", "/etc/supervisord.conf",
 	}
@@ -92,6 +93,7 @@ func TestBuildStartArgsWithGPUPodman(t *testing.T) {
 		"--name", "charly-ollama",
 		"-w", "/workspace",
 		"--device", "nvidia.com/gpu=all",
+		"--userns=keep-id:uid=1000,gid=1000",
 		"ghcr.io/opencharly/ollama:latest",
 		"supervisord", "-n", "-c", "/etc/supervisord.conf",
 	}
@@ -123,6 +125,7 @@ func TestBuildStartArgsNoSupervisord(t *testing.T) {
 		"podman", "run", "-d", "--rm",
 		"--name", "charly-charly-fedora",
 		"-w", "/workspace",
+		"--userns=keep-id:uid=0,gid=0",
 		"ghcr.io/opencharly/charly-fedora:latest",
 		"sleep", "infinity",
 	}
@@ -173,5 +176,26 @@ func TestBuildStartArgsWithBindMountsPodman(t *testing.T) {
 	found := slices.Contains(args, "--userns=keep-id:uid=1000,gid=1000")
 	if !found {
 		t.Errorf("expected --userns=keep-id:uid=1000,gid=1000 in podman args, got: %v", args)
+	}
+}
+
+// TestBuildStartArgsBindlessContainerdRunsAsTheRootlessUser pins the non-keep-id arm of the user
+// law for a BIND-LESS pod. Rootless containerd's capability row declares no keep-id spelling, and
+// its rootless workload user IS container uid 0 — which maps to the invoking host user in the
+// rootless userns — so a bind-less nerdctl pod writes its named volumes as the operator, exactly
+// like podman's keep-id. Before the user-law cutover this arm ran only when the pod had a bind
+// mount; it now covers every pod, which is the point.
+func TestBuildStartArgsBindlessContainerdRunsAsTheRootlessUser(t *testing.T) {
+	args := BuildStartArgs("containerd", false, "ghcr.io/opencharly/comfyui-cdi:latest", 1000, 1000, nil, "charly-probe", nil, nil, false, "127.0.0.1", nil, spec.SecurityConfig{}, []string{"sleep", "infinity"}, nil, "/workspace")
+	want := []string{
+		"nerdctl", "run", "-d",
+		"--name", "charly-probe",
+		"-w", "/workspace",
+		"--user", "0",
+		"ghcr.io/opencharly/comfyui-cdi:latest",
+		"sleep", "infinity",
+	}
+	if !reflect.DeepEqual(args, want) {
+		t.Errorf("BuildStartArgs(containerd, bind-less) =\n  %v\nwant\n  %v", args, want)
 	}
 }

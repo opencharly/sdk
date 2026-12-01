@@ -142,6 +142,7 @@ HostName=charly-fedora-test
 WorkingDir=/home/user
 PublishPort=127.0.0.1:8000:8000
 PublishPort=127.0.0.1:8080:8080
+UserNS=keep-id:uid=0,gid=0
 Exec=supervisord -n -c /etc/supervisord.conf
 
 [Service]
@@ -307,10 +308,13 @@ func TestGenerateQuadletUserNS(t *testing.T) {
 			wantAbsent: []string{"UserNS=host", "AddDevice=nvidia.com/gpu=all"},
 		},
 		{
-			name:       "cdi device, no bind: no userns flag at all",
+			// The law does not depend on bind mounts: a named volume's writes land as the
+			// invoking user only under keep-id (measured: default userns -> host 100999,
+			// keep-id -> host 1000), so a bind-less pod keeps it too.
+			name:       "cdi device, no bind: keep-id still emitted",
 			gpu:        true,
-			want:       []string{"AddDevice=nvidia.com/gpu=all"},
-			wantAbsent: []string{"UserNS=", "User="},
+			want:       []string{"AddDevice=nvidia.com/gpu=all", "UserNS=keep-id:uid=1000,gid=1000"},
+			wantAbsent: []string{"UserNS=host", "User=0:0"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
