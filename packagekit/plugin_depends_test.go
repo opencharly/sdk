@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/opencharly/spec/spec"
 )
 
 // writePluginCandy writes <pluginsDir>/<plugin>.candy.yml — the candy the release ships
@@ -148,21 +150,21 @@ func TestPluginDependsCountsOnlyThePluginsOwnDeclarations(t *testing.T) {
 
 func TestBuildInfoDependsUnionsThePluginPackages(t *testing.T) {
 	binary, pluginsDir := fixtureInputs(t)
-	// plugin-clean is in the "default" variant of testPackaging; give it packages, one
+	// plugin-clean is in the "charly" variant of testPackaging; give it packages, one
 	// of which (openssh-client) the deb format also lists, to prove the dedup.
 	writePluginCandy(t, pluginsDir, "plugin-clean", `        package:
             - gnupg
             - openssh-client
 `)
 	pkg := testPackaging()
-	pkg.Formats["deb"].Depends = []string{"podman", "openssh-client"} // core's own; openssh-client overlaps the plugin
+	pkg.Depend = map[string][]string{"deb": {"podman", "openssh-client"}} // core's own; openssh-client overlaps the plugin
 	opts := BuildOptions{Binary: binary, PluginsDir: pluginsDir, Version: "2026.225.1200", Arch: "amd64", OS: "ubuntu"}
-	name, plugins, err := ResolveVariant(pkg, "deb", "")
+	name, v, err := ResolveVariant(pkg, "deb", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(plugins, "plugin-clean") {
-		t.Fatalf("fixture drift: the default variant (%s) does not list plugin-clean: %v", name, plugins)
+	if !contains(v.Plugin, "plugin-clean") {
+		t.Fatalf("fixture drift: the variant %s does not list plugin-clean: %v", name, v.Plugin)
 	}
 	info, err := BuildInfo(pkg, "deb", opts)
 	if err != nil {
@@ -184,4 +186,34 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// TestBuildInfoVariantDependPluginsAreUnionedNotShipped pins the variant's `depend`
+// (D-CANDY-6): a plugin named there contributes its packages to Depends but is not
+// shipped, and core's `depend` is read under the charly format key (archlinux → pac).
+func TestBuildInfoVariantDependPluginsAreUnionedNotShipped(t *testing.T) {
+	binary, pluginsDir := fixtureInputs(t)
+	writePluginCandy(t, pluginsDir, "plugin-compiled", `        package:
+            - jq
+`)
+	pkg := testPackaging()
+	pkg.Depend = map[string][]string{"pac": {"podman"}, "deb": {"not-for-arch"}}
+	pkg.Variant["cloud"] = &spec.PackagingVariant{Plugin: []string{"plugin-doctor"}, Depend: []string{"plugin-compiled"}}
+	info, err := BuildInfo(pkg, "archlinux", BuildOptions{
+		Binary: binary, PluginsDir: pluginsDir, Version: "2026.225.1200", Arch: "amd64", Variant: "cloud", OS: "arch",
+	})
+	if err != nil {
+		t.Fatalf("BuildInfo: %v", err)
+	}
+	if info.Name != "charly-cloud" {
+		t.Errorf("Name = %q, want charly-cloud", info.Name)
+	}
+	if want := []string{"podman", "jq"}; !reflect.DeepEqual(info.Depends, want) {
+		t.Errorf("Depends = %v, want %v (depend.pac ∪ the depend plugin's packages)", info.Depends, want)
+	}
+	for _, c := range info.Contents {
+		if strings.Contains(c.Destination, "plugin-compiled") {
+			t.Errorf("the depend-only plugin was shipped: %s", c.Destination)
+		}
+	}
 }

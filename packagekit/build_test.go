@@ -61,7 +61,7 @@ func TestBuild(t *testing.T) {
 	if !strings.Contains(got, "provides = charly") {
 		t.Errorf("archlinux package must Provides the base name:\n%s", got)
 	}
-	for _, sibling := range []string{"charly-default", "charly-full"} {
+	for _, sibling := range []string{"charly", "charly-full"} {
 		if !strings.Contains(got, "conflict = "+sibling) {
 			t.Errorf("archlinux package must Conflict %s:\n%s", sibling, got)
 		}
@@ -71,8 +71,8 @@ func TestBuild(t *testing.T) {
 	}
 }
 
-// TestBuildDefaultVariant builds the default variant (plain `charly` name).
-func TestBuildDefaultVariant(t *testing.T) {
+// TestBuildNameVariant builds the variant keyed by the packaging name (plain `charly`).
+func TestBuildNameVariant(t *testing.T) {
 	binary, pluginsDir := fixtureInputs(t)
 	pkg := testPackaging()
 	out := t.TempDir()
@@ -92,7 +92,7 @@ func TestBuildDefaultVariant(t *testing.T) {
 		t.Fatalf("written = %d, want 1", len(written))
 	}
 	if !strings.Contains(filepath.Base(written[0]), "charly_2026.225.1200") {
-		t.Errorf("default-variant package name = %s, want charly_2026.225.1200", filepath.Base(written[0]))
+		t.Errorf("name-variant package name = %s, want charly_2026.225.1200", filepath.Base(written[0]))
 	}
 }
 

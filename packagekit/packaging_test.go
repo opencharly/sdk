@@ -17,24 +17,24 @@ const fixtureCharlyYAML = `charly:
             license: MIT
             section: utils
             priority: optional
-            variants:
-                default:
+            depend:
+                deb: [libc6]
+                pac: [glibc]
+                rpm: [glibc]
+            variant:
+                charly:
                     description: The default charly plugin set
-                    plugins: [plugin-secrets, plugin-udev, plugin-preempt, plugin-feature, plugin-vm, plugin-doctor, plugin-clean, plugin-settings, plugin-candy]
+                    plugin: [plugin-secrets, plugin-udev, plugin-preempt, plugin-feature, plugin-vm, plugin-doctor, plugin-clean, plugin-settings, plugin-candy]
                 minimal:
                     description: A minimal charly plugin set
-                    plugins: [plugin-doctor, plugin-clean]
+                    plugin: [plugin-doctor, plugin-clean]
             formats:
-                deb:
-                    depends: [libc6]
-                    default_variant: default
+                deb: {}
                 archlinux:
-                    depends: [glibc]
                     optdepends:
                         qemu-full: full-system VM support
                         libvirt: libvirt VM support
-                rpm:
-                    depends: [glibc]
+                rpm: {}
 `
 
 func TestParsePackaging(t *testing.T) {
@@ -48,11 +48,14 @@ func TestParsePackaging(t *testing.T) {
 	if pkg.Maintainer != "OpenCharly <dev@opencharly.ai>" {
 		t.Errorf("Maintainer = %q", pkg.Maintainer)
 	}
-	if len(pkg.Variants) != 2 {
-		t.Errorf("Variants = %d entries, want 2", len(pkg.Variants))
+	if len(pkg.Variant) != 2 {
+		t.Errorf("Variant = %d entries, want 2", len(pkg.Variant))
 	}
-	if len(pkg.Variants["default"].Plugins) != 9 {
-		t.Errorf("default variant plugins = %d, want 9", len(pkg.Variants["default"].Plugins))
+	if len(pkg.Variant["charly"].Plugin) != 9 {
+		t.Errorf("charly variant plugins = %d, want 9", len(pkg.Variant["charly"].Plugin))
+	}
+	if got := pkg.Depend["pac"]; len(got) != 1 || got[0] != "glibc" {
+		t.Errorf("depend.pac = %v, want [glibc]", got)
 	}
 	arch := pkg.Formats["archlinux"]
 	if arch == nil {
@@ -89,13 +92,13 @@ charly:
             name: charly
             description: The charly CLI + toolchain
             maintainer: OpenCharly <dev@opencharly.ai>
-            variants:
-                default:
+            variant:
+                charly:
                     description: The default charly plugin set
-                    plugins: [plugin-secrets, plugin-udev]
+                    plugin: [plugin-secrets, plugin-udev]
                 minimal:
                     description: A minimal charly plugin set
-                    plugins: [plugin-doctor]
+                    plugin: [plugin-doctor]
 `
 
 func TestParsePackaging_TopLevelScalarVersion(t *testing.T) {
@@ -109,10 +112,10 @@ func TestParsePackaging_TopLevelScalarVersion(t *testing.T) {
 	if pkg.Maintainer != "OpenCharly <dev@opencharly.ai>" {
 		t.Errorf("Maintainer = %q", pkg.Maintainer)
 	}
-	if len(pkg.Variants) != 2 {
-		t.Errorf("Variants = %d entries, want 2", len(pkg.Variants))
+	if len(pkg.Variant) != 2 {
+		t.Errorf("Variant = %d entries, want 2", len(pkg.Variant))
 	}
-	if len(pkg.Variants["default"].Plugins) != 2 {
-		t.Errorf("default variant plugins = %d, want 2", len(pkg.Variants["default"].Plugins))
+	if len(pkg.Variant["charly"].Plugin) != 2 {
+		t.Errorf("charly variant plugins = %d, want 2", len(pkg.Variant["charly"].Plugin))
 	}
 }
