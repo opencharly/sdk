@@ -11,15 +11,15 @@ func testPackaging() *spec.Packaging {
 	return &spec.Packaging{
 		Name:       "charly",
 		Maintainer: "Test Maintainer <test@example.com>",
-		Variants: map[string]*spec.PackagingVariant{
-			"default": {Plugins: []string{"plugin-doctor", "plugin-clean"}},
-			"minimal": {Plugins: []string{"plugin-doctor"}},
-			"full":    {Plugins: []string{"plugin-doctor", "plugin-clean", "plugin-secrets"}},
-			"broken":  {Plugins: []string{"plugin-nope"}},
+		Variant: map[string]*spec.PackagingVariant{
+			"charly":  {Plugin: []string{"plugin-doctor", "plugin-clean"}},
+			"minimal": {Plugin: []string{"plugin-doctor"}},
+			"full":    {Plugin: []string{"plugin-doctor", "plugin-clean", "plugin-secrets"}},
+			"broken":  {Plugin: []string{"plugin-nope"}},
 		},
 		Formats: map[string]*spec.PackagingFormat{
-			"deb":       {DefaultVariant: "default"},
-			"archlinux": {DefaultVariant: "minimal", OptDepends: map[string]string{"qemu-full": "full-system VM support"}},
+			"deb":       {},
+			"archlinux": {OptDepends: map[string]string{"qemu-full": "full-system VM support"}},
 			"rpm":       {},
 			"apk":       {},
 			"ipk":       {},
@@ -34,14 +34,14 @@ func TestResolveVariant(t *testing.T) {
 		format, variant, wantName string
 		wantPlugins               []string
 	}{
-		{"deb", "", "charly", []string{"plugin-doctor", "plugin-clean"}}, // default_variant → plain name
-		{"deb", "minimal", "charly-minimal", []string{"plugin-doctor"}},  // named variant → charly-<variant>
-		{"archlinux", "", "charly", []string{"plugin-doctor"}},           // default_variant minimal → plain name
+		{"deb", "", "charly", []string{"plugin-doctor", "plugin-clean"}},       // "" → the variant keyed by the name
+		{"deb", "minimal", "charly-minimal", []string{"plugin-doctor"}},        // any other variant → charly-<variant>
+		{"archlinux", "", "charly", []string{"plugin-doctor", "plugin-clean"}}, // the family is the same in every format
 		{"archlinux", "full", "charly-full", []string{"plugin-doctor", "plugin-clean", "plugin-secrets"}},
-		{"rpm", "", "charly", []string{"plugin-doctor", "plugin-clean"}}, // no default_variant → "default" variant
+		{"rpm", "charly", "charly", []string{"plugin-doctor", "plugin-clean"}}, // naming the name-keyed variant is the plain package
 	}
 	for _, c := range cases {
-		name, plugins, err := ResolveVariant(pkg, c.format, c.variant)
+		name, v, err := ResolveVariant(pkg, c.format, c.variant)
 		if err != nil {
 			t.Errorf("ResolveVariant(%q, %q): %v", c.format, c.variant, err)
 			continue
@@ -49,8 +49,8 @@ func TestResolveVariant(t *testing.T) {
 		if name != c.wantName {
 			t.Errorf("ResolveVariant(%q, %q) name = %q, want %q", c.format, c.variant, name, c.wantName)
 		}
-		if !reflect.DeepEqual(plugins, c.wantPlugins) {
-			t.Errorf("ResolveVariant(%q, %q) plugins = %v, want %v", c.format, c.variant, plugins, c.wantPlugins)
+		if !reflect.DeepEqual(v.Plugin, c.wantPlugins) {
+			t.Errorf("ResolveVariant(%q, %q) plugins = %v, want %v", c.format, c.variant, v.Plugin, c.wantPlugins)
 		}
 	}
 }
@@ -67,26 +67,19 @@ func TestResolveVariantUnknown(t *testing.T) {
 
 func TestVariantNames(t *testing.T) {
 	pkg := testPackaging()
-	got := VariantNames(pkg, "deb")
-	want := []string{"default", "broken", "full", "minimal"}
+	got := VariantNames(pkg)
+	want := []string{"charly", "broken", "full", "minimal"}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("VariantNames(deb) = %v, want %v", got, want)
+		t.Errorf("VariantNames = %v, want %v", got, want)
 	}
 }
 
 func TestFamilyNames(t *testing.T) {
 	pkg := testPackaging()
-	// deb: default_variant "default" → plain `charly`; every other variant → `charly-<v>`.
-	got := FamilyNames(pkg, "deb")
+	// The variant keyed by the name is plain `charly`; every other variant is `charly-<v>`.
+	got := FamilyNames(pkg)
 	want := []string{"charly", "charly-broken", "charly-full", "charly-minimal"}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("FamilyNames(deb) = %v, want %v", got, want)
-	}
-	// archlinux: default_variant "minimal" → the `minimal` variant IS the plain name,
-	// and `default` becomes `charly-default` — the family is format-dependent.
-	got = FamilyNames(pkg, "archlinux")
-	want = []string{"charly", "charly-broken", "charly-default", "charly-full"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("FamilyNames(archlinux) = %v, want %v", got, want)
+		t.Errorf("FamilyNames = %v, want %v", got, want)
 	}
 }
