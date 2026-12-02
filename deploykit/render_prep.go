@@ -69,7 +69,10 @@ func (g *Generator) RenderPrepBox(boxName string) error {
 	}
 
 	// 6. BakedMetadata — the fully-baked OCI-label wire set.
-	meta := g.buildBakedMetadata(boxName, candyOrder)
+	meta, err := g.buildBakedMetadata(boxName, candyOrder)
+	if err != nil {
+		return fmt.Errorf("render-prep %s: %w", boxName, err)
+	}
 	img.BakedMetadata = meta
 
 	// 7. OwnedContent — what every content kind's nodes contribute to this box (ops.OpContent): the
@@ -133,7 +136,7 @@ func (g *Generator) RenderPrepAll() error {
 // content (RenderPrepBox step 7, owned_content.go), where a missing body is that kind's diagnostic.
 //
 //nolint:gocyclo // linear OCI-label gather -- one branch per label field; no shared abstraction across the ~40 independent labels.
-func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) *spec.BakedLabelSet {
+func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*spec.BakedLabelSet, error) {
 	img := g.Boxes[boxName]
 	meta := &spec.BakedLabelSet{}
 
@@ -172,7 +175,11 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) *spe
 	meta.Build = img.BuilderCapabilities
 
 	// Endpoints (CollectBoxEndpoints): the box's definition only; publishing is a deployment's.
-	meta.Endpoint, _ = CollectBoxEndpoints(g.Config, g.Candies, boxName)
+	endpoints, err := CollectBoxEndpoints(g.Config, g.Candies, boxName)
+	if err != nil {
+		return nil, err
+	}
+	meta.Endpoint = endpoints
 	profiles := map[string]spec.TerminalProfile{}
 	for _, candyName := range candyOrder {
 		layer := g.Candies[candyName]
@@ -443,7 +450,7 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) *spe
 		meta.DataImage = true
 	}
 
-	return meta
+	return meta, nil
 }
 
 // collectChainDataEntries walks the full image chain collecting data entries from candies in

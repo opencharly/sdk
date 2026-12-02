@@ -100,7 +100,9 @@ func (g *Generator) generateContainerfile(boxName string) error {
 	// endpoint seam by img.Name missed the envelope entry for every imported box, so the image got
 	// an ai.opencharly.endpoint label but NO EXPOSE — the exact divergence between the two that
 	// deriving both from one collected set exists to prevent.
-	g.WriteExpose(&b, boxName)
+	if err := g.WriteExpose(&b, boxName); err != nil {
+		return err
+	}
 
 	// Copy builder artifacts — fully config-driven from the embedded builder: vocabulary
 	if err := g.EmitBuilderArtifacts(&b, img, candyOrder); err != nil {

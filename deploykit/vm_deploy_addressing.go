@@ -2,7 +2,6 @@ package deploykit
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/opencharly/sdk/kit"
@@ -37,16 +36,12 @@ func ResolveVmSshPublication(dc *DeployConfig, vmName string) (spec.PublicationR
 	return got["ssh"], nil
 }
 
-// VmSshPublication is ResolveVmSshPublication over the host's deploy state. An out-of-process
-// plugin never holds that state (LoadDeployConfigForRead is nil there), so it refuses rather than
-// invent a port: such a plugin receives the realized record through its seam input
-// (LifecyclePrepareInput.publication).
+// VmSshPublication is ResolveVmSshPublication over the host's deploy state. Where no deploy
+// state is readable (an out-of-process plugin; LoadDeployConfigForRead then degrades to an EMPTY
+// config, never nil) there is no port_range, so it refuses rather than invent a port: such a
+// plugin receives the realized record through its seam input (LifecyclePrepareInput.publication).
 func VmSshPublication(ctx context.Context, vmName string) (spec.PublicationRecord, error) {
-	cfg := LoadDeployConfigForRead("charly vm ssh publication", ctx)
-	if cfg == nil {
-		return spec.PublicationRecord{}, fmt.Errorf("vm %s: no deploy state in this process; the ssh publication comes from the host (LifecyclePrepareInput.publication)", vmName)
-	}
-	return ResolveVmSshPublication(cfg, vmName)
+	return ResolveVmSshPublication(LoadDeployConfigForRead("charly vm ssh publication", ctx), vmName)
 }
 
 // VmDeployEntryKeys resolves the per-host charly.yml deploy key(s) a VM teardown for deployName

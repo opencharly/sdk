@@ -68,15 +68,19 @@ func (g *Generator) WriteCandyEnv(b *strings.Builder, candyOrder []string, img *
 }
 
 // WriteExpose emits EXPOSE directives for a box's endpoints (via the CollectBoxEndpoints seam).
-func (g *Generator) WriteExpose(b *strings.Builder, boxName string) {
-	endpoints, _ := g.CollectBoxEndpoints(boxName)
+func (g *Generator) WriteExpose(b *strings.Builder, boxName string) error {
+	endpoints, err := g.CollectBoxEndpoints(boxName)
+	if err != nil {
+		return fmt.Errorf("EXPOSE for %s: %w", boxName, err)
+	}
 	ports := ExposePorts(endpoints)
 	if len(ports) == 0 {
-		return
+		return nil
 	}
 	b.WriteString("# Exposed ports\n")
 	for _, port := range ports {
 		fmt.Fprintf(b, "EXPOSE %s\n", port)
 	}
 	b.WriteString("\n")
+	return nil
 }

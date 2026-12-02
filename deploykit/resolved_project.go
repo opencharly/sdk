@@ -119,12 +119,13 @@ func ProjectCandy(r spec.CandyReader, name string, skills map[string]json.RawMes
 // from the authored BoxConfig + the cross-candy collectors. The authored surfaces (Plan,
 // AuthoredAliases) come from BoxOwner(cfg, name) — namespace-aware, since the build path keys
 // preResolvedBoxes by the QUALIFIED name — and are SKIPPED for auto-intermediate boxes
-// (which have no authored config). The aggregates (Ports/Volumes/Aliases/Engine) read
+// (which have no authored config). The aggregates (Endpoints/Volumes/Aliases/Engine) read
 // cfg+layers by name and work for authored boxes AND intermediates — render-prep's
 // buildBakedMetadata already used the same collectors for every gen.Box. A collector error
-// leaves that aggregate empty (a read-only projection never fails the whole load). Shared by
+// leaves that aggregate empty, EXCEPT an endpoint conflict (two candies providing one endpoint
+// name differently), which is an authoring error and fails the projection. Shared by
 // the pre-resolved (build-prep), fresh-resolve (validate), and auto-intermediate passes (R3).
-func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, name string, resolved *buildkit.ResolvedBox, view *spec.ResolvedBoxView) {
+func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, name string, resolved *buildkit.ResolvedBox, view *spec.ResolvedBoxView) error {
 	if _, _, img, ok := BoxOwner(cfg, name); ok {
 		view.Plan = img.Plan
 		view.AuthoredAliases = img.Alias
@@ -137,9 +138,11 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 		view.EnvFile = img.EnvFile
 		view.Security = img.Security
 	}
-	if eps, eerr := CollectBoxEndpoints(cfg, layers, name); eerr == nil {
-		view.Endpoints = eps
+	eps, eerr := CollectBoxEndpoints(cfg, layers, name)
+	if eerr != nil {
+		return eerr
 	}
+	view.Endpoints = eps
 	if vols, verr := CollectBoxVolume(cfg, layers, name, resolved.Home, nil); verr == nil {
 		for _, vm := range vols {
 			view.Volumes = append(view.Volumes, spec.ResolvedVolumeMount(vm))
@@ -153,6 +156,7 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 		view.Aliases = rawbody.Encode(als, "the box view alias list")
 	}
 	view.Engine = ResolveBoxEngine(cfg, layers, name, "")
+	return nil
 }
 
 // FillBoxPlans populates out with the include-ready FLATTENED acceptance plan for every box

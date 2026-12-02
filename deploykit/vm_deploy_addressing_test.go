@@ -1,6 +1,9 @@
 package deploykit
 
 import (
+	"context"
+	"github.com/opencharly/sdk/kit"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -39,6 +42,20 @@ func TestResolveVmSshPublication(t *testing.T) {
 	}
 	if _, err := ResolveVmSshPublication(&DeployConfig{Deploy: map[string]DeployNode{}}, "vm-a"); err == nil {
 		t.Fatal("want an error without port_range")
+	}
+}
+
+// The nil-safety the 2026-09-06 check-live RCA required, for the publication form: a nil config,
+// and a process with no readable deploy state (the out-of-process plugin case, where
+// LoadDeployConfigForRead degrades to an EMPTY config), each refuse with an error naming
+// port_range — never a nil-deref panic, and never an invented port.
+func TestVmSshPublication_NoStateRefusesWithoutPanic(t *testing.T) {
+	if _, err := ResolveVmSshPublication(nil, "some-vm"); err == nil || !strings.Contains(err.Error(), "port_range") {
+		t.Fatalf("nil config: want a port_range refusal, got %v", err)
+	}
+	t.Setenv(kit.DeployConfigEnv, filepath.Join(t.TempDir(), "charly.yml"))
+	if _, err := VmSshPublication(context.Background(), "some-vm"); err == nil || !strings.Contains(err.Error(), "port_range") {
+		t.Fatalf("no deploy state: want a port_range refusal, got %v", err)
 	}
 }
 
