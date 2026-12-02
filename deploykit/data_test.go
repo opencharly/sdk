@@ -487,6 +487,38 @@ func TestProvisionDataScratchImageNamedVolume(t *testing.T) {
 	}
 }
 
+// TestProvisionDataScratchImageNamedVolumeInitial pins the INITIAL-mode data-image seed — the
+// path `charly config` takes on first setup — to the same contract as merge: it runs as the deploy
+// user under the runtime's keep-id mapping and copies without preserving the staging mount's
+// raw ownership (`cp -dR`, never `cp -a`), so the runtime user owns what it seeded
+// (opencharly/sdk#687).
+func TestProvisionDataScratchImageNamedVolumeInitial(t *testing.T) {
+	fake := installFakeRunner(t)
+	meta := makeJupyterMeta(true) // DataImage = true
+	namedVolumes := []spec.VolumeMount{{VolumeName: "charly-jupyter-workspace"}}
+
+	if _, err := ProvisionData("podman", "scratch-data-img", meta, nil, namedVolumes, "jupyter", "", "", DataProvisionInitial); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var sawSeed bool
+	for _, c := range fake.calls {
+		if c.name != "podman" || len(c.args) == 0 || c.args[0] != "run" || !c.containsSubstring("type=image,src=scratch-data-img") {
+			continue
+		}
+		sawSeed = true
+		if !c.containsArg("--userns=keep-id:uid=1000,gid=1000") || !c.containsArg("--user") || !c.containsArg("1000:1000") {
+			t.Errorf("initial scratch named-volume seed must run as the deploy user under keep-id: %v", c.args)
+		}
+		if !c.containsSubstring("cp -dR /staging") || c.containsSubstring("cp -dRn") || c.containsSubstring("cp -a") {
+			t.Errorf("initial scratch named-volume seed must copy without preserving ownership and without no-clobber (cp -dR): %v", c.args)
+		}
+	}
+	if !sawSeed {
+		t.Error("expected the initial seed `podman run` with --mount type=image,src=scratch-data-img")
+	}
+}
+
 func TestProvisionDataScratchImageBindMount(t *testing.T) {
 	fake := installFakeRunner(t)
 	hostDir := t.TempDir()
