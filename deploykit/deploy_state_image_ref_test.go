@@ -29,7 +29,7 @@ func TestRejectImageRefAsDeployName_NamesTheWorkingVerb(t *testing.T) {
 // TestRejectImageRefAsDeployName_LeavesNamesAlone is the guard on the other side: a plain name,
 // a bare name with a tag, and a github repo ref (which pins with @version) are NOT image refs.
 func TestRejectImageRefAsDeployName_LeavesNamesAlone(t *testing.T) {
-	for _, ok := range []string{"fedora-coder", "openwebui", "fedora:43", "github.com/opencharly/pod-comfyui@v2026.319.0023"} {
+	for _, ok := range []string{"demo-box", "openwebui", "fedora:43", "github.com/opencharly/pod-comfyui@v2026.319.0023"} {
 		if err := RejectImageRefAsDeployName(ok); err != nil {
 			t.Errorf("%q must not be rejected as a deploy name: %v", ok, err)
 		}

@@ -54,16 +54,16 @@ func TestCollectScopesTwoBoxesAtDifferentTagsStayIndependent(t *testing.T) {
 	const oldRef = "@github.com/opencharly/pod-dbus:v2026.239.1555"
 	const newRef = "@github.com/opencharly/pod-dbus:v2026.243.1831"
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"fedora-coder": json.RawMessage(`{"candy": ["` + oldRef + `"]}`),
-		"versa":        json.RawMessage(`{"candy": ["` + newRef + `"]}`),
+		"demo-box": json.RawMessage(`{"candy": ["` + oldRef + `"]}`),
+		"versa":    json.RawMessage(`{"candy": ["` + newRef + `"]}`),
 	}}
 	downloads, err := CollectRemoteRefsOpts(cfg, nil, spec.ResolveOpts{}, spec.RefsCollectSeams{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	old := scopeOf(t, downloads, "v2026.239.1555")
-	if len(old) != 1 || old[0] != "box=fedora-coder" {
-		t.Fatalf("old-tag scope = %v, want [box=fedora-coder]", old)
+	if len(old) != 1 || old[0] != "box=demo-box" {
+		t.Fatalf("old-tag scope = %v, want [box=demo-box]", old)
 	}
 	fresh := scopeOf(t, downloads, "v2026.243.1831")
 	if len(fresh) != 1 || fresh[0] != "box=versa" {
