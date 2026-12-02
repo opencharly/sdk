@@ -51,3 +51,18 @@ func TestDeploymentPublish(t *testing.T) {
 		t.Fatalf("authored + cli: got %+v, want the CLI's auto to win", got)
 	}
 }
+
+// A nil deploy config (no readable local document) never panics: it resolves from DESIGN's
+// default port_range like a document that sets none (D-PUB-3) — the nil-deref guard the deleted
+// TestVmSshPublication_NoStateRefusesWithoutPanic held, now a resolution instead of a refusal.
+func TestResolveDeployPublications_NilConfig(t *testing.T) {
+	got, err := ResolveDeployPublications(nil, "web", map[string]spec.Publication{"http": {Address: "127.0.0.1"}}, map[string]spec.Endpoint{"http": {Port: 8080}})
+	if err != nil {
+		t.Fatalf("nil config: %v", err)
+	}
+	rec := got["http"]
+	def := spec.DefaultPortRange
+	if rec.Port < def.From || rec.Port > def.To || rec.Address != "127.0.0.1" {
+		t.Fatalf("nil config: record %+v, want a port in %d-%d on 127.0.0.1", rec, def.From, def.To)
+	}
+}
