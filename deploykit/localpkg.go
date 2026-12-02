@@ -146,21 +146,44 @@ func localPkgGlobFromDownload(downloadTemplate string) string {
 	return ""
 }
 
-// charlyFormatToNFPM maps a charly package-format name (the embedded build
-// vocabulary's format keys: pac/deb/rpm/apk) to the nFPM format name the
+// packageFormatNFPM is the ONE table between a charly package-format name (the
+// embedded build vocabulary's format keys, which are also the format-level
+// `distro:` section keys of a candy: pac/deb/rpm/apk) and the nFPM format name the
 // generate-packages plugin's --formats flag takes (archlinux/deb/rpm/apk/ipk/msix).
+// nFPM's ipk and msix have no charly package format, so they are absent: no
+// candy can declare packages for them.
+var packageFormatNFPM = map[string]string{
+	"pac": "archlinux",
+	"deb": "deb",
+	"rpm": "rpm",
+	"apk": "apk",
+}
+
+// charlyFormatToNFPM maps a charly package-format name to its nFPM format name.
 // The dev-local-pkg build invokes the plugin, so the step's Format must be
 // translated. Returns "" for a format the plugin cannot build (the caller errors
 // loudly — never a silent skip).
 func charlyFormatToNFPM(format string) string {
-	switch format {
-	case "pac":
-		return "archlinux"
-	case "deb", "rpm", "apk":
-		return format
-	default:
-		return ""
+	return packageFormatNFPM[format]
+}
+
+// PackageFormatForNFPM is the inverse of charlyFormatToNFPM over the same table: the
+// charly package-format name (the candy's format-level `distro:` key) for an nFPM
+// format, or "" for an nFPM format no candy can declare packages for (ipk, msix).
+func PackageFormatForNFPM(nfpmFormat string) string {
+	for tag, f := range packageFormatNFPM {
+		if f == nfpmFormat {
+			return tag
+		}
 	}
+	return ""
+}
+
+// IsPackageFormat reports whether key is a charly package-format name — a
+// format-level `distro:` key (pac/deb/rpm/apk), as opposed to an OS-level one.
+func IsPackageFormat(key string) bool {
+	_, ok := packageFormatNFPM[key]
+	return ok
 }
 
 // generateLocalPkg builds the IN-DEVELOPMENT package for a disposable check bed

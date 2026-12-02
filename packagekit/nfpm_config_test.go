@@ -32,6 +32,7 @@ func fixtureInputs(t *testing.T) (binary, pluginsDir string) {
 		if err := os.WriteFile(filepath.Join(pluginsDir, p+".providers"), []byte(p+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		writePluginCandy(t, pluginsDir, p, "")
 	}
 	return binary, pluginsDir
 }

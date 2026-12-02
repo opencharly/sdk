@@ -1,0 +1,151 @@
+package packagekit
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// writePluginCandy writes <pluginsDir>/<plugin>.candy.yml — the candy the release ships
+// beside each plugin binary. body is the candy body's package declarations (indented
+// under `candy:`), or "" for a candy that declares no packages.
+func writePluginCandy(t *testing.T, pluginsDir, plugin, body string) {
+	t.Helper()
+	doc := "version: 2026.336.1200\n" + plugin + ":\n    candy:\n        description: fixture plugin\n" + body
+	if err := os.WriteFile(filepath.Join(pluginsDir, plugin+pluginCandySuffix), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// secretsLike declares top, format-level and OS-level packages (bare-name shorthand,
+// as authored).
+const secretsLike = `        package:
+            - gnupg
+        distro:
+            deb:
+                package: [libsecret-tools]
+            ubuntu:
+                package: [pinentry-curses]
+            arch:
+                package: [pinentry]
+`
+
+// gitLike declares one top package that overlaps nothing but core's own list.
+const gitLike = `        package:
+            - git
+            - openssh-client
+`
+
+func pluginDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writePluginCandy(t, dir, "plugin-a", secretsLike)
+	writePluginCandy(t, dir, "plugin-b", gitLike)
+	writePluginCandy(t, dir, "plugin-c", "") // declares nothing
+	return dir
+}
+
+func TestPluginDependsResolvesTheCascadePerFormatAndOS(t *testing.T) {
+	dir := pluginDir(t)
+	cases := []struct {
+		format, os string
+		want       []string
+	}{
+		// top, then the format-level section, then the OS section; plugins in list order.
+		{"deb", "ubuntu", []string{"gnupg", "libsecret-tools", "pinentry-curses", "git", "openssh-client"}},
+		{"archlinux", "arch", []string{"gnupg", "pinentry", "git", "openssh-client"}},
+		// an OS with no section of its own still gets the top + format-level packages.
+		{"deb", "debian", []string{"gnupg", "libsecret-tools", "git", "openssh-client"}},
+		{"rpm", "fedora", []string{"gnupg", "git", "openssh-client"}},
+	}
+	for _, c := range cases {
+		got, err := PluginDepends(dir, []string{"plugin-a", "plugin-b", "plugin-c"}, c.format, c.os)
+		if err != nil {
+			t.Fatalf("%s/%s: %v", c.format, c.os, err)
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s/%s = %v, want %v", c.format, c.os, got, c.want)
+		}
+	}
+}
+
+func TestPluginDependsWithoutOSFailsOnOSLevelSections(t *testing.T) {
+	dir := pluginDir(t)
+	_, err := PluginDepends(dir, []string{"plugin-a"}, "deb", "")
+	if err == nil {
+		t.Fatal("expected an error: plugin-a declares OS-level packages and no OS was given")
+	}
+	for _, want := range []string{"plugin-a", "[arch ubuntu]", "--os"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %q", err, want)
+		}
+	}
+	// A plugin with only OS-agnostic declarations needs no OS.
+	got, err := PluginDepends(dir, []string{"plugin-b", "plugin-c"}, "deb", "")
+	if err != nil {
+		t.Fatalf("OS-agnostic plugins: %v", err)
+	}
+	if want := []string{"git", "openssh-client"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("OS-agnostic = %v, want %v", got, want)
+	}
+}
+
+func TestPluginDependsFormatsWithoutPackagesContributeNothing(t *testing.T) {
+	dir := pluginDir(t)
+	for _, format := range []string{"ipk", "msix"} {
+		got, err := PluginDepends(dir, []string{"plugin-a"}, format, "")
+		if err != nil || got != nil {
+			t.Errorf("%s = %v, %v; want nil, nil", format, got, err)
+		}
+	}
+}
+
+func TestPluginDependsMissingCandyFailsLoudly(t *testing.T) {
+	dir := pluginDir(t)
+	_, err := PluginDepends(dir, []string{"plugin-nope"}, "deb", "ubuntu")
+	if err == nil || !strings.Contains(err.Error(), "plugin-nope ships no candy") {
+		t.Fatalf("err = %v, want a 'plugin-nope ships no candy' error", err)
+	}
+}
+
+func TestBuildInfoDependsUnionsThePluginPackages(t *testing.T) {
+	binary, pluginsDir := fixtureInputs(t)
+	// plugin-clean is in the "default" variant of testPackaging; give it packages, one
+	// of which (openssh-client) the deb format also lists, to prove the dedup.
+	writePluginCandy(t, pluginsDir, "plugin-clean", `        package:
+            - gnupg
+            - openssh-client
+`)
+	pkg := testPackaging()
+	pkg.Formats["deb"].Depends = []string{"podman", "openssh-client"} // core's own; openssh-client overlaps the plugin
+	opts := BuildOptions{Binary: binary, PluginsDir: pluginsDir, Version: "2026.225.1200", Arch: "amd64", OS: "ubuntu"}
+	name, plugins, err := ResolveVariant(pkg, "deb", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !contains(plugins, "plugin-clean") {
+		t.Fatalf("fixture drift: the default variant (%s) does not list plugin-clean: %v", name, plugins)
+	}
+	info, err := BuildInfo(pkg, "deb", opts)
+	if err != nil {
+		t.Fatalf("BuildInfo: %v", err)
+	}
+	want := []string{"podman", "openssh-client", "gnupg"}
+	if !reflect.DeepEqual(info.Depends, want) {
+		t.Errorf("Depends = %v, want %v (format depends ∪ plugin packages, deduped)", info.Depends, want)
+	}
+	if !contains(info.Depends, "gnupg") {
+		t.Errorf("Depends %v lacks the plugin-declared gnupg", info.Depends)
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}

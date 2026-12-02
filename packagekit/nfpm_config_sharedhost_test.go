@@ -34,6 +34,7 @@ func TestBuildContentsSharedHost(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pluginsDir, "plugin-clean.providers"), []byte("command:clean\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	writePluginCandy(t, pluginsDir, "plugin-clean", "")
 
 	contents, err := buildContents(binary, pluginsDir, []string{"plugin-clean"})
 	if err != nil {

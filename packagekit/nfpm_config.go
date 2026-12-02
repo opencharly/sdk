@@ -24,6 +24,7 @@ type BuildOptions struct {
 	Release    string   // the package release (pkgrel) for a REPUBLISH; "" keeps nFPM's own naming (no suffix for deb/apk/ipk, -1 for rpm/archlinux)
 	Arch       string   // GOARCH name (amd64/arm64)
 	Variant    string   // the variant name ("" = the format's default)
+	OS         string   // the target OS family the variant plugins' packages resolve for ("" = OS-agnostic declarations only, see PluginDepends)
 	Formats    []string // the nFPM formats to build
 	Out        string   // the output dir
 	SigningKey string   // deb/rpm GPG key file (passphrase via NFPM_PASSPHRASE)
@@ -48,6 +49,13 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Inf
 	if err != nil {
 		return nil, err
 	}
+	// Depends = the format's own (core) depends ∪ the OS packages the variant's
+	// plugins declare (D-CANDY-6) — never a transcribed per-plugin list.
+	pluginDeps, err := PluginDepends(opts.PluginsDir, plugins, format, opts.OS)
+	if err != nil {
+		return nil, err
+	}
+	depends := unionNames(f.Depends, pluginDeps)
 	// The systemd units + the system-wide config ship ONLY in the
 	// systemd-capable formats (deb/rpm/archlinux). apk (Alpine → OpenRC), ipk
 	// (OpenWrt → procd), and msix (Windows) have no systemd — skipped.
@@ -98,7 +106,7 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Inf
 
 	info := &nfpm.Info{
 		Overridables: nfpm.Overridables{
-			Depends:    f.Depends,
+			Depends:    depends,
 			Recommends: f.Recommends,
 			Suggests:   f.Suggests,
 			Provides:   []string{pkg.Name},
@@ -245,4 +253,19 @@ const sharedHostName = "charly-lib"
 func fileExists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
+}
+
+// unionNames returns a ∪ b in first-seen order without duplicates; nil when both are empty.
+func unionNames(a, b []string) []string {
+	var out []string
+	seen := make(map[string]bool, len(a)+len(b))
+	for _, list := range [][]string{a, b} {
+		for _, n := range list {
+			if !seen[n] {
+				seen[n] = true
+				out = append(out, n)
+			}
+		}
+	}
+	return out
 }
