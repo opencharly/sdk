@@ -379,3 +379,24 @@ func TestSplitVmAddress_LedgerIdentityRegression(t *testing.T) {
 		t.Errorf("ComputeDeployID(vmshared.SplitVmAddress(%q)) = %q, want %q (the add-time ID) — the ledger record would still be unreachable from the del path", delTimeAddress, fixedDelID, addID)
 	}
 }
+
+// TestVmDeployEntry proves the one vm-entry constructor: a fresh entry and an existing one both come
+// back as a vm node (Target "vm") carrying the vm cross-ref, an empty entity never clobbers a known
+// one, and the entry's other fields survive. An entry written with only `from:` loads as a pod and
+// fails the box-required check — the check-substrate bed's deploy-add failure this closes.
+func TestVmDeployEntry(t *testing.T) {
+	dc := &DeployConfig{Deploy: map[string]DeployNode{
+		"known": {From: "k3s-vm", VmState: &spec.VmDeployState{InstanceID: "i-1"}},
+	}}
+	if e := VmDeployEntry(dc, "fresh", "eval-vm"); e.Target != "vm" || e.From != "eval-vm" {
+		t.Fatalf("fresh entry = %+v, want target vm from eval-vm", e)
+	}
+	e := VmDeployEntry(dc, "known", "")
+	if e.Target != "vm" || e.From != "k3s-vm" || e.VmState == nil || e.VmState.InstanceID != "i-1" {
+		t.Fatalf("existing entry = %+v, want target vm, from k3s-vm kept, state kept", e)
+	}
+	dc.Deploy["fresh"] = VmDeployEntry(dc, "fresh", "eval-vm")
+	if err := spec.ValidateDeployRequiresBox(dc.Deploy); err != nil {
+		t.Fatalf("a vm entry must not be held to the pod box requirement: %v", err)
+	}
+}

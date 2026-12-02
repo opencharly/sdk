@@ -2,7 +2,6 @@ package deploykit
 
 import (
 	"encoding/json"
-	"fmt"
 	"sort"
 	"strings"
 
@@ -61,6 +60,28 @@ func HeldPublications(dc *DeployConfig, excludeKey string) (held map[int]string,
 	return held, reserved
 }
 
+// DeploymentPublish is what a deployment publishes (D-PUB-1), for every kind: its authored
+// `publish:` with the CLI's `--publish` layer over it per entry (D-DEF-3 layer 1). INTERIM, until
+// the D-DEF `default:` wave lands (opencharly/plugin-deploy-pod#136): a deployment that names no
+// publication publishes every endpoint it provides with a derived port — the behaviour every
+// existing deployment relies on, and what DESIGN spells `publish: {default: {}}` (D-DEF-6).
+func DeploymentPublish(authored, cli map[string]spec.Publication, endpoints map[string]spec.Endpoint) map[string]spec.Publication {
+	out := map[string]spec.Publication{}
+	if len(authored) == 0 && len(cli) == 0 {
+		for name := range endpoints {
+			out[name] = spec.Publication{Address: "127.0.0.1"}
+		}
+		return out
+	}
+	for name, p := range authored {
+		out[name] = p
+	}
+	for name, p := range cli {
+		out[name] = p
+	}
+	return out
+}
+
 // ResolveDeployPublications is the ONE way a deploy plugin realizes a deployment's publications
 // (D-PUB-1..3): its `publish:` over the endpoints its box provides, leased from the local
 // document's port_range against every other deployment's state, reusing its own prior record.
@@ -68,15 +89,14 @@ func ResolveDeployPublications(dc *DeployConfig, key string, publish map[string]
 	if len(publish) == 0 {
 		return nil, nil
 	}
-	if dc == nil || dc.PortRange == nil {
-		return nil, fmt.Errorf("%s: publishing needs the local document's port_range (e.g. port_range: {from: 40000, to: 49999})", key)
-	}
-	if err := dc.PortRange.Validate(); err != nil {
+	// The local document's port_range, or DESIGN's default where it sets none (D-PUB-3).
+	portRange := dc.EffectivePortRange()
+	if err := portRange.Validate(); err != nil {
 		return nil, err
 	}
 	held, reserved := HeldPublications(dc, key)
 	var prior map[string]spec.PublicationRecord
-	if entry, ok := dc.Deploy[key]; ok {
+	if entry, ok := dc.LookupKey(key); ok {
 		prior = entry.Publication
 	}
 	return kit.ResolvePublications(kit.PublishInput{
@@ -84,7 +104,7 @@ func ResolveDeployPublications(dc *DeployConfig, key string, publish map[string]
 		Publish:   publish,
 		Endpoints: endpoints,
 		Prior:     prior,
-		Range:     *dc.PortRange,
+		Range:     portRange,
 		Held:      held,
 		Reserved:  reserved,
 		Free:      kit.FreeTCP,

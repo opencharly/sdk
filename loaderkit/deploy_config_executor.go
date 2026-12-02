@@ -107,7 +107,7 @@ func VmStateFromDeployConfig(dc *deploykit.DeployConfig, identity string) *spec.
 	return nil
 }
 
-// ResolveVmStateViaExecutor reads a deploy's persisted VmDeployState (instance-id, ssh_port, disk
+// ResolveVmStateViaExecutor reads a deploy's persisted VmDeployState (instance-id, disk
 // path) from the per-host deploy overlay PLUGIN-SIDE — the cycle-free replacement for the deleted
 // "config-resolve" HostBuild seam's VmState leg (K-wave 2 cone R2 bank D). Three plugins consume it
 // (candy/plugin-vm's hostConfigResolve, candy/plugin-deploy-vm's resolvePriorVmState,

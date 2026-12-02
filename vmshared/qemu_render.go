@@ -347,9 +347,8 @@ func renderQemuNic(spec *VmSpec, rt VmRuntimeParams) []string {
 	default:
 		fwds := []string{fmt.Sprintf("hostfwd=tcp::%d-:22", rt.SSHPort)}
 		// Extra forwards come from rt.ExtraPortForwards — the RESOLVED "host:guest"
-		// strings the orchestrator produced (auto sentinels already allocated to
-		// concrete host ports, host-side). Like rt.SSHPort, the renderer reads the
-		// resolved rt value, never spec.Network.PortForwards directly.
+		// strings the orchestrator produced from the deployment's realized publications
+		// (D-PUB-3). Like rt.SSHPort, the renderer reads the resolved rt value only.
 		for _, pf := range rt.ExtraPortForwards {
 			host, guest := splitPortForward(pf)
 			if host != "" && guest != "" {

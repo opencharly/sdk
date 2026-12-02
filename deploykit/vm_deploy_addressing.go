@@ -1,11 +1,7 @@
 package deploykit
 
 import (
-	"context"
 	"strings"
-
-	"github.com/opencharly/sdk/kit"
-	"github.com/opencharly/spec/spec"
 )
 
 // vm_deploy_addressing.go — the DeployConfig-shaped VM deploy-state helpers (FLOOR-SLIM Unit 3,
@@ -17,32 +13,6 @@ import (
 // coneB-vmlifecycle) now lives in THIS SAME package and calls these directly; only the two
 // genuinely host-resident primitives it needs (the process-shared flock + the
 // pluginPrimaries-registry-coupled marshal callback) stay charly-core, injected as callbacks.
-
-// ResolveVmSshPublication realizes a VM deployment's `ssh` publication (D-PUB-1..3) from the
-// loaded deploy state: its authored `publish: {ssh: …}` when present, otherwise a derived port,
-// through the one resolver, reusing the deployment's own prior record. The deploy state is keyed
-// by the deploy IDENTITY (vmName), the same string the tree/config/CLI use.
-func ResolveVmSshPublication(dc *DeployConfig, vmName string) (spec.PublicationRecord, error) {
-	publish := map[string]spec.Publication{"ssh": {Address: "127.0.0.1"}}
-	if entry, ok := dc.LookupKey(vmName); ok {
-		if p, authored := entry.Publish["ssh"]; authored {
-			publish["ssh"] = p
-		}
-	}
-	got, err := ResolveDeployPublications(dc, vmName, publish, map[string]spec.Endpoint{"ssh": kit.VmSshEndpoint})
-	if err != nil {
-		return spec.PublicationRecord{}, err
-	}
-	return got["ssh"], nil
-}
-
-// VmSshPublication is ResolveVmSshPublication over the host's deploy state. Where no deploy
-// state is readable (an out-of-process plugin; LoadDeployConfigForRead then degrades to an EMPTY
-// config, never nil) there is no port_range, so it refuses rather than invent a port: such a
-// plugin receives the realized record through its seam input (LifecyclePrepareInput.publication).
-func VmSshPublication(ctx context.Context, vmName string) (spec.PublicationRecord, error) {
-	return ResolveVmSshPublication(LoadDeployConfigForRead("charly vm ssh publication", ctx), vmName)
-}
 
 // VmDeployEntryKeys resolves the per-host charly.yml deploy key(s) a VM teardown for deployName
 // targets: the deploy IDENTITY key (a VM deploy is keyed by its identity like every other

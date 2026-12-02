@@ -1,6 +1,7 @@
 package deploykit
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -13,8 +14,26 @@ import (
 // chain. The one collected set feeds the ai.opencharly.endpoint label, the Containerfile EXPOSE
 // directives and the publication resolver (D-PUB-1), so none of them can diverge.
 
+// EndpointConflictError is two candies providing one endpoint name with different definitions —
+// an authoring error every consumer surfaces. It is the ONLY collection error that fails a
+// consumer: a candy-chain walk error (an unknown candy, a cycle) leaves the aggregate empty like
+// every other chain collector, so plugin-box's validation reports it with its own wording.
+type EndpointConflictError struct {
+	Box, Endpoint, First, Second string
+}
+
+func (e *EndpointConflictError) Error() string {
+	return fmt.Sprintf("box %s: endpoint %q is provided differently by candies %s and %s", e.Box, e.Endpoint, e.First, e.Second)
+}
+
+// IsEndpointConflict reports whether err is (or wraps) an EndpointConflictError.
+func IsEndpointConflict(err error) bool {
+	var c *EndpointConflictError
+	return errors.As(err, &c)
+}
+
 // CollectBoxEndpoints returns a box's endpoints by name. Two candies providing one endpoint name
-// with different definitions is an error naming both.
+// with different definitions is an *EndpointConflictError naming both.
 func CollectBoxEndpoints(cfg *spec.Config, layers map[string]CandyModel, boxName string) (map[string]spec.Endpoint, error) {
 	names, err := BoxCandyChain(cfg, layers, boxName)
 	if err != nil {
@@ -30,7 +49,7 @@ func CollectBoxEndpoints(cfg *spec.Config, layers map[string]CandyModel, boxName
 		for name, ep := range layer.Endpoint() {
 			if prev, dup := out[name]; dup {
 				if prev != ep {
-					return nil, fmt.Errorf("box %s: endpoint %q is provided differently by candies %s and %s", boxName, name, from[name], candyName)
+					return nil, &EndpointConflictError{Box: boxName, Endpoint: name, First: from[name], Second: candyName}
 				}
 				continue
 			}
