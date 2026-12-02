@@ -57,26 +57,31 @@ func SaveVmDeployState(deployName, vmEntity string, state *spec.VmDeployState, s
 // Split out of SaveVmDeployState only so the mutation is a plain function over fresh state — the
 // shape MutateDeployConfig requires and the reason the lock never has to span a caller's
 // orchestration.
+// VmDeployEntry returns the per-host entry a vm deploy's writers update: the existing entry under
+// deployName (the deploy IDENTITY, the same string the tree/config/CLI use — no `vm:` prefix, no dot
+// sanitization), or a fresh one, with Target "vm" and the `vm:` cross-ref set. Every vm writer —
+// the state persist and the publication realization — builds its entry here, so an entry is a
+// well-formed vm deploy node however it was first written: an entry with only `from:` would load
+// as a pod and fail the box-required check. The explicit vmEntity is the canonical mapping the
+// caller resolved (e.g. check-k3s-vm → k3s-vm); an empty vmEntity leaves the existing entry.From
+// untouched (never clobber a known cross-ref), so teardown can always resolve a deploy-keyed entry
+// back to its VM entity. The caller stores the returned entry.
+func VmDeployEntry(dc *DeployConfig, deployName, vmEntity string) DeployNode {
+	entry := dc.Deploy[deployName]
+	entry.Target = "vm"
+	if vmEntity != "" {
+		entry.From = vmEntity
+	}
+	return entry
+}
+
 func saveVmStateInto(dc *DeployConfig, deployName, vmEntity string, state *spec.VmDeployState) {
 	// The per-host entry is keyed by the deploy IDENTITY (the same string the
 	// tree/config/CLI use) — no `vm:` prefix, no dot sanitization. The VM ENTITY
 	// the deploy targets is carried SEPARATELY in the entry's `vm:` cross-ref
 	// (entry.From), so teardown resolves the entity from the entry, never from a
 	// lossy key transform.
-	entry, exists := dc.Deploy[deployName]
-	if !exists {
-		entry = DeployNode{}
-	}
-	entry.Target = "vm"
-	// Persist the `vm:` cross-ref so the per-host entry is a well-formed deploy node
-	// AND so teardown can resolve a deploy-keyed entry back to its VM entity. The
-	// explicit vmEntity is the canonical mapping the caller resolved
-	// (e.g. check-k3s-vm → k3s-vm); the legacy `vm:<entity>` key derivation is
-	// RETIRED (a key is an identity, never an entity carrier). An empty vmEntity
-	// leaves the existing entry.From untouched (never clobber a known cross-ref).
-	if vmEntity != "" {
-		entry.From = vmEntity
-	}
+	entry := VmDeployEntry(dc, deployName, vmEntity)
 	// Ephemeral-registration ordering contract (RCA #7, FINAL/K5 unit 6a, live-probe-caught):
 	// registerEphemeralIfMarked persists .VmState.Ephemeral under THIS SAME canonical key BEFORE
 	// `charly vm create`'s own state writes run (e.g. a publication persist) — RCA #6's key
@@ -101,8 +106,8 @@ func saveVmStateInto(dc *DeployConfig, deployName, vmEntity string, state *spec.
 	// PruneStaleVmDottedTwin used): a pre-cutover overlay keyed THIS deploy's
 	// per-host state under the dashed "vm:"+VmDomainIdentity(identity) canonical key.
 	// Nothing writes that key now, and the identity-keyed lookups
-	// (VmStateFromDeployConfig/ResolveVmSshPublication) can never read it, so it would sit
-	// orphaned — a stale duplicate carrying the old ssh_port/instance-id. Drop it on
+	// (VmStateFromDeployConfig) can never read it, so it would sit
+	// orphaned — a stale duplicate carrying an old instance-id. Drop it on
 	// the next write for this identity: the identity entry above is now canonical. The
 	// old WRITE was also the one that left raw dotted twins; those already share the
 	// NEW identity key's shape, so re-writing at the identity key overwrites them.
