@@ -33,6 +33,11 @@ const (
 	// BuildKit enforces it: a second daemon on the same --root fails loudly (rc=1), which
 	// is the primitive that makes one-daemon-per-uid safe.
 	LockName = "buildkitd.lock"
+	// EnsureLockName is the DRIVE's lock, inside the state root: it serializes Ensure's
+	// probe → decide → write → start → ready sequence across processes, so the record is
+	// only ever written by the one caller that starts the daemon it describes. It is
+	// distinct from LockName, which the daemon itself holds for its lifetime.
+	EnsureLockName = "ensure.lock"
 )
 
 // SocketPath is the daemon address, resolved through the ONE roots resolver.
