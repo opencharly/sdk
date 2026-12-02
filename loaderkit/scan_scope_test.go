@@ -76,7 +76,7 @@ func TestScanScopeCrossBoxDifferenceIsSilent(t *testing.T) {
 	downloads := downloadsForScope(
 		[]string{"v2026.239.1555", "v2026.243.1831"},
 		map[string][]string{
-			"v2026.239.1555": {"box=fedora-coder"},
+			"v2026.239.1555": {"box=demo-box"},
 			"v2026.243.1831": {"box=versa"},
 		},
 	)
@@ -122,8 +122,8 @@ func TestScanScopeMixedClosureReportsOnlyTheSameBoxConflict(t *testing.T) {
 		[]string{"v2026.235.2115", "v2026.239.1555", "v2026.243.1831"},
 		map[string][]string{
 			"v2026.235.2115": {"box=layer-consumer"},
-			"v2026.239.1555": {"box=fedora-coder"},
-			"v2026.243.1831": {"box=fedora-coder", "box=versa"},
+			"v2026.239.1555": {"box=demo-box"},
+			"v2026.243.1831": {"box=demo-box", "box=versa"},
 		},
 	)
 	var levels []spec.DiagLevel
@@ -131,7 +131,7 @@ func TestScanScopeMixedClosureReportsOnlyTheSameBoxConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(levels) != 1 || levels[0] != spec.DiagInfo {
-		t.Fatalf("exactly the fedora-coder same-box conflict must report one INFO, got %v", levels)
+		t.Fatalf("exactly the demo-box same-box conflict must report one INFO, got %v", levels)
 	}
 }
 
@@ -191,8 +191,8 @@ func TestScanScopeEndToEndWiresRealCollector(t *testing.T) {
 		}),
 	}
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"fedora-coder": json.RawMessage(`{"candy": ["layer-a"]}`),
-		"versa":        json.RawMessage(`{"candy": ["layer-b"]}`),
+		"demo-box": json.RawMessage(`{"candy": ["layer-a"]}`),
+		"versa":    json.RawMessage(`{"candy": ["layer-b"]}`),
 	}}
 
 	collect := func(_ map[string]spec.ScannedCandy) ([]spec.RemoteDownload, error) {

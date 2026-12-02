@@ -17,7 +17,7 @@ func TestValidateVmNamingGuard(t *testing.T) {
 	}{
 		{name: "arch", shouldError: false},
 		{name: "arch-test", shouldError: false},
-		{name: "fedora-coder", shouldError: false},
+		{name: "demo-box", shouldError: false},
 		{name: "arch-eph-abc", shouldError: true},
 		{name: "test-eph-deadbeef", shouldError: true},
 		{name: "-eph-", shouldError: true},
