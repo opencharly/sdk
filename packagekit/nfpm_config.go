@@ -22,14 +22,13 @@ type BuildOptions struct {
 	Binary     string   // the charly binary to package
 	PluginsDir string   // the plugins dir to package
 	Version    string   // the CalVer
-	Release    string   // the package release (pkgrel) for a REPUBLISH; "" keeps nFPM's own naming (no suffix for deb/apk/ipk, -1 for rpm/archlinux)
+	Release    string   // the package release (pkgrel) for a REPUBLISH; "" keeps nFPM's own naming (no suffix for deb, -1 for rpm/archlinux)
 	Arch       string   // GOARCH name (amd64/arm64)
 	Variant    string   // the variant name ("" = the format's default)
 	OS         string   // the target OS family the variant plugins' packages resolve for ("" = OS-agnostic declarations only, see PluginDepends)
 	Formats    []string // the nFPM formats to build
 	Out        string   // the output dir
 	SigningKey string   // deb/rpm GPG key file (passphrase via NFPM_PASSPHRASE)
-	APKKey     string   // apk RSA key file (passphrase via NFPM_APK_PASSPHRASE)
 	MSIXPFX    string   // msix PFX cert file (passphrase via NFPM_MSIX_PASSPHRASE)
 	MSIXLogo   string   // msix logo file (required by the msix packager)
 }
@@ -56,8 +55,8 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Inf
 	}
 	depends := unionNames(pkg.Depend[deploykit.PackageFormatForNFPM(format)], pluginDeps)
 	// The systemd units + the system-wide config ship ONLY in the
-	// systemd-capable formats (deb/rpm/archlinux). apk (Alpine → OpenRC), ipk
-	// (OpenWrt → procd), and msix (Windows) have no systemd — skipped.
+	// systemd-capable formats (deb/rpm/archlinux). msix (Windows) has no
+	// systemd — skipped.
 	if systemdFormats[format] {
 		extra, err := systemdContents(pkg)
 		if err != nil {
@@ -136,16 +135,8 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Inf
 		if opts.SigningKey != "" {
 			info.RPM.Signature.KeyFile = opts.SigningKey
 		}
-	case "apk":
-		info.APK.Arch = arch
-		if opts.APKKey != "" {
-			info.APK.Signature.KeyFile = opts.APKKey
-			info.APK.Signature.KeyName = "charly"
-		}
 	case "archlinux":
 		info.ArchLinux.Arch = arch
-	case "ipk":
-		info.IPK.Arch = arch
 	case "msix":
 		info.MSIX.Arch = arch
 		info.MSIX.Publisher = f.Publisher
@@ -169,7 +160,7 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Inf
 }
 
 // systemdFormats are the nFPM formats that ship the systemd units + the
-// system-wide config. apk/ipk/msix have no systemd — excluded.
+// system-wide config. msix has no systemd — excluded.
 var systemdFormats = map[string]bool{"deb": true, "rpm": true, "archlinux": true}
 
 // systemdContents renders the packaging section's systemd units + preset files

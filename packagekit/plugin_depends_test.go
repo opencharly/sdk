@@ -96,7 +96,7 @@ func TestPluginDependsWithoutOSFailsOnOSLevelSections(t *testing.T) {
 
 func TestPluginDependsFormatsWithoutPackagesContributeNothing(t *testing.T) {
 	dir := pluginDir(t)
-	for _, format := range []string{"ipk", "msix"} {
+	for _, format := range []string{"msix"} {
 		got, err := PluginDepends(dir, []string{"plugin-a"}, format, "")
 		if err != nil || got != nil {
 			t.Errorf("%s = %v, %v; want nil, nil", format, got, err)
@@ -106,7 +106,7 @@ func TestPluginDependsFormatsWithoutPackagesContributeNothing(t *testing.T) {
 
 func TestPluginDependsMissingCandyFailsLoudlyOnEveryFormat(t *testing.T) {
 	dir := pluginDir(t)
-	for _, format := range []string{"deb", "ipk"} {
+	for _, format := range []string{"deb", "msix"} {
 		_, err := PluginDepends(dir, []string{"plugin-nope"}, format, "ubuntu")
 		if err == nil || !strings.Contains(err.Error(), "plugin-nope ships no candy") {
 			t.Errorf("%s: err = %v, want a 'plugin-nope ships no candy' error", format, err)
@@ -215,5 +215,27 @@ func TestBuildInfoVariantDependPluginsAreUnionedNotShipped(t *testing.T) {
 		if strings.Contains(c.Destination, "plugin-compiled") {
 			t.Errorf("the depend-only plugin was shipped: %s", c.Destination)
 		}
+	}
+}
+
+// TestPluginDependsTreatsApkSectionAsFormatLevel — charly builds no Alpine package
+// any more (opencharly/opencharly#1419), but apk is still a charly package FORMAT:
+// Alpine images build with it, so a plugin candy's `distro: apk:` section is a
+// format-level declaration, not an OS-level one. With no target OS it must not be
+// refused as "OS-level packages", and it contributes nothing to a deb package.
+func TestPluginDependsTreatsApkSectionAsFormatLevel(t *testing.T) {
+	dir := t.TempDir()
+	writePluginCandy(t, dir, "plugin-alpine", `        package:
+            - git
+        distro:
+            apk:
+                package: [openssh-client-default]
+`)
+	got, err := PluginDepends(dir, []string{"plugin-alpine"}, "deb", "")
+	if err != nil {
+		t.Fatalf("PluginDepends(deb, no OS) = %v; an apk section is format-level, not OS-level", err)
+	}
+	if !reflect.DeepEqual(got, []string{"git"}) {
+		t.Errorf("PluginDepends(deb, no OS) = %v, want [git]", got)
 	}
 }

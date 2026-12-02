@@ -107,7 +107,7 @@ type CapabilityService struct {
 `deploykit.CapabilitiesFromLabels(engine, imageRef)` (`sdk/deploykit/capabilities.go`) is the source-less entry point: given an engine + image ref, it runs `ExtractMetadata` (which pulls labels via `podman inspect` / `docker inspect`), returns a fully-populated `*spec.BoxMetadata`, and every downstream consumer (deploy target, Kubernetes generator, quadlet generator) reads from that struct. `candy/plugin-fleet/deploy_from_box.go` is `charly deploy from-box`'s own caller.
 
 ```go
-caps, err := deploykit.CapabilitiesFromLabels("podman", "ghcr.io/opencharly/fedora-coder:latest")
+caps, err := deploykit.CapabilitiesFromLabels("podman", "ghcr.io/opencharly/charly-arch:latest")
 // caps.Service[0].Kind == "eventlistener" works — no source repo needed
 ```
 

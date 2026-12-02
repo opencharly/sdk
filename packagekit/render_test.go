@@ -1,7 +1,7 @@
 package packagekit
 
 // render_test.go — the packaging section's systemd units + system-wide config
-// render into the deb/rpm/archlinux package contents (NOT apk/ipk — no systemd),
+// render into the deb/rpm/archlinux package contents (NOT msix — no systemd),
 // and the non-autostarting contract holds (units ship with [Install] but no
 // post-install enable; the preset files disable them).
 
@@ -40,7 +40,7 @@ func testPackagingWithSystemd() *spec.Packaging {
 }
 
 // TestBuildInfoSystemdContents — the deb/rpm/archlinux contents carry the
-// systemd units + presets + the system-wide config; apk/ipk do not.
+// systemd units + presets + the system-wide config; msix does not.
 func TestBuildInfoSystemdContents(t *testing.T) {
 	binary, pluginsDir := fixtureInputs(t)
 	pkg := testPackagingWithSystemd()
@@ -64,7 +64,7 @@ func TestBuildInfoSystemdContents(t *testing.T) {
 		}
 	}
 
-	for _, format := range []string{"apk", "ipk"} {
+	for _, format := range []string{"msix"} {
 		opts := BuildOptions{Binary: binary, PluginsDir: pluginsDir, Version: "2026.250.0001", Arch: "amd64", Variant: "minimal"}
 		info, err := BuildInfo(pkg, format, opts)
 		if err != nil {
