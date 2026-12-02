@@ -232,7 +232,7 @@ func emitContainerSection(b *strings.Builder, cfg QuadletConfig, name string) {
 	// 100999; keep-id -> host 1000), and this renderer emits podman only, whose capability row
 	// declares the keep-id spelling. A uid of 0 is a REAL case (an image whose user is root), and
 	// `keep-id:uid=0` maps container 0 to the invoking host user — the same law.
-	fmt.Fprintf(b, "UserNS=keep-id:uid=%d,gid=%d\n", cfg.UID, cfg.GID)
+	fmt.Fprintf(b, "UserNS=%s\n", KeepIDMapping(cfg.UID, cfg.GID))
 	for _, e := range cfg.Env {
 		if before, after, ok := strings.Cut(e, "="); ok {
 			if strings.ContainsAny(after, `"{}[] `) {
@@ -547,4 +547,15 @@ func GenerateTunnelUnit(cfg QuadletConfig, cfgPath string) string {
 	b.WriteString("WantedBy=default.target\n")
 
 	return b.String()
+}
+
+// KeepIDMapping renders the podman keep-id user-namespace mapping every charly pod runs under:
+// the image user `uid:gid` IS the invoking host user. It is the ONE spelling of that mapping, used
+// by the runtime unit (`UserNS=`) and by every helper container that writes into the pod's volumes
+// before it starts (ProvisionData's `--userns=`). A helper that wrote with any other mapping would
+// leave files the runtime user cannot write: measured, a named volume seeded under the standard
+// mapping is owned by host subuid 100999, which the keep-id runtime sees as uid 999
+// (opencharly/sdk#687).
+func KeepIDMapping(uid, gid int) string {
+	return fmt.Sprintf("keep-id:uid=%d,gid=%d", uid, gid)
 }
