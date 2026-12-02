@@ -170,9 +170,11 @@ func charlyFormatToNFPM(format string) string {
 	return packageFormatNFPM[format]
 }
 
-// PackageFormatForNFPM is the inverse of charlyFormatToNFPM over the same table: the
-// charly package-format name (the candy's format-level `distro:` key) for an nFPM
-// format, or "" for an nFPM format no candy can declare packages for (msix).
+// PackageFormatForNFPM inverts charlyFormatToNFPM over the REAL nFPM formats of the
+// same table: the charly package-format name (the candy's format-level `distro:` key)
+// for an nFPM format, or "" for an nFPM format no candy can declare packages for
+// (msix). apk maps to no nFPM format, so the inverse does not round-trip for it: ""
+// is never a format, and PackageFormatForNFPM("") is "" rather than "apk".
 func PackageFormatForNFPM(nfpmFormat string) string {
 	if nfpmFormat == "" {
 		return ""

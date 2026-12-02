@@ -1040,3 +1040,25 @@ func TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion(t *testing.T) {
 		t.Errorf("LocalPkgInstallStep regained a %s field (off=%d, type=%s) — ISSUE sdk#315 / spec#208 retired it: its writer was already lost in sdk#313 and downloadLocalPkg uses the format's stable-latest download_template, never a versioned URL", f.Name, f.Offset, f.Type)
 	}
 }
+
+// TestPackageFormatForNFPM proves the inverse mapping over the real nFPM formats, and
+// that the apk row (a charly format with no nFPM packager, opencharly/opencharly#1419)
+// is never reached through it: "" is not a format, so it inverts to "", never "apk".
+func TestPackageFormatForNFPM(t *testing.T) {
+	for _, tc := range []struct {
+		nfpm string
+		want string
+	}{
+		{"archlinux", "pac"},
+		{"deb", "deb"},
+		{"rpm", "rpm"},
+		{"msix", ""},
+		{"apk", ""},
+		{"ipk", ""},
+		{"", ""},
+	} {
+		if got := PackageFormatForNFPM(tc.nfpm); got != tc.want {
+			t.Errorf("PackageFormatForNFPM(%q) = %q, want %q", tc.nfpm, got, tc.want)
+		}
+	}
+}
