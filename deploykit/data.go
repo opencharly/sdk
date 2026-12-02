@@ -42,19 +42,22 @@ const (
 const SeederHelperImage = "docker.io/library/busybox:stable"
 
 // seedKind distinguishes how a data-target volume is backed at the podman
-// level, because the seeding command differs in two ways: the -v source
-// (host path vs volume name) and whether --userns=keep-id applies.
+// level, because the seeding command's -v source differs: a host path for a
+// bind, the full volume name for a named volume.
+//
+// Both kinds are seeded under the SAME user-namespace mapping as the runtime
+// unit that will use them (KeepIDMapping, podman): every charly pod runs as the
+// invoking user under keep-id, named volumes included (opencharly/sdk#672,
+// opencharly/plugin-deploy-pod#125). A seeder that wrote with any other mapping
+// left a tree the runtime user cannot write — measured: a named volume seeded
+// under the standard mapping is host subuid 100999, which the keep-id runtime
+// sees as uid 999 (opencharly/sdk#687).
 type seedKind int
 
 const (
-	// seedKindBind — target is a host directory. The runtime container runs
-	// with UserNS=keep-id to align host UID with in-container UID, so the
-	// seeder must match.
+	// seedKindBind — target is a host directory.
 	seedKindBind seedKind = iota
-	// seedKindNamed — target is a podman named volume. The runtime container
-	// runs without keep-id (named volumes live in the rootless subuid space),
-	// so the seeder must NOT apply keep-id or the runtime won't be able to
-	// read the freshly-seeded files.
+	// seedKindNamed — target is a podman named volume.
 	seedKindNamed
 )
 
@@ -102,10 +105,9 @@ var (
 // It matches data entries from image metadata against the resolved volume
 // list by bare volume name.
 //
-// Volume kind determines the seeding command: bind mounts use the host path
-// as the -v source with --userns=keep-id, named volumes use the full volume
-// name as the -v source WITHOUT keep-id (the rootless subuid mapping handles
-// ownership for named volumes).
+// Volume kind determines the seeding command's -v source: bind mounts use the
+// host path, named volumes the full volume name. Both seed under the runtime's
+// keep-id mapping (see seedKind).
 //
 // For data images (FROM scratch, no shell), named-volume targets use podman's
 // --mount type=image to expose the staging filesystem and a lightweight helper
@@ -252,7 +254,7 @@ func ProvisionData(engine string, imageRef string, meta *spec.BoxMetadata,
 
 		var err error
 		if meta.DataImage {
-			err = provisionFromScratchImage(engine, imageRef, entry, target, entryMode)
+			err = provisionFromScratchImage(engine, imageRef, meta, entry, target, entryMode)
 		} else {
 			err = provisionFromRunnableImage(engine, imageRef, meta, entry, target, entryMode)
 		}
@@ -267,9 +269,20 @@ func ProvisionData(engine string, imageRef string, meta *spec.BoxMetadata,
 	return seeded, nil
 }
 
+// seederUserNS is the user-namespace argument a seeding container runs under: the runtime unit's
+// own keep-id mapping on podman (KeepIDMapping), for every target kind, so the seeded tree is
+// owned by the user the pod runs as. Other engines carry no keep-id here (the quadlet renderer is
+// podman-only; their emitters decide their mapping themselves).
+func seederUserNS(engine string, meta *spec.BoxMetadata) []string {
+	if engine != "podman" {
+		return nil
+	}
+	return []string{"--userns=" + KeepIDMapping(meta.UID, meta.GID)}
+}
+
 // provisionFromRunnableImage copies data from a regular (runnable) image
 // by running a temporary container with cp. Dispatches on target.kind to
-// get the correct -v source and UserNS handling.
+// get the correct -v source; both kinds run under the runtime's mapping.
 func provisionFromRunnableImage(engine string, imageRef string, meta *spec.BoxMetadata,
 	entry spec.LabelDataEntry, target seedTarget, mode DataProvisionMode) error {
 
@@ -287,21 +300,12 @@ func provisionFromRunnableImage(engine string, imageRef string, meta *spec.BoxMe
 		contDest = "/seed/" + entry.Dest
 	}
 
-	args := []string{
-		binary, "run", "--rm",
-		"-v", target.mountSource + ":/seed",
-	}
-	if target.kind == seedKindBind && engine == "podman" {
-		// Host path is owned by the real user UID; align the container's
-		// in-user-namespace UID to match so cp produces files the host
-		// user (and the runtime container with the same keep-id) can read.
-		args = append(args,
-			fmt.Sprintf("--userns=keep-id:uid=%d,gid=%d", meta.UID, meta.GID))
-	}
-	// Named volumes intentionally run without --userns=keep-id: the named
-	// volume lives in the rootless subuid space, the runtime container
-	// reads it without keep-id, so the seeder must write with the same
-	// identity.
+	// The image's own user runs the copy under the runtime's mapping, so cp -a's preserved
+	// ownership (the image user) IS the runtime user — for a bind and a named volume alike.
+	userns := seederUserNS(engine, meta)
+	args := make([]string, 0, 9+len(userns))
+	args = append(args, binary, "run", "--rm", "-v", target.mountSource+":/seed")
+	args = append(args, userns...)
 
 	// POSIX `sh`, not bash: this runs inside the USER'S data image, which may be
 	// busybox-based with no /bin/bash — the same assumption the Containerfile emitter
@@ -319,7 +323,7 @@ func provisionFromRunnableImage(engine string, imageRef string, meta *spec.BoxMe
 // scratch image's filesystem and a lightweight helper image (busybox) as
 // the runnable side, since scratch images have no shell and podman cp
 // cannot target a named volume directly.
-func provisionFromScratchImage(engine string, imageRef string,
+func provisionFromScratchImage(engine string, imageRef string, meta *spec.BoxMetadata,
 	entry spec.LabelDataEntry, target seedTarget, mode DataProvisionMode) error {
 
 	if target.kind == seedKindBind {
@@ -337,9 +341,17 @@ func provisionFromScratchImage(engine string, imageRef string,
 
 	binary := kit.EngineBinary(engine)
 
-	cpFlag := "cp -a"
+	// ⚑ No ownership preservation here (busybox `-a` = `-dpR`; this is `-dR`). The staging tree
+	// is an IMAGE MOUNT, which the engine does not remap for keep-id, so its files carry the
+	// image's raw ids (measured: image uid 1000 reads as 999 under keep-id:uid=1000) — preserving
+	// them would hand the runtime user a tree it cannot write, and as the deploy user `cp -a`
+	// cannot preserve them anyway ("can't preserve ownership", exit 1). The copy therefore runs AS
+	// the deploy user, under the runtime's mapping, and every entry it creates is that user's;
+	// modes are kept (measured 755/644). Merge mode keeps the busybox `-n` it always had
+	// (opencharly/sdk#688 tracks that busybox `-n` skips a `src/.` tree).
+	cpFlag := "cp -dR"
 	if mode == DataProvisionMerge {
-		cpFlag = "cp -an"
+		cpFlag = "cp -dRn"
 	}
 
 	contDest := "/seed"
@@ -347,13 +359,17 @@ func provisionFromScratchImage(engine string, imageRef string,
 		contDest = "/seed/" + entry.Dest
 	}
 
-	args := []string{
-		binary, "run", "--rm",
-		"-v", target.mountSource + ":/seed",
-		"--mount", "type=image,src=" + imageRef + ",dst=/staging,rw=false",
+	args := []string{binary, "run", "--rm"}
+	args = append(args, seederUserNS(engine, meta)...)
+	if engine == "podman" {
+		args = append(args, "--user", fmt.Sprintf("%d:%d", meta.UID, meta.GID))
+	}
+	args = append(args,
+		"-v", target.mountSource+":/seed",
+		"--mount", "type=image,src="+imageRef+",dst=/staging,rw=false",
 		SeederHelperImage, "sh", "-c",
 		fmt.Sprintf("mkdir -p %q && %s /staging%s. %q/ 2>&1", contDest, cpFlag, entry.Staging, contDest),
-	}
+	)
 
 	return dataCmdRun(args[0], args[1:]...)
 }

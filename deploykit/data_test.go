@@ -241,11 +241,12 @@ func TestProvisionDataNamedOnly_InitialEmpty(t *testing.T) {
 	if !runCall.containsArg("charly-jupyter-workspace:/seed") {
 		t.Errorf("expected -v charly-jupyter-workspace:/seed, got args=%v", runCall.args)
 	}
-	// Critical: no --userns=keep-id for named volumes.
-	for _, a := range runCall.args {
-		if strings.HasPrefix(a, "--userns=") {
-			t.Errorf("named volume must NOT get --userns, got %q", a)
-		}
+	// Critical: a named volume is seeded under the RUNTIME's keep-id mapping — every podman pod
+	// runs as the invoking user, named volumes included. Seeded under the standard mapping the tree
+	// is host subuid 100999, which the keep-id runtime sees as uid 999 and cannot write
+	// (opencharly/sdk#687).
+	if !runCall.containsArg("--userns=keep-id:uid=1000,gid=1000") {
+		t.Errorf("named volume must be seeded under the runtime's keep-id mapping, got args=%v", runCall.args)
 	}
 }
 
@@ -381,10 +382,8 @@ func TestProvisionDataMixed(t *testing.T) {
 		}
 		if c.containsArg("charly-multi-models:/seed") {
 			sawNamedCall = true
-			for _, a := range c.args {
-				if strings.HasPrefix(a, "--userns=") {
-					t.Errorf("named run must not have keep-id: %v", c.args)
-				}
+			if !c.containsSubstring("--userns=keep-id") {
+				t.Errorf("named run missing the runtime's keep-id mapping: %v", c.args)
 			}
 		}
 	}
@@ -465,6 +464,15 @@ func TestProvisionDataScratchImageNamedVolume(t *testing.T) {
 		if c.name == "podman" && len(c.args) > 0 && c.args[0] == "run" {
 			if c.containsSubstring("type=image,src=scratch-data-img") {
 				sawRunWithMount = true
+				// The staging image mount is NOT remapped under keep-id (its files read as uid
+				// 999), so the copy runs AS the deploy user under the runtime's mapping and must
+				// not preserve the staging ownership (opencharly/sdk#687).
+				if !c.containsArg("--userns=keep-id:uid=1000,gid=1000") || !c.containsArg("--user") || !c.containsArg("1000:1000") {
+					t.Errorf("scratch named-volume seed must run as the deploy user under keep-id: %v", c.args)
+				}
+				if !c.containsSubstring("cp -dRn /staging") || c.containsSubstring("cp -a") {
+					t.Errorf("scratch named-volume merge must copy without preserving ownership (cp -dRn): %v", c.args)
+				}
 			}
 			if !c.containsArg(SeederHelperImage) {
 				t.Errorf("scratch named-volume run missing helper image %q: %v", SeederHelperImage, c.args)
@@ -476,6 +484,38 @@ func TestProvisionDataScratchImageNamedVolume(t *testing.T) {
 	}
 	if !sawRunWithMount {
 		t.Error("expected `podman run` with --mount type=image,src=scratch-data-img")
+	}
+}
+
+// TestProvisionDataScratchImageNamedVolumeInitial pins the INITIAL-mode data-image seed — the
+// path `charly config` takes on first setup — to the same contract as merge: it runs as the deploy
+// user under the runtime's keep-id mapping and copies without preserving the staging mount's
+// raw ownership (`cp -dR`, never `cp -a`), so the runtime user owns what it seeded
+// (opencharly/sdk#687).
+func TestProvisionDataScratchImageNamedVolumeInitial(t *testing.T) {
+	fake := installFakeRunner(t)
+	meta := makeJupyterMeta(true) // DataImage = true
+	namedVolumes := []spec.VolumeMount{{VolumeName: "charly-jupyter-workspace"}}
+
+	if _, err := ProvisionData("podman", "scratch-data-img", meta, nil, namedVolumes, "jupyter", "", "", DataProvisionInitial); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var sawSeed bool
+	for _, c := range fake.calls {
+		if c.name != "podman" || len(c.args) == 0 || c.args[0] != "run" || !c.containsSubstring("type=image,src=scratch-data-img") {
+			continue
+		}
+		sawSeed = true
+		if !c.containsArg("--userns=keep-id:uid=1000,gid=1000") || !c.containsArg("--user") || !c.containsArg("1000:1000") {
+			t.Errorf("initial scratch named-volume seed must run as the deploy user under keep-id: %v", c.args)
+		}
+		if !c.containsSubstring("cp -dR /staging") || c.containsSubstring("cp -dRn") || c.containsSubstring("cp -a") {
+			t.Errorf("initial scratch named-volume seed must copy without preserving ownership and without no-clobber (cp -dR): %v", c.args)
+		}
+	}
+	if !sawSeed {
+		t.Error("expected the initial seed `podman run` with --mount type=image,src=scratch-data-img")
 	}
 }
 
