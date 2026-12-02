@@ -2,6 +2,7 @@ package statekit_test
 
 import (
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -149,5 +150,25 @@ func TestKeysThatAreNotPlainSegmentsAreRefused(t *testing.T) {
 	err := s.Commit(spec.StateCommitInput{Identity: "comfyui", Revision: "x", Record: []spec.StateRecord{{Name: "a", Value: map[string]any{}}, {Name: "a", Value: map[string]any{}}}})
 	if !errors.Is(err, statekit.ErrInvalidKey) {
 		t.Errorf("a commit naming one record twice = %v, want ErrInvalidKey", err)
+	}
+}
+
+// TestOpenDefaultLivesUnderTheStateRoot is D-DEP-5: the production store resolves the STATE root
+// through the one resolver, and holds its records in that root's deployments directory.
+func TestOpenDefaultLivesUnderTheStateRoot(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("CHARLY_STATE_HOME", root)
+	s, err := statekit.OpenDefault()
+	if err != nil {
+		t.Fatalf("open default: %v", err)
+	}
+	if want := filepath.Join(root, "deployments"); s.Dir() != want {
+		t.Fatalf("Dir() = %s, want %s", s.Dir(), want)
+	}
+	if _, err := s.Put(spec.StateKey{Identity: "comfyui", Name: "binding"}, spec.Opaque{}); err != nil {
+		t.Fatalf("put through the default store: %v", err)
+	}
+	if m, _ := filepath.Glob(filepath.Join(root, "deployments", "comfyui", "binding.json")); len(m) != 1 {
+		t.Fatalf("the record is not under the state root: %v", m)
 	}
 }
