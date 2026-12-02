@@ -2,12 +2,15 @@ package buildkitdrive
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/opencharly/spec/lock"
 )
 
 // RootlesskitBinary is the wrapper a rootless daemon must be started through: a bare
@@ -78,38 +81,41 @@ func Ensure(ctx context.Context, r Runner, opts DaemonOptions) (*Daemon, error) 
 		return nil, err
 	}
 	d := &Daemon{Socket: sock, StateRoot: stateRoot, Config: cfg, MaxParallelism: opts.MaxParallelism}
-	if d.ready(ctx, r) {
-		// A daemon is already listening, so its settings are FIXED for its lifetime: the
-		// config file is read back and compared, and a differing value is reported as a
-		// named mismatch rather than silently ignored or force-applied.
-		//
-		// ⚑ WHY NO RESTART, measured rather than preferred: the daemon is a detached
-		// `rootlesskit` tree that RE-EXECS itself, so there is no single pid to record, probe
-		// or signal — a liveness probe on the recorded parent reports a LIVE daemon as dead
-		// (observed), and every restart variant tried here failed on that identity problem in
-		// one form or another (a stale rootlesskit state-dir lock, a socket file left behind
-		// by a killed daemon, an unowned daemon answering for the one we thought we replaced).
-		// Applying a changed daemon-level setting reliably therefore needs a SUPERVISOR (a
-		// user unit), which is a design decision this package does not take on its own.
-		raw, rerr := os.ReadFile(cfg)
-		configured := 0
-		if rerr == nil {
-			configured = ConfigMaxParallelism(string(raw))
-		}
-		if NeedsRestart(configured, opts.MaxParallelism) {
-			return nil, fmt.Errorf("buildkitdrive: the running daemon was configured with max-parallelism=%d but %d was requested; the value is set at daemon start, so stop the daemon (%s) and this drive will start it with the new value", configured, opts.MaxParallelism, d.Socket)
-		}
-		// The GC policy is a daemon-start setting too. A mismatch is reported, not fatal:
-		// the cache budget is a performance contract, and failing every build on a host
-		// whose daemon predates it would be worse than the slower cache.
-		if rerr == nil {
-			if msg, mismatch := GCConfigMismatch(string(raw), opts); mismatch {
-				fmt.Fprintf(os.Stderr, "%s (socket %s)\n", strings.TrimRight(msg, "\n"), d.Socket)
-			}
-		}
-		return d, nil
+	// ⚑ ONE decision at a time per state root. Without this, two callers that both see no
+	// daemon both write the record and both start one; the loser dies on the daemon's own
+	// lock, and the record is whichever caller wrote LAST — not the daemon's.
+	release, err := lock.AcquireFileLock(filepath.Join(stateRoot, EnsureLockName), true)
+	if err != nil {
+		return nil, fmt.Errorf("buildkitdrive: ensure lock: %w", err)
 	}
-	// No daemon is listening. The drive always has an opinion now (the GC budget is a
+	defer func() { _ = release() }()
+	if d.ready(ctx, r) {
+		return d.attach(opts)
+	}
+	// ⚑ A failed probe is NOT proof that no daemon runs. It also fails when the caller's
+	// context is done and when a busy host makes `buildctl` miss the probe deadline — and
+	// acting on either as "no daemon" REWROTE a live daemon's record (opencharly/sdk#684:
+	// measured, a record without max-parallelism under a daemon running at 4, after which
+	// every build failed with a false "configured with max-parallelism=0" mismatch). So a
+	// done context ends the call without touching anything, and liveness is decided by the
+	// daemon's own one-instance lock on the state root, which it holds for its whole life
+	// regardless of how fast it answers.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	owned, err := daemonOwnsRoot(stateRoot)
+	if err != nil {
+		return nil, err
+	}
+	if owned {
+		// A live daemon that did not answer in time: wait for it, never rewrite its record
+		// and never start a second one on its root.
+		if err := d.waitReady(ctx, r); err != nil {
+			return nil, err
+		}
+		return d.attach(opts)
+	}
+	// No daemon owns the root. The drive always has an opinion now (the GC budget is a
 	// package default), so it writes the full rendered config when it differs; the file
 	// then describes the daemon this call is about to start.
 	if err := writeIfChanged(cfg, DaemonConfig(opts)); err != nil {
@@ -128,20 +134,77 @@ func Ensure(ctx context.Context, r Runner, opts DaemonOptions) (*Daemon, error) 
 		return nil, err
 	}
 	d.Started = true
+	if err := d.waitReady(ctx, r); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// attach accepts a daemon that is already listening. Its settings are FIXED for its
+// lifetime: the config file is read back and compared, and a differing value is reported as
+// a named mismatch rather than silently ignored or force-applied.
+//
+// ⚑ WHY NO RESTART, measured rather than preferred: the daemon is a detached `rootlesskit`
+// tree that RE-EXECS itself, so there is no single pid to record, probe or signal — a
+// liveness probe on the recorded parent reports a LIVE daemon as dead (observed), and every
+// restart variant tried here failed on that identity problem in one form or another (a stale
+// rootlesskit state-dir lock, a socket file left behind by a killed daemon, an unowned daemon
+// answering for the one we thought we replaced). Applying a changed daemon-level setting
+// reliably therefore needs a SUPERVISOR (a user unit), which is a design decision this
+// package does not take on its own.
+func (d *Daemon) attach(opts DaemonOptions) (*Daemon, error) {
+	raw, rerr := os.ReadFile(d.Config)
+	configured := 0
+	if rerr == nil {
+		configured = ConfigMaxParallelism(string(raw))
+	}
+	if NeedsRestart(configured, opts.MaxParallelism) {
+		return nil, fmt.Errorf("buildkitdrive: the running daemon was configured with max-parallelism=%d but %d was requested; the value is set at daemon start, so stop the daemon (%s) and this drive will start it with the new value", configured, opts.MaxParallelism, d.Socket)
+	}
+	// The GC policy is a daemon-start setting too. A mismatch is reported, not fatal: the
+	// cache budget is a performance contract, and failing every build on a host whose daemon
+	// predates it would be worse than the slower cache.
+	if rerr == nil {
+		if msg, mismatch := GCConfigMismatch(string(raw), opts); mismatch {
+			fmt.Fprintf(os.Stderr, "%s (socket %s)\n", strings.TrimRight(msg, "\n"), d.Socket)
+		}
+	}
+	return d, nil
+}
+
+// waitReady polls the daemon until it answers, the deadline passes, or the caller gives up.
+// It is a deadline, not a retry ladder: on expiry it FAILS and says why.
+func (d *Daemon) waitReady(ctx context.Context, r Runner) error {
+	logPath := filepath.Join(d.StateRoot, LogName)
 	deadline := time.Now().Add(ReadinessTimeout)
 	for {
 		if d.ready(ctx, r) {
-			return d, nil
+			return nil
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("buildkitdrive: the daemon did not answer on %s within %s (state root %s); %s", sock, ReadinessTimeout, stateRoot, logTail(logPath, 6))
+			return fmt.Errorf("buildkitdrive: the daemon did not answer on %s within %s (state root %s); %s", d.Socket, ReadinessTimeout, d.StateRoot, logTail(logPath, 6))
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return ctx.Err()
 		case <-time.After(readinessInterval):
 		}
 	}
+}
+
+// daemonOwnsRoot reports whether a daemon holds the state root's one-instance lock. BuildKit
+// takes it at start and keeps it for its whole life, so it answers "is a daemon running here"
+// even while the daemon is too busy to answer a probe — measured: HELD while the daemon runs,
+// free once it stops. The probe takes the lock only non-blockingly and releases it at once.
+func daemonOwnsRoot(stateRoot string) (bool, error) {
+	release, err := lock.AcquireFileLock(filepath.Join(stateRoot, LockName), false)
+	if errors.Is(err, lock.ErrLockBusy) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("buildkitdrive: probing the daemon lock: %w", err)
+	}
+	return false, release()
 }
 
 // startDaemon launches the detached rootlesskit/daemon process and releases it.
