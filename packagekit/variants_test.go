@@ -21,8 +21,6 @@ func testPackaging() *spec.Packaging {
 			"deb":       {},
 			"archlinux": {OptDepends: map[string]string{"qemu-full": "full-system VM support"}},
 			"rpm":       {},
-			"apk":       {},
-			"ipk":       {},
 			"msix":      {Publisher: "CN=OpenCharly"},
 		},
 	}

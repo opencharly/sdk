@@ -1,6 +1,6 @@
 package packagekit
 
-// build.go — call the nfpm packagers (deb/rpm/apk/archlinux/ipk/msix) via the
+// build.go — call the nfpm packagers (deb/rpm/archlinux/msix) via the
 // library API. The blank imports register each packager with nfpm.Get.
 
 import (
@@ -9,10 +9,8 @@ import (
 	"path/filepath"
 
 	"github.com/goreleaser/nfpm/v2"
-	_ "github.com/goreleaser/nfpm/v2/apk"
 	_ "github.com/goreleaser/nfpm/v2/arch"
 	_ "github.com/goreleaser/nfpm/v2/deb"
-	_ "github.com/goreleaser/nfpm/v2/ipk"
 	_ "github.com/goreleaser/nfpm/v2/msix"
 	_ "github.com/goreleaser/nfpm/v2/rpm"
 	"github.com/opencharly/spec/spec"
@@ -93,21 +91,17 @@ func buildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Inf
 // NFPM_*_PASSPHRASE env vars would otherwise never be read and a
 // passphrase-protected signing key would fail with "key is encrypted but no
 // passphrase was provided". Precedence matches nFPM: the general
-// NFPM_PASSPHRASE fills deb/rpm/apk, and the per-format
-// NFPM_DEB/RPM/APK/MSIX_PASSPHRASE overrides it.
+// NFPM_PASSPHRASE fills deb/rpm, and the per-format
+// NFPM_DEB/RPM/MSIX_PASSPHRASE overrides it.
 func applyPassphrases(info *nfpm.Info) {
 	general := os.Getenv("NFPM_PASSPHRASE")
 	info.Deb.Signature.KeyPassphrase = general
 	info.RPM.Signature.KeyPassphrase = general
-	info.APK.Signature.KeyPassphrase = general
 	if v := os.Getenv("NFPM_DEB_PASSPHRASE"); v != "" {
 		info.Deb.Signature.KeyPassphrase = v
 	}
 	if v := os.Getenv("NFPM_RPM_PASSPHRASE"); v != "" {
 		info.RPM.Signature.KeyPassphrase = v
-	}
-	if v := os.Getenv("NFPM_APK_PASSPHRASE"); v != "" {
-		info.APK.Signature.KeyPassphrase = v
 	}
 	if v := os.Getenv("NFPM_MSIX_PASSPHRASE"); v != "" {
 		info.MSIX.Signature.KeyPassphrase = v

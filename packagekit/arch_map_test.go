@@ -10,12 +10,8 @@ func TestArchMap(t *testing.T) {
 		{"deb", "arm64", "arm64"},
 		{"rpm", "amd64", "x86_64"},
 		{"rpm", "arm64", "aarch64"},
-		{"apk", "amd64", "x86_64"},
-		{"apk", "arm64", "aarch64"},
 		{"archlinux", "amd64", "x86_64"},
 		{"archlinux", "arm64", "aarch64"},
-		{"ipk", "amd64", "x86_64"},
-		{"ipk", "arm64", "arm64"},
 		{"msix", "amd64", "x64"},
 		{"msix", "arm64", "arm64"},
 	}

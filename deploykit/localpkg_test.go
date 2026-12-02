@@ -173,8 +173,6 @@ func TestLocalPkgGlobFromDownload(t *testing.T) {
 		{"https://opencharly.github.io/charly-arch/${ARCH}/charly-${ARCH}.pkg.tar.zst", "*.pkg.tar.zst"},
 		{"https://opencharly.github.io/charly-fedora/${ARCH}/charly-${ARCH}.rpm", "*.rpm"},
 		{"https://opencharly.github.io/charly-debian/pool/main/c/charly/charly-${ARCH}.deb", "*.deb"},
-		{"https://opencharly.github.io/charly-alpine/${ARCH}/charly-${ARCH}.apk", "*.apk"},
-		{"https://opencharly.github.io/charly-openwrt/${ARCH}/charly-${ARCH}.ipk", "*.ipk"},
 		// No ${ARCH} placeholder but a recognizable extension.
 		{"https://example.com/charly.pkg.tar.zst", "*.pkg.tar.zst"},
 		// No extension → no glob (the caller errors loudly, never a silent skip).
@@ -198,8 +196,10 @@ func TestCharlyFormatToNFPM(t *testing.T) {
 		{"pac", "archlinux"},
 		{"deb", "deb"},
 		{"rpm", "rpm"},
-		{"apk", "apk"},
-		{"ipk", ""}, // charly has no ipk format key in the build vocabulary
+		// apk is a charly build format with no nFPM packager: charly publishes no
+		// Alpine package (opencharly/opencharly#1419), so the build leg refuses it.
+		{"apk", ""},
+		{"ipk", ""}, // no charly format key and no nFPM packager
 		{"", ""},
 	} {
 		if got := charlyFormatToNFPM(tc.format); got != tc.want {
@@ -322,7 +322,7 @@ func TestGenerateLocalPkg_Errors(t *testing.T) {
 	lp := testPacLocalPkgDef()
 
 	// No nFPM format for the charly format key.
-	noFormat := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "ipk", LocalPkg: lp}
+	noFormat := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "apk", LocalPkg: lp}
 	if _, err := generateLocalPkg(context.Background(), noFormat, &spec.LocalPkgBuildContext{Binary: fakeCharly}, false); err == nil {
 		t.Error("format with no nFPM mapping should error")
 	}
