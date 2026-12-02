@@ -64,8 +64,8 @@ func TestPickCandyVersionCrossBoxDifferenceIsSilent(t *testing.T) {
 	d := &diagCollector{}
 	// Two candidates at different tags named by DIFFERENT boxes → no shared scope.
 	cands := []spec.CandyCandidate{
-		{GitTag: "v2026.235.2115", Source: "hub@old", Referrers: []string{"box=fedora-coder"}},
-		{GitTag: "v2026.243.1831", Source: "hub@new", Referrers: []string{"box=arch-coder"}},
+		{GitTag: "v2026.235.2115", Source: "hub@old", Referrers: []string{"box=alpha"}},
+		{GitTag: "v2026.243.1831", Source: "hub@new", Referrers: []string{"box=beta"}},
 	}
 	best := PickCandyVersion("github.com/opencharly/pod-dbus", cands, d.sink())
 	if len(d.levels) != 0 {
