@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -72,7 +73,7 @@ func TestSaveVmDeployState_ConcurrentWritersAllSurvive(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			name := fmt.Sprintf("eval-vm-%02d", i)
-			errs[i] = SaveVmDeployState(name, "", &spec.VmDeployState{SSHPort: 3000 + i, Backend: "auto"}, save, nil, context.Background())
+			errs[i] = SaveVmDeployState(name, "", &spec.VmDeployState{InstanceID: strconv.Itoa(3000 + i), Backend: "auto"}, save, nil, context.Background())
 		}(i)
 	}
 	wg.Wait()
@@ -97,7 +98,7 @@ func TestSaveVmDeployState_ConcurrentWritersAllSurvive(t *testing.T) {
 			t.Errorf("entry %q was lost — concurrent write race (lock not serializing)", name)
 			continue
 		}
-		if entry.VmState == nil || entry.VmState.SSHPort != 3000+i {
+		if entry.VmState == nil || entry.VmState.InstanceID != strconv.Itoa(3000+i) {
 			t.Errorf("entry %q has wrong vm_state: %+v", name, entry.VmState)
 		}
 	}
@@ -108,12 +109,12 @@ func TestSaveVmDeployState_ConcurrentWritersAllSurvive(t *testing.T) {
 func TestSaveVmDeployState_LockReleasedBetweenCalls(t *testing.T) {
 	save := newFakeVmDeployStateHost(t)
 
-	if err := SaveVmDeployState("eval-vm-one", "", &spec.VmDeployState{SSHPort: 2201}, save, nil, context.Background()); err != nil {
+	if err := SaveVmDeployState("eval-vm-one", "", &spec.VmDeployState{InstanceID: "2201"}, save, nil, context.Background()); err != nil {
 		t.Fatalf("first write: %v", err)
 	}
 	// If the first call leaked the lock, this blocking acquire inside the second call would hang
 	// the test (a self-deadlock surfaces as a timeout, never a silent pass).
-	if err := SaveVmDeployState("eval-vm-two", "", &spec.VmDeployState{SSHPort: 2202}, save, nil, context.Background()); err != nil {
+	if err := SaveVmDeployState("eval-vm-two", "", &spec.VmDeployState{InstanceID: "2202"}, save, nil, context.Background()); err != nil {
 		t.Fatalf("second write (lock not released?): %v", err)
 	}
 	dc, err := LoadDeployConfig(context.Background())
@@ -139,11 +140,11 @@ func TestRemoveVmDeployEntry_RemovesDeployKeyedBedEntry(t *testing.T) {
 
 	// Seed through the REAL write path under the deploy/bed IDENTITY (dctx.Name) with the resolved VM
 	// entity — exactly how the vm lifecycle hook PrepareVenue persists it.
-	if err := SaveVmDeployState("check-k3s-vm", "k3s-vm", &spec.VmDeployState{SSHPort: 40161, Backend: "auto"}, save, nil, context.Background()); err != nil {
+	if err := SaveVmDeployState("check-k3s-vm", "k3s-vm", &spec.VmDeployState{InstanceID: "40161", Backend: "auto"}, save, nil, context.Background()); err != nil {
 		t.Fatalf("seed write: %v", err)
 	}
 	// An UNRELATED VM deploy that must survive the k3s-vm teardown (no over-match).
-	if err := SaveVmDeployState("check-other-vm", "other-vm", &spec.VmDeployState{SSHPort: 40162, Backend: "auto"}, save, nil, context.Background()); err != nil {
+	if err := SaveVmDeployState("check-other-vm", "other-vm", &spec.VmDeployState{InstanceID: "40162", Backend: "auto"}, save, nil, context.Background()); err != nil {
 		t.Fatalf("seed unrelated: %v", err)
 	}
 
@@ -188,7 +189,7 @@ func TestSaveVmDeployState_NamespacedIdentityKeyRoundTrips(t *testing.T) {
 	save := newFakeVmDeployStateHost(t)
 
 	const identity = "charly.check-k3s-vm"
-	if err := SaveVmDeployState(identity, "k3s-vm", &spec.VmDeployState{SSHPort: 33799}, save, nil, context.Background()); err != nil {
+	if err := SaveVmDeployState(identity, "k3s-vm", &spec.VmDeployState{InstanceID: "33799"}, save, nil, context.Background()); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 
@@ -200,7 +201,7 @@ func TestSaveVmDeployState_NamespacedIdentityKeyRoundTrips(t *testing.T) {
 	if !ok {
 		t.Fatalf("entry not keyed by the identity %q; keys=%v", identity, keysOfDeploy(dc.Deploy))
 	}
-	if entry.VmState == nil || entry.VmState.SSHPort != 33799 {
+	if entry.VmState == nil || entry.VmState.InstanceID != "33799" {
 		t.Errorf("entry wrong after round-trip: %+v", entry)
 	}
 	if entry.From != "k3s-vm" {
@@ -222,12 +223,12 @@ func TestSaveVmDeployState_PrunesLegacyDashedCanonicalKey(t *testing.T) {
 	}
 	// Seed a pre-cutover overlay: the old canonical (dashed) key + an unrelated deploy.
 	if err := save(&DeployConfig{Deploy: map[string]DeployNode{
-		legacy:         {Target: "vm", From: "k3s-vm", VmState: &spec.VmDeployState{SSHPort: 33799}},
+		legacy:         {Target: "vm", From: "k3s-vm", VmState: &spec.VmDeployState{InstanceID: "33799"}},
 		"other-deploy": {Image: "x"},
 	}}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if err := SaveVmDeployState(identity, "k3s-vm", &spec.VmDeployState{SSHPort: 33799}, save, nil, context.Background()); err != nil {
+	if err := SaveVmDeployState(identity, "k3s-vm", &spec.VmDeployState{InstanceID: "33799"}, save, nil, context.Background()); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	dc, err := LoadDeployConfig(context.Background())
@@ -256,7 +257,7 @@ func keysOfDeploy(m map[string]DeployNode) []string {
 // TestSaveVmDeployState_PreservesEphemeralOnSubsequentWrite is the regression test for the
 // FINAL/K5 unit 6a RCA #7 live-probe-caught bug: registerEphemeralIfMarked (candy/plugin-fleet's
 // ephemeral family) persists .VmState.Ephemeral under the canonical deploy-IDENTITY key BEFORE
-// `charly vm create`'s own state writes (e.g. the port_auto persist) run — RCA #6's key
+// `charly vm create`'s own state writes (e.g. a publication persist) run — RCA #6's key
 // unification made this the COMMON ordering (the two writers never collided on separate keys
 // before). A naive wholesale `entry.VmState = state` would silently ERASE the just-registered
 // Ephemeral block, since the vm-create caller's state is never told about ephemeral registration.
@@ -281,7 +282,7 @@ func TestSaveVmDeployState_PreservesEphemeralOnSubsequentWrite(t *testing.T) {
 
 	// Step 2: `charly vm create`'s own state write — the SAME key, a state that knows NOTHING
 	// about the ephemeral block (this is the exact shape vm_create_orchestrate.go constructs).
-	if err := SaveVmDeployState(key, "eval-vm", &spec.VmDeployState{SSHPort: 41897, Backend: "auto"}, save, nil, context.Background()); err != nil {
+	if err := SaveVmDeployState(key, "eval-vm", &spec.VmDeployState{InstanceID: "41897", Backend: "auto"}, save, nil, context.Background()); err != nil {
 		t.Fatalf("vm-create state write: %v", err)
 	}
 
@@ -296,8 +297,8 @@ func TestSaveVmDeployState_PreservesEphemeralOnSubsequentWrite(t *testing.T) {
 	if entry.VmState == nil {
 		t.Fatal("VmState vanished entirely")
 	}
-	if entry.VmState.SSHPort != 41897 {
-		t.Errorf("SSHPort = %d, want 41897 (the vm-create write's own field)", entry.VmState.SSHPort)
+	if entry.VmState.InstanceID != "41897" {
+		t.Errorf("InstanceID = %q, want 41897 (the vm-create write's own field)", entry.VmState.InstanceID)
 	}
 	if entry.VmState.Ephemeral == nil {
 		t.Fatal("Ephemeral block was ERASED by the subsequent vm-create write — the RCA #7 bug")
@@ -318,13 +319,13 @@ func TestSaveVmDeployState_ReverseOrderingRoundTrips(t *testing.T) {
 	const key = "reverse-order-vm"
 
 	// vm-create writes FIRST — no ephemeral knowledge yet.
-	if err := SaveVmDeployState(key, "eval-vm", &spec.VmDeployState{SSHPort: 50001}, save, nil, context.Background()); err != nil {
+	if err := SaveVmDeployState(key, "eval-vm", &spec.VmDeployState{InstanceID: "50001"}, save, nil, context.Background()); err != nil {
 		t.Fatalf("vm-create state write: %v", err)
 	}
 	// A SECOND SaveVmDeployState call carrying an Ephemeral block (mirrors what
 	// persistEphemeralRuntime effectively produces when it runs after vm-create: it reads the
 	// EXISTING entry, so the passed-in state already contains the merged prior fields).
-	if err := SaveVmDeployState(key, "eval-vm", &spec.VmDeployState{SSHPort: 50001, Ephemeral: &spec.EphemeralRuntime{ID: "xyz789", Status: "active"}}, save, nil, context.Background()); err != nil {
+	if err := SaveVmDeployState(key, "eval-vm", &spec.VmDeployState{InstanceID: "50001", Ephemeral: &spec.EphemeralRuntime{ID: "xyz789", Status: "active"}}, save, nil, context.Background()); err != nil {
 		t.Fatalf("ephemeral-carrying write: %v", err)
 	}
 
@@ -336,8 +337,8 @@ func TestSaveVmDeployState_ReverseOrderingRoundTrips(t *testing.T) {
 	if !ok || entry.VmState == nil {
 		t.Fatal("canonical entry missing")
 	}
-	if entry.VmState.SSHPort != 50001 {
-		t.Errorf("SSHPort = %d, want 50001", entry.VmState.SSHPort)
+	if entry.VmState.InstanceID != "50001" {
+		t.Errorf("InstanceID = %q, want 50001", entry.VmState.InstanceID)
 	}
 	if entry.VmState.Ephemeral == nil || entry.VmState.Ephemeral.ID != "xyz789" {
 		t.Errorf("Ephemeral = %+v, want ID=xyz789", entry.VmState.Ephemeral)

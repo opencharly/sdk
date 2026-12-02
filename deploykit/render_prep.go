@@ -171,18 +171,8 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) *spe
 	meta.Builder = map[string]string(img.Builder)
 	meta.Build = img.BuilderCapabilities
 
-	// Ports (CollectBoxPorts) + per-candy port protocols.
-	boxPorts, _ := CollectBoxPorts(g.Config, g.Candies, boxName)
-	meta.Port = boxPorts
-	portProtos := make(map[string]string)
-	for _, candyName := range candyOrder {
-		layer := g.Candies[candyName]
-		for _, ps := range layer.PortSpecs() {
-			if ps.Protocol != "" && ps.Protocol != "http" {
-				portProtos[strconv.Itoa(ps.Port)] = ps.Protocol
-			}
-		}
-	}
+	// Endpoints (CollectBoxEndpoints): the box's definition only; publishing is a deployment's.
+	meta.Endpoint, _ = CollectBoxEndpoints(g.Config, g.Candies, boxName)
 	profiles := map[string]spec.TerminalProfile{}
 	for _, candyName := range candyOrder {
 		layer := g.Candies[candyName]
@@ -193,7 +183,6 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) *spe
 	if len(profiles) > 0 {
 		meta.TerminalProfiles = profiles
 	}
-	meta.PortProto = portProtos
 
 	// Volumes: short form names (without charly-<image>- prefix). The wire form is
 	// LabelVolumeEntry{Name, Path} (the ai.opencharly.volume label shape), NOT the deploy-side
@@ -461,7 +450,7 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) *spe
 // parent/intermediate images.
 //
 // It walks via the SHARED BoxCandyChain, exactly like its sibling chain collectors
-// (CollectBoxVolume / CollectBoxPorts / CollectDescriptions / CollectHooks / CollectShell, and
+// (CollectBoxVolume / CollectBoxEndpoints / CollectDescriptions / CollectHooks / CollectShell, and
 // the owned-content request). It previously hand-rolled that identical walk — `for { imgDef :=
 // cfg.BoxConfig(current); …; current = imgDef.Base }` — which is the duplicate BoxCandyChain
 // exists to replace (R3), and carrying a private copy is what let it keep the namespace-unaware

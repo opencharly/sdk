@@ -14,17 +14,17 @@ import (
 func TestVmStateFromDeployConfig(t *testing.T) {
 	// A present entry (keyed by the deploy IDENTITY) yields its VmState.
 	dc := &spec.DeployConfig{Deploy: map[string]spec.DeployNode{
-		"arch": {VmState: &spec.VmDeployState{SSHPort: 2244}},
+		"arch": {VmState: &spec.VmDeployState{SSHUser: "arch"}},
 	}}
-	if got := VmStateFromDeployConfig(dc, "arch"); got == nil || got.SSHPort != 2244 {
-		t.Fatalf("VmStateFromDeployConfig(arch) = %+v, want SSHPort=2244", got)
+	if got := VmStateFromDeployConfig(dc, "arch"); got == nil || got.SSHUser != "arch" {
+		t.Fatalf("VmStateFromDeployConfig(arch) = %+v, want SSHUser=arch", got)
 	}
 	// A namespaced identity is looked up verbatim — dots are legal in the key.
 	dcns := &spec.DeployConfig{Deploy: map[string]spec.DeployNode{
-		"charly.check-k3s-vm": {VmState: &spec.VmDeployState{SSHPort: 2255}},
+		"charly.check-k3s-vm": {VmState: &spec.VmDeployState{SSHUser: "k3s"}},
 	}}
-	if got := VmStateFromDeployConfig(dcns, "charly.check-k3s-vm"); got == nil || got.SSHPort != 2255 {
-		t.Fatalf("VmStateFromDeployConfig(charly.check-k3s-vm) = %+v, want SSHPort=2255", got)
+	if got := VmStateFromDeployConfig(dcns, "charly.check-k3s-vm"); got == nil || got.SSHUser != "k3s" {
+		t.Fatalf("VmStateFromDeployConfig(charly.check-k3s-vm) = %+v, want SSHUser=k3s", got)
 	}
 	// A missing identity degrades to nil.
 	if got := VmStateFromDeployConfig(dc, "missing"); got != nil {

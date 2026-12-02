@@ -9,6 +9,7 @@ package deploykit
 // containers through a runtime socket).
 
 import (
+	"github.com/opencharly/spec/spec"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func renderOCIPackagingBox(t *testing.T, entrypoint, cmd []string) string {
 	dg.Candies = map[string]CandyModel{}
 	dg.EmitBakedPlugins = func(b *strings.Builder, boxName string, candyOrder []string) error { return nil }
 	dg.ValidateTextEgress = func(label, text string) error { return nil }
-	dg.CollectBoxPorts = func(boxName string) ([]string, error) { return nil, nil }
+	dg.CollectBoxEndpoints = func(boxName string) (map[string]spec.Endpoint, error) { return nil, nil }
 	dg.CollectBoxVolume = func(boxName, home string) ([]VolumeMount, error) { return nil, nil }
 
 	if err := dg.Generate([]string{"demo"}); err != nil {

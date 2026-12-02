@@ -252,20 +252,14 @@ func mergeRuntimeVars(env map[string]string, meta *spec.BoxMetadata, c *Containe
 
 	// HOST_PORT:<container-port> → effective host port from the first binding.
 	// Host-networked containers have an empty NetworkSettings.Ports but every
-	// container port IS the host port — populate HOST_PORT:<N> = <N> from
-	// the image metadata so test vars resolve correctly under network: host.
+	// guest port IS the host port — populate HOST_PORT:<N> = <N> from the box's
+	// endpoints (D-CAP-8) so test vars resolve correctly under network: host.
 	if c.IsHostNetworked() {
 		if meta != nil {
-			for _, p := range meta.Port {
-				containerPort := p
-				if _, after, ok := strings.Cut(p, ":"); ok {
-					containerPort = after
-				}
-				if j := strings.IndexByte(containerPort, '/'); j >= 0 {
-					containerPort = containerPort[:j]
-				}
-				if containerPort != "" {
-					env["HOST_PORT:"+containerPort] = containerPort
+			for _, ep := range meta.Endpoint {
+				if ep.Port > 0 {
+					p := strconv.Itoa(int(ep.Port))
+					env["HOST_PORT:"+p] = p
 				}
 			}
 		}

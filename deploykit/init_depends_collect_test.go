@@ -13,7 +13,7 @@ import (
 //
 // The first cut of the injection taught the box's composition to gain the active init's candy, but
 // it wrote the DERIVED view (ResolvedBox.Candy) instead of the source. The five chain collectors
-// (CollectDescriptions / CollectBoxPorts / CollectBoxVolume / CollectHooks / CollectShell) re-derive
+// (CollectDescriptions / CollectBoxEndpoints / CollectBoxVolume / CollectHooks / CollectShell) re-derive
 // the composition from cfg via BoxCandyChain, so an injected candy contributed NOTHING to any of
 // them: the shipped image ran supervisord as PID 1 while `charly box pull` + `charly check box` no
 // longer tested it, and the emitted ai.opencharly.description label carried only the hand-authored
@@ -35,9 +35,9 @@ func collectSeamFixture() (*spec.Config, map[string]CandyModel) {
 		"sshd":    serviceCandy("sshd", "supervisord"),
 		"supervisord": NewSpecCandyModel(
 			spec.CandyModel{
-				Name: "supervisord",
-				Plan: []spec.Step{{Check: "supervisord runs as container init and its control socket answers supervisorctl pid"}},
-				Port: []spec.PortSpec{{Port: 9001}},
+				Name:     "supervisord",
+				Plan:     []spec.Step{{Check: "supervisord runs as container init and its control socket answers supervisorctl pid"}},
+				Endpoint: map[string]spec.Endpoint{"supervisor": {Port: 9001, Transport: "tcp", Protocol: "http"}},
 			},
 			spec.CandyView{
 				Name:        "supervisord",
@@ -71,19 +71,19 @@ func TestInjectedCandyReachesCollectedDescription(t *testing.T) {
 	}
 }
 
-// TestInjectedCandyReachesCollectedPorts proves the fix is GENERAL, not a description special case:
-// a port an injected candy declares is published like any other candy's.
-func TestInjectedCandyReachesCollectedPorts(t *testing.T) {
+// TestInjectedCandyReachesCollectedEndpoints proves the fix is GENERAL, not a description special
+// case: an endpoint an injected candy provides is collected like any other candy's.
+func TestInjectedCandyReachesCollectedEndpoints(t *testing.T) {
 	cfg, layers := collectSeamFixture()
 
 	InjectInitDependsCandy(cfg, layers, initVocabFixture())
 
-	ports, err := CollectBoxPorts(cfg, layers, "tutorial-shell")
+	eps, err := CollectBoxEndpoints(cfg, layers, "tutorial-shell")
 	if err != nil {
-		t.Fatalf("CollectBoxPorts() error = %v", err)
+		t.Fatalf("CollectBoxEndpoints() error = %v", err)
 	}
-	if !slices.Contains(ports, "9001") {
-		t.Fatalf("injected candy must contribute its ports, got %v", ports)
+	if eps["supervisor"].Port != 9001 {
+		t.Fatalf("injected candy must contribute its endpoints, got %v", eps)
 	}
 }
 

@@ -79,11 +79,9 @@ func (g *Generator) WriteLabels(b *strings.Builder, meta *spec.BakedLabelSet, bo
 	}
 	writeJSONLabel(b, spec.LabelBuilderProvide, meta.Build)
 
-	// JSON array labels (omitted when empty). Ports are inherited from the candy chain
-	// (CollectBoxPorts) -- ports are not a box field. The label carries bare container
-	// ports; the host mapping is resolved at deploy time.
-	writeJSONLabel(b, spec.LabelPort, meta.Port)
-	writeJSONLabel(b, spec.LabelPortProto, meta.PortProto)
+	// The box's endpoints, inherited from the candy chain (CollectBoxEndpoints) -- endpoints are
+	// not a box field. The label is the definition only; publishing is a deployment's (D-PUB-1).
+	writeJSONLabel(b, spec.LabelEndpoint, meta.Endpoint)
 
 	// Volumes: short form names (LabelVolumeEntry{Name, Path} — the wire form).
 	if len(meta.Volume) > 0 {

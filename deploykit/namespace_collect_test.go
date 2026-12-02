@@ -47,7 +47,7 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 	layers := map[string]CandyModel{
 		"sshd": NewSpecCandyModel(
 			spec.CandyModel{
-				Port: []spec.PortSpec{{Port: 2222}},
+				Endpoint: map[string]spec.Endpoint{"ssh": {Port: 2222, Transport: "tcp"}},
 				// A data candy on the BASE box, so the data entries must be reached through the
 				// base-chain walk, not just the leaf's own candies.
 				Data: rawData([]spec.CandyData{{Src: "etc/sshd", Volume: "sshconf", Dest: "keys"}}),
@@ -59,7 +59,7 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 		),
 		"redis": NewSpecCandyModel(
 			spec.CandyModel{
-				Port:     []spec.PortSpec{{Port: 6379}},
+				Endpoint: map[string]spec.Endpoint{"redis": {Port: 6379, Transport: "tcp"}},
 				Security: &spec.Security{CapAdd: []string{"IPC_LOCK"}},
 				Shell:    &spec.Shell{Init: "export REDIS=1"},
 				Plan: []spec.Step{{Check: "the redis binary exists", Op: spec.Op{
@@ -163,20 +163,17 @@ func TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel(t *testing.T) {
 	}
 }
 
-func TestCollectBoxPorts_ImportedBoxInheritsChainPorts(t *testing.T) {
+func TestCollectBoxEndpoints_ImportedBoxInheritsChainEndpoints(t *testing.T) {
 	root, layers := nsFixture()
-	got, err := CollectBoxPorts(root, layers, "distro.app")
+	got, err := CollectBoxEndpoints(root, layers, "distro.app")
 	if err != nil {
-		t.Fatalf("CollectBoxPorts() error = %v", err)
+		t.Fatalf("CollectBoxEndpoints() error = %v", err)
 	}
-	want := []string{"2222", "6379"}
-	if len(got) != len(want) {
-		t.Fatalf("CollectBoxPorts(distro.app) = %v, want %v — no ports means no ai.opencharly.port AND no EXPOSE", got, want)
+	if got["ssh"].Port != 2222 || got["redis"].Port != 6379 || len(got) != 2 {
+		t.Fatalf("CollectBoxEndpoints(distro.app) = %v, want ssh:2222 and redis:6379 — no endpoints means no ai.opencharly.endpoint AND no EXPOSE", got)
 	}
-	for i, w := range want {
-		if got[i] != w {
-			t.Errorf("CollectBoxPorts(distro.app)[%d] = %q, want %q", i, got[i], w)
-		}
+	if want, ports := []string{"2222", "6379"}, ExposePorts(got); len(ports) != 2 || ports[0] != want[0] || ports[1] != want[1] {
+		t.Fatalf("ExposePorts = %v, want %v", ports, want)
 	}
 }
 

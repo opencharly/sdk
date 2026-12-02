@@ -84,7 +84,7 @@ Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making
 | `ai.opencharly.bootc` | string | `"true"` (omitted if false) |
 | `ai.opencharly.uid` / `.gid` | string | `"1000"` |
 | `ai.opencharly.user` / `.home` | string | `"user"` / `"/home/user"` |
-| `ai.opencharly.port` | JSON | `["18789:18789"]` |
+| `ai.opencharly.endpoint` | JSON | `{"web":{"port":18789,"transport":"tcp","protocol":"http"}}` — the box's endpoints by name (D-CAP-8); publishing them is a deployment's `publish:` (D-PUB-1) |
 | `ai.opencharly.volume` | JSON | `[{"name":"data","path":"/home/user/.openclaw"}]` |
 | `ai.opencharly.alias` | JSON | `[{"name":"openclaw","command":"openclaw"}]` |
 | `ai.opencharly.security` | JSON | `{"privileged":false,"cap_add":["SYS_PTRACE"]}` |
@@ -101,7 +101,6 @@ Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making
 | `ai.opencharly.platform.format` | JSON | `["pac"]` package formats installed (`pac`, `rpm`, `deb`, `pixi`, `aur`, …) |
 | `ai.opencharly.builder.use` | JSON | `{"aur":"arch-builder","pixi":"default-builder"}` consumer-side routing: format → builder image |
 | `ai.opencharly.builder.provide` | JSON | `["pac","aur"]` producer-side capability: formats this image can build for others (builder images only) |
-| `ai.opencharly.port_proto` | JSON | `{"9222":"tcp"}` port protocol overrides (non-http only) |
 | `ai.opencharly.port_relay` | JSON | `[9222]` ports with socat relay |
 | `ai.opencharly.status` | string | Effective status: `working`, `testing`, or `broken` (always emitted) |
 | `ai.opencharly.info` | string | Aggregated status info from image + non-working layers (omitted if empty) |

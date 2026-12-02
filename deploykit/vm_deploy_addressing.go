@@ -2,6 +2,7 @@ package deploykit
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/opencharly/sdk/kit"
@@ -18,36 +19,34 @@ import (
 // genuinely host-resident primitives it needs (the process-shared flock + the
 // pluginPrimaries-registry-coupled marshal callback) stay charly-core, injected as callbacks.
 
-// ResolveVmSshPort picks the host-side SSH port forward, reusing the persisted vm_state.ssh_port
-// (idempotent across rebuilds) when ssh.port_auto is set. The project-config READ is the one
-// deploykit-coupled bit (LoadDeployConfigForRead over the per-host overlay); the
-// resolution/allocation decision itself is the shared kit.ResolveVmSshPort. The overlay entry is
-// keyed by the deploy IDENTITY (vmName), the same string the tree/config/CLI use.
-func ResolveVmSshPort(ctx context.Context, sp *spec.ResolvedVm, vmName string) (int, error) {
-	if sp == nil {
-		// NIL-SPEC guard (the live-check panic RCA 2026-09-06): the check-live spec
-		// lookup can legitimately miss (the deploy-hop name vs the template) — a nil
-		// spec means the port resolution falls back to the shared allocator with the
-		// entity's name (no port-forward), never a deref panic.
-		return kit.ResolveVmSshPort(nil, vmName, 0)
-	}
-	var persisted int
-	if sp.SSH != nil && sp.SSH.PortAuto {
-		// NIL-SAFE read (RCA 2026-09-06): LoadDeployConfigForRead returns nil when the
-		// DeployStateHost is unregistered — the out-of-process plugin processes (deploy-vm,
-		// check live) never register it (the host registers it in ITS OWN process at init), so
-		// the raw call chain panicked on a nil .LookupKey in the plugin live-check path
-		// (check-live crash, instrument bed). A nil config simply means "no persisted state" —
-		// the shared allocator (kit.ResolveVmSshPort) picks a fresh port, exactly the
-		// plugin-process contract the deploy-vm's resolvePriorVmState already uses.
-		cfg := LoadDeployConfigForRead("charly vm ssh-port", ctx)
-		if cfg != nil {
-			if entry, ok := cfg.LookupKey(vmName); ok && entry.VmState != nil && entry.VmState.SSHPort > 0 {
-				persisted = entry.VmState.SSHPort
-			}
+// ResolveVmSshPublication realizes a VM deployment's `ssh` publication (D-PUB-1..3) from the
+// loaded deploy state: its authored `publish: {ssh: …}` when present, otherwise a derived port,
+// through the one resolver, reusing the deployment's own prior record. The deploy state is keyed
+// by the deploy IDENTITY (vmName), the same string the tree/config/CLI use.
+func ResolveVmSshPublication(dc *DeployConfig, vmName string) (spec.PublicationRecord, error) {
+	publish := map[string]spec.Publication{"ssh": {Address: "127.0.0.1"}}
+	if entry, ok := dc.LookupKey(vmName); ok {
+		if p, authored := entry.Publish["ssh"]; authored {
+			publish["ssh"] = p
 		}
 	}
-	return kit.ResolveVmSshPort(sp, vmName, persisted)
+	got, err := ResolveDeployPublications(dc, vmName, publish, map[string]spec.Endpoint{"ssh": kit.VmSshEndpoint})
+	if err != nil {
+		return spec.PublicationRecord{}, err
+	}
+	return got["ssh"], nil
+}
+
+// VmSshPublication is ResolveVmSshPublication over the host's deploy state. An out-of-process
+// plugin never holds that state (LoadDeployConfigForRead is nil there), so it refuses rather than
+// invent a port: such a plugin receives the realized record through its seam input
+// (LifecyclePrepareInput.publication).
+func VmSshPublication(ctx context.Context, vmName string) (spec.PublicationRecord, error) {
+	cfg := LoadDeployConfigForRead("charly vm ssh publication", ctx)
+	if cfg == nil {
+		return spec.PublicationRecord{}, fmt.Errorf("vm %s: no deploy state in this process; the ssh publication comes from the host (LifecyclePrepareInput.publication)", vmName)
+	}
+	return ResolveVmSshPublication(cfg, vmName)
 }
 
 // VmDeployEntryKeys resolves the per-host charly.yml deploy key(s) a VM teardown for deployName

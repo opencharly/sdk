@@ -137,8 +137,8 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 		view.EnvFile = img.EnvFile
 		view.Security = img.Security
 	}
-	if ports, perr := CollectBoxPorts(cfg, layers, name); perr == nil {
-		view.Ports = ports
+	if eps, eerr := CollectBoxEndpoints(cfg, layers, name); eerr == nil {
+		view.Endpoints = eps
 	}
 	if vols, verr := CollectBoxVolume(cfg, layers, name, resolved.Home, nil); verr == nil {
 		for _, vm := range vols {

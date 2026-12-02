@@ -1,42 +1,44 @@
 package deploykit
 
 import (
-	"context"
-	"path/filepath"
+	"strings"
 	"testing"
 
-	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
 )
 
-// TestResolveVmSshPort covers the three resolution paths: the 2222 default, an explicit fixed
-// port, and ssh.port_auto auto-allocation (no persisted state → a fresh ephemeral host port).
-// Relocated from charly/vm_ssh_port_test.go (FLOOR-SLIM Unit 3) — ResolveVmSshPort is now a
-// deploykit function. The overlay path is redirected to a tempdir so the port_auto branch's
-// LoadDeployConfigForRead call never reads (or races) a real ~/.config/charly/charly.yml.
-func TestResolveVmSshPort(t *testing.T) {
-	t.Setenv(kit.DeployConfigEnv, filepath.Join(t.TempDir(), "charly.yml"))
-
-	// Default: no SSH block → 2222.
-	if p, err := ResolveVmSshPort(context.Background(), &spec.ResolvedVm{}, "vm-ssh-port-default-zzz"); err != nil || p != 2222 {
-		t.Fatalf("default: got (%d, %v), want (2222, nil)", p, err)
+// TestResolveVmSshPublication: a VM's ssh is a publication like any endpoint (D-PUB-1). With no
+// authored `ssh` entry it is derived inside port_range and stable across re-resolution; an
+// authored pin wins; a pin another deployment holds is refused, naming it (D-PUB-2); and with no
+// port_range the resolver refuses rather than invent a port.
+func TestResolveVmSshPublication(t *testing.T) {
+	dc := &DeployConfig{
+		PortRange: &spec.PortRange{From: 41000, To: 41999},
+		Deploy: map[string]DeployNode{
+			"vm-a": {Target: "vm"},
+			"vm-b": {Target: "vm", Publish: map[string]spec.Publication{"ssh": {Address: "127.0.0.1", Port: &spec.PublicationPort{Pinned: 2244}}}},
+		},
 	}
-	// Explicit fixed port.
-	if p, err := ResolveVmSshPort(context.Background(), &spec.ResolvedVm{SSH: &spec.VmSsh{Port: 2244}}, "vm-ssh-port-fixed-zzz"); err != nil || p != 2244 {
-		t.Fatalf("fixed: got (%d, %v), want (2244, nil)", p, err)
+	a, err := ResolveVmSshPublication(dc, "vm-a")
+	if err != nil || a.Mode != "derived" || a.Port < 41000 || a.Port > 41999 {
+		t.Fatalf("derived: got %+v %v", a, err)
 	}
-	// port_auto with a VM name absent from the (redirected, empty) overlay → allocate a free
-	// port. (The ephemeral range is high, so it is never the 2222 default — a default here would
-	// mean the port_auto branch silently did nothing.)
-	p, err := ResolveVmSshPort(context.Background(), &spec.ResolvedVm{SSH: &spec.VmSsh{PortAuto: true}}, "vm-ssh-port-auto-nonexistent-zzz")
-	if err != nil {
-		t.Fatalf("port_auto: unexpected error: %v", err)
+	entry := dc.Deploy["vm-a"]
+	entry.Publication = map[string]spec.PublicationRecord{"ssh": a}
+	dc.Deploy["vm-a"] = entry
+	if again, err := ResolveVmSshPublication(dc, "vm-a"); err != nil || again != a {
+		t.Fatalf("re-resolution moved %+v -> %+v (%v)", a, again, err)
 	}
-	if p <= 0 || p > 65535 {
-		t.Fatalf("port_auto: allocated port %d out of range 1-65535", p)
+	b, err := ResolveVmSshPublication(dc, "vm-b")
+	if err != nil || b.Port != 2244 || b.Mode != "pinned" {
+		t.Fatalf("pinned: got %+v %v", b, err)
 	}
-	if p == 2222 {
-		t.Errorf("port_auto: got the 2222 default instead of an allocated ephemeral port")
+	dc.Deploy["vm-c"] = DeployNode{Target: "vm", Publish: map[string]spec.Publication{"ssh": {Address: "127.0.0.1", Port: &spec.PublicationPort{Pinned: a.Port}}}}
+	if _, err := ResolveVmSshPublication(dc, "vm-c"); err == nil || !strings.Contains(err.Error(), "vm-a") {
+		t.Fatalf("want a conflict naming vm-a, got %v", err)
+	}
+	if _, err := ResolveVmSshPublication(&DeployConfig{Deploy: map[string]DeployNode{}}, "vm-a"); err == nil {
+		t.Fatal("want an error without port_range")
 	}
 }
 

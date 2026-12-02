@@ -97,7 +97,7 @@ func MarshalDeployNode(node *spec.Deploy, primaries map[string]string) (*yaml.No
 // whose `target:` key is about to be dropped. A same-kind cross-ref (box/vm/local/
 // kubernetes) uses `deploy:` (buildDeployNode infers the workload target from it);
 // the SAVE path marshals DeployNode.Target, so the disc is that target — an empty
-// target with a POD-WORKLOAD indicator (image/resolved_image/resolved_port/port/
+// target with a POD-WORKLOAD indicator (image/resolved_image/publish/publication/
 // volume_project_checked) is a POD (the DEFAULT substrate), and an empty target with
 // NO workload is a targetless deploy GROUP (`host` is the pre-rename spelling of `local`).
 func deployDiscForEntity(body *yaml.Node) string {
@@ -112,8 +112,8 @@ func deployDiscForEntity(body *yaml.Node) string {
 	case "host":
 		return "local"
 	case "":
-		// An empty target with a POD indicator (an image: field, a resolved pod-port
-		// map, an authored port:, a resolved_image: — the add_candy: overlay ref a pod's
+		// An empty target with a POD indicator (an image: field, a realized publication
+		// record, an authored publish:, a resolved_image: — the add_candy: overlay ref a pod's
 		// PrepareVenue persists — volume_project_checked: — the project-declared volume persist
 		// marker — or engine: — the pod-only container-engine selector a no-overlay PrepareVenue
 		// persists) is a POD — the DEFAULT substrate — NOT a targetless group. A `group:` deploy
@@ -121,12 +121,12 @@ func deployDiscForEntity(body *yaml.Node) string {
 		// writes its pod-only field under `group:`, which #GroupInput rejects at the next load (the
 		// 2026-07 `charly config <image-ref>` config corruption; its sibling for resolved_image; and
 		// the VolumeProjectChecked one — a BRAND-NEW pod deploy's FIRST-EVER `charly config` persists
-		// a State patch carrying ONLY VolumeProjectChecked before Image/port ever land). A truly
+		// a State patch carrying ONLY VolumeProjectChecked before Image/publish ever land). A truly
 		// targetless deploy (members only, no workload) stays a group.
 		if kit.FindMappingValue(body, "image") != nil ||
 			kit.FindMappingValue(body, "resolved_image") != nil ||
-			kit.FindMappingValue(body, "resolved_port") != nil ||
-			kit.FindMappingValue(body, "port") != nil ||
+			kit.FindMappingValue(body, "publication") != nil ||
+			kit.FindMappingValue(body, "publish") != nil ||
 			kit.FindMappingValue(body, "volume_project_checked") != nil ||
 			// engine is a POD-ONLY selector (#DeployTraits.selectors: pod carries
 			// engine; #GroupInput rejects it). A patch carrying ONLY the authored engine

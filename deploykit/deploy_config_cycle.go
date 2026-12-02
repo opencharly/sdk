@@ -33,8 +33,8 @@ import (
 // expressed as a FUNCTION OVER FRESH STATE rather than a pre-computed config to write back.
 //
 // COROLLARY FOR AUTHORS: anything the mutation's outcome depends on must be COMPUTED INSIDE the
-// closure, not before it. The motivating case is port allocation — `kit.ResolveDeployPorts` picks a
-// free host port against `OccupiedHostPorts(dc, key)`, so computing it outside the lock against a
+// closure, not before it. The motivating case is port leasing — `ResolveDeployPublications` picks a
+// free host port against every other deployment's publication record, so computing it outside the lock against a
 // stale dc can hand two concurrent deploys the same host port even though the file write itself is
 // serialized.
 //

@@ -9,7 +9,7 @@ import (
 // box_build_resolve.go — pure build-side box resolvers relocated from charly core (K3 build-engine,
 // Unit 2 leaf movers). Both are PURE over (cfg, layers, boxName): they read cfg.BoxConfig + the
 // candy-order/direct-candy walks + per-layer accessors — no registry, loader, filesystem, or
-// package-main type. They belong beside the other deploykit box collectors (CollectBoxPorts/
+// package-main type. They belong beside the other deploykit box collectors (CollectBoxEndpoints/
 // Volume/Descriptions/Security/Hooks/Shell) so both charly core AND candy/plugin-build (running the
 // build-engine RESOLVE plugin-side) call the ONE copy (R3).
 

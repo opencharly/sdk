@@ -58,7 +58,7 @@ func TestRenderDrive_ByteGolden(t *testing.T) {
 	// are NOT hit: no init, no builders, no plugin verbs, empty candyOrder.)
 	dg.EmitBakedPlugins = func(b *strings.Builder, boxName string, candyOrder []string) error { return nil }
 	dg.ValidateTextEgress = func(label, text string) error { return nil }
-	dg.CollectBoxPorts = func(boxName string) ([]string, error) { return nil, nil }
+	dg.CollectBoxEndpoints = func(boxName string) (map[string]spec.Endpoint, error) { return nil, nil }
 	dg.CollectBoxVolume = func(boxName, home string) ([]VolumeMount, error) { return nil, nil }
 
 	if err := dg.Generate([]string{"demo"}); err != nil {
@@ -102,7 +102,7 @@ func TestRenderDrive_ByteGolden(t *testing.T) {
 		dg2.Candies = map[string]CandyModel{}
 		dg2.EmitBakedPlugins = func(b *strings.Builder, boxName string, candyOrder []string) error { return nil }
 		dg2.ValidateTextEgress = func(label, text string) error { return nil }
-		dg2.CollectBoxPorts = func(boxName string) ([]string, error) { return nil, nil }
+		dg2.CollectBoxEndpoints = func(boxName string) (map[string]spec.Endpoint, error) { return nil, nil }
 		dg2.CollectBoxVolume = func(boxName, home string) ([]VolumeMount, error) { return nil, nil }
 		if err := dg2.Generate([]string{"demo"}); err != nil {
 			t.Fatalf("Generate: %v", err)

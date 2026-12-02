@@ -127,7 +127,6 @@ type (
 	PhaseSet                 = spec.PhaseSet
 	PhaseTemplates           = spec.PhaseTemplates
 	PortScope                = spec.PortScope
-	PortSpec                 = spec.PortSpec
 	PreemptibleConfig        = spec.PreemptibleConfig
 	ReadinessConfig          = spec.ReadinessConfig
 	ResourceDef              = spec.ResourceDef

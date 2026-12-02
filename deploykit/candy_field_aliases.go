@@ -24,7 +24,6 @@ type (
 	ExtractYAML       = spec.ExtractYAML
 	HooksConfig       = spec.HooksConfig
 	MCPServerYAML     = spec.MCPServerYAML
-	PortSpec          = spec.PortSpec
 	SecretYAML        = spec.SecretYAML
 	SecurityConfig    = spec.SecurityConfig
 	ServiceEntry      = spec.ServiceEntry

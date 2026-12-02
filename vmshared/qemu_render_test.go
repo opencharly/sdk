@@ -13,8 +13,7 @@ import (
 // (which looped spec.Network.PortForwards and would emit 16443 below).
 func TestRenderQemuNic_ForwardsFromResolvedRtOnly(t *testing.T) {
 	spec := &VmSpec{
-		// Authored intent carries the sentinel form; the renderer must NOT read it.
-		Network: &VmNetwork{Mode: "user", PortForwards: []string{"auto:6443", "16443:6443"}},
+		Network: &VmNetwork{Mode: "user"},
 	}
 	rt := VmRuntimeParams{
 		SSHPort: 2299,

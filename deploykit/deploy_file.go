@@ -386,14 +386,6 @@ func MergeDeployOntoMetadata(meta *spec.BoxMetadata, dc *DeployConfig, deployNam
 	if overlay.DNS != "" {
 		meta.DNS = overlay.DNS
 	}
-	// Ports: prefer the persisted ResolvedPort (the auto-allocated / pinned host:container mapping
-	// `charly config` computed via ResolveDeployPorts). A deploy `port:` entry is only a PIN INPUT
-	// to that resolution — never a wholesale replacement — so it is NOT applied here. If
-	// ResolvedPort isn't set yet (deploy not configured), meta.Port keeps the image-label's bare
-	// container ports (published 1:1 on 127.0.0.1 until the next charly config resolves them).
-	if overlay.ResolvedPort != nil {
-		meta.Port = overlay.ResolvedPort
-	}
 	if overlay.Env != nil {
 		meta.Env = kit.EnvMapToPairs(overlay.Env)
 	}
