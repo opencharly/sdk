@@ -102,11 +102,47 @@ func TestPluginDependsFormatsWithoutPackagesContributeNothing(t *testing.T) {
 	}
 }
 
-func TestPluginDependsMissingCandyFailsLoudly(t *testing.T) {
+func TestPluginDependsMissingCandyFailsLoudlyOnEveryFormat(t *testing.T) {
 	dir := pluginDir(t)
-	_, err := PluginDepends(dir, []string{"plugin-nope"}, "deb", "ubuntu")
-	if err == nil || !strings.Contains(err.Error(), "plugin-nope ships no candy") {
-		t.Fatalf("err = %v, want a 'plugin-nope ships no candy' error", err)
+	for _, format := range []string{"deb", "ipk"} {
+		_, err := PluginDepends(dir, []string{"plugin-nope"}, format, "ubuntu")
+		if err == nil || !strings.Contains(err.Error(), "plugin-nope ships no candy") {
+			t.Errorf("%s: err = %v, want a 'plugin-nope ships no candy' error", format, err)
+		}
+	}
+}
+
+func TestPluginDependsRefusesWhatItCannotExpress(t *testing.T) {
+	dir := t.TempDir()
+	// A section carrying a package repository: a Depends cannot add a repo.
+	writePluginCandy(t, dir, "plugin-repo", `        distro:
+            ubuntu:
+                package: [tailscale]
+                repo:
+                    - name: tailscale
+                      url: https://pkgs.tailscale.com/stable/ubuntu
+`)
+	_, err := PluginDepends(dir, []string{"plugin-repo"}, "deb", "ubuntu")
+	if err == nil || !strings.Contains(err.Error(), "[repo]") {
+		t.Errorf("err = %v, want it to name the [repo] a Depends cannot express", err)
+	}
+}
+
+// TestPluginDependsCountsOnlyThePluginsOwnDeclarations pins the D-CANDY-6 contract:
+// a plugin candy's own package: is the statement of what it needs to run; the
+// candies it composes (require:) are image composition and stay out of the union.
+func TestPluginDependsCountsOnlyThePluginsOwnDeclarations(t *testing.T) {
+	dir := t.TempDir()
+	writePluginCandy(t, dir, "plugin-require", `        package: [gh]
+        require:
+            - '@github.com/opencharly/layer-gh:v2026.272.0136'
+`)
+	got, err := PluginDepends(dir, []string{"plugin-require"}, "deb", "ubuntu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"gh"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("= %v, want %v", got, want)
 	}
 }
 

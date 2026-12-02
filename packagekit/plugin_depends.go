@@ -33,19 +33,25 @@ const pluginCandySuffix = ".candy.yml"
 // its format-level `distro:` section (deb/rpm/pac/apk), then its section for osID.
 // osID may be empty: then only the OS-agnostic declarations apply, and a plugin that
 // declares an OS-level section FAILS the call by name — its packages would otherwise
-// be dropped silently. An nFPM format no candy can declare packages for (ipk, msix)
-// contributes nothing. A listed plugin with no candy file in pluginsDir fails loudly.
+// be dropped silently. Every listed plugin's candy is read for every format; a
+// missing candy, or a section that carries anything a package Depends cannot express
+// (repo, copr, options, exclude, module), fails loudly. An nFPM format no candy can
+// declare packages for (ipk, msix) then contributes nothing.
+//
+// Only the plugin candy's OWN package declarations count: D-CANDY-6 makes a plugin
+// candy's `package:`/`os_override:` the statement of "the OS packages the plugin
+// needs in order to run". The candies it composes (`require:`, inner candies) are
+// image composition, not that statement, so they do not enter the union.
 func PluginDepends(pluginsDir string, plugins []string, nfpmFormat, osID string) ([]string, error) {
 	tag := deploykit.PackageFormatForNFPM(nfpmFormat)
-	if tag == "" {
-		return nil, nil
-	}
 	var out []string
-	seen := map[string]bool{}
 	for _, p := range plugins {
 		m, v, err := readPluginCandy(pluginsDir, p)
 		if err != nil {
 			return nil, err
+		}
+		if tag == "" {
+			continue // ipk/msix take no plugin packages, so no OS is needed either
 		}
 		if osID == "" {
 			if osKeys := osLevelSections(m); len(osKeys) > 0 {
@@ -57,15 +63,34 @@ func PluginDepends(pluginsDir string, plugins []string, nfpmFormat, osID string)
 			box.Distro = []string{osID}
 		}
 		box.Pkg = tag
-		pkgs, _, _ := deploykit.ResolveCascadePackages(deploykit.NewSpecCandyModel(m, v), box)
-		for _, name := range pkgs {
-			if !seen[name] {
-				seen[name] = true
-				out = append(out, name)
-			}
+		// The third return (matched) only reports whether any distro section applied;
+		// a candy with top-level packages alone, or none, is valid. The cascade
+		// returns no error.
+		pkgs, extras, _ := deploykit.ResolveCascadePackages(deploykit.NewSpecCandyModel(m, v), box)
+		if keys := unexpressibleExtras(extras); len(keys) > 0 {
+			return nil, fmt.Errorf("plugin %s declares %v for %s/%s, which a package Depends cannot express", p, keys, nfpmFormat, osID)
 		}
+		out = unionNames(out, pkgs)
 	}
 	return out, nil
+}
+
+// unexpressibleExtras returns the sorted non-package keys the cascade resolved
+// (repo, copr, options, exclude, module) that carry a value. The "package" key is the
+// package list itself.
+func unexpressibleExtras(extras map[string]any) []string {
+	var keys []string
+	for k, v := range extras {
+		if k == "package" || v == nil {
+			continue
+		}
+		if rv := reflect.ValueOf(v); (rv.Kind() == reflect.Slice || rv.Kind() == reflect.Map) && rv.Len() == 0 {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // readPluginCandy reads <pluginsDir>/<plugin>.candy.yml — a candy document whose
@@ -92,6 +117,9 @@ func readPluginCandy(pluginsDir, plugin string) (spec.CandyModel, spec.CandyView
 	if err := body.Decode(&ly); err != nil {
 		return spec.CandyModel{}, spec.CandyView{}, fmt.Errorf("decode %s: %w", path, err)
 	}
+	// ScanInlineCandy's third return is the candy's composition refs (spec.CandyRefs:
+	// require/inner/bake_plugin), not an error; they are deliberately outside the
+	// union (see PluginDepends).
 	m, v, _ := loaderkit.ScanInlineCandy(plugin, pluginsDir, &ly)
 	return m, v, nil
 }
