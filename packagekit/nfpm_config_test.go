@@ -109,7 +109,7 @@ func TestBuildInfoVariantRelationships(t *testing.T) {
 	// `pacman -Syu` finds two candidates and dies inside the transaction
 	// (opencharly/charly-arch#13), and a flavour is meant to keep its flavour
 	// across upgrades. The family is format-derived, so assert it directly.
-	for _, format := range []string{"archlinux", "deb", "rpm", "apk", "ipk"} {
+	for _, format := range []string{"archlinux", "deb", "rpm"} {
 		family := FamilyNames(pkg)
 		for _, variant := range VariantNames(pkg) {
 			info, err := BuildInfo(pkg, format, BuildOptions{
@@ -192,7 +192,7 @@ func TestBuildInfoAppliesThePackageRelease(t *testing.T) {
 		t.Fatalf("BuildInfo (no release): %v", err)
 	}
 	if first.Release != "" {
-		t.Errorf("Release = %q, want empty: a caller that does not ask for a republish must keep nFPM's own naming (deb/apk/ipk carry no suffix, rpm/archlinux -1)", first.Release)
+		t.Errorf("Release = %q, want empty: a caller that does not ask for a republish must keep nFPM's own naming (deb carries no suffix, rpm/archlinux -1)", first.Release)
 	}
 
 	base.Release = "2"

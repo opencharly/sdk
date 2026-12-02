@@ -149,14 +149,17 @@ func localPkgGlobFromDownload(downloadTemplate string) string {
 // packageFormatNFPM is the ONE table between a charly package-format name (the
 // embedded build vocabulary's format keys, which are also the format-level
 // `distro:` section keys of a candy: pac/deb/rpm/apk) and the nFPM format name the
-// generate-packages plugin's --formats flag takes (archlinux/deb/rpm/apk/ipk/msix).
-// nFPM's ipk and msix have no charly package format, so they are absent: no
-// candy can declare packages for them.
+// generate-packages plugin's --formats flag takes (archlinux/deb/rpm/msix).
+// nFPM's msix has no charly package format, so it is absent: no candy can declare
+// packages for it. apk is a charly package format (Alpine images build with it)
+// with NO nFPM packager — charly publishes no Alpine package — so it maps to "":
+// charlyFormatToNFPM refuses it loudly and IsPackageFormat still classifies a
+// candy's `distro: apk:` section as format-level.
 var packageFormatNFPM = map[string]string{
 	"pac": "archlinux",
 	"deb": "deb",
 	"rpm": "rpm",
-	"apk": "apk",
+	"apk": "",
 }
 
 // charlyFormatToNFPM maps a charly package-format name to its nFPM format name.
@@ -167,10 +170,15 @@ func charlyFormatToNFPM(format string) string {
 	return packageFormatNFPM[format]
 }
 
-// PackageFormatForNFPM is the inverse of charlyFormatToNFPM over the same table: the
-// charly package-format name (the candy's format-level `distro:` key) for an nFPM
-// format, or "" for an nFPM format no candy can declare packages for (ipk, msix).
+// PackageFormatForNFPM inverts charlyFormatToNFPM over the REAL nFPM formats of the
+// same table: the charly package-format name (the candy's format-level `distro:` key)
+// for an nFPM format, or "" for an nFPM format no candy can declare packages for
+// (msix). apk maps to no nFPM format, so the inverse does not round-trip for it: ""
+// is never a format, and PackageFormatForNFPM("") is "" rather than "apk".
 func PackageFormatForNFPM(nfpmFormat string) string {
+	if nfpmFormat == "" {
+		return ""
+	}
 	for tag, f := range packageFormatNFPM {
 		if f == nfpmFormat {
 			return tag

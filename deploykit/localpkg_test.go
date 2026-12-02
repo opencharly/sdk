@@ -173,8 +173,6 @@ func TestLocalPkgGlobFromDownload(t *testing.T) {
 		{"https://opencharly.github.io/charly-arch/${ARCH}/charly-${ARCH}.pkg.tar.zst", "*.pkg.tar.zst"},
 		{"https://opencharly.github.io/charly-fedora/${ARCH}/charly-${ARCH}.rpm", "*.rpm"},
 		{"https://opencharly.github.io/charly-debian/pool/main/c/charly/charly-${ARCH}.deb", "*.deb"},
-		{"https://opencharly.github.io/charly-alpine/${ARCH}/charly-${ARCH}.apk", "*.apk"},
-		{"https://opencharly.github.io/charly-openwrt/${ARCH}/charly-${ARCH}.ipk", "*.ipk"},
 		// No ${ARCH} placeholder but a recognizable extension.
 		{"https://example.com/charly.pkg.tar.zst", "*.pkg.tar.zst"},
 		// No extension → no glob (the caller errors loudly, never a silent skip).
@@ -198,8 +196,10 @@ func TestCharlyFormatToNFPM(t *testing.T) {
 		{"pac", "archlinux"},
 		{"deb", "deb"},
 		{"rpm", "rpm"},
-		{"apk", "apk"},
-		{"ipk", ""}, // charly has no ipk format key in the build vocabulary
+		// apk is a charly build format with no nFPM packager: charly publishes no
+		// Alpine package (opencharly/opencharly#1419), so the build leg refuses it.
+		{"apk", ""},
+		{"ipk", ""}, // no charly format key and no nFPM packager
 		{"", ""},
 	} {
 		if got := charlyFormatToNFPM(tc.format); got != tc.want {
@@ -322,7 +322,7 @@ func TestGenerateLocalPkg_Errors(t *testing.T) {
 	lp := testPacLocalPkgDef()
 
 	// No nFPM format for the charly format key.
-	noFormat := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "ipk", LocalPkg: lp}
+	noFormat := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "apk", LocalPkg: lp}
 	if _, err := generateLocalPkg(context.Background(), noFormat, &spec.LocalPkgBuildContext{Binary: fakeCharly}, false); err == nil {
 		t.Error("format with no nFPM mapping should error")
 	}
@@ -1038,5 +1038,27 @@ func TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion(t *testing.T) {
 	// the vestige from creeping back as a field without a writer.
 	if f, present := reflect.TypeOf(*lps).FieldByName("Version"); present {
 		t.Errorf("LocalPkgInstallStep regained a %s field (off=%d, type=%s) — ISSUE sdk#315 / spec#208 retired it: its writer was already lost in sdk#313 and downloadLocalPkg uses the format's stable-latest download_template, never a versioned URL", f.Name, f.Offset, f.Type)
+	}
+}
+
+// TestPackageFormatForNFPM proves the inverse mapping over the real nFPM formats, and
+// that the apk row (a charly format with no nFPM packager, opencharly/opencharly#1419)
+// is never reached through it: "" is not a format, so it inverts to "", never "apk".
+func TestPackageFormatForNFPM(t *testing.T) {
+	for _, tc := range []struct {
+		nfpm string
+		want string
+	}{
+		{"archlinux", "pac"},
+		{"deb", "deb"},
+		{"rpm", "rpm"},
+		{"msix", ""},
+		{"apk", ""},
+		{"ipk", ""},
+		{"", ""},
+	} {
+		if got := PackageFormatForNFPM(tc.nfpm); got != tc.want {
+			t.Errorf("PackageFormatForNFPM(%q) = %q, want %q", tc.nfpm, got, tc.want)
+		}
 	}
 }

@@ -36,7 +36,7 @@ const pluginCandySuffix = ".candy.yml"
 // be dropped silently. Every listed plugin's candy is read for every format; a
 // missing candy, or a section that carries anything a package Depends cannot express
 // (repo, copr, options, exclude, module), fails loudly. An nFPM format no candy can
-// declare packages for (ipk, msix) then contributes nothing.
+// declare packages for (msix) then contributes nothing.
 //
 // Only the plugin candy's OWN package declarations count: D-CANDY-6 makes a plugin
 // candy's `package:`/`os_override:` the statement of "the OS packages the plugin
@@ -51,7 +51,7 @@ func PluginDepends(pluginsDir string, plugins []string, nfpmFormat, osID string)
 			return nil, err
 		}
 		if tag == "" {
-			continue // ipk/msix take no plugin packages, so no OS is needed either
+			continue // msix takes no plugin packages, so no OS is needed either
 		}
 		if osID == "" {
 			if osKeys := osLevelSections(m); len(osKeys) > 0 {
