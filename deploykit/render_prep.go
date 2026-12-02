@@ -176,7 +176,7 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 
 	// Endpoints (CollectBoxEndpoints): the box's definition only; publishing is a deployment's.
 	endpoints, err := CollectBoxEndpoints(g.Config, g.Candies, boxName)
-	if err != nil {
+	if IsEndpointConflict(err) {
 		return nil, err
 	}
 	meta.Endpoint = endpoints

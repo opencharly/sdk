@@ -68,13 +68,14 @@ packaging:
   name: charly
   description: The charly CLI
   maintainer: OpenCharly
-  variants:
+  depend:
+    deb: [curl]
+  variant:
     minimal:
       description: Minimal charly
-      plugins: [command:box]
+      plugin: [command:box]
   formats:
-    deb:
-      depends: [curl]
+    deb: {}
 `)
 	if err != nil {
 		t.Fatalf("map form should decode, got %v", err)
@@ -85,10 +86,10 @@ packaging:
 	if ly.Packaging.Name != "charly" || ly.Packaging.Maintainer != "OpenCharly" {
 		t.Errorf("decoded packaging = %+v, want name=charly maintainer=OpenCharly", ly.Packaging)
 	}
-	if ly.Packaging.Variants["minimal"] == nil || len(ly.Packaging.Variants["minimal"].Plugins) != 1 {
-		t.Errorf("decoded variants = %+v, want minimal with one plugin", ly.Packaging.Variants)
+	if ly.Packaging.Variant["minimal"] == nil || len(ly.Packaging.Variant["minimal"].Plugin) != 1 {
+		t.Errorf("decoded variant = %+v, want minimal with one plugin", ly.Packaging.Variant)
 	}
-	if ly.Packaging.Formats["deb"] == nil || len(ly.Packaging.Formats["deb"].Depends) != 1 {
-		t.Errorf("decoded formats = %+v, want deb with one dep", ly.Packaging.Formats)
+	if len(ly.Packaging.Depend["deb"]) != 1 || ly.Packaging.Formats["deb"] == nil {
+		t.Errorf("decoded depend/formats = %+v / %+v, want deb with one dep and a deb format", ly.Packaging.Depend, ly.Packaging.Formats)
 	}
 }

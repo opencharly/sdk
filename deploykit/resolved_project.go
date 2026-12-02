@@ -139,7 +139,7 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 		view.Security = img.Security
 	}
 	eps, eerr := CollectBoxEndpoints(cfg, layers, name)
-	if eerr != nil {
+	if IsEndpointConflict(eerr) {
 		return eerr
 	}
 	view.Endpoints = eps

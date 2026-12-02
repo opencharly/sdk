@@ -12,6 +12,7 @@ import (
 
 	"github.com/goreleaser/nfpm/v2"
 	"github.com/goreleaser/nfpm/v2/files"
+	"github.com/opencharly/sdk/deploykit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -37,25 +38,23 @@ type BuildOptions struct {
 // section + the build options. A variant naming a plugin absent from the plugins
 // dir fails loudly (R4 — never a silently-dropped plugin).
 func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Info, error) {
-	name, plugins, err := ResolveVariant(pkg, format, opts.Variant)
+	name, variant, err := ResolveVariant(pkg, format, opts.Variant)
 	if err != nil {
 		return nil, err
 	}
-	f := pkg.Formats[format]
-	if f == nil {
-		return nil, fmt.Errorf("packaging.formats has no %q entry", format)
-	}
-	contents, err := buildContents(opts.Binary, opts.PluginsDir, plugins)
+	f := pkg.Formats[format] // present: ResolveVariant checked it
+	contents, err := buildContents(opts.Binary, opts.PluginsDir, variant.Plugin)
 	if err != nil {
 		return nil, err
 	}
-	// Depends = the format's own (core) depends ∪ the OS packages the variant's
-	// plugins declare (D-CANDY-6) — never a transcribed per-plugin list.
-	pluginDeps, err := PluginDepends(opts.PluginsDir, plugins, format, opts.OS)
+	// Depends = what core itself needs in this package format (`depend`) ∪ the OS
+	// packages declared by every plugin the variant ships (`plugin`) or needs
+	// without shipping (`depend`) (D-CANDY-6) — never a transcribed per-plugin list.
+	pluginDeps, err := PluginDepends(opts.PluginsDir, unionNames(variant.Plugin, variant.Depend), format, opts.OS)
 	if err != nil {
 		return nil, err
 	}
-	depends := unionNames(f.Depends, pluginDeps)
+	depends := unionNames(pkg.Depend[deploykit.PackageFormatForNFPM(format)], pluginDeps)
 	// The systemd units + the system-wide config ship ONLY in the
 	// systemd-capable formats (deb/rpm/archlinux). apk (Alpine → OpenRC), ipk
 	// (OpenWrt → procd), and msix (Windows) have no systemd — skipped.
@@ -98,7 +97,7 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Inf
 	// plugins, and an upgrade must not quietly undo that choice.
 	// msix (Windows) has no package-relationship concept and ignores these.
 	var conflicts []string
-	for _, fam := range FamilyNames(pkg, format) {
+	for _, fam := range FamilyNames(pkg) {
 		if fam != name {
 			conflicts = append(conflicts, fam)
 		}

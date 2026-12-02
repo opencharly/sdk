@@ -217,6 +217,30 @@ func TestCollectBoxEndpoints_ConflictSurfacesEverywhere(t *testing.T) {
 	}
 }
 
+// A candy-chain walk error (here an unknown candy) is NOT an endpoint conflict: the projection and
+// the EXPOSE emission leave the aggregate empty like every other chain collector, so plugin-box's
+// validation reports the unknown candy with its own wording (did-you-mean) instead of this early,
+// terser error preempting it — the regression sdk#682 introduced and this fixes.
+func TestCollectBoxEndpoints_ChainErrorIsNotFatal(t *testing.T) {
+	cfg := boxCfg(map[string][]string{"app": {"nonexistent"}})
+	layers := map[string]CandyModel{}
+	if _, err := CollectBoxEndpoints(cfg, layers, "app"); err == nil || IsEndpointConflict(err) {
+		t.Fatalf("an unknown candy must be a chain error, not a conflict: %v", err)
+	}
+	readers := map[string]spec.CandyReader{}
+	var view spec.ResolvedBoxView
+	if err := ProjectBoxAggregates(cfg, readers, "app", &buildkit.ResolvedBox{}, &view); err != nil {
+		t.Fatalf("ProjectBoxAggregates must not fail on a chain error (plugin-box reports it): %v", err)
+	}
+	g := NewRenderGenerator()
+	g.Config = cfg
+	g.CollectBoxEndpoints = func(box string) (map[string]spec.Endpoint, error) { return CollectBoxEndpoints(cfg, layers, box) }
+	var b strings.Builder
+	if err := g.WriteExpose(&b, "app"); err != nil {
+		t.Fatalf("WriteExpose must not fail on a chain error: %v", err)
+	}
+}
+
 func TestCollectBoxVolume_ImportedBoxCollectsCandyVolumes(t *testing.T) {
 	root, layers := nsFixture()
 	got, err := CollectBoxVolume(root, layers, "distro.app", "/home/user", nil)

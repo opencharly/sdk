@@ -1,63 +1,8 @@
 package deploykit
 
 import (
-	"context"
-	"github.com/opencharly/sdk/kit"
-	"path/filepath"
-	"strings"
 	"testing"
-
-	"github.com/opencharly/spec/spec"
 )
-
-// TestResolveVmSshPublication: a VM's ssh is a publication like any endpoint (D-PUB-1). With no
-// authored `ssh` entry it is derived inside port_range and stable across re-resolution; an
-// authored pin wins; a pin another deployment holds is refused, naming it (D-PUB-2); and with no
-// port_range the resolver refuses rather than invent a port.
-func TestResolveVmSshPublication(t *testing.T) {
-	dc := &DeployConfig{
-		PortRange: &spec.PortRange{From: 41000, To: 41999},
-		Deploy: map[string]DeployNode{
-			"vm-a": {Target: "vm"},
-			"vm-b": {Target: "vm", Publish: map[string]spec.Publication{"ssh": {Address: "127.0.0.1", Port: &spec.PublicationPort{Pinned: 2244}}}},
-		},
-	}
-	a, err := ResolveVmSshPublication(dc, "vm-a")
-	if err != nil || a.Mode != "derived" || a.Port < 41000 || a.Port > 41999 {
-		t.Fatalf("derived: got %+v %v", a, err)
-	}
-	entry := dc.Deploy["vm-a"]
-	entry.Publication = map[string]spec.PublicationRecord{"ssh": a}
-	dc.Deploy["vm-a"] = entry
-	if again, err := ResolveVmSshPublication(dc, "vm-a"); err != nil || again != a {
-		t.Fatalf("re-resolution moved %+v -> %+v (%v)", a, again, err)
-	}
-	b, err := ResolveVmSshPublication(dc, "vm-b")
-	if err != nil || b.Port != 2244 || b.Mode != "pinned" {
-		t.Fatalf("pinned: got %+v %v", b, err)
-	}
-	dc.Deploy["vm-c"] = DeployNode{Target: "vm", Publish: map[string]spec.Publication{"ssh": {Address: "127.0.0.1", Port: &spec.PublicationPort{Pinned: a.Port}}}}
-	if _, err := ResolveVmSshPublication(dc, "vm-c"); err == nil || !strings.Contains(err.Error(), "vm-a") {
-		t.Fatalf("want a conflict naming vm-a, got %v", err)
-	}
-	if _, err := ResolveVmSshPublication(&DeployConfig{Deploy: map[string]DeployNode{}}, "vm-a"); err == nil {
-		t.Fatal("want an error without port_range")
-	}
-}
-
-// The nil-safety the 2026-09-06 check-live RCA required, for the publication form: a nil config,
-// and a process with no readable deploy state (the out-of-process plugin case, where
-// LoadDeployConfigForRead degrades to an EMPTY config), each refuse with an error naming
-// port_range — never a nil-deref panic, and never an invented port.
-func TestVmSshPublication_NoStateRefusesWithoutPanic(t *testing.T) {
-	if _, err := ResolveVmSshPublication(nil, "some-vm"); err == nil || !strings.Contains(err.Error(), "port_range") {
-		t.Fatalf("nil config: want a port_range refusal, got %v", err)
-	}
-	t.Setenv(kit.DeployConfigEnv, filepath.Join(t.TempDir(), "charly.yml"))
-	if _, err := VmSshPublication(context.Background(), "some-vm"); err == nil || !strings.Contains(err.Error(), "port_range") {
-		t.Fatalf("no deploy state: want a port_range refusal, got %v", err)
-	}
-}
 
 // vm_deploy_addressing_test.go — sdk-level coverage for the VM deploy-state helpers relocated out
 // of charly/vm_deploy_state.go by FLOOR-SLIM Unit 3 (a pure *DeployConfig-shaped mechanism, not

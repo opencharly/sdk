@@ -1,6 +1,9 @@
 package deploykit
 
 import (
+	"github.com/opencharly/spec/spec"
+	"gopkg.in/yaml.v3"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -30,29 +33,32 @@ func TestRewriteServerPorts_NoMappingNoChange(t *testing.T) {
 	}
 }
 
-// TestResolveDeployForwards covers deployVMForwards' pure core (charly/k3s_post.go): an
-// `auto:<guest>` entry resolves to its persisted auto-allocated host port; a fixed entry
-// passes through; an auto entry with NO persisted allocation is a LOUD ERROR (post-vm-create
-// the allocation must exist — a miss is a persist/read key mismatch, never a silent drop).
-// Moved from charly/k3s_post_test.go (Cutover B unit 5, P13-KERNEL-B).
-func TestResolveDeployForwards(t *testing.T) {
-	// auto resolves to the persisted host port.
-	got, err := ResolveDeployForwards([]string{"auto:6443"}, map[string]int{"6443": 45000})
-	if err != nil || len(got) != 1 || got[0] != "45000:6443" {
-		t.Errorf("auto:6443 with alloc{6443:45000} → %v, %v; want [45000:6443], nil", got, err)
+// TestPublishedGuestPorts: a deployment's published guest ports are its publication records
+// joined with the endpoints it provides — its own `provide: endpoint` entries plus the guest's
+// ssh. A record naming no known endpoint is skipped; nothing published is nil. The k3s kubeconfig
+// rewrite (plugin-kube) and the VM HOST_PORT:<guest> check vars (plugin-check) both read this.
+func TestPublishedGuestPorts(t *testing.T) {
+	// The authored node provides the endpoint; the per-host entry carries the realized records.
+	var authored, state spec.DeployNode
+	if err := yaml.Unmarshal([]byte("provide:\n  endpoint:\n    k8s-api: {port: 6443, transport: tcp}\n"), &authored); err != nil {
+		t.Fatalf("yaml: %v", err)
 	}
-	// fixed passthrough + mixed.
-	got, err = ResolveDeployForwards([]string{"auto:6443", "2222:22"}, map[string]int{"6443": 45000})
-	if err != nil || len(got) != 2 || got[0] != "45000:6443" || got[1] != "2222:22" {
-		t.Errorf("mixed → %v, %v; want [45000:6443 2222:22], nil", got, err)
+	if err := yaml.Unmarshal([]byte("publication:\n  ssh: {address: 127.0.0.1, port: 41022, mode: derived}\n  k8s-api: {address: 127.0.0.1, port: 41443, mode: auto}\n  ghost: {address: 127.0.0.1, port: 41999, mode: pinned}\n"), &state); err != nil {
+		t.Fatalf("yaml: %v", err)
 	}
-	// auto with NO persisted allocation → LOUD ERROR (never a silent drop / bogus literal).
-	if _, err := ResolveDeployForwards([]string{"auto:6443"}, nil); err == nil {
-		t.Errorf("auto with no persisted allocation must ERROR (loud), got nil err")
+	got := PublishedGuestPorts(state.Publication, authored.Provide)
+	if len(got) != 2 || got["22"] != 41022 || got["6443"] != 41443 {
+		t.Fatalf("PublishedGuestPorts = %v, want 22→41022 and 6443→41443", got)
 	}
-	// a fixed-only list needs no allocation → no error (passthrough).
-	got, err = ResolveDeployForwards([]string{"8080:80"}, nil)
-	if err != nil || len(got) != 1 || got[0] != "8080:80" {
-		t.Errorf("fixed-only → %v, %v; want [8080:80], nil", got, err)
+	if PublishedGuestPorts(nil, authored.Provide) != nil {
+		t.Fatal("nothing published must be nil")
+	}
+	// The k3s kubeconfig rewrite composes with it: guest 6443 → the published host port.
+	m := map[string]string{}
+	for g, h := range got {
+		m[g] = strconv.Itoa(h)
+	}
+	if out := RewriteServerPorts("    server: https://127.0.0.1:6443\n", m); out != "    server: https://127.0.0.1:41443\n" {
+		t.Fatalf("RewriteServerPorts over the published ports = %q", out)
 	}
 }

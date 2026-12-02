@@ -99,7 +99,7 @@ func TestBuildInfoVariantRelationships(t *testing.T) {
 	// The shared fixture carries a deliberate "broken" variant (a plugin absent
 	// from the plugins dir) exercised by TestBuildInfoMissingPlugin; drop it so
 	// every family member here actually builds.
-	delete(pkg.Variants, "broken")
+	delete(pkg.Variant, "broken")
 
 	// The variant family is mutually-exclusive over a shared file set, so each
 	// package must Provides the base name and Conflicts every OTHER family member —
@@ -110,8 +110,8 @@ func TestBuildInfoVariantRelationships(t *testing.T) {
 	// (opencharly/charly-arch#13), and a flavour is meant to keep its flavour
 	// across upgrades. The family is format-derived, so assert it directly.
 	for _, format := range []string{"archlinux", "deb", "rpm", "apk", "ipk"} {
-		family := FamilyNames(pkg, format)
-		for _, variant := range VariantNames(pkg, format) {
+		family := FamilyNames(pkg)
+		for _, variant := range VariantNames(pkg) {
 			info, err := BuildInfo(pkg, format, BuildOptions{
 				Binary: binary, PluginsDir: pluginsDir, Version: "2026.225.1200",
 				Arch: "amd64", Variant: variant,
@@ -142,7 +142,7 @@ func TestBuildInfoVariantRelationships(t *testing.T) {
 		}
 	}
 
-	// The deb family specifically: default_variant "default" → plain `charly`.
+	// The family: the variant keyed by the name is plain `charly`.
 	info, err := BuildInfo(pkg, "deb", BuildOptions{
 		Binary: binary, PluginsDir: pluginsDir, Version: "2026.225.1200",
 		Arch: "amd64", Variant: "minimal",
