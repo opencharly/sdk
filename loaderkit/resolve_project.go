@@ -80,13 +80,16 @@ func ProjectResolvedProject(cfg *spec.Config, layers map[string]spec.CandyReader
 	// build path (candy/plugin-build's resolveBuildEngine) already injected for before render-prep
 	// filled their caches — is unaffected by running it again here.
 	deploykit.InjectInitDependsCandy(cfg, layers, initCfg)
-	projectBox := func(name string, resolved *buildkit.ResolvedBox) {
+	projectBox := func(name string, resolved *buildkit.ResolvedBox) error {
 		view := deploykit.ProjectResolvedBox(resolved)
-		deploykit.ProjectBoxAggregates(cfg, layers, name, resolved, &view)
+		if err := deploykit.ProjectBoxAggregates(cfg, layers, name, resolved, &view); err != nil {
+			return err
+		}
 		if rp.Boxes == nil {
 			rp.Boxes = make(map[string]spec.ResolvedBoxView, len(cfg.Box))
 		}
 		rp.Boxes[name] = view
+		return nil
 	}
 	for _, name := range cfg.AllBoxNames() {
 		img, ok := cfg.BoxConfig(name)
@@ -104,7 +107,9 @@ func ProjectResolvedProject(cfg *spec.Config, layers map[string]spec.CandyReader
 				continue
 			}
 			resolvedBoxes[name] = resolved
-			projectBox(name, resolved)
+			if err := projectBox(name, resolved); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		resolved, err := seams.ResolveBox(cfg, name, calver, dir)
@@ -115,7 +120,9 @@ func ProjectResolvedProject(cfg *spec.Config, layers map[string]spec.CandyReader
 			continue
 		}
 		resolvedBoxes[name] = resolved
-		projectBox(name, resolved)
+		if err := projectBox(name, resolved); err != nil {
+			return nil, err
+		}
 	}
 
 	// Auto-intermediates (#67): preResolvedBoxes (gen.Boxes) carries the auto-generated
@@ -132,7 +139,9 @@ func ProjectResolvedProject(cfg *spec.Config, layers map[string]spec.CandyReader
 		}
 		resolvedBoxes[name] = resolved
 		view := deploykit.ProjectResolvedBox(resolved)
-		deploykit.ProjectBoxAggregates(cfg, layers, name, resolved, &view)
+		if err := deploykit.ProjectBoxAggregates(cfg, layers, name, resolved, &view); err != nil {
+			return nil, err
+		}
 		if rp.Boxes == nil {
 			rp.Boxes = make(map[string]spec.ResolvedBoxView, len(preResolvedBoxes))
 		}

@@ -29,7 +29,7 @@ openwebui-lab:
   pod:
     image: "ghcr.io/opencharly/openwebui:2026.317.2254"
     disposable: true
-    port: ["18080:8080"]
+    publish: {web: {port: 18080}}
     env:
       WEBUI_ADMIN_EMAIL: admin@lab.local
 `)
@@ -44,8 +44,8 @@ openwebui-lab:
 	if entry.Image != "ghcr.io/opencharly/openwebui:2026.317.2254" {
 		t.Fatalf("image not carried: %+v", entry)
 	}
-	if len(entry.Port) != 1 || entry.Port[0] != "18080:8080" {
-		t.Fatalf("port pin not carried: %+v", entry.Port)
+	if p := entry.Publish["web"].Port; p == nil || p.Pinned != 18080 {
+		t.Fatalf("publication pin not carried: %+v", entry.Publish)
 	}
 	if entry.Disposable == nil || !*entry.Disposable {
 		t.Fatalf("disposable not carried: %+v", entry)

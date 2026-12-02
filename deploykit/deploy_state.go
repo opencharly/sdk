@@ -352,7 +352,7 @@ func MergeEnvVars(existing, newVars map[string]string) map[string]string {
 // The value type IS spec.DeployConfig (spec/spec/deploy_config.go): every field is a spec.*
 // type, so it carries zero deploykit-only content. This is a zero-churn alias; the two pure
 // methods (Lookup/LookupKey) live with it. The three methods that reach sdk/kit
-// (DeployedContainerNames/OccupiedHostPorts/GlobalEnvForImage) stay
+// (DeployedContainerNames/HeldPublications/GlobalEnvForImage) stay
 // below as free functions (deploy_derive.go) — spec can never import sdk/kit.
 type DeployConfig = spec.DeployConfig
 
@@ -362,7 +362,7 @@ type DeployConfig = spec.DeployConfig
 // from src → dst when src's value is non-zero (string != "", slice/map/ptr
 // not nil, bool != false, numeric != 0). This makes adding a new field to
 // DeployNode automatically merge-correct — the pre-2026-05 hand-rolled
-// per-field merge silently dropped 19+ fields (ResolvedPort, Description,
+// per-field merge silently dropped 19+ fields (the port record, Description,
 // Secret, Sidecar, Shell, Kubernetes, ForwardGpgAgent, ForwardSSHAgent,
 // Kind, Replica, Restart, Schedule, Resources, Expose, Storage, Probes,
 // Cpus, Ram, DiskSize) whenever any merge → save cycle ran.
@@ -530,10 +530,13 @@ func applyDeployState(dc *DeployConfig, boxName, instance string, input SaveDepl
 	if input.Volume != nil {
 		entry.Volume = input.Volume
 	}
-	// Ports gated on SetPorts: explicit opt-in required so a recompute path that always-passes
-	// computed `meta.Port` doesn't silently overwrite operator overrides.
-	if input.SetPorts && input.Ports != nil {
-		entry.Port = input.Ports
+	// publish: the authored publication overrides, written whenever non-nil (like volume).
+	if input.Publish != nil {
+		entry.Publish = input.Publish
+	}
+	// publication: the realized publications (D-PUB-3) — state, written whenever non-nil.
+	if input.Publication != nil {
+		entry.Publication = input.Publication
 	}
 	// Defensive scrub: drop credential-backed env vars from both input and existing entry.
 	if len(input.SecretNames) > 0 {

@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -83,7 +82,6 @@ type shorthandExpander func(node *yaml.Node) error
 // canonicalizes its shorthand wire forms. Keyed by the value type (not pointer).
 var cueShorthandExpanders = map[reflect.Type]shorthandExpander{
 	reflect.TypeOf(spec.PackageItem{}):       expandPackageItemNode,
-	reflect.TypeOf(spec.PortSpec{}):          expandPortSpecNode,
 	reflect.TypeOf(spec.PreemptibleConfig{}): expandPreemptibleNode,
 	reflect.TypeOf(spec.TunnelYAML{}):        expandTunnelNode,
 }
@@ -264,30 +262,6 @@ func expandPackageItemNode(node *yaml.Node) error {
 	}
 	nameVal := cloneScalar(node)
 	*node = *mappingNodes("name", nameVal)
-	return nil
-}
-
-// expandPortSpecNode: `8080` → {port: 8080, protocol: http};
-// `"tcp:5900"` → {port: 5900, protocol: tcp}; `"8080"` → {port: 8080, protocol: http}.
-func expandPortSpecNode(node *yaml.Node) error {
-	if node.Kind != yaml.ScalarNode {
-		return nil
-	}
-	s := node.Value
-	port := s
-	proto := "http"
-	if _, err := strconv.Atoi(s); err != nil {
-		if before, after, ok := strings.Cut(s, ":"); ok {
-			proto = before
-			port = after
-		}
-	}
-	portNode := spec.ScalarNode(port)
-	portNode.Tag = "!!int"
-	*node = *mappingNodes(
-		"port", portNode,
-		"protocol", spec.ScalarNode(proto),
-	)
 	return nil
 }
 

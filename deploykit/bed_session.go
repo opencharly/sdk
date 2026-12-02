@@ -38,12 +38,9 @@ import (
 // reloads the per-host node and fires the arbiter off these fields — without them a member's
 // requires_exclusive reloaded as [] and the arbiter silently no-op'd. The folded bed node is
 // the source of truth, but `charly deploy add` / `charly config` otherwise source those fields
-// from the IMAGE LABELS and gate port writes behind an operator `-p` — so a bed's declared
-// `port:` remap would never reach the quadlet (it would fall back to the image default and
-// collide with any same-image deploy already bound to that port). Seeding the per-host entry
-// up front lets the existing MergeDeployOntoMetadata → quadlet path honor the overrides with
-// no new merge logic; `charly config`'s own SetPorts-gated save then leaves the seeded port
-// untouched (it passes no `-p`). SaveDeployState's per-field guards make unset bed fields
+// from the IMAGE LABELS — so a bed's declared `publish:` would never reach the publication
+// resolver. Seeding the per-host entry up front lets `charly config` resolve the bed's own
+// publications (D-PUB-1) with no new merge logic. SaveDeployState's per-field guards make unset bed fields
 // no-ops, so this is safe for beds that declare only a subset.
 //
 // externalInPlace is the caller-computed isExternalDeploySubstrate(node.Target) result — this
@@ -73,8 +70,7 @@ func PersistBedDeployOverrides(ctx context.Context, name string, node DeployNode
 		return
 	}
 	SaveDeployState(name, "", SaveDeployStateInput{
-		Ports:    node.Port,
-		SetPorts: len(node.Port) > 0,
+		Publish:  node.Publish,
 		Volume:   node.Volume,
 		Env:      node.Env,
 		CleanEnv: true,

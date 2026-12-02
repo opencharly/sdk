@@ -212,10 +212,10 @@ func NewRenderGeneratorFromProject(ctx context.Context, ex *sdk.Executor, rp *sp
 		return reply.Fragment, reply.ActScript, nil
 	}
 
-	// CollectBoxPorts / CollectBoxVolume: from the envelope view (pre-computed by the host projector).
-	dg.CollectBoxPorts = func(boxName string) ([]string, error) {
+	// CollectBoxEndpoints / CollectBoxVolume: from the envelope view (pre-computed by the host projector).
+	dg.CollectBoxEndpoints = func(boxName string) (map[string]spec.Endpoint, error) {
 		if v, ok := rp.Boxes[boxName]; ok {
-			return v.Ports, nil
+			return v.Endpoints, nil
 		}
 		return nil, nil
 	}

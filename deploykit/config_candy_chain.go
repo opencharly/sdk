@@ -22,7 +22,7 @@ import (
 // import namespace (`fedora.charly-fedora`), while `cfg.BoxConfig` / `cfg.WalkBaseChain` are
 // deliberately ROOT-INTERNAL flat lookups. Reading a qualified name through them found nothing, so
 // every collector keyed on the box's own authored config silently produced an EMPTY result —
-// no `ai.opencharly.description` (ADE's baked plan), no `port` (and therefore no EXPOSE), no
+// no `ai.opencharly.description` (ADE's baked plan), no `endpoint` (and therefore no EXPOSE), no
 // `volume`, `security`, `shell`, `alias` or `hook` on the entire imported catalog, with
 // `charly check box` reporting "No plan steps defined for this image" and exiting green.
 //
@@ -47,7 +47,7 @@ func BoxOwner(cfg *spec.Config, boxName string) (*spec.Config, string, spec.BoxC
 // BoxCandyChain returns the ordered, de-duplicated candy map-keys for boxName across its FULL
 // base-image chain (box → base → base's base), candy-order per level. This is the ONE walk every
 // BASE-CHAIN field collector shares (CollectHooks, CollectShell, CollectDescriptions,
-// CollectBoxVolume, CollectBoxPorts) — so a contribution a base box makes (a volume, a check
+// CollectBoxVolume, CollectBoxEndpoints) — so a contribution a base box makes (a volume, a check
 // check, a published port) is inherited by every box built on it. De-duplication is
 // first-occurrence-wins by candy key.
 //

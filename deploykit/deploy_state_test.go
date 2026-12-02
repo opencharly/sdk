@@ -557,14 +557,14 @@ func TestApplyDeployState_KubeVirtState(t *testing.T) {
 		Target: "kubevirt",
 		KubeVirtState: &spec.KubeVirtDeployState{
 			Cluster: "prod", KubeContext: "ctx", Namespace: "vms",
-			VMName: "charly-kv", BootKind: "container_disk", SSHPort: 2224, SSHUser: "arch",
+			VMName: "charly-kv", BootKind: "container_disk", SSHUser: "arch",
 		},
 	}
 	if !applyDeployState(dc, "kv", "", in) {
 		t.Fatal("applyDeployState reported nothing to persist")
 	}
 	got := dc.Deploy["kv"].KubeVirtState
-	if got == nil || got.Cluster != "prod" || got.VMName != "charly-kv" || got.SSHPort != 2224 {
+	if got == nil || got.Cluster != "prod" || got.VMName != "charly-kv" || got.SSHUser != "arch" {
 		t.Fatalf("KubeVirtState not persisted: %+v", got)
 	}
 }

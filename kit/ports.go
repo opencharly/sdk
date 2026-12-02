@@ -11,15 +11,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// CollectBoxPorts returns the published container ports a box exposes, inherited
-// from EVERY candy in its full base chain (boxCandyChain) — the single source of
-// truth now that boxes no longer declare ports themselves. Each candy `port:`
-// (a bare container port, optionally "/udp") contributes one published port; the
-// HOST mapping is decided at deploy time (auto-allocated on 127.0.0.1, or pinned
-// by a deploy `port:` entry — see ResolveDeployPorts). Result is deduplicated by
-// container port and sorted ascending for deterministic OCI-label / Containerfile
-// output (stable label ⇒ no spurious cache-miss cascades).
-
 // PortConflict describes a host port that is already in use.
 type PortConflict struct {
 	HostPort  int
@@ -32,7 +23,7 @@ type PortConflict struct {
 // type + ParsePortMapping / FormatPortMapping / StripPortSuffix — now lives in spec (#55
 // value-type consolidation; stdlib-only, no mechanism dependency, in-process only, so it is
 // a plain spec Go value, not a wire type). These forwarders keep kit's own host-coupled port
-// helpers (ParseHostPort / CheckPortAvailability / ApplyPortOverrides / AllocateAutoPorts / …)
+// helpers (ParseHostPort / CheckPortAvailability / …)
 // + the deploy candies compiling against kit.* unchanged.
 type ParsedPortMapping = spec.ParsedPortMapping
 
@@ -154,223 +145,9 @@ func FormatPortConflicts(conflicts []PortConflict, image string) string {
 			fmt.Fprintf(&b, "    Fix: find and stop the process using port %d\n", c.HostPort)
 		}
 
-		fmt.Fprintf(&b, "    Or remap: charly start %s --port %d:%d\n", image, c.HostPort+1, c.ContPort)
+		fmt.Fprintf(&b, "    Or publish guest port %d elsewhere: --publish <endpoint>=<port>, or omit the port to derive a free one (D-PUB-3)\n", c.ContPort)
 	}
 	return b.String()
-}
-
-// ApplyPortOverrides modifies port mappings based on --port flags.
-// Each override is "newHost:containerPort". It replaces the host port
-// for the matching container port in the ports list.
-// Preserves protocol suffixes like /udp.
-func ApplyPortOverrides(ports []string, overrides []string) ([]string, error) {
-	// Parse overrides into container→host map
-	overrideMap := make(map[int]int)
-	for _, o := range overrides {
-		parts := strings.SplitN(o, ":", 2)
-		if len(parts) != 2 {
-			return nil, fmt.Errorf("invalid port override %q: expected host:container (e.g., 5901:5900)", o)
-		}
-		newHost, err := strconv.Atoi(parts[0])
-		if err != nil {
-			return nil, fmt.Errorf("invalid host port in override %q: %w", o, err)
-		}
-		clean, _ := StripPortSuffix(parts[1])
-		contPort, err := strconv.Atoi(clean)
-		if err != nil {
-			return nil, fmt.Errorf("invalid container port in override %q: %w", o, err)
-		}
-		overrideMap[contPort] = newHost
-	}
-
-	// Apply overrides
-	result := make([]string, len(ports))
-	for i, mapping := range ports {
-		contPort, err := ParseContainerPort(mapping)
-		if err != nil {
-			result[i] = mapping
-			continue
-		}
-		if newHost, ok := overrideMap[contPort]; ok {
-			// Preserve protocol suffix (/udp, /tcp)
-			suffix := ""
-			if strings.HasSuffix(mapping, "/udp") {
-				suffix = "/udp"
-			} else if strings.HasSuffix(mapping, "/tcp") {
-				suffix = "/tcp"
-			}
-			result[i] = fmt.Sprintf("%d:%d%s", newHost, contPort, suffix)
-		} else {
-			result[i] = mapping
-		}
-	}
-	return result, nil
-}
-
-// ContainerPortsFromMappings extracts the container-side port number from
-// each mapping. "auto" sentinels are skipped (they have no container port
-// to extract — they ARE the request to allocate one). Unparseable entries
-// are silently dropped (the loud-skip warning lives in CheckPortAvailability).
-func ContainerPortsFromMappings(mappings []string) []int {
-	if len(mappings) == 0 {
-		return nil
-	}
-	result := make([]int, 0, len(mappings))
-	for _, m := range mappings {
-		if IsAutoPort(m) {
-			continue
-		}
-		cp, err := ParseContainerPort(m)
-		if err != nil {
-			continue
-		}
-		result = append(result, cp)
-	}
-	return result
-}
-
-// SameStringSlice reports whether two string slices are element-wise equal
-// (order-sensitive) — used to skip a redundant resolved-port re-save.
-func SameStringSlice(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// IsAutoPort reports whether a port-list entry is the literal "auto" sentinel.
-// Authors write `port: [auto]` (or `port: [auto, "8443:443"]` to mix
-// auto-allocation with explicit pins) in charly.yml.
-func IsAutoPort(mapping string) bool {
-	return strings.TrimSpace(mapping) == "auto"
-}
-
-// AllocateAutoPorts probes free TCP host ports — one per container port,
-// in declaration order. The `occupied` set names host ports already in
-// use by other deployments (so two `port: [auto]` deploys on the same
-// host don't collide). Returned mappings have BindAddr="" (default host
-// bind) and Protocol="tcp". Each successful allocation is recorded back
-// into `occupied` so subsequent calls in the same DeployConfig pass see
-// the reservation.
-//
-// Free-port discovery uses the same net.Listen("tcp","127.0.0.1:0") +
-// immediate-close pattern already used by ssh_tunnel.go:78 and
-// vnc_helpers.go's unixToTcpBridge — the OS picks an ephemeral port, we
-// close, and the caller binds in the (small) window before the OS reassigns.
-func AllocateAutoPorts(containerPorts []int, occupied map[int]bool) ([]ParsedPortMapping, error) {
-	if len(containerPorts) == 0 {
-		return nil, nil
-	}
-	if occupied == nil {
-		occupied = map[int]bool{}
-	}
-	result := make([]ParsedPortMapping, 0, len(containerPorts))
-	for _, cp := range containerPorts {
-		if cp <= 0 || cp > 65535 {
-			return nil, fmt.Errorf("AllocateAutoPorts: invalid container port %d", cp)
-		}
-		var host int
-		for range 32 {
-			ln, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				return nil, fmt.Errorf("AllocateAutoPorts: probe failed for container port %d: %w", cp, err)
-			}
-			candidate := ln.Addr().(*net.TCPAddr).Port
-			_ = ln.Close()
-			if !occupied[candidate] {
-				host = candidate
-				break
-			}
-		}
-		if host == 0 {
-			return nil, fmt.Errorf("AllocateAutoPorts: exhausted 32 attempts for container port %d", cp)
-		}
-		occupied[host] = true
-		result = append(result, ParsedPortMapping{Host: host, Container: cp})
-	}
-	return result, nil
-}
-
-// ResolveDeployPorts maps each image-declared container port to a host:container
-// publish mapping — the AUTO-PORT-MAPPING default. For every container port:
-//
-//   - an explicit deploy pin (host:container, matched by container port) wins;
-//   - else a still-valid prior allocation (from a previous `charly config` —
-//     keeps a deploy's host ports STABLE across `charly update`) is reused;
-//   - else a fresh free 127.0.0.1 host port is allocated.
-//
-// `occupied` seeds host ports already taken by SIBLING deployments so concurrent
-// beds never collide; every chosen host port is recorded back into it. Pins for
-// container ports the image does not expose are honored too (an operator
-// publishing an extra port). A stray `auto` token in `pins` is ignored (treated
-// as "no pin" → allocate), so a not-yet-migrated `port: [auto]` still works.
-// Returned mappings carry no bind address; localizePort prepends BindAddress
-// (127.0.0.1 by default) at quadlet/run time so every published port is loopback.
-func ResolveDeployPorts(containerPorts []int, pins, prior []string, occupied map[int]bool) ([]string, error) {
-	if len(containerPorts) == 0 && len(pins) == 0 {
-		return nil, nil
-	}
-	if occupied == nil {
-		occupied = map[int]bool{}
-	}
-	pinByCont := map[int]ParsedPortMapping{}
-	var pinOrder []int
-	for _, p := range pins {
-		if IsAutoPort(p) {
-			continue
-		}
-		pm, ok := ParsePortMapping(p)
-		if !ok {
-			return nil, fmt.Errorf("invalid deploy port pin %q (expected host:container)", p)
-		}
-		if _, dup := pinByCont[pm.Container]; !dup {
-			pinOrder = append(pinOrder, pm.Container)
-		}
-		pinByCont[pm.Container] = pm
-		occupied[pm.Host] = true
-	}
-	priorByCont := map[int]int{}
-	for _, p := range prior {
-		if pm, ok := ParsePortMapping(p); ok {
-			priorByCont[pm.Container] = pm.Host
-		}
-	}
-	out := make([]string, 0, len(containerPorts)+len(pinOrder))
-	emitted := map[int]bool{}
-	for _, cp := range containerPorts {
-		if emitted[cp] {
-			continue
-		}
-		emitted[cp] = true
-		if pm, ok := pinByCont[cp]; ok {
-			out = append(out, FormatPortMapping(pm))
-			continue
-		}
-		if h, ok := priorByCont[cp]; ok && !occupied[h] {
-			occupied[h] = true
-			out = append(out, FormatPortMapping(ParsedPortMapping{Host: h, Container: cp}))
-			continue
-		}
-		allocs, err := AllocateAutoPorts([]int{cp}, occupied)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, FormatPortMapping(allocs[0]))
-	}
-	// Honor pins for container ports the image does not expose.
-	for _, cp := range pinOrder {
-		if emitted[cp] {
-			continue
-		}
-		emitted[cp] = true
-		out = append(out, FormatPortMapping(pinByCont[cp]))
-	}
-	return out, nil
 }
 
 // ParsePublishedPort RELOCATED to the spec fabric slice github.com/opencharly/spec/container

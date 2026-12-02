@@ -15,7 +15,6 @@ package deploykit
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 
 	"github.com/opencharly/sdk/vmshared"
 	"github.com/opencharly/spec/spec"
@@ -214,20 +213,19 @@ func (a *specCandyAdapter) MCPProvide() []MCPServerYAML    { return a.v.MCPProvi
 func (a *specCandyAdapter) Artifact() []CandyArtifact {
 	return decodeOpaque[CandyArtifact](a.m.Artifact, "artifact")
 }
-func (a *specCandyAdapter) Capabilities() *CandyCapabilities { return a.m.Capability }
-func (a *specCandyAdapter) RequiresCapabilities() []string   { return a.m.RequiresCapability }
-func (a *specCandyAdapter) Engine() string                   { return a.m.Engine }
-func (a *specCandyAdapter) Secret() []SecretYAML             { return a.m.Secret }
-func (a *specCandyAdapter) PortSpecs() []PortSpec            { return a.m.Port }
-func (a *specCandyAdapter) HasPorts() bool                   { return len(a.m.Port) > 0 }
-func (a *specCandyAdapter) HasEnvAccepts() bool              { return len(a.m.EnvAccept) > 0 }
-func (a *specCandyAdapter) HasEnvProvides() bool             { return len(a.v.EnvProvides) > 0 }
-func (a *specCandyAdapter) HasEnvRequires() bool             { return len(a.m.EnvRequire) > 0 }
-func (a *specCandyAdapter) HasMCPAccepts() bool              { return len(a.m.MCPAccept) > 0 }
-func (a *specCandyAdapter) HasMCPProvides() bool             { return len(a.v.MCPProvide) > 0 }
-func (a *specCandyAdapter) HasMCPRequires() bool             { return len(a.m.MCPRequire) > 0 }
-func (a *specCandyAdapter) HasSecretAccepts() bool           { return len(a.m.SecretAccept) > 0 }
-func (a *specCandyAdapter) HasSecretRequires() bool          { return len(a.m.SecretRequire) > 0 }
+func (a *specCandyAdapter) Capabilities() *CandyCapabilities   { return a.m.Capability }
+func (a *specCandyAdapter) RequiresCapabilities() []string     { return a.m.RequiresCapability }
+func (a *specCandyAdapter) Engine() string                     { return a.m.Engine }
+func (a *specCandyAdapter) Secret() []SecretYAML               { return a.m.Secret }
+func (a *specCandyAdapter) Endpoint() map[string]spec.Endpoint { return a.m.Endpoint }
+func (a *specCandyAdapter) HasEnvAccepts() bool                { return len(a.m.EnvAccept) > 0 }
+func (a *specCandyAdapter) HasEnvProvides() bool               { return len(a.v.EnvProvides) > 0 }
+func (a *specCandyAdapter) HasEnvRequires() bool               { return len(a.m.EnvRequire) > 0 }
+func (a *specCandyAdapter) HasMCPAccepts() bool                { return len(a.m.MCPAccept) > 0 }
+func (a *specCandyAdapter) HasMCPProvides() bool               { return len(a.v.MCPProvide) > 0 }
+func (a *specCandyAdapter) HasMCPRequires() bool               { return len(a.m.MCPRequire) > 0 }
+func (a *specCandyAdapter) HasSecretAccepts() bool             { return len(a.m.SecretAccept) > 0 }
+func (a *specCandyAdapter) HasSecretRequires() bool            { return len(a.m.SecretRequire) > 0 }
 
 // Plugin declaration (W9): the candy's OWN `plugin:` block, read off the identity/graph view.
 func (a *specCandyAdapter) IsPluginCandy() bool          { return a.v.IsPlugin }
@@ -243,30 +241,6 @@ func (a *specCandyAdapter) AgentProvide() []spec.AgentRuntimeCapability { return
 func (a *specCandyAdapter) HasAgentProvides() bool                      { return len(a.v.AgentProvide) > 0 }
 func (a *specCandyAdapter) TerminalProfiles() map[string]spec.TerminalProfile {
 	return a.v.TerminalProfiles
-}
-
-// Port returns the OCI/publish-oriented port list — bare "8080", or "47998/udp" ONLY when
-// Protocol=="udp" — the pre-normalization sibling of PortSpecs(), re-derived from it since the
-// envelope carries only the normalized PortSpec form. Every OTHER protocol value (tcp,
-// https+insecure, …) is a routing/scheme hint for a DIFFERENT consumer (route generation reads
-// PortSpecs() directly) and publishes as a bare port — matching the pre-move *Candy.Port()
-// semantics (populateCandyFromYAML: udp gets the "/udp" suffix, everything else stays bare) that
-// CollectBoxPorts' kit.StripPortSuffix parsing depends on. Error return kept for interface/API-
-// stability parity with the charly *Candy.Port() signature (never non-nil here — the envelope has
-// no I/O to fail on).
-func (a *specCandyAdapter) Port() ([]string, error) {
-	if len(a.m.Port) == 0 {
-		return nil, nil
-	}
-	out := make([]string, len(a.m.Port))
-	for i, p := range a.m.Port {
-		if p.Protocol == "udp" {
-			out[i] = strconv.Itoa(p.Port) + "/udp"
-		} else {
-			out[i] = strconv.Itoa(p.Port)
-		}
-	}
-	return out, nil
 }
 
 var _ CandyModel = (*specCandyAdapter)(nil)

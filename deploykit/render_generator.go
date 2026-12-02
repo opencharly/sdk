@@ -88,13 +88,10 @@ type Generator struct {
 	// vmshared.Op = spec.Op.
 	EmitPluginOp func(op *spec.Op, img *spec.ResolvedBox) (out string, isScript bool, err error)
 
-	// CollectBoxPorts returns an image's aggregated exposed ports. The host wires this
-	// seam to deploykit.CollectBoxPorts(cfg, layers, boxName) (ports_collect.go — the
-	// aggregator itself now lives in this package; the host supplies the resolved
-	// spec.Config + Candy graph it still holds RESOLVE-side). The seam remains so the
-	// render generator need not carry the resolved config; it collapses when the render
-	// reads the resolved-project envelope directly.
-	CollectBoxPorts func(boxName string) ([]string, error)
+	// CollectBoxEndpoints returns a box's endpoints by name. The host wires this seam to
+	// deploykit.CollectBoxEndpoints(cfg, layers, boxName) (endpoints_collect.go); the seam
+	// remains so the render generator need not carry the resolved config.
+	CollectBoxEndpoints func(boxName string) (map[string]spec.Endpoint, error)
 
 	// ValidateEgress gates a hand-built config (traefik routes, …) against the
 	// egress CUE schemas before it is written into the build context — mode "bytes".

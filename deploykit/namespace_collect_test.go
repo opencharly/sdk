@@ -2,7 +2,9 @@ package deploykit
 
 import (
 	"encoding/json"
+	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/sdk/rawbody"
+	"strings"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
@@ -47,7 +49,7 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 	layers := map[string]CandyModel{
 		"sshd": NewSpecCandyModel(
 			spec.CandyModel{
-				Port: []spec.PortSpec{{Port: 2222}},
+				Endpoint: map[string]spec.Endpoint{"ssh": {Port: 2222, Transport: "tcp"}},
 				// A data candy on the BASE box, so the data entries must be reached through the
 				// base-chain walk, not just the leaf's own candies.
 				Data: rawData([]spec.CandyData{{Src: "etc/sshd", Volume: "sshconf", Dest: "keys"}}),
@@ -59,7 +61,7 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 		),
 		"redis": NewSpecCandyModel(
 			spec.CandyModel{
-				Port:     []spec.PortSpec{{Port: 6379}},
+				Endpoint: map[string]spec.Endpoint{"redis": {Port: 6379, Transport: "tcp"}},
 				Security: &spec.Security{CapAdd: []string{"IPC_LOCK"}},
 				Shell:    &spec.Shell{Init: "export REDIS=1"},
 				Plan: []spec.Step{{Check: "the redis binary exists", Op: spec.Op{
@@ -163,20 +165,55 @@ func TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel(t *testing.T) {
 	}
 }
 
-func TestCollectBoxPorts_ImportedBoxInheritsChainPorts(t *testing.T) {
+func TestCollectBoxEndpoints_ImportedBoxInheritsChainEndpoints(t *testing.T) {
 	root, layers := nsFixture()
-	got, err := CollectBoxPorts(root, layers, "distro.app")
+	got, err := CollectBoxEndpoints(root, layers, "distro.app")
 	if err != nil {
-		t.Fatalf("CollectBoxPorts() error = %v", err)
+		t.Fatalf("CollectBoxEndpoints() error = %v", err)
 	}
-	want := []string{"2222", "6379"}
-	if len(got) != len(want) {
-		t.Fatalf("CollectBoxPorts(distro.app) = %v, want %v — no ports means no ai.opencharly.port AND no EXPOSE", got, want)
+	if got["ssh"].Port != 2222 || got["redis"].Port != 6379 || len(got) != 2 {
+		t.Fatalf("CollectBoxEndpoints(distro.app) = %v, want ssh:2222 and redis:6379 — no endpoints means no ai.opencharly.endpoint AND no EXPOSE", got)
 	}
-	for i, w := range want {
-		if got[i] != w {
-			t.Errorf("CollectBoxPorts(distro.app)[%d] = %q, want %q", i, got[i], w)
-		}
+	if want, ports := []string{"2222", "6379"}, ExposePorts(got); len(ports) != 2 || ports[0] != want[0] || ports[1] != want[1] {
+		t.Fatalf("ExposePorts = %v, want %v", ports, want)
+	}
+}
+
+// Two candies providing one endpoint name: identical definitions merge, different ones are an
+// authoring error that every consumer surfaces — the projection (validate/inspect), the baked
+// labels (render-prep) and the Containerfile EXPOSE — instead of silently keeping one.
+func TestCollectBoxEndpoints_ConflictSurfacesEverywhere(t *testing.T) {
+	cfg := boxCfg(map[string][]string{"app": {"a", "b"}})
+	mk := func(name string, port int) CandyModel {
+		return NewSpecCandyModel(spec.CandyModel{Name: name, Endpoint: map[string]spec.Endpoint{"web": {Port: spec.Port(port), Transport: "tcp"}}}, spec.CandyView{Name: name})
+	}
+	same := map[string]CandyModel{"a": mk("a", 8080), "b": mk("b", 8080)}
+	if eps, err := CollectBoxEndpoints(cfg, same, "app"); err != nil || eps["web"].Port != 8080 {
+		t.Fatalf("identical definitions: got %v %v", eps, err)
+	}
+	clash := map[string]CandyModel{"a": mk("a", 8080), "b": mk("b", 9090)}
+	_, err := CollectBoxEndpoints(cfg, clash, "app")
+	if err == nil || !strings.Contains(err.Error(), `"web"`) || !strings.Contains(err.Error(), "a and b") {
+		t.Fatalf("conflict: want an error naming web, a and b, got %v", err)
+	}
+	readers := map[string]spec.CandyReader{}
+	for k, v := range clash {
+		readers[k] = v
+	}
+	var view spec.ResolvedBoxView
+	if err := ProjectBoxAggregates(cfg, readers, "app", &buildkit.ResolvedBox{}, &view); err == nil {
+		t.Fatal("ProjectBoxAggregates must fail on an endpoint conflict")
+	}
+	g := NewRenderGenerator()
+	g.Config, g.Candies = cfg, clash
+	g.Boxes = map[string]*buildkit.ResolvedBox{"app": {ResolvedBox: spec.ResolvedBox{Name: "app", User: "user", Home: "/home/user"}}}
+	g.CollectBoxEndpoints = func(box string) (map[string]spec.Endpoint, error) { return CollectBoxEndpoints(cfg, clash, box) }
+	var b strings.Builder
+	if err := g.WriteExpose(&b, "app"); err == nil {
+		t.Fatal("WriteExpose must fail on an endpoint conflict")
+	}
+	if _, err := g.buildBakedMetadata("app", []string{"a", "b"}); err == nil {
+		t.Fatal("buildBakedMetadata must fail on an endpoint conflict")
 	}
 }
 

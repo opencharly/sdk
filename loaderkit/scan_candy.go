@@ -236,7 +236,7 @@ func scanFromParsed(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel
 	}
 	m.HasInstallFiles = hasFormatPackages || hasTagPackages || len(m.TopPackages) > 0 ||
 		hasPixiToml || hasPyprojectToml || hasEnvironmentYml || hasPackageJson || hasCargoToml || hasMiseConfig
-	m.HasContent = m.HasInstallFiles || m.Env != nil || len(m.Port) > 0 || m.Route != nil ||
+	m.HasContent = m.HasInstallFiles || m.Env != nil || len(m.Endpoint) > 0 || m.Route != nil ||
 		len(v.Volumes) > 0 || len(v.Aliases) > 0 || len(m.Extract) > 0 || len(m.Data) > 0 ||
 		len(m.PortRelayPorts) > 0 || len(m.ServiceFiles) > 0 || len(m.Service) > 0
 
@@ -300,11 +300,14 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 		derivePackageSections(m, ly)
 	}
 
-	if len(ly.Port) > 0 {
-		m.Port = ly.Port
-		for _, p := range ly.Port {
-			v.Ports = append(v.Ports, int64(p.Port))
+	// The candy's endpoints (`provide: {endpoint: …}`, D-CAP-8), as the named #Endpoint the box
+	// view, the label and the publication resolver share (D-PUB-1).
+	if ly.Provide != nil && len(ly.Provide.Endpoint) > 0 {
+		m.Endpoint = make(map[string]spec.Endpoint, len(ly.Provide.Endpoint))
+		for name, ep := range ly.Provide.Endpoint {
+			m.Endpoint[name] = spec.Endpoint(ep)
 		}
+		v.Endpoints = m.Endpoint
 	}
 
 	if len(ly.Env) > 0 || len(ly.PathAppend) > 0 {

@@ -79,7 +79,7 @@ func saveVmStateInto(dc *DeployConfig, deployName, vmEntity string, state *spec.
 	}
 	// Ephemeral-registration ordering contract (RCA #7, FINAL/K5 unit 6a, live-probe-caught):
 	// registerEphemeralIfMarked persists .VmState.Ephemeral under THIS SAME canonical key BEFORE
-	// `charly vm create`'s own state writes run (e.g. the port_auto persist) — RCA #6's key
+	// `charly vm create`'s own state writes run (e.g. a publication persist) — RCA #6's key
 	// unification made this THE common case (the two writers never collided before, since
 	// Writer B's now-eliminated dual key hid the interaction). A caller's `state` here is NEVER
 	// told about ephemeral registration (a SEPARATE concern candy/plugin-fleet's ephemeral family
@@ -101,7 +101,7 @@ func saveVmStateInto(dc *DeployConfig, deployName, vmEntity string, state *spec.
 	// PruneStaleVmDottedTwin used): a pre-cutover overlay keyed THIS deploy's
 	// per-host state under the dashed "vm:"+VmDomainIdentity(identity) canonical key.
 	// Nothing writes that key now, and the identity-keyed lookups
-	// (VmStateFromDeployConfig/ResolveVmSshPort) can never read it, so it would sit
+	// (VmStateFromDeployConfig/ResolveVmSshPublication) can never read it, so it would sit
 	// orphaned — a stale duplicate carrying the old ssh_port/instance-id. Drop it on
 	// the next write for this identity: the identity entry above is now canonical. The
 	// old WRITE was also the one that left raw dotted twins; those already share the

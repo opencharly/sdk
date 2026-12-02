@@ -39,8 +39,7 @@ var CapabilityLabelMap = map[string]string{
 	"Home": spec.LabelHome,
 
 	// Ports / volumes / aliases / routes
-	"Port":      spec.LabelPort,
-	"PortProto": spec.LabelPortProto,
+	"Endpoint":  spec.LabelEndpoint,
 	"PortRelay": spec.LabelPortRelay,
 	"Volume":    spec.LabelVolume,
 	"Alias":     spec.LabelAlias,

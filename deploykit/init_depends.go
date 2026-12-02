@@ -30,7 +30,7 @@ import (
 // extend it; resolved.Candy is a pure BareCandyRef normalization of the authored list
 // (config_resolve.go). So ResolvedBox.Candy is a DERIVED VIEW, not a second source of truth, and this
 // pass writes the SOURCE: it rewrites cfg's authored list, and every derivation — the resolved boxes,
-// the base-chain collectors (CollectDescriptions / CollectBoxPorts / CollectBoxVolume / CollectHooks /
+// the base-chain collectors (CollectDescriptions / CollectBoxEndpoints / CollectBoxVolume / CollectHooks /
 // CollectShell, all of which re-walk cfg via BoxCandyChain), BoxDirectCandies, and FillBoxPlans —
 // follows for free.
 //
