@@ -228,3 +228,25 @@ func TestRuntimeRootFallsBackToTheStateRoot(t *testing.T) {
 		}
 	}
 }
+
+// TestStagingRoot_UnderTheCacheRoot proves transient staging resolves to the `staging` store
+// under the cache root, is created private, and never depends on $TMPDIR.
+func TestStagingRoot_UnderTheCacheRoot(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("CHARLY_CACHE_HOME", cache)
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "does-not-exist"))
+	dir, err := StagingRoot()
+	if err != nil {
+		t.Fatalf("StagingRoot: %v", err)
+	}
+	if want := filepath.Join(cache, StagingStoreName); dir != want {
+		t.Fatalf("StagingRoot() = %q, want %q", dir, want)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("staging root not created: %v", err)
+	}
+	if !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("staging root mode = %v, want a 0700 directory", fi.Mode())
+	}
+}

@@ -379,25 +379,3 @@ func TestEmitVmBoxAtRejectsUnsafePath(t *testing.T) {
 		}
 	}
 }
-
-// TestVmBoxStagingDir_BesideTheArtifact proves the build context is staged next to the first
-// artifact, on its own filesystem, and never under $TMPDIR.
-func TestVmBoxStagingDir_BesideTheArtifact(t *testing.T) {
-	artDir := t.TempDir()
-	t.Setenv("TMPDIR", t.TempDir())
-	disk := filepath.Join(artDir, "disk.qcow2")
-	if err := os.WriteFile(disk, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	dir, err := vmBoxStagingDir([]vmBoxArtifact{{src: disk, inImage: "/disk.qcow2"}})
-	if err != nil {
-		t.Fatalf("vmBoxStagingDir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	if got := filepath.Dir(dir); got != artDir {
-		t.Errorf("staging dir parent = %q, want the artifact's directory %q", got, artDir)
-	}
-	if _, err := vmBoxStagingDir(nil); err == nil {
-		t.Error("vmBoxStagingDir(nil) succeeded, want an error")
-	}
-}

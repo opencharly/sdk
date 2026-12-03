@@ -32,6 +32,7 @@ import (
 
 	"github.com/opencharly/sdk/buildkitdrive"
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/container"
 	"github.com/opencharly/spec/shellquote"
 	"github.com/opencharly/spec/spec"
@@ -191,9 +192,13 @@ func emitVmBoxArtifacts(ctx context.Context, engine, ref string, meta *spec.VmBo
 	// reclaimable by `charly clean` / the post-build prune, exactly like a pod box.
 	boxLabel := repoLeaf(ref)
 
-	dir, err := vmBoxStagingDir(resolved)
+	staging, err := storekit.StagingRoot()
 	if err != nil {
-		return err
+		return fmt.Errorf("EmitVmBox: staging the build context: %w", err)
+	}
+	dir, err := os.MkdirTemp(staging, "vm-box-emit-*")
+	if err != nil {
+		return fmt.Errorf("EmitVmBox: staging the build context: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
@@ -250,21 +255,6 @@ func emitVmBoxArtifacts(ctx context.Context, engine, ref string, meta *spec.VmBo
 		return fmt.Errorf("EmitVmBox: bridging %s into the %s store: %w", ref, engine, err)
 	}
 	return nil
-}
-
-// vmBoxStagingDir creates the build-context directory BESIDE the first artifact. The context
-// holds a flattened copy of every artifact — a disk image is gigabytes — so it lives on the
-// artifact's own disk-backed filesystem, never in $TMPDIR, which is commonly a RAM-backed tmpfs
-// with a size quota.
-func vmBoxStagingDir(resolved []vmBoxArtifact) (string, error) {
-	if len(resolved) == 0 {
-		return "", fmt.Errorf("EmitVmBox: no artifact to stage")
-	}
-	dir, err := os.MkdirTemp(filepath.Dir(resolved[0].src), ".vm-box-emit-*")
-	if err != nil {
-		return "", fmt.Errorf("EmitVmBox: staging the build context beside %q: %w", resolved[0].src, err)
-	}
-	return dir, nil
 }
 
 // resolveVmBoxArtifacts makes every artefact's host path absolute and stats it, so a

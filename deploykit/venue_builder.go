@@ -10,6 +10,7 @@ import (
 
 	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/shellquote"
 	"github.com/opencharly/spec/spec"
@@ -148,7 +149,11 @@ func RunVenueHomeArtifactBuilder(ctx context.Context, dexec DeployExecutor, venu
 	// Host staging dir mounted AS the venue home inside the builder, so the builder
 	// writes ~/.npm-global etc. to a host-side dir while baking the venue's home path
 	// into shebangs/configs.
-	stageHost, err := os.MkdirTemp("", "charly-venue-builder-")
+	staging, err := storekit.StagingRoot()
+	if err != nil {
+		return fmt.Errorf("builder staging: %w", err)
+	}
+	stageHost, err := os.MkdirTemp(staging, "charly-venue-builder-")
 	if err != nil {
 		return fmt.Errorf("builder staging mkdir: %w", err)
 	}
@@ -211,7 +216,7 @@ func RunVenueHomeArtifactBuilder(ctx context.Context, dexec DeployExecutor, venu
 	}
 
 	// Tar the artifacts into a single tarball on the host.
-	tarDir, err := os.MkdirTemp("", "charly-venue-builder-tar-")
+	tarDir, err := os.MkdirTemp(staging, "charly-venue-builder-tar-")
 	if err != nil {
 		return fmt.Errorf("tar staging mkdir: %w", err)
 	}
