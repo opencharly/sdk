@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/shellquote"
 )
@@ -68,7 +69,11 @@ func RunVenueExtractStep(ctx context.Context, dexec DeployExecutor, resolveImage
 	// suffix doubles as the unique scope for the container name AND the venue tarball
 	// name, so two concurrent deploys of the same candy to the same venue never
 	// interleave (the second PutFile overwriting the first's tarball before its extract).
-	stageHost, err := os.MkdirTemp("", "charly-extract-")
+	staging, err := storekit.StagingRoot()
+	if err != nil {
+		return fmt.Errorf("extract staging: %w", err)
+	}
+	stageHost, err := os.MkdirTemp(staging, "charly-extract-")
 	if err != nil {
 		return fmt.Errorf("extract staging mkdir: %w", err)
 	}

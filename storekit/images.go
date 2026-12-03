@@ -350,7 +350,11 @@ func stripNamingAnnotations(descs []indexDescriptor) []indexDescriptor {
 // The file belongs to the CALLER, who removes it: an archive is as large as the image it carries,
 // and only the consumer at the engine boundary knows when that load is done with it.
 func (s *ImageStore) Archive(ref string) (string, error) {
-	f, err := os.CreateTemp("", "charly-image-*.oci")
+	staging, err := StagingRoot()
+	if err != nil {
+		return "", fmt.Errorf("stage an archive of %s: %w", ref, err)
+	}
+	f, err := os.CreateTemp(staging, "charly-image-*.oci")
 	if err != nil {
 		return "", fmt.Errorf("stage an archive of %s: %w", ref, err)
 	}

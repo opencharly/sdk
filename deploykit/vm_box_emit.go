@@ -32,6 +32,7 @@ import (
 
 	"github.com/opencharly/sdk/buildkitdrive"
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/container"
 	"github.com/opencharly/spec/shellquote"
 	"github.com/opencharly/spec/spec"
@@ -191,9 +192,13 @@ func emitVmBoxArtifacts(ctx context.Context, engine, ref string, meta *spec.VmBo
 	// reclaimable by `charly clean` / the post-build prune, exactly like a pod box.
 	boxLabel := repoLeaf(ref)
 
-	dir, err := os.MkdirTemp("", "vm-box-emit-*")
+	staging, err := storekit.StagingRoot()
 	if err != nil {
-		return fmt.Errorf("EmitVmBox: staging Containerfile: %w", err)
+		return fmt.Errorf("EmitVmBox: staging the build context: %w", err)
+	}
+	dir, err := os.MkdirTemp(staging, "vm-box-emit-*")
+	if err != nil {
+		return fmt.Errorf("EmitVmBox: staging the build context: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
