@@ -106,14 +106,16 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 		return nil, err
 	}
 
-	resolvePlatforms(cfg, resolved, img)
+	resolvePlatforms(resolved, img)
 
-	resolveTag(cfg, resolved, img, calverTag)
+	resolveTag(resolved, img, calverTag)
 
-	// Resolve registry: image -> defaults -> ""
+	// Resolve registry: image -> the document's default.image_registry -> "" (DESIGN D-CANDY-10).
+	// The effective value — the local document's default over the project's — is core's linker's
+	// to resolve (D-DEF-3); this reads the value the config it is handed carries.
 	resolved.Registry = img.Registry
-	if resolved.Registry == "" {
-		resolved.Registry = cfg.Defaults.Registry
+	if resolved.Registry == "" && cfg.Default != nil {
+		resolved.Registry = string(cfg.Default.ImageRegistry)
 	}
 
 	resolveDistro(cfg, resolved, img)
@@ -136,27 +138,19 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	// Ports are NOT resolved here — they are inherited from the candy chain at OCI-label emission
 	// + inspect time, since ResolveBox has no candy map. Boxes no longer declare ports.
 
-	// Resolve user: image -> defaults -> "user"
+	// Resolve user: image -> "user". A box's own fields are never defaulted by its document
+	// (DESIGN D-DEF-2): a shared value comes from a composed base box or candy.
 	resolved.User = img.User
-	if resolved.User == "" {
-		resolved.User = cfg.Defaults.User
-	}
 	if resolved.User == "" {
 		resolved.User = "user"
 	}
 
-	// Resolve UID: image -> defaults -> 1000
-	resolved.UID = resolveIntPtr(img.UID, cfg.Defaults.UID, 1000)
+	// Resolve UID / GID: image -> 1000.
+	resolved.UID = intOr(img.UID, 1000)
+	resolved.GID = intOr(img.GID, 1000)
 
-	// Resolve GID: image -> defaults -> 1000
-	resolved.GID = resolveIntPtr(img.GID, cfg.Defaults.GID, 1000)
-
-	// Resolve merge config: image -> defaults -> nil
-	if img.Merge != nil {
-		resolved.Merge = img.Merge
-	} else if cfg.Defaults.Merge != nil {
-		resolved.Merge = cfg.Defaults.Merge
-	}
+	// Merge config: the image's own, or nil.
+	resolved.Merge = img.Merge
 
 	// Builder resolution flows through the ONE canonical function so it can't diverge across
 	// commands (build/generate/inspect via ResolveBox, `charly deploy add`'s synthetic host/VM
@@ -172,13 +166,10 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 
 	// VM configuration lives on `kind: vm` entities in vm.yml, NOT on box: entries.
 
-	// Resolve network: image -> defaults -> ""
+	// Network: the image's own, or "".
 	resolved.Network = img.Network
-	if resolved.Network == "" {
-		resolved.Network = cfg.Defaults.Network
-	}
 
-	// Data image flag (not inherited from defaults).
+	// Data image flag (the image's own).
 	resolved.DataImage = img.DataImage
 
 	// Home directory will be resolved later (after inspecting base image).
@@ -210,16 +201,13 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	// substitution (${USER}, ${HOME}, COPY --chown, sudoers writes) sees the adopted identity.
 	policy := img.UserPolicy
 	if policy == "" {
-		policy = cfg.Defaults.UserPolicy
-	}
-	if policy == "" {
 		policy = "auto"
 	}
 	var baseUser *spec.BaseUser
 	if resolved.DistroDef != nil {
 		baseUser = resolved.DistroDef.BaseUser
 	}
-	userExplicitlySet := img.User != "" || cfg.Defaults.User != ""
+	userExplicitlySet := img.User != ""
 	switch policy {
 	case "adopt":
 		if baseUser == nil {
@@ -239,7 +227,7 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 			resolved.UserAdopted = true
 		}
 	case "create":
-		// no-op — resolved.User/UID/GID/Home already reflect image config + defaults + hardcoded
+		// no-op — resolved.User/UID/GID/Home already reflect the image config + hardcoded
 		// fallback, and the bootstrap preamble (deploykit.Generator.WriteBootstrap) will useradd.
 	default:
 		return nil, fmt.Errorf("image %s: unknown user_policy %q (expected auto, adopt, or create)", name, policy)
@@ -262,7 +250,7 @@ func firstDescriptionLine(d string) string {
 	return d
 }
 
-// resolveBase resolves a box's base image (from-builder, data-image, or base:/defaults chain) and
+// resolveBase resolves a box's base image (from-builder, data-image, or base:) and
 // sets IsExternalBase.
 func resolveBase(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, name string) error {
 	switch {
@@ -278,11 +266,8 @@ func resolveBase(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, na
 		resolved.Base = "scratch"
 		resolved.IsExternalBase = true
 	default:
-		// Resolve base: image -> defaults -> "quay.io/fedora/fedora:43"
+		// Resolve base: image -> "quay.io/fedora/fedora:43"
 		resolved.Base = img.Base
-		if resolved.Base == "" {
-			resolved.Base = cfg.Defaults.Base
-		}
 		if resolved.Base == "" {
 			resolved.Base = "quay.io/fedora/fedora:43"
 		}
@@ -298,24 +283,17 @@ func resolveBase(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, na
 	return nil
 }
 
-// resolvePlatforms resolves a box's target platforms (image -> defaults -> linux/amd64+arm64).
-func resolvePlatforms(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig) {
+// resolvePlatforms resolves a box's target platforms (image -> linux/amd64+arm64).
+func resolvePlatforms(resolved *ResolvedBox, img spec.BoxConfig) {
 	resolved.Platforms = img.Platforms
-	if len(resolved.Platforms) == 0 {
-		resolved.Platforms = cfg.Defaults.Platforms
-	}
 	if len(resolved.Platforms) == 0 {
 		resolved.Platforms = []string{"linux/amd64", "linux/arm64"}
 	}
 }
 
-// resolveTag resolves a box's tag (image -> defaults -> "auto"), substituting the computed calver
-// when "auto".
-func resolveTag(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, calverTag string) {
+// resolveTag resolves a box's tag (image -> "auto"), substituting the computed calver when "auto".
+func resolveTag(resolved *ResolvedBox, img spec.BoxConfig, calverTag string) {
 	resolved.Tag = img.Tag
-	if resolved.Tag == "" {
-		resolved.Tag = cfg.Defaults.Tag
-	}
 	if resolved.Tag == "" {
 		resolved.Tag = "auto"
 	}
@@ -325,29 +303,23 @@ func resolveTag(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, cal
 	}
 }
 
-// resolveDistro resolves a box's distro tags (image -> base-chain walk -> defaults).
+// resolveDistro resolves a box's distro tags (image -> base-chain walk).
 func resolveDistro(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig) {
 	resolved.Distro = img.Distro
 	if len(resolved.Distro) == 0 {
 		resolved.Distro = cfg.WalkBaseChainDistro(resolved.Base)
 	}
-	if len(resolved.Distro) == 0 {
-		resolved.Distro = cfg.Defaults.Distro
-	}
 }
 
-// resolveBuild resolves a box's build formats (image -> base-chain walk -> defaults; required
-// unless a data image) and the primary cache-mount format.
+// resolveBuild resolves a box's build formats (image -> base-chain walk; required unless a data
+// image) and the primary cache-mount format.
 func resolveBuild(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, name string) error {
 	buildFmts := img.Build
 	if len(buildFmts) == 0 {
 		buildFmts = cfg.WalkBaseChainBuild(resolved.Base)
 	}
-	if len(buildFmts) == 0 {
-		buildFmts = cfg.Defaults.Build
-	}
 	if len(buildFmts) == 0 && !img.DataImage {
-		return fmt.Errorf("image %s: build: field required (set in image, base, or defaults)", name)
+		return fmt.Errorf("image %s: build: field required (set in the image or its base)", name)
 	}
 	resolved.BuildFormats = buildFmts
 	if len(buildFmts) > 0 {
@@ -394,15 +366,12 @@ func ResolveAllBox(cfg *spec.Config, calverTag string, dir string, opts ResolveO
 	return resolved, nil
 }
 
-// resolveIntPtr resolves a *int value through fallback chain: value -> fallback -> defaultVal.
-func resolveIntPtr(value, fallback *int, defaultVal int) int {
+// intOr returns *value, or fallback when value is nil.
+func intOr(value *int, fallback int) int {
 	if value != nil {
 		return *value
 	}
-	if fallback != nil {
-		return *fallback
-	}
-	return defaultVal
+	return fallback
 }
 
 // resolveNamespacedBases pulls every namespace-qualified base referenced by the already-resolved

@@ -13,10 +13,10 @@ import (
 // auto-intermediate-image subsystem. These functions operate over
 // deploykit.CandyModel + buildkit.ResolvedBox (the candy-graph model), so they
 // belong beside the graph funcs in graph.go. The other half -- ComputeIntermediates /
-// processSiblingGroup / createIntermediate / walkTrieScoped / pickAutoName / resolvePlatforms /
-// distroBuilderMap -- lives in intermediates_compute.go in this SAME package: it consumes
-// the scalar defaults through IntermediateDefaults instead of reading *Config, so the whole
-// subsystem is deploykit-resident. Behaviour is byte-identical to charly's own
+// processSiblingGroup / createIntermediate / walkTrieScoped / pickAutoName / fallbackPlatforms /
+// distroBuilderMap -- lives in intermediates_compute.go in this SAME package: it takes the one
+// document value it needs (the registry intermediates publish to) as a parameter instead of reading
+// *Config, so the whole subsystem is deploykit-resident. Behaviour is byte-identical to charly's own
 // intermediates.go (kit.SortStrings is the SAME lexicographic sort core aliased as sortStrings).
 
 // PixiBoundCandies identifies candies that have install files (user.yml/root.yml)

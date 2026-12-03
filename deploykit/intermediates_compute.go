@@ -14,10 +14,11 @@ import (
 // intermediates_compute.go -- the config-consuming half of the auto-intermediate-image
 // subsystem: ComputeIntermediates, processSiblingGroup, walkTrieScoped,
 // pickAutoName, createIntermediate, resolvePlatforms, and distroBuilderMap. It is a PURE
-// function over IntermediateDefaults (a plain scalar-field carrier -- no *Config, no
-// loader/registry access) plus the buildkit.ResolvedBox / CandyModel maps ComputeIntermediates
-// already threads throughout this package. No host callback is involved: a caller lifts
-// cfg.Defaults into an IntermediateDefaults and calls ComputeIntermediates directly.
+// function of the resolved boxes, the candy models and the registry its intermediates are
+// published to (no *Config, no loader/registry access). A box's own fields are never defaulted by
+// its document (DESIGN D-DEF-2), so an intermediate takes its values from its parent and its
+// consumers, and the registry from the document's effective `default.image_registry`
+// (D-CANDY-10), which the caller resolves (core's linker, D-DEF-3).
 // Behaviour is byte-identical to charly's own intermediates.go (kit.SortStrings is the SAME
 // lexicographic sort core aliased as sortStrings). distroBuilderMap is a pure function over the
 // SAME `boxes`/`origBoxes` map ComputeIntermediates/createIntermediate already receive, rather
@@ -27,27 +28,11 @@ import (
 // sibling-group grouping below does: a base's namespace-relative builder map must NOT be
 // copied across a namespace boundary.
 
-// IntermediateDefaults carries the scalar `defaults:` fields ComputeIntermediates
-// needs from the project config -- the `cfg.Defaults.*` fields, and nothing else. A plain data
-// carrier (no loader/registry access), so ComputeIntermediates stays a pure
-// function of its inputs.
-type IntermediateDefaults struct {
-	Builder   buildkit.BuilderMap
-	UID       *int
-	User      string
-	GID       *int
-	Merge     *buildkit.MergeConfig
-	Registry  string
-	Platforms []string
-	Distro    []string
-	Build     []string
-}
-
 // ComputeIntermediates analyzes all images, groups them by (Base, UID),
 // builds prefix tries of relative candy sequences within each sibling group,
 // creates intermediates at branching points, and returns updated images map.
 // User-defined images always take priority over auto-intermediates.
-func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[string]CandyModel, defaults IntermediateDefaults, tag string) (map[string]*buildkit.ResolvedBox, error) {
+func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[string]CandyModel, registry, tag string) (map[string]*buildkit.ResolvedBox, error) {
 	globalOrder, err := GlobalCandyOrder(boxes, layers)
 	if err != nil {
 		return nil, fmt.Errorf("computing global candy order: %w", err)
@@ -63,18 +48,13 @@ func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[str
 	// Compute pixi-bound candies: these must not be extracted into intermediates
 	pixiBound := PixiBoundCandies(layers)
 
-	// Collect all builder image names to exclude from intermediate generation.
-	builderNames := make(map[string]bool)
-	for _, builder := range defaults.Builder {
-		if builder != "" {
-			builderNames[builder] = true
-		}
-	}
-	// Also exclude builders referenced by ANY image's builder map (not just
-	// defaults) — e.g. a submodule consumer's `builder: {pixi: charly.arch-builder}`.
+	// Collect all builder image names to exclude from intermediate generation: every
+	// builder ANY image's builder map references — e.g. a submodule consumer's
+	// `builder: {pixi: charly.arch-builder}`.
 	// Without this, a pulled namespaced builder (charly.arch-builder) would be grouped
 	// with its consumers and factored into an intermediate it must itself build,
 	// producing a `builder -> intermediate -> builder` dependency cycle.
+	builderNames := make(map[string]bool)
 	for _, img := range boxes {
 		for _, builder := range img.Builder {
 			if builder != "" {
@@ -83,12 +63,9 @@ func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[str
 		}
 	}
 
-	// Default UID — decides whether an intermediate needs a UID
-	// suffix in its name to avoid collision with the default-UID sibling.
+	// The fallback UID — decides whether an intermediate needs a UID suffix in its name to
+	// avoid collision with the fallback-UID sibling. A box's UID is never document-defaulted.
 	defaultUID := 1000
-	if defaults.UID != nil {
-		defaultUID = *defaults.UID
-	}
 
 	// Group images by (Base, UID). See SiblingKey docstring for rationale.
 	siblingGroups := make(map[SiblingKey][]string)
@@ -133,7 +110,7 @@ func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[str
 				continue
 			}
 			processed[k] = true
-			if err := processSiblingGroup(k.Base, k.UID, defaultUID, siblingGroups[k], result, boxes, layers, defaults, tag, globalOrder, pixiBound); err != nil {
+			if err := processSiblingGroup(k.Base, k.UID, defaultUID, siblingGroups[k], result, boxes, layers, registry, tag, globalOrder, pixiBound); err != nil {
 				return nil, err
 			}
 		}
@@ -144,7 +121,7 @@ func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[str
 		if processed[k] || len(siblingGroups[k]) < 2 {
 			continue
 		}
-		if err := processSiblingGroup(k.Base, k.UID, defaultUID, siblingGroups[k], result, boxes, layers, defaults, tag, globalOrder, pixiBound); err != nil {
+		if err := processSiblingGroup(k.Base, k.UID, defaultUID, siblingGroups[k], result, boxes, layers, registry, tag, globalOrder, pixiBound); err != nil {
 			return nil, err
 		}
 	}
@@ -157,7 +134,7 @@ func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[str
 // branch points. The uid is the shared UID of this sibling group; it flows
 // through walkTrieScoped into createIntermediate so the emitted ENV PATH
 // references the correct HOME for this group's user context.
-func processSiblingGroup(parentName string, uid, defaultUID int, children []string, result, origBoxes map[string]*buildkit.ResolvedBox, layers map[string]CandyModel, defaults IntermediateDefaults, tag string, globalOrder []string, pixiBound map[string]bool) error {
+func processSiblingGroup(parentName string, uid, defaultUID int, children []string, result, origBoxes map[string]*buildkit.ResolvedBox, layers map[string]CandyModel, registry, tag string, globalOrder []string, pixiBound map[string]bool) error {
 	kit.SortStrings(children)
 
 	// Get candies provided by parent
@@ -185,14 +162,14 @@ func processSiblingGroup(parentName string, uid, defaultUID int, children []stri
 		node.Boxes = append(node.Boxes, childName)
 	}
 
-	return walkTrieScoped(root, parentName, uid, defaultUID, result, origBoxes, layers, defaults, tag, globalOrder, pixiBound)
+	return walkTrieScoped(root, parentName, uid, defaultUID, result, origBoxes, layers, registry, tag, globalOrder, pixiBound)
 }
 
 // walkTrieScoped walks the trie creating intermediates at branch points.
 // User-defined images at branch points are reused as intermediates without rebasing.
 // uid + defaultUID propagate from the sibling group so auto-intermediates
 // inherit the right user context and get UID-suffixed names when needed.
-func walkTrieScoped(node *TrieNode, parentName string, uid, defaultUID int, result map[string]*buildkit.ResolvedBox, origBoxes map[string]*buildkit.ResolvedBox, layers map[string]CandyModel, defaults IntermediateDefaults, tag string, globalOrder []string, pixiBound map[string]bool) error {
+func walkTrieScoped(node *TrieNode, parentName string, uid, defaultUID int, result map[string]*buildkit.ResolvedBox, origBoxes map[string]*buildkit.ResolvedBox, layers map[string]CandyModel, registry, tag string, globalOrder []string, pixiBound map[string]bool) error {
 	for _, childCandyName := range SortedKeys(node.Children) {
 		child := node.Children[childCandyName]
 
@@ -224,7 +201,7 @@ func walkTrieScoped(node *TrieNode, parentName string, uid, defaultUID int, resu
 			if len(userBoxes) == 1 && len(current.Boxes) == 1 {
 				// Single user image at branch: use it as intermediate, preserve its Base
 				intermediateName := userBoxes[0]
-				if err := walkTrieScoped(current, intermediateName, uid, defaultUID, result, origBoxes, layers, defaults, tag, globalOrder, pixiBound); err != nil {
+				if err := walkTrieScoped(current, intermediateName, uid, defaultUID, result, origBoxes, layers, registry, tag, globalOrder, pixiBound); err != nil {
 					return err
 				}
 			} else {
@@ -236,12 +213,12 @@ func walkTrieScoped(node *TrieNode, parentName string, uid, defaultUID int, resu
 				// package section is keyed on a format only the consumers declare
 				// would otherwise be silently dropped. See createIntermediate.
 				consumerBoxes := CollectSubtreeBoxes(current)
-				createIntermediate(intermediateName, parentName, uid, pathCandies, consumerBoxes, result, origBoxes, defaults, tag, layers, globalOrder, pixiBound)
+				createIntermediate(intermediateName, parentName, uid, pathCandies, consumerBoxes, result, origBoxes, registry, tag, layers, globalOrder, pixiBound)
 				// Rebase all terminal images to this intermediate
 				for _, imgName := range current.Boxes {
 					UpdateBoxBase(imgName, intermediateName, result)
 				}
-				if err := walkTrieScoped(current, intermediateName, uid, defaultUID, result, origBoxes, layers, defaults, tag, globalOrder, pixiBound); err != nil {
+				if err := walkTrieScoped(current, intermediateName, uid, defaultUID, result, origBoxes, layers, registry, tag, globalOrder, pixiBound); err != nil {
 					return err
 				}
 			}
@@ -303,7 +280,7 @@ func pickAutoName(pathCandies []string, parentName string, uid, defaultUID int, 
 // uid is the sibling group's UID — it determines the intermediate's User/GID/Home
 // so HOME-relative env/path_append expansion matches the children that will
 // inherit from this intermediate.
-func createIntermediate(name, parentName string, uid int, pathCandies []string, consumerBoxes []string, result map[string]*buildkit.ResolvedBox, origBoxes map[string]*buildkit.ResolvedBox, defaults IntermediateDefaults, tag string, layers map[string]CandyModel, globalOrder []string, pixiBound map[string]bool) {
+func createIntermediate(name, parentName string, uid int, pathCandies []string, consumerBoxes []string, result map[string]*buildkit.ResolvedBox, origBoxes map[string]*buildkit.ResolvedBox, registry, tag string, layers map[string]CandyModel, globalOrder []string, pixiBound map[string]bool) {
 	ownCandies := ComputeOwnCandies(parentName, pathCandies, result, layers, globalOrder, pixiBound)
 
 	isExternalBase := false
@@ -311,29 +288,19 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 		isExternalBase = true
 	}
 
-	platforms := resolvePlatforms(defaults)
+	platforms := fallbackPlatforms()
 	if parent, ok := result[parentName]; ok && len(parent.Platforms) > 0 {
 		platforms = IntersectPlatforms(parent.Platforms, platforms)
 	}
 
-	// Distro + BuildFormats MUST come from the parent first. Only non-auto
-	// parents have their own values; external roots fall back to defaults.
-	// This was previously inverted — defaults won even when the parent was
-	// an explicit non-default base (e.g. arch with build: [pac]), so
-	// every arch-rooted auto-intermediate got mis-tagged as build: [rpm]
-	// and all `pac:`-only candy sections silently dropped out of the
-	// generated Containerfile. Fixed by resolving parent first.
+	// Distro + BuildFormats come from the parent, then from the consumers below. A box's own
+	// fields are never document-defaulted (DESIGN D-DEF-2), so an external root contributes none
+	// and the consumers' formats and distro tags carry the intermediate.
 	var inheritedDistro []string
 	var inheritedBuilds []string
 	if parent, ok := result[parentName]; ok {
 		inheritedDistro = parent.Distro
 		inheritedBuilds = parent.BuildFormats
-	}
-	if len(inheritedDistro) == 0 {
-		inheritedDistro = defaults.Distro
-	}
-	if len(inheritedBuilds) == 0 {
-		inheritedBuilds = defaults.Build
 	}
 
 	// An auto-intermediate hosts candies hoisted out of its consuming images.
@@ -378,7 +345,7 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 	}
 
 	// Derive User/GID/Home from the sibling group's UID. uid=0 is root with
-	// /root as HOME; any other UID reuses defaults.User (typically "user")
+	// /root as HOME; any other UID is the fallback user "user"
 	// and /home/<user>. This keeps HOME-relative ENV expansion consistent
 	// with the child images that inherit this intermediate.
 	var user string
@@ -387,17 +354,11 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 		user = "root"
 		gid = 0
 	} else {
-		user = defaults.User
-		if user == "" {
-			user = "user"
-		}
+		user = "user"
 		gid = 1000
-		if defaults.GID != nil {
-			gid = *defaults.GID
-		}
 	}
 
-	// Builder map: defaults as the base, then the PARENT, then the CONSUMERS win.
+	// Builder map: the distro-keyed builder as the base, then the PARENT, then the CONSUMERS win.
 	// The hoisted candies belong to the consumers, so the consumers' builder map is
 	// authoritative for them. In the flat case the consumers inherit the parent's
 	// builder (so they agree — consumer-wins is a no-op vs parent-wins). In the
@@ -408,7 +369,6 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 	// lets the hoisted AUR candy (chrome's google-chrome) find its builder instead
 	// of failing with "needs builder aur but no builders.aur configured".
 	builderMap := make(buildkit.BuilderMap)
-	maps.Copy(builderMap, defaults.Builder)
 	// Distro-keyed default — the SAME mechanism ResolveBox /
 	// resolveEffectiveBuilder use: a cachyos/Arch intermediate seeds
 	// arch-builder from the root-namespace distro image, so it never falls back
@@ -436,20 +396,19 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 			IsExternalBase: isExternalBase,
 			Candy:          ownCandies,
 			Tag:            tag,
-			Registry:       defaults.Registry,
+			Registry:       registry,
 			Distro:         inheritedDistro,
 			BuildFormats:   inheritedBuilds,
 			Platforms:      platforms,
 			User:           user,
 			UID:            uid,
 			GID:            gid,
-			Merge:          defaults.Merge,
 			Builder:        builderMap,
 			Auto:           true,
 		},
 	}
 	if len(img.BuildFormats) == 0 {
-		fmt.Fprintf(os.Stderr, "Warning: auto-intermediate %s has no build formats (set build: in defaults)\n", name)
+		fmt.Fprintf(os.Stderr, "Warning: auto-intermediate %s has no build formats (set build: on its parent or its consumers)\n", name)
 		return
 	}
 	img.Pkg = img.BuildFormats[0]
@@ -476,11 +435,9 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 	result[name] = img
 }
 
-// resolvePlatforms returns platforms from defaults.
-func resolvePlatforms(defaults IntermediateDefaults) []string {
-	if len(defaults.Platforms) > 0 {
-		return defaults.Platforms
-	}
+// fallbackPlatforms is the platform set a box takes when it names none (the same fallback
+// buildkit.ResolveBox applies); an intermediate narrows it to its parent's.
+func fallbackPlatforms() []string {
 	return []string{"linux/amd64", "linux/arm64"}
 }
 

@@ -15,7 +15,7 @@ import (
 )
 
 // build_helpers.go — pure build-engine helpers relocated out of charly core (the BUILD-cone
-// "every capability is a plugin" cutover): box-arg normalization, stage-parallelism resolution, host
+// "every capability is a plugin" cutover): box-arg normalization, action-concurrency resolution, host
 // platform detection, the charly-binary freshness check, and the pacstrap bootstrap-conf
 // renderers. None of these touch the loader, the provider registry, or any charly-core-only
 // type — every dependency is stdlib or a buildkit type already in this package
@@ -34,43 +34,43 @@ func NormalizeBoxArgs(boxes []string) []string {
 	return boxes
 }
 
-// StageParallelismCapFallback is the ceiling on the auto-computed inner-concurrency value (the
-// knob the contract renamed from `podman_jobs` to `stage_parallelism`), used ONLY when
-// `defaults.stage_parallelism_cap` is absent from project config. The operative ceiling is that
-// key; this conservative constant just keeps configs that do not declare it on a safe value. The
-// per-build override is `--stage-parallelism` / `CHARLY_STAGE_PARALLELISM`.
+// ActionConcurrencyLimitFallback is the ceiling `action_concurrency: auto` takes when the local
+// document's `section.build.action_concurrency_limit` is absent (DESIGN D-STORE-15). The operative
+// ceiling is that key; this conservative constant keeps a machine that declares none on a safe
+// value. The per-build override is `--action-concurrency` / `CHARLY_ACTION_CONCURRENCY`.
 //
 // ⚑ What the value now DRIVES changed with the builder: it was `podman build --jobs N` (the
 // concurrent stages of one build), and it is now the BuildKit daemon's `[worker.oci]
 // max-parallelism` — the same "limit the number of parallel build steps that can run at the same
 // time", applied when the daemon starts rather than per build. The cap's provenance is unchanged:
 // it was introduced by the podman-5.7.x blob-reuse SIGABRT race (see CHANGELOG/).
-const StageParallelismCapFallback = 4
+const ActionConcurrencyLimitFallback = 4
 
 // NumCPU is a package-level override point for runtime.NumCPU so tests can inject a fixed value.
 var NumCPU = runtime.NumCPU
 
-// ResolveStageParallelism returns the INNER concurrency for one build — the stages of a single
-// build, distinct from the OUTER `jobs` (images per DAG level). An explicit override (>0, from
-// `--stage-parallelism` / `CHARLY_STAGE_PARALLELISM` / `defaults.stage_parallelism`) wins.
-// Otherwise the value is CPU-proportional, capped at `jobsCap` (`defaults.stage_parallelism_cap`,
-// else StageParallelismCapFallback): min(NumCPU(), jobsCap). A jobsCap < 1 falls back to
-// StageParallelismCapFallback.
+// ResolveActionConcurrency returns how many IR actions of ONE build run at once
+// (`section.build.action_concurrency`, DESIGN D-STORE-15), distinct from `concurrency` (boxes
+// built at once). An explicit count (>0, from `--action-concurrency` /
+// `CHARLY_ACTION_CONCURRENCY` / the section) wins. Otherwise — `auto` or absent — the value is
+// CPU-proportional, capped at `limit` (`section.build.action_concurrency_limit`, else
+// ActionConcurrencyLimitFallback): min(NumCPU(), limit). A limit < 1 falls back to
+// ActionConcurrencyLimitFallback.
 //
 // The value reaches the builder through the daemon's `[worker.oci] max-parallelism`, which is
 // where BuildKit's equivalent of `podman build --jobs` lives (see the constant above).
-func ResolveStageParallelism(override, jobsCap int) int {
-	if override > 0 {
-		return override
+func ResolveActionConcurrency(count, limit int) int {
+	if count > 0 {
+		return count
 	}
-	if jobsCap < 1 {
-		jobsCap = StageParallelismCapFallback
+	if limit < 1 {
+		limit = ActionConcurrencyLimitFallback
 	}
 	n := NumCPU()
-	if n < jobsCap {
+	if n < limit {
 		return n
 	}
-	return jobsCap
+	return limit
 }
 
 // HostPlatform returns the host platform in OCI format.

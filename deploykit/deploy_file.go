@@ -262,14 +262,17 @@ func SaveDeployConfig(dc *DeployConfig, marshalNode func(name string, node *Depl
 	})
 }
 
-// reservedDeployKeys are the top-level keys that are NOT deploy entries: the reserved
-// #NodeDoc directives plus the local-state sections (cache/ledger/system/sidecar).
-var reservedDeployKeys = map[string]bool{
-	"version": true, "repo": true, "import": true, "discover": true, "defaults": true,
-	"provides": true, "providers": true, "compiled_plugins": true,
-	"context_ignore_baseline": true, "ovmf_paths": true, "ovmf_distro_aliases": true,
-	"cache": true, "ledger": true, "system": true, "sidecar": true,
-}
+// reservedDeployKeys are the top-level keys that are NOT deploy entries: the reserved #NodeDoc
+// directives — read from the contract's ONE list (spec.DocDirectives), so a directive the schema
+// adds or retires (`default:`, `section:`, the retired `defaults:`) can never disagree with this
+// writer — plus `sidecar` and the legacy `version` stamp, which a per-host file may still carry.
+var reservedDeployKeys = func() map[string]bool {
+	m := map[string]bool{"version": true, "sidecar": true}
+	for _, d := range spec.DocDirectives {
+		m[d] = true
+	}
+	return m
+}()
 
 // countDeployKeys counts the deploy entries in a per-host config root — the same basis
 // removeDeployKeys uses, so the guard and the writer can never disagree about what a deploy key is.

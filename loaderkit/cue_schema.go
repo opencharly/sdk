@@ -85,8 +85,8 @@ var cueKindDefs = map[string]string{
 // needs — is the resolve-to-envelope form, whose field set is exactly the authored body's plus
 // the resolved-only `raw` (the pod value gate rejects an authored `raw:` as `field not
 // allowed`, so the floor's one extra name cannot admit a document). Two consequences are
-// deliberate and bounded: the floor for `pod` now carries `raw`, and `env_default`'s type
-// differs between the authored `#StrVal` and the envelope's `string` — which would matter only
+// deliberate and bounded: the floor for `pod` now carries `raw`, and `env`'s type may differ
+// between the authored body and the envelope's `{[#EnvName]: #EnvUse}` — which would matter only
 // to a CONCRETE unify, i.e. `ValidateEntityClosedCUE("pod", …)` / `ApplyCueDefaults("pod")`,
 // and no caller in the tree passes "pod" to either. The alternative the sdk's own gate forbids
 // is dropping the entry: `pod` is the live repro's kind (declared_fields_floor.go's header), so

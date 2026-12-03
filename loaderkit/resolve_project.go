@@ -49,7 +49,8 @@ type ResolveProjectSeams struct {
 	ResolveResources func(uf *spec.UnifiedFile) map[string]*spec.ResolvedResource
 	// ShouldIncludeDisabled reports whether a disabled box's `enabled: false` gate is bypassed (host opts).
 	ShouldIncludeDisabled func(name string) bool
-	// ComputeIntermediates adds auto-generated intermediate images (host: lifts cfg.Defaults).
+	// ComputeIntermediates adds auto-generated intermediate images (host: passes the document's
+	// effective default.image_registry, D-CANDY-10, to deploykit.ComputeIntermediates).
 	ComputeIntermediates func(boxes map[string]*buildkit.ResolvedBox, layers map[string]spec.CandyReader, cfg *spec.Config, tag string) (map[string]*buildkit.ResolvedBox, error)
 	// ExternalizedBuilders is the registry D-FACT (which builder words are served out-of-process). A fixed
 	// compiled-in constant, threaded so the assembler stays free of the package-main var.
