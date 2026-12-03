@@ -252,8 +252,6 @@ func emitVmBoxArtifacts(ctx context.Context, engine, ref string, meta *spec.VmBo
 	return nil
 }
 
-// resolveVmBoxArtifacts makes every artefact's host path absolute and stats it, so a
-// missing or unreadable artefact fails BEFORE anything is staged or built.
 // vmBoxStagingDir creates the build-context directory BESIDE the first artifact. The context
 // holds a flattened copy of every artifact — a disk image is gigabytes — so it lives on the
 // artifact's own disk-backed filesystem, never in $TMPDIR, which is commonly a RAM-backed tmpfs
@@ -269,6 +267,8 @@ func vmBoxStagingDir(resolved []vmBoxArtifact) (string, error) {
 	return dir, nil
 }
 
+// resolveVmBoxArtifacts makes every artefact's host path absolute and stats it, so a
+// missing or unreadable artefact fails BEFORE anything is staged or built.
 func resolveVmBoxArtifacts(arts []vmBoxArtifact) ([]vmBoxArtifact, error) {
 	resolved := make([]vmBoxArtifact, 0, len(arts))
 
