@@ -110,11 +110,11 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 
 	resolveTag(resolved, img, calverTag)
 
-	// Resolve registry: image -> the document's default.image_registry -> "" (DESIGN D-CANDY-10).
-	// The effective value — the local document's default over the project's — is core's linker's
-	// to resolve (D-DEF-3); this reads the value the config it is handed carries.
-	resolved.Registry = img.Registry
-	if resolved.Registry == "" && cfg.Default != nil {
+	// Resolve registry: the document's effective default.image_registry, else "" (DESIGN
+	// D-CANDY-10): nothing else names where a box is published, so a box has no registry of its
+	// own. The effective value — the local document's default over the project's — is core's
+	// linker's to resolve (D-DEF-3); this reads the value the config it is handed carries.
+	if cfg.Default != nil {
 		resolved.Registry = string(cfg.Default.ImageRegistry)
 	}
 
