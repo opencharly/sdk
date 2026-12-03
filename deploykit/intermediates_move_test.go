@@ -53,7 +53,7 @@ func candyFixture(m spec.CandyModel, v spec.CandyView) CandyModel {
 func boxFixt(name, base string, ext bool, candy []string) *buildkit.ResolvedBox {
 	return &buildkit.ResolvedBox{ResolvedBox: spec.ResolvedBox{
 		Name: name, Base: base, IsExternalBase: ext, Candy: candy,
-		Tag: "v1", Registry: "r", FullTag: "r/" + name + ":v1", Pkg: "rpm",
+		Tag: "v1", Registry: "r", FullTag: "r/" + name + ":v1", Pkg: "rpm", BuildFormats: []string{"rpm"},
 	}}
 }
 
@@ -244,11 +244,11 @@ func TestComputeIntermediates_NoBranching(t *testing.T) {
 		"python": candyFixture(spec.CandyModel{Name: "python"}, spec.CandyView{Require: []spec.CandyRef{"pixi"}}),
 	}
 
-	images := map[string]*buildkit.ResolvedBox{"app": {ResolvedBox: spec.ResolvedBox{Name: "app", Base: "ext:1", IsExternalBase: true, Candy: []string{"python"}, Tag: "v1", Registry: "r", FullTag: "r/app:v1", Pkg: "rpm"}}}
+	images := map[string]*buildkit.ResolvedBox{"app": {ResolvedBox: spec.ResolvedBox{Name: "app", Base: "ext:1", IsExternalBase: true, Candy: []string{"python"}, Tag: "v1", Registry: "r", FullTag: "r/app:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}}
 
-	defaults := IntermediateDefaults{Registry: "r", Build: []string{"rpm"}}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -273,11 +273,11 @@ func TestComputeIntermediates_SimpleBranch(t *testing.T) {
 		"testapi": candyFixture(spec.CandyModel{Name: "testapi"}, spec.CandyView{Require: []spec.CandyRef{"python"}}),
 	}
 
-	images := map[string]*buildkit.ResolvedBox{"fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "ext:1", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm"}}, "app1": {ResolvedBox: spec.ResolvedBox{Name: "app1", Base: "fedora", IsExternalBase: false, Candy: []string{"python", "testapi"}, Tag: "v1", Registry: "r", FullTag: "r/app1:v1", Pkg: "rpm"}}, "app2": {ResolvedBox: spec.ResolvedBox{Name: "app2", Base: "fedora", IsExternalBase: false, Candy: []string{"nodejs"}, Tag: "v1", Registry: "r", FullTag: "r/app2:v1", Pkg: "rpm"}}}
+	images := map[string]*buildkit.ResolvedBox{"fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "ext:1", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}, "app1": {ResolvedBox: spec.ResolvedBox{Name: "app1", Base: "fedora", IsExternalBase: false, Candy: []string{"python", "testapi"}, Tag: "v1", Registry: "r", FullTag: "r/app1:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}, "app2": {ResolvedBox: spec.ResolvedBox{Name: "app2", Base: "fedora", IsExternalBase: false, Candy: []string{"nodejs"}, Tag: "v1", Registry: "r", FullTag: "r/app2:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}}
 
-	defaults := IntermediateDefaults{Registry: "r", Build: []string{"rpm"}}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -299,11 +299,11 @@ func TestComputeIntermediates_SharedPrefix(t *testing.T) {
 		"openclaw":    candyFixture(spec.CandyModel{Name: "openclaw"}, spec.CandyView{Require: []spec.CandyRef{"supervisord"}}),
 	}
 
-	images := map[string]*buildkit.ResolvedBox{"fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "ext:1", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm"}}, "fedora-test": {ResolvedBox: spec.ResolvedBox{Name: "fedora-test", Base: "fedora", IsExternalBase: false, Candy: []string{"testapi"}, Tag: "v1", Registry: "r", FullTag: "r/fedora-test:v1", Pkg: "rpm"}}, "openclaw": {ResolvedBox: spec.ResolvedBox{Name: "openclaw", Base: "fedora", IsExternalBase: false, Candy: []string{"openclaw"}, Tag: "v1", Registry: "r", FullTag: "r/openclaw:v1", Pkg: "rpm"}}}
+	images := map[string]*buildkit.ResolvedBox{"fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "ext:1", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}, "fedora-test": {ResolvedBox: spec.ResolvedBox{Name: "fedora-test", Base: "fedora", IsExternalBase: false, Candy: []string{"testapi"}, Tag: "v1", Registry: "r", FullTag: "r/fedora-test:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}, "openclaw": {ResolvedBox: spec.ResolvedBox{Name: "openclaw", Base: "fedora", IsExternalBase: false, Candy: []string{"openclaw"}, Tag: "v1", Registry: "r", FullTag: "r/openclaw:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}}
 
-	defaults := IntermediateDefaults{Registry: "r", Build: []string{"rpm"}}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -343,11 +343,11 @@ func TestComputeIntermediates_ExistingImageReuse(t *testing.T) {
 		"nodejs": candyFixture(spec.CandyModel{Name: "nodejs"}, spec.CandyView{}),
 	}
 
-	images := map[string]*buildkit.ResolvedBox{"fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "ext:1", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm"}}, "app1": {ResolvedBox: spec.ResolvedBox{Name: "app1", Base: "fedora", IsExternalBase: false, Candy: []string{"pixi"}, Tag: "v1", Registry: "r", FullTag: "r/app1:v1", Pkg: "rpm"}}, "app2": {ResolvedBox: spec.ResolvedBox{Name: "app2", Base: "fedora", IsExternalBase: false, Candy: []string{"nodejs"}, Tag: "v1", Registry: "r", FullTag: "r/app2:v1", Pkg: "rpm"}}}
+	images := map[string]*buildkit.ResolvedBox{"fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "ext:1", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}, "app1": {ResolvedBox: spec.ResolvedBox{Name: "app1", Base: "fedora", IsExternalBase: false, Candy: []string{"pixi"}, Tag: "v1", Registry: "r", FullTag: "r/app1:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}, "app2": {ResolvedBox: spec.ResolvedBox{Name: "app2", Base: "fedora", IsExternalBase: false, Candy: []string{"nodejs"}, Tag: "v1", Registry: "r", FullTag: "r/app2:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}}
 
-	defaults := IntermediateDefaults{Registry: "r", Build: []string{"rpm"}}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -415,11 +415,11 @@ func TestComputeIntermediates_RealisticConfig(t *testing.T) {
 		"openclaw":        candyFixture(spec.CandyModel{Name: "openclaw"}, spec.CandyView{Require: []spec.CandyRef{"supervisord", "nodejs"}}),
 	}
 
-	images := map[string]*buildkit.ResolvedBox{"builder": {ResolvedBox: spec.ResolvedBox{Name: "builder", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{"pixi", "nodejs", "build-toolchain"}, Tag: "v1", Registry: "r", FullTag: "r/builder:v1", Pkg: "rpm"}}, "fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "fedora-test": {ResolvedBox: spec.ResolvedBox{Name: "fedora-test", Base: "fedora", IsExternalBase: false, Candy: []string{"traefik", "testapi"}, Tag: "v1", Registry: "r", FullTag: "r/fedora-test:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "openclaw": {ResolvedBox: spec.ResolvedBox{Name: "openclaw", Base: "fedora", IsExternalBase: false, Candy: []string{"openclaw"}, Tag: "v1", Registry: "r", FullTag: "r/openclaw:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}}
+	images := map[string]*buildkit.ResolvedBox{"builder": {ResolvedBox: spec.ResolvedBox{Name: "builder", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{"pixi", "nodejs", "build-toolchain"}, Tag: "v1", Registry: "r", FullTag: "r/builder:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}, "fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "fedora-test": {ResolvedBox: spec.ResolvedBox{Name: "fedora-test", Base: "fedora", IsExternalBase: false, Candy: []string{"traefik", "testapi"}, Tag: "v1", Registry: "r", FullTag: "r/fedora-test:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "openclaw": {ResolvedBox: spec.ResolvedBox{Name: "openclaw", Base: "fedora", IsExternalBase: false, Candy: []string{"openclaw"}, Tag: "v1", Registry: "r", FullTag: "r/openclaw:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}}
 
-	defaults := IntermediateDefaults{Registry: "r", Build: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -485,11 +485,11 @@ func TestComputeIntermediates_NvidiaScenario(t *testing.T) {
 		"github-runner":   candyFixture(spec.CandyModel{Name: "github-runner"}, spec.CandyView{Require: []spec.CandyRef{"supervisord"}}),
 	}
 
-	images := map[string]*buildkit.ResolvedBox{"builder": {ResolvedBox: spec.ResolvedBox{Name: "builder", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{"pixi", "nodejs", "build-toolchain"}, Tag: "v1", Registry: "r", FullTag: "r/builder:v1", Pkg: "rpm"}}, "fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "nvidia": {ResolvedBox: spec.ResolvedBox{Name: "nvidia", Base: "fedora", IsExternalBase: false, Candy: []string{"cuda"}, Tag: "v1", Registry: "r", FullTag: "r/nvidia:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "python-ml": {ResolvedBox: spec.ResolvedBox{Name: "python-ml", Base: "nvidia", IsExternalBase: false, Candy: []string{"python-ml"}, Tag: "v1", Registry: "r", FullTag: "r/python-ml:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "jupyter": {ResolvedBox: spec.ResolvedBox{Name: "jupyter", Base: "python-ml", IsExternalBase: false, Candy: []string{"jupyter"}, Tag: "v1", Registry: "r", FullTag: "r/jupyter:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "comfyui": {ResolvedBox: spec.ResolvedBox{Name: "comfyui", Base: "python-ml", IsExternalBase: false, Candy: []string{"comfyui"}, Tag: "v1", Registry: "r", FullTag: "r/comfyui:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "ollama": {ResolvedBox: spec.ResolvedBox{Name: "ollama", Base: "nvidia", IsExternalBase: false, Candy: []string{"ollama"}, Tag: "v1", Registry: "r", FullTag: "r/ollama:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "gpu-gateway": {ResolvedBox: spec.ResolvedBox{Name: "gpu-gateway", Base: "nvidia", IsExternalBase: false, Candy: []string{"openclaw", "ollama"}, Tag: "v1", Registry: "r", FullTag: "r/gpu-gateway:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "fedora-test": {ResolvedBox: spec.ResolvedBox{Name: "fedora-test", Base: "fedora", IsExternalBase: false, Candy: []string{"traefik", "testapi"}, Tag: "v1", Registry: "r", FullTag: "r/fedora-test:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "openclaw": {ResolvedBox: spec.ResolvedBox{Name: "openclaw", Base: "fedora", IsExternalBase: false, Candy: []string{"openclaw"}, Tag: "v1", Registry: "r", FullTag: "r/openclaw:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "githubrunner": {ResolvedBox: spec.ResolvedBox{Name: "githubrunner", Base: "fedora", IsExternalBase: false, Candy: []string{"github-runner"}, Tag: "v1", Registry: "r", FullTag: "r/githubrunner:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}}
+	images := map[string]*buildkit.ResolvedBox{"builder": {ResolvedBox: spec.ResolvedBox{Name: "builder", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{"pixi", "nodejs", "build-toolchain"}, Tag: "v1", Registry: "r", FullTag: "r/builder:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}, "fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "nvidia": {ResolvedBox: spec.ResolvedBox{Name: "nvidia", Base: "fedora", IsExternalBase: false, Candy: []string{"cuda"}, Tag: "v1", Registry: "r", FullTag: "r/nvidia:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "python-ml": {ResolvedBox: spec.ResolvedBox{Name: "python-ml", Base: "nvidia", IsExternalBase: false, Candy: []string{"python-ml"}, Tag: "v1", Registry: "r", FullTag: "r/python-ml:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "jupyter": {ResolvedBox: spec.ResolvedBox{Name: "jupyter", Base: "python-ml", IsExternalBase: false, Candy: []string{"jupyter"}, Tag: "v1", Registry: "r", FullTag: "r/jupyter:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "comfyui": {ResolvedBox: spec.ResolvedBox{Name: "comfyui", Base: "python-ml", IsExternalBase: false, Candy: []string{"comfyui"}, Tag: "v1", Registry: "r", FullTag: "r/comfyui:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "ollama": {ResolvedBox: spec.ResolvedBox{Name: "ollama", Base: "nvidia", IsExternalBase: false, Candy: []string{"ollama"}, Tag: "v1", Registry: "r", FullTag: "r/ollama:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "gpu-gateway": {ResolvedBox: spec.ResolvedBox{Name: "gpu-gateway", Base: "nvidia", IsExternalBase: false, Candy: []string{"openclaw", "ollama"}, Tag: "v1", Registry: "r", FullTag: "r/gpu-gateway:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "fedora-test": {ResolvedBox: spec.ResolvedBox{Name: "fedora-test", Base: "fedora", IsExternalBase: false, Candy: []string{"traefik", "testapi"}, Tag: "v1", Registry: "r", FullTag: "r/fedora-test:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "openclaw": {ResolvedBox: spec.ResolvedBox{Name: "openclaw", Base: "fedora", IsExternalBase: false, Candy: []string{"openclaw"}, Tag: "v1", Registry: "r", FullTag: "r/openclaw:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "githubrunner": {ResolvedBox: spec.ResolvedBox{Name: "githubrunner", Base: "fedora", IsExternalBase: false, Candy: []string{"github-runner"}, Tag: "v1", Registry: "r", FullTag: "r/githubrunner:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}}
 
-	defaults := IntermediateDefaults{Registry: "r", Build: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -598,9 +598,9 @@ func TestComputeIntermediates_UserImageAtBranchPoint(t *testing.T) {
 		"app2":   boxFixt("app2", "svbase", false, []string{"webapp"}),
 	}
 
-	defaults := IntermediateDefaults{Registry: "r", Build: []string{"rpm"}}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -675,9 +675,9 @@ func TestComputeIntermediates_UserImageAsBranchIntermediate(t *testing.T) {
 		"app2": boxFixt("app2", "base", false, []string{"D"}),
 	}
 
-	defaults := IntermediateDefaults{Registry: "r", Build: []string{"rpm"}}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -741,16 +741,11 @@ func TestComputeIntermediates_PlatformInheritance(t *testing.T) {
 		"appB":        candyFixture(spec.CandyModel{Name: "appB"}, spec.CandyView{Require: []spec.CandyRef{"supervisord"}}),
 	}
 
-	images := map[string]*buildkit.ResolvedBox{"fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", Platforms: []string{"linux/amd64", "linux/arm64"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "builder": {ResolvedBox: spec.ResolvedBox{Name: "builder", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{"pixi"}, Tag: "v1", Registry: "r", FullTag: "r/builder:v1", Pkg: "rpm", Platforms: []string{"linux/amd64", "linux/arm64"}}}, "nvidia": {ResolvedBox: spec.ResolvedBox{Name: "nvidia", Base: "fedora", IsExternalBase: false, Candy: []string{"cuda"}, Tag: "v1", Registry: "r", FullTag: "r/nvidia:v1", Pkg: "rpm", Platforms: []string{"linux/amd64"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "appA": {ResolvedBox: spec.ResolvedBox{Name: "appA", Base: "nvidia", IsExternalBase: false, Candy: []string{"appA"}, Tag: "v1", Registry: "r", FullTag: "r/appA:v1", Pkg: "rpm", Platforms: []string{"linux/amd64"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "appB": {ResolvedBox: spec.ResolvedBox{Name: "appB", Base: "nvidia", IsExternalBase: false, Candy: []string{"appB"}, Tag: "v1", Registry: "r", FullTag: "r/appB:v1", Pkg: "rpm", Platforms: []string{"linux/amd64"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}}
+	images := map[string]*buildkit.ResolvedBox{"fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Platforms: []string{"linux/amd64", "linux/arm64"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "builder": {ResolvedBox: spec.ResolvedBox{Name: "builder", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{"pixi"}, Tag: "v1", Registry: "r", FullTag: "r/builder:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Platforms: []string{"linux/amd64", "linux/arm64"}}}, "nvidia": {ResolvedBox: spec.ResolvedBox{Name: "nvidia", Base: "fedora", IsExternalBase: false, Candy: []string{"cuda"}, Tag: "v1", Registry: "r", FullTag: "r/nvidia:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Platforms: []string{"linux/amd64"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "appA": {ResolvedBox: spec.ResolvedBox{Name: "appA", Base: "nvidia", IsExternalBase: false, Candy: []string{"appA"}, Tag: "v1", Registry: "r", FullTag: "r/appA:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Platforms: []string{"linux/amd64"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "appB": {ResolvedBox: spec.ResolvedBox{Name: "appB", Base: "nvidia", IsExternalBase: false, Candy: []string{"appB"}, Tag: "v1", Registry: "r", FullTag: "r/appB:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Platforms: []string{"linux/amd64"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}}
 
-	defaults := IntermediateDefaults{
-		Registry:  "r",
-		Build:     []string{"rpm"},
-		Builder:   buildkit.BuilderMap{"pixi": "builder", "npm": "builder"},
-		Platforms: []string{"linux/amd64", "linux/arm64"},
-	}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -872,11 +867,11 @@ func TestComputeIntermediates_PixiBoundNotExtracted(t *testing.T) {
 		"supervisord":      candyFixture(spec.CandyModel{Name: "supervisord"}, spec.CandyView{Require: []spec.CandyRef{"python"}}),
 	}
 
-	images := map[string]*buildkit.ResolvedBox{"builder": {ResolvedBox: spec.ResolvedBox{Name: "builder", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{"pixi"}, Tag: "v1", Registry: "r", FullTag: "r/builder:v1", Pkg: "rpm"}}, "fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "nvidia": {ResolvedBox: spec.ResolvedBox{Name: "nvidia", Base: "fedora", IsExternalBase: false, Candy: []string{"cuda"}, Tag: "v1", Registry: "r", FullTag: "r/nvidia:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "jupyter-ml": {ResolvedBox: spec.ResolvedBox{Name: "jupyter-ml", Base: "nvidia", IsExternalBase: false, Candy: []string{"agent-forwarding", "jupyter-ml", "notebook-templates", "dbus", "charly"}, Tag: "v1", Registry: "r", FullTag: "r/jupyter-ml:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "jupyter-ml-notebook": {ResolvedBox: spec.ResolvedBox{Name: "jupyter-ml-notebook", Base: "nvidia", IsExternalBase: false, Candy: []string{"agent-forwarding", "jupyter-ml", "notebook-templates", "notebook-finetuning", "dbus", "charly"}, Tag: "v1", Registry: "r", FullTag: "r/jupyter-ml-notebook:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "unsloth-studio": {ResolvedBox: spec.ResolvedBox{Name: "unsloth-studio", Base: "nvidia", IsExternalBase: false, Candy: []string{"agent-forwarding", "unsloth-studio", "notebook-finetuning", "dbus", "charly"}, Tag: "v1", Registry: "r", FullTag: "r/unsloth-studio:v1", Pkg: "rpm", Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}}
+	images := map[string]*buildkit.ResolvedBox{"builder": {ResolvedBox: spec.ResolvedBox{Name: "builder", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{"pixi"}, Tag: "v1", Registry: "r", FullTag: "r/builder:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}}}, "fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "quay.io/fedora/fedora:43", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "nvidia": {ResolvedBox: spec.ResolvedBox{Name: "nvidia", Base: "fedora", IsExternalBase: false, Candy: []string{"cuda"}, Tag: "v1", Registry: "r", FullTag: "r/nvidia:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "jupyter-ml": {ResolvedBox: spec.ResolvedBox{Name: "jupyter-ml", Base: "nvidia", IsExternalBase: false, Candy: []string{"agent-forwarding", "jupyter-ml", "notebook-templates", "dbus", "charly"}, Tag: "v1", Registry: "r", FullTag: "r/jupyter-ml:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "jupyter-ml-notebook": {ResolvedBox: spec.ResolvedBox{Name: "jupyter-ml-notebook", Base: "nvidia", IsExternalBase: false, Candy: []string{"agent-forwarding", "jupyter-ml", "notebook-templates", "notebook-finetuning", "dbus", "charly"}, Tag: "v1", Registry: "r", FullTag: "r/jupyter-ml-notebook:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}, "unsloth-studio": {ResolvedBox: spec.ResolvedBox{Name: "unsloth-studio", Base: "nvidia", IsExternalBase: false, Candy: []string{"agent-forwarding", "unsloth-studio", "notebook-finetuning", "dbus", "charly"}, Tag: "v1", Registry: "r", FullTag: "r/unsloth-studio:v1", Pkg: "rpm", BuildFormats: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}}}
 
-	defaults := IntermediateDefaults{Registry: "r", Build: []string{"rpm"}, Builder: buildkit.BuilderMap{"pixi": "builder", "npm": "builder"}}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -922,12 +917,11 @@ func TestComputeIntermediates_PixiBoundNotExtracted(t *testing.T) {
 	t.Logf("Build order: %v", order)
 }
 
-// TestComputeIntermediates_InheritDistroFromParent guards against a regression
-// where auto-intermediates inherited `distro:` and `build:` from
-// defaults even when the parent image explicitly overrode them. Fedora
-// is declared as build:[rpm] in defaults; arch overrides to build:[pac].
-// An arch-rooted intermediate must inherit [pac] + [arch], not fall
-// through to defaults. See root cause in intermediates_compute.go createIntermediate.
+// TestComputeIntermediates_InheritDistroFromParent: an arch-rooted auto-intermediate inherits its
+// parent's `distro:` and `build:` ([arch] + [pac]), never a fedora/rpm value from elsewhere in the
+// project, and it is published to the registry ComputeIntermediates is handed (the document's
+// effective default.image_registry, DESIGN D-CANDY-10). A box's fields are never document-defaulted
+// (D-DEF-2). See intermediates_compute.go createIntermediate.
 func TestComputeIntermediates_InheritDistroFromParent(t *testing.T) {
 	layers := map[string]CandyModel{
 		"a": candyFixture(spec.CandyModel{Name: "a"}, spec.CandyView{}),
@@ -937,15 +931,9 @@ func TestComputeIntermediates_InheritDistroFromParent(t *testing.T) {
 
 	images := map[string]*buildkit.ResolvedBox{"fedora": {ResolvedBox: spec.ResolvedBox{Name: "fedora", Base: "ext:fedora", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/fedora:v1", Pkg: "rpm", Distro: []string{"fedora"}, BuildFormats: []string{"rpm"}}}, "arch": {ResolvedBox: spec.ResolvedBox{Name: "arch", Base: "ext:arch", IsExternalBase: true, Candy: []string{}, Tag: "v1", Registry: "r", FullTag: "r/arch:v1", Pkg: "pac", Distro: []string{"arch"}, BuildFormats: []string{"pac"}}}, "arch-a-b": {ResolvedBox: spec.ResolvedBox{Name: "arch-a-b", Base: "arch", IsExternalBase: false, Candy: []string{"a", "b"}, Tag: "v1", Registry: "r", FullTag: "r/arch-a-b:v1", Pkg: "pac", Distro: []string{"arch"}, BuildFormats: []string{"pac"}}}, "arch-a-c": {ResolvedBox: spec.ResolvedBox{Name: "arch-a-c", Base: "arch", IsExternalBase: false, Candy: []string{"a", "c"}, Tag: "v1", Registry: "r", FullTag: "r/arch-a-c:v1", Pkg: "pac", Distro: []string{"arch"}, BuildFormats: []string{"pac"}}}}
 
-	// Defaults explicitly use rpm to prove the fix: parent arch must
-	// win over these defaults in the auto-intermediate.
-	defaults := IntermediateDefaults{
-		Registry: "r",
-		Distro:   []string{"fedora"},
-		Build:    []string{"rpm"},
-	}
+	registry := "registry.example/team"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -966,15 +954,17 @@ func TestComputeIntermediates_InheritDistroFromParent(t *testing.T) {
 		t.Fatalf("expected an auto-intermediate with Base=arch, got none. result keys: %v", sortedResultNames(result))
 	}
 
-	// The critical assertion: parent distro/build must be inherited, not
-	// overwritten by defaults (which is fedora/rpm in this test).
+	// The critical assertion: parent distro/build are inherited, never the fedora/rpm of a sibling.
 	if got, want := archInter.BuildFormats, []string{"pac"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("auto-intermediate %q: BuildFormats = %v, want %v (must inherit from parent arch, not defaults)",
+		t.Errorf("auto-intermediate %q: BuildFormats = %v, want %v (must inherit from parent arch)",
 			archInter.Name, got, want)
 	}
 	if got, want := archInter.Distro, []string{"arch"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("auto-intermediate %q: Distro = %v, want %v (must inherit from parent arch, not defaults)",
+		t.Errorf("auto-intermediate %q: Distro = %v, want %v (must inherit from parent arch)",
 			archInter.Name, got, want)
+	}
+	if archInter.Registry != registry {
+		t.Errorf("auto-intermediate %q: Registry = %q, want the handed registry %q (D-CANDY-10)", archInter.Name, archInter.Registry, registry)
 	}
 	if archInter.Pkg != "pac" {
 		t.Errorf("auto-intermediate %q: Pkg = %q, want %q", archInter.Name, archInter.Pkg, "pac")
@@ -1005,13 +995,9 @@ func TestComputeIntermediates_UnionChildBuildFormats(t *testing.T) {
 		"arch-a-c": {ResolvedBox: spec.ResolvedBox{Name: "arch-a-c", Base: "arch", IsExternalBase: false, Candy: []string{"a", "c"}, Tag: "v1", Registry: "r", FullTag: "r/arch-a-c:v1", Pkg: "pac", Distro: []string{"cachyos", "arch"}, BuildFormats: []string{"pac", "deb"}}},
 	}
 
-	defaults := IntermediateDefaults{
-		Registry: "r",
-		Distro:   []string{"fedora"},
-		Build:    []string{"rpm"},
-	}
+	registry := "r"
 
-	result, err := ComputeIntermediates(images, layers, defaults, "v1")
+	result, err := ComputeIntermediates(images, layers, registry, "v1")
 	if err != nil {
 		t.Fatalf("ComputeIntermediates() error = %v", err)
 	}
@@ -1086,7 +1072,7 @@ func boolStr(b bool) string {
 // (Fix A), and the two external bases share a short name ("img") so their
 // auto-intermediates collide and the `-2` suffix assignment depends on
 // sibling-group processing order (Fix B).
-func determinismFixture() (map[string]*buildkit.ResolvedBox, map[string]CandyModel, IntermediateDefaults) {
+func determinismFixture() (map[string]*buildkit.ResolvedBox, map[string]CandyModel, string) {
 	layers := map[string]CandyModel{
 		"core":   candyFixture(spec.CandyModel{Name: "core"}, spec.CandyView{}),
 		"shared": candyFixture(spec.CandyModel{Name: "shared"}, spec.CandyView{Require: []spec.CandyRef{"core"}}),
@@ -1107,8 +1093,8 @@ func determinismFixture() (map[string]*buildkit.ResolvedBox, map[string]CandyMod
 		"a-one": mk("a-one", "reg-a/img:1", []string{"leafA", "x", "y"}, []string{"pac", "aur"}, []string{"arch"}), "a-two": mk("a-two", "reg-a/img:1", []string{"leafB", "y", "x"}, []string{"pac", "x264"}, []string{"arch", "arch-extra"}), // base B group: same short name "img", same branch shape
 		"b-one": mk("b-one", "reg-b/img:1", []string{"leafA"}, []string{"pac", "aur"}, []string{"arch"}), "b-two": mk("b-two", "reg-b/img:1", []string{"leafB"}, []string{"pac", "x264"}, []string{"arch"})}
 
-	defaults := IntermediateDefaults{Registry: "r", Build: []string{"pac"}, Distro: []string{"arch"}}
-	return images, layers, defaults
+	registry := "r"
+	return images, layers, registry
 }
 
 // TestComputeIntermediates_Deterministic runs the intermediate computation many
@@ -1120,8 +1106,8 @@ func TestComputeIntermediates_Deterministic(t *testing.T) {
 	const trials = 50
 	var want string
 	for i := range trials {
-		images, layers, defaults := determinismFixture()
-		result, err := ComputeIntermediates(images, layers, defaults, "v1")
+		images, layers, registry := determinismFixture()
+		result, err := ComputeIntermediates(images, layers, registry, "v1")
 		if err != nil {
 			t.Fatalf("trial %d: ComputeIntermediates() error = %v", i, err)
 		}

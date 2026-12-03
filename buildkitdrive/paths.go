@@ -286,7 +286,7 @@ func DaemonConfig(opts DaemonOptions) string {
 		cfg += fmt.Sprintf("\n[registry.%q]\n  http = true\n", opts.RegistryMirror)
 	}
 	if extra := strings.TrimSpace(opts.Extra); extra != "" {
-		cfg += "\n# operator extra (defaults.buildkit.extra)\n" + extra + "\n"
+		cfg += "\n# operator extra (section.build.daemon.extra)\n" + extra + "\n"
 	}
 	return cfg
 }

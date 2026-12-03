@@ -217,7 +217,7 @@ func TestContractDeclaredFields_Floor(t *testing.T) {
 	// kind now comes from the contract's resolve-to-envelope form. Pin the AUTHORED body's own
 	// field names, which is what the parse consults the floor for — a floor derived from a form
 	// that lacked one would silently classify that key as an in-substrate member.
-	for _, want := range []string{"box", "sidecar", "env_default", "secret"} {
+	for _, want := range []string{"box", "sidecar", "env", "secret"} {
 		if !pod[want] {
 			t.Fatalf("contract floor for pod lacks the authored body's field %q (set: %v)", want, pod)
 		}

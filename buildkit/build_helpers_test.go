@@ -40,20 +40,20 @@ func TestNormalizeBoxArgs(t *testing.T) {
 	}
 }
 
-// TestResolveStageParallelism verifies the config-driven inner-concurrency capping logic (relocated with the
-// tunable resolution from charly's build drive; its former home was `build_jobs_test.go`). The cap is sourced from defaults.stage_parallelism_cap (passed as
-// jobsCap); a jobsCap of 0 falls back to StageParallelismCapFallback. The helper must:
-//   - honor an explicit override (>0) verbatim, ignoring cap + ncpu
-//   - when no override: return min(NumCPU(), cap)
-//   - treat jobsCap < 1 as StageParallelismCapFallback
-func TestResolveStageParallelism(t *testing.T) {
+// TestResolveActionConcurrency verifies the action-concurrency capping (DESIGN D-STORE-15): the
+// limit is the local document's section.build.action_concurrency_limit (passed as limit); a limit
+// of 0 falls back to ActionConcurrencyLimitFallback. The helper must:
+//   - honor an explicit count (>0) verbatim, ignoring limit + ncpu
+//   - when `auto` or absent: return min(NumCPU(), limit)
+//   - treat limit < 1 as ActionConcurrencyLimitFallback
+func TestResolveActionConcurrency(t *testing.T) {
 	origNumCPU := NumCPU
 	defer func() { NumCPU = origNumCPU }()
 
 	cases := []struct {
 		name     string
 		override int
-		jobsCap  int
+		limit    int
 		ncpu     int
 		want     int
 	}{
@@ -63,17 +63,17 @@ func TestResolveStageParallelism(t *testing.T) {
 		{"no override, configured cap 8, ncpu above cap", 0, 8, 16, 8},
 		{"no override, configured cap 8, ncpu below cap returns ncpu", 0, 8, 4, 4},
 		{"no override, configured cap 2 below ncpu", 0, 2, 16, 2},
-		{"no override, cap 0 falls back to StageParallelismCapFallback", 0, 0, 16, StageParallelismCapFallback},
-		{"no override, cap negative falls back", 0, -1, 16, StageParallelismCapFallback},
+		{"no override, cap 0 falls back to ActionConcurrencyLimitFallback", 0, 0, 16, ActionConcurrencyLimitFallback},
+		{"no override, cap negative falls back", 0, -1, 16, ActionConcurrencyLimitFallback},
 		{"no override, cap 8 but ncpu 1", 0, 8, 1, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			NumCPU = func() int { return tc.ncpu }
-			got := ResolveStageParallelism(tc.override, tc.jobsCap)
+			got := ResolveActionConcurrency(tc.override, tc.limit)
 			if got != tc.want {
-				t.Errorf("ResolveStageParallelism(%d, %d) with ncpu=%d = %d, want %d",
-					tc.override, tc.jobsCap, tc.ncpu, got, tc.want)
+				t.Errorf("ResolveActionConcurrency(%d, %d) with ncpu=%d = %d, want %d",
+					tc.override, tc.limit, tc.ncpu, got, tc.want)
 			}
 		})
 	}

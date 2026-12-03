@@ -21,7 +21,7 @@ import (
 // Config/Candy-graph label aggregators (CollectBox*/Collect*/Aggregate*), init
 // resolution (ActiveInit/ResolveInitSystem), the registry/plugin Invoke legs
 // (ensureBuildersConnected, OpResolve/OpEmit), the registry image probe
-// (InspectImageUser), and the few Config.Defaults/BoxConfig reads — is threaded
+// (InspectImageUser), and the few Config/BoxConfig reads — is threaded
 // in as a function-value SEAM field (added compiler-driven as each render
 // method is relocated onto this type). The charly-side resolve half
 // (NewGenerator: LoadConfig/ScanAllCandy/loadProjectPlugins/ResolveAllBox/

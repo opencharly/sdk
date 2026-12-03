@@ -19,15 +19,15 @@ func boxMapOf(m map[string]spec.BoxConfig) spec.BoxMap {
 	return out
 }
 
-func TestResolveBox_InheritsDefaults(t *testing.T) {
+// A box states its own fields (DESIGN D-DEF-2); the document's `default:` supplies only the
+// registry it is published to (D-CANDY-10), and a box's own `registry:` wins over it.
+func TestResolveBox_OwnFieldsAndDocumentRegistry(t *testing.T) {
 	cfg := &spec.Config{
-		Defaults: spec.BoxConfig{
-			Registry:  "ghcr.io/test",
-			Build:     []string{"rpm"},
-			Platforms: []string{"linux/amd64", "linux/arm64"},
-		},
+		Default: &spec.DocumentDefault{ImageRegistry: "ghcr.io/test"},
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"base": {Base: "quay.io/fedora/fedora:43", Distro: []string{"fedora:43", "fedora"}, Candy: []string{}},
+			"base":  {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Distro: []string{"fedora:43", "fedora"}, Candy: []string{}},
+			"own":   {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Registry: "registry.example/own", Candy: []string{}},
+			"nofmt": {Base: "quay.io/fedora/fedora:43", Candy: []string{}},
 		}),
 	}
 	resolved, err := ResolveBox(cfg, "base", "2026.045.1415", "", ResolveOpts{})
@@ -47,16 +47,27 @@ func TestResolveBox_InheritsDefaults(t *testing.T) {
 		t.Errorf("Tag = %q, want the calver (auto default)", resolved.Tag)
 	}
 	if len(resolved.Platforms) != 2 || resolved.Platforms[0] != "linux/amd64" {
-		t.Errorf("Platforms = %v, want inherited from defaults", resolved.Platforms)
+		t.Errorf("Platforms = %v, want the fallback linux/amd64 + linux/arm64", resolved.Platforms)
+	}
+	if resolved.Registry != "ghcr.io/test" || resolved.FullTag != "ghcr.io/test/base:2026.045.1415" {
+		t.Errorf("Registry/FullTag = %q / %q, want the document's default.image_registry", resolved.Registry, resolved.FullTag)
+	}
+	own, err := ResolveBox(cfg, "own", "v1", "", ResolveOpts{})
+	if err != nil || own.Registry != "registry.example/own" {
+		t.Fatalf("a box's own registry must win: %+v %v", own, err)
+	}
+	// No document-wide `build:` exists any more: a box that states none (and has no local base)
+	// is an error rather than a silently defaulted format.
+	if _, err := ResolveBox(cfg, "nofmt", "v1", "", ResolveOpts{}); err == nil {
+		t.Fatal("a box with no build formats must be an error (no document default exists)")
 	}
 }
 
 func TestResolveBox_NotFoundAndDisabled(t *testing.T) {
 	disabled := false
 	cfg := &spec.Config{
-		Defaults: spec.BoxConfig{Build: []string{"rpm"}, Platforms: []string{"linux/amd64"}},
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"off": {Base: "quay.io/fedora/fedora:43", Enabled: &disabled, Candy: []string{}},
+			"off": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Enabled: &disabled, Candy: []string{}},
 		}),
 	}
 	if _, err := ResolveBox(cfg, "nonexistent", "test", "", ResolveOpts{}); err == nil {
@@ -77,7 +88,6 @@ func TestResolveBox_NamespaceDelegation(t *testing.T) {
 		}),
 	}
 	root := &spec.Config{
-		Defaults:   spec.BoxConfig{Platforms: []string{"linux/amd64"}},
 		Namespaces: map[string]*spec.Config{"sub": sub},
 	}
 	resolved, err := ResolveBox(root, "sub.widget", "test", "", ResolveOpts{})
@@ -97,7 +107,6 @@ func TestResolveAllBox_DisabledExcludedAndRequestedNamespacedTarget(t *testing.T
 		}),
 	}
 	root := &spec.Config{
-		Defaults: spec.BoxConfig{Platforms: []string{"linux/amd64"}},
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"app": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Candy: []string{}},
 			"off": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Enabled: &disabled, Candy: []string{}},
