@@ -83,7 +83,7 @@ func TestPlanAddCandyRefs(t *testing.T) {
 		{Box: "other", AddCandies: []string{"k3s", "plugin-kube"}},
 	}
 	got := PlanAddCandyRefs(plans, "web")
-	var refs []string
+	refs := make([]string, 0, len(got))
 	for _, r := range got {
 		refs = append(refs, r.Ref)
 		if r.Scope != spec.BoxScope("web") {
