@@ -191,9 +191,9 @@ func emitVmBoxArtifacts(ctx context.Context, engine, ref string, meta *spec.VmBo
 	// reclaimable by `charly clean` / the post-build prune, exactly like a pod box.
 	boxLabel := repoLeaf(ref)
 
-	dir, err := os.MkdirTemp("", "vm-box-emit-*")
+	dir, err := vmBoxStagingDir(resolved)
 	if err != nil {
-		return fmt.Errorf("EmitVmBox: staging Containerfile: %w", err)
+		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
@@ -254,6 +254,21 @@ func emitVmBoxArtifacts(ctx context.Context, engine, ref string, meta *spec.VmBo
 
 // resolveVmBoxArtifacts makes every artefact's host path absolute and stats it, so a
 // missing or unreadable artefact fails BEFORE anything is staged or built.
+// vmBoxStagingDir creates the build-context directory BESIDE the first artifact. The context
+// holds a flattened copy of every artifact — a disk image is gigabytes — so it lives on the
+// artifact's own disk-backed filesystem, never in $TMPDIR, which is commonly a RAM-backed tmpfs
+// with a size quota.
+func vmBoxStagingDir(resolved []vmBoxArtifact) (string, error) {
+	if len(resolved) == 0 {
+		return "", fmt.Errorf("EmitVmBox: no artifact to stage")
+	}
+	dir, err := os.MkdirTemp(filepath.Dir(resolved[0].src), ".vm-box-emit-*")
+	if err != nil {
+		return "", fmt.Errorf("EmitVmBox: staging the build context beside %q: %w", resolved[0].src, err)
+	}
+	return dir, nil
+}
+
 func resolveVmBoxArtifacts(arts []vmBoxArtifact) ([]vmBoxArtifact, error) {
 	resolved := make([]vmBoxArtifact, 0, len(arts))
 
