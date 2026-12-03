@@ -125,6 +125,27 @@ func StoreDir(name string) (string, error) {
 	return filepath.Join(root, name), nil
 }
 
+// StagingStoreName is the store under the cache root that holds transient staging trees.
+const StagingStoreName = "staging"
+
+// StagingRoot returns the directory transient staging lives in, creating it: the `staging`
+// store under the cache root. Staging that can be large — a flattened disk, an image archive, a
+// builder's output or its tarball — goes here, on the cache root's disk-backed filesystem, and
+// never in $TMPDIR, which is commonly a RAM-backed tmpfs with a per-user quota shared by every
+// process of the user. A caller creates its own entry with os.MkdirTemp or os.CreateTemp inside
+// the returned directory and removes it when done; anything a crash leaves behind is cache,
+// which `charly clean` may evict.
+func StagingRoot() (string, error) {
+	dir, err := StoreDir(StagingStoreName)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("creating the staging store %s: %w", dir, err)
+	}
+	return dir, nil
+}
+
 // NamedStores lists every named store under the cache root, sorted. A store is a directory
 // that LOOKS like an OCI image layout (it carries the `oci-layout` marker), so unrelated state
 // under the root — lock directories, transient trees — is never mistaken for a store. A
