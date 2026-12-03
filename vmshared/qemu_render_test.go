@@ -29,7 +29,7 @@ func TestRenderQemuNic_ForwardsFromResolvedRtOnly(t *testing.T) {
 }
 
 // TestRenderQemuArgv_BalloonReportsFreePages proves a declared virtio balloon is rendered with
-// free-page-reporting on, so the guest returns freed memory to the host (opencharly/sdk#715).
+// free-page-reporting on, so the guest returns freed memory to the host.
 func TestRenderQemuArgv_BalloonReportsFreePages(t *testing.T) {
 	spec := &VmSpec{
 		Network: &VmNetwork{Mode: "user"},

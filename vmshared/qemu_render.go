@@ -166,8 +166,8 @@ func RenderQemuArgv(spec *VmSpec, rt VmRuntimeParams, paths QemuRuntimePaths) []
 		}
 		if d.MemBalloon != nil && d.MemBalloon.Model == "virtio" {
 			// free-page-reporting: the guest hands pages it frees back to the host, so a
-			// VM's host footprint follows what it uses instead of the most it ever touched
-			// (opencharly/sdk#715; the libvirt row renders the same, opencharly/plugin-vm#111).
+			// VM's host footprint follows what it uses instead of the most it ever touched.
+			// The libvirt driver renders its balloon the same way.
 			args = append(args, "-device", "virtio-balloon-pci,free-page-reporting=on")
 		}
 		for _, ch := range d.Channels {
