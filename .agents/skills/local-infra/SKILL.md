@@ -53,6 +53,10 @@ Every target:local deploy writes a `DeployRecord` and per-layer `CandyRecord`s w
 
 Each record is **egress-validated** (`ValidateEgressValue` against `#DeployRecord` / `#CandyRecord`) before the JSON is written — on the host (`writeJSONAtomic`) and guest (`*Via` executor heredoc) paths alike — so a record missing its identity/time fields fails the deploy instead of silently corrupting teardown. Owned by `/charly-internals:egress`.
 
+## Large staging lives in the staging store, never in `$TMPDIR`
+
+A host-side step that stages something that can be large — a builder's output and its artifact tarball, an extract stage, a flattened VM disk for a box, an image archive — creates its entry with `os.MkdirTemp`/`os.CreateTemp` inside `storekit.StagingRoot()`: the `staging` store under the cache root, on its disk-backed filesystem. `$TMPDIR` is often a RAM tmpfs with ONE per-user quota shared by every process of the user, so a disk-sized copy there either fails (`Disk quota exceeded`, which fails a VM bed's `vm-build` or `deploy-add`) or holds that much RAM while it exists. Only small files (an OCR png, a grader prompt, unit files) use `$TMPDIR`. `storekit`'s `TestLargeStagingNeverUsesTMPDIR` walks the module and fails on any other `os.MkdirTemp("", …)`/`os.CreateTemp("", …)`; a new small-file site is added to its `smallTempSites` with the reason.
+
 ## Cross-References
 
 - `/charly-internals:install-plan` — the IR these files support; full step-kind catalogue.

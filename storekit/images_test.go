@@ -739,3 +739,27 @@ func TestImageStoreRefusesAnUnsafeBlobPathInAnArchive(t *testing.T) {
 		t.Fatal("the traversal member was written outside the store's blob tree")
 	}
 }
+
+// TestImageStoreArchiveIsStagedInTheStagingStore proves an image archive — as large as the
+// image — is created in the cache root's staging store, never in $TMPDIR.
+func TestImageStoreArchiveIsStagedInTheStagingStore(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("CHARLY_CACHE_DIR", cache)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	store, err := OpenImageStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ref = "ghcr.io/opencharly/fedora:2026.296.1200"
+	addImage(t, store, ref, "layer-staging")
+
+	path, err := store.Archive(ref)
+	if err != nil {
+		t.Fatalf("Archive(%q): %v", ref, err)
+	}
+	t.Cleanup(func() { _ = os.Remove(path) })
+	if got, want := filepath.Dir(path), filepath.Join(cache, StagingStoreName); got != want {
+		t.Errorf("Archive staged in %q, want the staging store %q", got, want)
+	}
+}
