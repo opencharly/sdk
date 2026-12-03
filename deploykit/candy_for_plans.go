@@ -16,12 +16,14 @@ import (
 
 // PlanAddCandyRefs is the extra candy refs a plan set needs in a resolved-project envelope: every
 // plan's AddCandies (the compile stamps the ORIGINAL authored ref there, so a REMOTE add_candy outside
-// the project closure is reachable), deduped in first-seen order, each scoped to the box it is part
-// of via spec.ScopedExtraCandyRefs. box names that box; an empty box scopes each ref to its own
+// the project closure is reachable), deduped per scope in first-seen order, each scoped to the box it
+// is part of via spec.ScopedExtraCandyRefs: a candy two boxes both add yields one ref per box, so neither
+// box's resolution loses it. box names that box; an empty box scopes each ref to its own
 // plan's Box. A plan set's secret, artifact and overlay resolution must fetch its envelope with
 // these refs, or a remote add_candy is simply absent from it.
 func PlanAddCandyRefs(plans []*spec.InstallPlan, box string) []spec.ExtraCandyRef {
-	seen := map[string]bool{}
+	type scoped struct{ scope, ref string }
+	seen := map[scoped]bool{}
 	var out []spec.ExtraCandyRef
 	for _, p := range plans {
 		if p == nil {
@@ -32,10 +34,11 @@ func PlanAddCandyRefs(plans []*spec.InstallPlan, box string) []spec.ExtraCandyRe
 			scope = p.Box
 		}
 		for _, n := range p.AddCandies {
-			if n == "" || seen[n] {
+			k := scoped{scope, n}
+			if n == "" || seen[k] {
 				continue
 			}
-			seen[n] = true
+			seen[k] = true
 			out = append(out, spec.ScopedExtraCandyRefs(spec.BoxScope(scope), n)...)
 		}
 	}

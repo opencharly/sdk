@@ -93,10 +93,20 @@ func TestPlanAddCandyRefs(t *testing.T) {
 	if want := "k3s @github.com/opencharly/vm-k3s-server:v2026.278.2001 plugin-kube"; strings.Join(refs, " ") != want {
 		t.Fatalf("PlanAddCandyRefs refs = %v, want %q", refs, want)
 	}
-	for _, r := range PlanAddCandyRefs(plans, "") {
-		if r.Ref == "plugin-kube" && r.Scope != spec.BoxScope("other") {
-			t.Errorf("box \"\": plugin-kube scope = %q, want its own plan's box %q", r.Scope, spec.BoxScope("other"))
-		}
+	// box "": each ref is scoped to its own plan's box, and a candy two boxes both add gets one ref PER
+	// box (the dedupe is per scope), so neither box's resolution loses it.
+	perBox := PlanAddCandyRefs(plans, "")
+	scoped := make([]string, 0, len(perBox))
+	for _, r := range perBox {
+		scoped = append(scoped, r.Scope+" "+r.Ref)
+	}
+	if want := strings.Join([]string{
+		spec.BoxScope("vm-adhoc") + " k3s",
+		spec.BoxScope("vm-adhoc") + " @github.com/opencharly/vm-k3s-server:v2026.278.2001",
+		spec.BoxScope("other") + " k3s",
+		spec.BoxScope("other") + " plugin-kube",
+	}, ", "); strings.Join(scoped, ", ") != want {
+		t.Errorf("box \"\": PlanAddCandyRefs = %q, want %q", strings.Join(scoped, ", "), want)
 	}
 	if got := PlanAddCandyRefs(nil, "web"); len(got) != 0 {
 		t.Errorf("PlanAddCandyRefs(nil) = %v, want none", got)
