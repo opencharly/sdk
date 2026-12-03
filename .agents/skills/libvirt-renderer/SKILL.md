@@ -49,6 +49,12 @@ type LibvirtDomain struct {
 
 libvirt ≥ 9.x `<portForward>` elements on `<interface type='user'>` only activate when the interface declares `<backend type='passt'/>`. Without it, libvirt silently drops the port mapping — guest is reachable internally but host has nothing on the forwarded port. Emitted automatically in `renderDefaultInterface`; if you author a custom interface in `libvirt.devices.interfaces[]`, include the backend line.
 
+### A VM's host footprint is the most it ever touched — unless the balloon reports free pages
+
+A guest page, once touched, stays resident in the host's qemu process. Freeing it inside the guest gives nothing back unless the virtio balloon has **free page reporting** on. `RenderQemuArgv` renders a declared virtio balloon as `virtio-balloon-pci,free-page-reporting=on` (QEMU ≥ 5.1; the guest needs `CONFIG_PAGE_REPORTING` — measured `=y` on the Ubuntu 24.04 cloud kernel 6.8.0-147 and an Arch-family 7.3 kernel; check `/boot/config-$(uname -r)` on any other). Measured on a 48 GiB CI-runner guest: with reporting off, the guest freed 45 GiB and the host qemu RSS stayed at 50.4 GiB. With reporting on, a 21 GiB release came back to the host within 20 s (RSS 23.6 → 2.6 GiB).
+
+Reporting returns only **free** pages. Linux keeps written files as page cache until it is under memory pressure, so a guest that writes a lot (CI build output) still fills its whole RAM with clean, cold cache, and none of it is free. To get that memory back, the guest itself must release the cache, for example with cgroup v2 `memory.reclaim` on the cgroup that wrote it. The reporting balloon then hands the pages to the host. Read a guest's footprint from inside (`/proc/meminfo` `Cached` / `Inactive(file)` against `AnonPages`) before you size it down: a "full" VM may hold almost nothing but cache.
+
 ### `<portForward>` start/to attribute order
 
 The element's attributes are **start=HOST port, to=GUEST port** (not the other way around). Reversing them maps incoming guest traffic to the host, which is exactly wrong. The renderer enforces this ordering; unit tests in `libvirt_test.go` guard against regression. The live-test bisect that caught this: ssh on port 2224 connected but landed in the wrong port inside the guest.
