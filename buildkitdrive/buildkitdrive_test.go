@@ -565,7 +565,7 @@ func TestDaemonConfig_RendersEveryWorkerKnob(t *testing.T) {
 		`minFreeSpace = "2GB"`,
 		`keepDuration = "24h"`,
 		`filters = ["type==source.local", "type==exec.cachemount"]`,
-		"# operator extra (defaults.buildkit.extra)",
+		"# operator extra (section.build.daemon.extra)",
 		"oom-score-adj = 100",
 	} {
 		if !strings.Contains(cfg, want) {
