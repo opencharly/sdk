@@ -14,10 +14,11 @@ func TestSetByDotPath_ScalarReplacement(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "box.yml")
 	original := `# Top-of-file authoring comment.
-defaults:
-  # tag is the CalVer tag baked into images
-  tag: nightly
-  registry: ghcr.io/old
+section:
+  build:
+    # concurrency bounds how many boxes build at once
+    concurrency: 4
+    cache: image
 box:
   hello:
     base: fedora
@@ -25,7 +26,7 @@ box:
 	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	if err := SetByDotPath(path, "defaults.tag", "auto"); err != nil {
+	if err := SetByDotPath(path, "section.build.concurrency", "8"); err != nil {
 		t.Fatalf("SetByDotPath: %v", err)
 	}
 	got, err := os.ReadFile(path)
@@ -33,16 +34,16 @@ box:
 		t.Fatalf("read: %v", err)
 	}
 	gotS := string(got)
-	if !strings.Contains(gotS, "tag: auto") {
-		t.Errorf("expected 'tag: auto'; got:\n%s", gotS)
+	if !strings.Contains(gotS, "concurrency: 8") {
+		t.Errorf("expected 'concurrency: 8'; got:\n%s", gotS)
 	}
 	if !strings.Contains(gotS, "Top-of-file authoring comment.") {
 		t.Errorf("top comment was destroyed; got:\n%s", gotS)
 	}
-	if !strings.Contains(gotS, "# tag is the CalVer tag baked into images") {
+	if !strings.Contains(gotS, "# concurrency bounds how many boxes build at once") {
 		t.Errorf("inline comment was destroyed; got:\n%s", gotS)
 	}
-	if !strings.Contains(gotS, "registry: ghcr.io/old") {
+	if !strings.Contains(gotS, "cache: image") {
 		t.Errorf("sibling key was destroyed; got:\n%s", gotS)
 	}
 }
@@ -80,7 +81,7 @@ func TestSetByDotPath_ListValue(t *testing.T) {
 func TestSetByDotPath_CreatesIntermediateMapping(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "box.yml")
-	if err := os.WriteFile(path, []byte("defaults:\n  tag: nightly\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("default:\n  image_registry: ghcr.io/example\n"), 0o644); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	if err := SetByDotPath(path, "images.hello.base", "fedora"); err != nil {
@@ -98,10 +99,10 @@ func TestSetByDotPath_CreatesIntermediateMapping(t *testing.T) {
 func TestSetByDotPath_RejectsScalarDescend(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "box.yml")
-	if err := os.WriteFile(path, []byte("defaults:\n  tag: nightly\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("default:\n  image_registry: ghcr.io/example\n"), 0o644); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-	err := SetByDotPath(path, "defaults.tag.bad", "x")
+	err := SetByDotPath(path, "default.image_registry.bad", "x")
 	if err == nil {
 		t.Fatal("expected error descending into scalar; got nil")
 	}
