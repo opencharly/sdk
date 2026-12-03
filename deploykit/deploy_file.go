@@ -520,21 +520,15 @@ func ExportAllBox(rp *spec.ResolvedProject) *DeployConfig {
 // resolve to the same kind on every run, and ranging a map would make that read nondeterministic.
 var substrateNodeOrder = []string{"pod", "vm", "kubernetes", "local", "group"}
 
-// hostFileKeys are the per-host charly.yml's NON-deploy sections: they share the document with
-// the name-first deploy entries and must never be mistaken for one.
-var hostFileKeys = map[string]bool{
-	"deploy": true, "provides": true, "sidecar": true, "cache": true, "ledger": true, "system": true,
-}
-
 // LoadDeployFile reads a charly.yml from an arbitrary path into a DeployConfig.
 //
 // TWO shapes are accepted, because both exist and the import verb must not disagree with the rest
 // of charly about which one is "the" file:
 //
 //   - the WRAPPED shape (`deploy: {<name>: <body>}`), which DeployConfig marshals to;
-//   - the NAME-FIRST shape (`<name>: {pod: …}` plus the `provides:`/`cache:`/`system:`/`ledger:`/
-//     `sidecar:` siblings), which is what ~/.config/charly/charly.yml and every project charly.yml
-//     actually contain.
+//   - the NAME-FIRST shape (`<name>: {pod: …}` beside the reserved document directives and per-host
+//     sections — reservedDeployKeys, the ONE set the per-host writer also uses), which is what
+//     ~/.config/charly/charly.yml and every project charly.yml actually contain.
 //
 // It returns an ERROR when the file contributes no deploy entry at all: a verb that reports an
 // import it did not perform is data loss (sdk#517 — `charly deploy import` printed
@@ -560,7 +554,10 @@ func LoadDeployFile(path string) (*DeployConfig, error) {
 	}
 	deploy := make(map[string]DeployNode, len(top))
 	for name, node := range top {
-		if hostFileKeys[name] {
+		// The writer's own reserved set, so the reader and writer can never disagree about what a
+		// deploy key is. A wrapped `deploy:` reaching this fallback is empty, and nodeFormBody
+		// skips it as it skips any value that carries no substrate key.
+		if reservedDeployKeys[name] {
 			continue
 		}
 		body, kind, ok := nodeFormBody(node)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
+	"gopkg.in/yaml.v3"
 )
 
 func writeTemp(t *testing.T, body string) string {
@@ -94,4 +95,38 @@ func nodeKeys(m map[string]spec.DeployNode) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// TestLoadDeployFileAgreesWithTheWriterOnDeployKeys pins the ONE reserved set: LoadDeployFile's
+// name-first reader and the per-host writer (countDeployKeys/removeDeployKeys) read the same
+// keys as deploy entries. Every reserved key here carries a substrate body, so a reader with its
+// own narrower hand list — like the one it replaces, which lacked the D-DEF-2 `default:`, the
+// D-STORE-2 `section:` and the per-host `clean:` — would read it as a deploy.
+func TestLoadDeployFileAgreesWithTheWriterOnDeployKeys(t *testing.T) {
+	const doc = `
+default: {pod: {image: not-a-deploy}}
+section: {pod: {image: not-a-deploy}}
+clean: {pod: {image: not-a-deploy}}
+cache: {pod: {image: not-a-deploy}}
+web:
+  pod: {image: web-image}
+`
+	p := writeTemp(t, doc)
+	dc, err := LoadDeployFile(p)
+	if err != nil {
+		t.Fatalf("LoadDeployFile: %v", err)
+	}
+	if len(dc.Deploy) != 1 {
+		t.Fatalf("reader deploy keys = %v, want only [web]", nodeKeys(dc.Deploy))
+	}
+	if _, ok := dc.Deploy["web"]; !ok {
+		t.Fatalf("the real entry was not read; got %v", nodeKeys(dc.Deploy))
+	}
+	var root yaml.Node
+	if err := yaml.Unmarshal([]byte(doc), &root); err != nil {
+		t.Fatal(err)
+	}
+	if n := countDeployKeys(root.Content[0]); n != len(dc.Deploy) {
+		t.Fatalf("writer counts %d deploy keys, reader read %d — the two disagree", n, len(dc.Deploy))
+	}
 }
