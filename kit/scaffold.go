@@ -43,12 +43,9 @@ discover:
   - path: candy
     recursive: true
 
-defaults:
-  registry: ghcr.io/example
-  tag: auto
-  platform:
-    - linux/amd64
-  build: [rpm]
+# Where this project publishes its boxes: <image_registry>/<box>:<tag>.
+default:
+  image_registry: ghcr.io/example
 `
 
 // scaffoldGitignore keeps the build artefact dir + common scratch files out of git so a fresh
