@@ -44,7 +44,8 @@ type Daemon struct {
 	// it may leave running (the persistent root makes a later start cheap) but did not
 	// inherit.
 	Started bool
-	// MaxParallelism is the value the drive asked for and this daemon was ensured with.
+	// MaxParallelism is the daemon's max-parallelism: the value the drive started it with,
+	// or, for a daemon it attached to, the value that daemon's record names.
 	MaxParallelism int
 	// WorkerLabels is the daemon's own report of its workers, as returned by Workers. It is
 	// the evidence that the rendered config took effect (`oci.process-mode:SANDBOX` for the
@@ -95,8 +96,8 @@ func Ensure(ctx context.Context, r Runner, opts DaemonOptions) (*Daemon, error) 
 	// ⚑ A failed probe is NOT proof that no daemon runs. It also fails when the caller's
 	// context is done and when a busy host makes `buildctl` miss the probe deadline — and
 	// acting on either as "no daemon" REWROTE a live daemon's record (opencharly/sdk#684:
-	// measured, a record without max-parallelism under a daemon running at 4, after which
-	// every build failed with a false "configured with max-parallelism=0" mismatch). So a
+	// measured, a record without max-parallelism under a daemon running at 4, so the record
+	// no longer describes the daemon it sits beside). So a
 	// done context ends the call without touching anything, and liveness is decided by the
 	// daemon's own one-instance lock on the state root, which it holds for its whole life
 	// regardless of how fast it answers.
@@ -142,7 +143,7 @@ func Ensure(ctx context.Context, r Runner, opts DaemonOptions) (*Daemon, error) 
 
 // attach accepts a daemon that is already listening. Its settings are FIXED for its
 // lifetime: the config file is read back and compared, and a differing value is reported as
-// a named mismatch rather than silently ignored or force-applied.
+// a named mismatch rather than silently ignored, force-applied or refused.
 //
 // ⚑ WHY NO RESTART, measured rather than preferred: the daemon is a detached `rootlesskit`
 // tree that RE-EXECS itself, so there is no single pid to record, probe or signal — a
@@ -153,19 +154,19 @@ func Ensure(ctx context.Context, r Runner, opts DaemonOptions) (*Daemon, error) 
 // reliably therefore needs a SUPERVISOR (a user unit), which is a design decision this
 // package does not take on its own.
 func (d *Daemon) attach(opts DaemonOptions) (*Daemon, error) {
+	// max-parallelism and the GC policy are daemon-start settings. A mismatch is reported,
+	// not fatal: both are performance contracts, and failing every build on a host whose
+	// shared daemon was started with another value is worse than a build at that value. An
+	// unreadable record reads as the daemon's own default for max-parallelism (0, unbounded)
+	// and says nothing about GC.
 	raw, rerr := os.ReadFile(d.Config)
-	configured := 0
+	d.MaxParallelism = ConfigMaxParallelism(string(raw))
+	reports := []func(string, DaemonOptions) (string, bool){ParallelismMismatch}
 	if rerr == nil {
-		configured = ConfigMaxParallelism(string(raw))
+		reports = append(reports, GCConfigMismatch)
 	}
-	if NeedsRestart(configured, opts.MaxParallelism) {
-		return nil, fmt.Errorf("buildkitdrive: the running daemon was configured with max-parallelism=%d but %d was requested; the value is set at daemon start, so stop the daemon (%s) and this drive will start it with the new value", configured, opts.MaxParallelism, d.Socket)
-	}
-	// The GC policy is a daemon-start setting too. A mismatch is reported, not fatal: the
-	// cache budget is a performance contract, and failing every build on a host whose daemon
-	// predates it would be worse than the slower cache.
-	if rerr == nil {
-		if msg, mismatch := GCConfigMismatch(string(raw), opts); mismatch {
+	for _, report := range reports {
+		if msg, mismatch := report(string(raw), opts); mismatch {
 			fmt.Fprintf(os.Stderr, "%s (socket %s)\n", strings.TrimRight(msg, "\n"), d.Socket)
 		}
 	}

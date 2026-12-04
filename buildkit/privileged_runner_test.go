@@ -3,16 +3,19 @@ package buildkit
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
 )
 
 // privileged_runner_test.go — coverage for the pure pieces of the shared privileged-container
-// exec primitive. RunPrivileged itself is NOT unit-tested here: it execs a real `podman run
-// --privileged` (pacstrap/debootstrap/bootc-install), which needs a live container engine and
-// root-capable namespace behavior no hermetic unit test can fake honestly — it is
+// exec primitive, and for the argv RunPrivileged hands its runner and the stop its shutdown hook
+// runs, both observed through a fake runner (CHARLY_PRIV_RUNNER). The container itself — a real
+// `podman run --privileged` (pacstrap/debootstrap/bootc-install), which needs a live container
+// engine and root-capable namespace behavior no hermetic unit test can fake honestly — is
 // integration-covered by the check-bed roster's arch-pacstrap privileged-bootstrap build (R10).
 
 func TestCopyFileBytes(t *testing.T) {
@@ -209,5 +212,60 @@ func TestFreeSpaceArithmeticIs32BitSafe(t *testing.T) {
 	}
 	if !strings.Contains(text, "int64(st.Bavail) * int64(st.Bsize)") {
 		t.Errorf("%s no longer contains the 32-bit-safe free-space product; if the expression moved, move this guard with it", file)
+	}
+}
+
+// fakeRunner writes a runner script that appends its argv, one call per line, to the returned
+// log path.
+func fakeRunner(t *testing.T) (bin, log string) {
+	t.Helper()
+	dir := t.TempDir()
+	log = filepath.Join(dir, "argv.log")
+	bin = filepath.Join(dir, "podman")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$*\" >> "+log+"\ncat > /dev/null\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, log
+}
+
+// RunPrivileged names its container, so a shutdown can stop it by that name.
+func TestRunPrivilegedNamesItsContainer(t *testing.T) {
+	bin, log := fakeRunner(t)
+	t.Setenv("CHARLY_PRIV_RUNNER", bin)
+	if err := RunPrivileged(PrivilegedRun{Image: "localhost/builder:1", Script: "true\n"}); err != nil {
+		t.Fatalf("RunPrivileged: %v", err)
+	}
+	got, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`^run .* --name charly-priv-[a-z2-7]{16} localhost/builder:1 bash -s\n$`).Match(got) {
+		t.Fatalf("runner argv = %q, want a named container before the image", got)
+	}
+}
+
+// While its run is in flight, the shutdown hook stops the named container, in a session of its
+// own; once the run is over, it starts nothing.
+func TestStopPrivilegedContainerStopsOnlyARunningContainer(t *testing.T) {
+	bin, log := fakeRunner(t)
+	running := &atomic.Bool{}
+	running.Store(true)
+	stop := stopPrivilegedContainer(bin, false, "charly-priv-abc", running)
+	if stop == nil {
+		t.Fatal("a running container was not stopped")
+	}
+	if err := stop.Wait(); err != nil {
+		t.Fatalf("the stop failed: %v", err)
+	}
+	if stop.SysProcAttr == nil || !stop.SysProcAttr.Setsid {
+		t.Error("the stop does not run in a session of its own")
+	}
+	got, err := os.ReadFile(log)
+	if err != nil || string(got) != "stop charly-priv-abc\n" {
+		t.Fatalf("runner argv = %q (%v), want `stop charly-priv-abc`", got, err)
+	}
+	running.Store(false)
+	if again := stopPrivilegedContainer(bin, false, "charly-priv-abc", running); again != nil {
+		t.Fatal("a finished run was stopped again")
 	}
 }

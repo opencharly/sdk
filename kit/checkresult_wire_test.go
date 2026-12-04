@@ -60,7 +60,7 @@ func oldShapeJSON(t *testing.T, cr CheckResult) map[string]any {
 }
 
 // renameOldKeys projects an old-shape (capitalized, untagged) key set onto the new snake_case
-// wire keys — the EXPLICIT, documented rename table (matches the CHANGELOG entry). Any key not
+// wire keys — the EXPLICIT, documented rename table. Any key not
 // in this table passes through unchanged (attempts/total_elapsed/captured_value already matched
 // before and after).
 func renameOldKeys(m map[string]any) map[string]any {

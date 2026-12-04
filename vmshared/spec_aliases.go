@@ -7,7 +7,7 @@
 // keep every existing reference (`BoxConfig{…}`, `[]ServiceEntry`, …) compiling
 // against the single CUE source of truth. Pure methods moved INTO package spec;
 // methods that reach package-main internals are free functions here taking a
-// *spec.X. See CHANGELOG.
+// *spec.X.
 //
 // NOT aliased (name collisions where the package-main type is a DIFFERENT
 // concept, kept hand-written): CalVer (version.go computation struct, vs the

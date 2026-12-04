@@ -88,7 +88,7 @@ func TestCandyCopySource_ImportedNamespaceOrigin(t *testing.T) {
 	}
 
 	// The staged suffix under .build/_candy/ is a CONTENT ADDRESS derived by the spec's
-	// deploy.CandyStageDirName (<name>.<sha256[:16]> — spec CHANGELOG 0.2026330.2134), so the
+	// deploy.CandyStageDirName (<name>.<sha256[:16]> — spec `v0.2026330.2134`), so the
 	// exact value depends on the candy's tree (here the empty temp dir). This test guards the
 	// ORIGIN decision (staged vs project-relative), so it asserts the staged prefix; the suffix
 	// derivation itself is pinned by the spec module's own tests.
