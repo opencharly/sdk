@@ -27,3 +27,16 @@ func TestRenderQemuNic_ForwardsFromResolvedRtOnly(t *testing.T) {
 		t.Errorf("resolved rt.ExtraPortForwards not rendered; got %q", args)
 	}
 }
+
+// TestRenderQemuArgv_BalloonReportsFreePages proves a declared virtio balloon is rendered with
+// free-page-reporting on, so the guest returns freed memory to the host.
+func TestRenderQemuArgv_BalloonReportsFreePages(t *testing.T) {
+	spec := &VmSpec{
+		Network: &VmNetwork{Mode: "user"},
+		Libvirt: &LibvirtDomain{Devices: &LibvirtDevices{MemBalloon: &LibvirtMemBalloon{Model: "virtio"}}},
+	}
+	args := strings.Join(RenderQemuArgv(spec, VmRuntimeParams{}, QemuRuntimePaths{}), " ")
+	if !strings.Contains(args, "-device virtio-balloon-pci,free-page-reporting=on") {
+		t.Errorf("virtio balloon rendered without free-page-reporting=on; got %q", args)
+	}
+}

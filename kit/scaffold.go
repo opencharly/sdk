@@ -43,12 +43,9 @@ discover:
   - path: candy
     recursive: true
 
-defaults:
-  registry: ghcr.io/example
-  tag: auto
-  platform:
-    - linux/amd64
-  build: [rpm]
+# Where this project publishes its boxes: <image_registry>/<box>:<tag>.
+default:
+  image_registry: ghcr.io/example
 `
 
 // scaffoldGitignore keeps the build artefact dir + common scratch files out of git so a fresh
@@ -162,12 +159,17 @@ func ScaffoldProject(dir string) error {
 }
 
 // AddBox writes a new box to its discovered per-box file box/<name>/charly.yml as a node-form IMAGE —
-// `<name>: {candy: {base: …}}`. The base argument is the value of the image's `base:` field (an
-// external URL or the name of another box). If layers is non-nil it populates the image's `candy:`
-// composition list. Errors if box/<name>/charly.yml exists.
-func AddBox(dir, name, base string, layers []string) error {
+// `<name>: {candy: {base: …, build: […]}}`. The base argument is the value of the image's `base:`
+// field (an external URL or the name of another box); build names the box's package formats, which
+// a box always states itself (D-DEF-2: a box's own fields are never defaulted). If layers is non-nil
+// it populates the image's `candy:` composition list. Errors if build is empty or if
+// box/<name>/charly.yml exists.
+func AddBox(dir, name, base string, build, layers []string) error {
 	if name == "" {
 		return fmt.Errorf("box name must be specified")
+	}
+	if len(build) == 0 {
+		return fmt.Errorf("box %q: name its package formats (build), e.g. rpm", name)
 	}
 	dest := filepath.Join(dir, DefaultBoxDir, name, spec.UnifiedFileName)
 	if FileExists(dest) {
@@ -178,6 +180,14 @@ func AddBox(dir, name, base string, layers []string) error {
 	inner.Content = append(inner.Content,
 		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "base"},
 		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: base},
+	)
+	buildNode := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle}
+	for _, f := range build {
+		buildNode.Content = append(buildNode.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: f})
+	}
+	inner.Content = append(inner.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "build"},
+		buildNode,
 	)
 	if len(layers) > 0 {
 		candiesNode := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}

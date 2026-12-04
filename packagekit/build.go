@@ -42,10 +42,11 @@ func buildOne(pkg *spec.Packaging, format string, opts BuildOptions) (string, er
 	if err != nil {
 		return "", err
 	}
-	info, err := buildInfo(pkg, format, opts)
+	info, release, err := buildInfo(pkg, format, opts)
 	if err != nil {
 		return "", err
 	}
+	defer release()
 	if err := nfpm.Validate(info); err != nil {
 		return "", fmt.Errorf("validate %s package: %w", format, err)
 	}
@@ -77,13 +78,13 @@ func buildOne(pkg *spec.Packaging, format string, opts BuildOptions) (string, er
 // the NFPM_*_PASSPHRASE env vars. buildOne is the only caller — the wiring is
 // covered by TestBuildOneAppliesPassphrases, which fails if the
 // applyPassphrases call is removed from the build path.
-func buildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Info, error) {
-	info, err := BuildInfo(pkg, format, opts)
+func buildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Info, func(), error) {
+	info, release, err := BuildInfo(pkg, format, opts)
 	if err != nil {
-		return nil, err
+		return nil, func() {}, err
 	}
 	applyPassphrases(info)
-	return nfpm.WithDefaults(info), nil
+	return nfpm.WithDefaults(info), release, nil
 }
 
 // applyPassphrases mirrors nFPM's Parse-time env expansion for the

@@ -48,7 +48,8 @@ func TestBuildInfo(t *testing.T) {
 		Variant:    "minimal",
 	}
 
-	info, err := BuildInfo(pkg, "deb", opts)
+	info, release, err := BuildInfo(pkg, "deb", opts)
+	t.Cleanup(release)
 	if err != nil {
 		t.Fatalf("BuildInfo: %v", err)
 	}
@@ -69,7 +70,8 @@ func TestBuildInfo(t *testing.T) {
 	}
 
 	// archlinux: arch mapped + optdepends carried on the format (injected post-build).
-	info, err = BuildInfo(pkg, "archlinux", opts)
+	info, release, err = BuildInfo(pkg, "archlinux", opts)
+	t.Cleanup(release)
 	if err != nil {
 		t.Fatalf("BuildInfo archlinux: %v", err)
 	}
@@ -88,7 +90,7 @@ func TestBuildInfoMissingPlugin(t *testing.T) {
 		Arch:       "amd64",
 		Variant:    "broken", // lists plugin-nope, absent from the fixture plugins dir
 	}
-	if _, err := BuildInfo(pkg, "deb", opts); err == nil {
+	if _, _, err := BuildInfo(pkg, "deb", opts); err == nil {
 		t.Fatal("expected error for variant plugin missing from the plugins dir")
 	}
 }
@@ -112,10 +114,11 @@ func TestBuildInfoVariantRelationships(t *testing.T) {
 	for _, format := range []string{"archlinux", "deb", "rpm"} {
 		family := FamilyNames(pkg)
 		for _, variant := range VariantNames(pkg) {
-			info, err := BuildInfo(pkg, format, BuildOptions{
+			info, release, err := BuildInfo(pkg, format, BuildOptions{
 				Binary: binary, PluginsDir: pluginsDir, Version: "2026.225.1200",
 				Arch: "amd64", Variant: variant,
 			})
+			t.Cleanup(release)
 			if err != nil {
 				t.Fatalf("BuildInfo(%s, %q): %v", format, variant, err)
 			}
@@ -143,10 +146,11 @@ func TestBuildInfoVariantRelationships(t *testing.T) {
 	}
 
 	// The family: the variant keyed by the name is plain `charly`.
-	info, err := BuildInfo(pkg, "deb", BuildOptions{
+	info, release, err := BuildInfo(pkg, "deb", BuildOptions{
 		Binary: binary, PluginsDir: pluginsDir, Version: "2026.225.1200",
 		Arch: "amd64", Variant: "minimal",
 	})
+	t.Cleanup(release)
 	if err != nil {
 		t.Fatalf("BuildInfo(deb, minimal): %v", err)
 	}
@@ -168,7 +172,8 @@ func TestBuildInfoValidate(t *testing.T) {
 		Version:    "2026.225.1200",
 		Arch:       "amd64",
 	}
-	info, err := BuildInfo(pkg, "deb", opts)
+	info, release, err := BuildInfo(pkg, "deb", opts)
+	t.Cleanup(release)
 	if err != nil {
 		t.Fatalf("BuildInfo: %v", err)
 	}
@@ -187,7 +192,8 @@ func TestBuildInfoAppliesThePackageRelease(t *testing.T) {
 	pkg := testPackaging()
 	base := BuildOptions{Binary: binary, PluginsDir: pluginsDir, Version: "2026.326.1922", Arch: "amd64", Formats: []string{"archlinux"}}
 
-	first, err := BuildInfo(pkg, "archlinux", base)
+	first, release, err := BuildInfo(pkg, "archlinux", base)
+	t.Cleanup(release)
 	if err != nil {
 		t.Fatalf("BuildInfo (no release): %v", err)
 	}
@@ -196,7 +202,8 @@ func TestBuildInfoAppliesThePackageRelease(t *testing.T) {
 	}
 
 	base.Release = "2"
-	second, err := BuildInfo(pkg, "archlinux", base)
+	second, release, err := BuildInfo(pkg, "archlinux", base)
+	t.Cleanup(release)
 	if err != nil {
 		t.Fatalf("BuildInfo (release 2): %v", err)
 	}

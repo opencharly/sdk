@@ -110,3 +110,39 @@ func TestEmitVmBox_RemovesTheExportWhenTheBridgeFails(t *testing.T) {
 		}
 	}
 }
+
+// TestEmitVmBoxAt_StagesUnderTheCacheRootNotTMPDIR proves the build context is staged in the
+// cache root's staging store, not in $TMPDIR: the store exists after the emit (only the staging
+// path creates it), it is empty (the emit removed its tree), and $TMPDIR holds no emit tree.
+func TestEmitVmBoxAt_StagesUnderTheCacheRootNotTMPDIR(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img not installed — live tool required")
+	}
+	requireUsableEngine(t)
+	requireBuildkitDrive(t)
+	dir := t.TempDir()
+	disk := filepath.Join(dir, "disk.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-f", "qcow2", disk, "32M").CombinedOutput(); err != nil {
+		t.Fatalf("create disk: %v: %s", err, out)
+	}
+	cache := t.TempDir()
+	t.Setenv("CHARLY_CACHE_HOME", cache)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+
+	ref := "localhost/oc-vmboxstaging:test"
+	defer exec.Command("podman", "rmi", "-f", ref).Run() //nolint:errcheck
+	if err := EmitVmBoxAt(context.Background(), "podman", ref, &spec.VmBoxMetadata{Description: "staging"}, disk, VmBoxDiskPath); err != nil {
+		t.Fatalf("EmitVmBoxAt: %v", err)
+	}
+	left, err := os.ReadDir(filepath.Join(cache, "staging"))
+	if err != nil {
+		t.Fatalf("the staging store was not used: %v", err)
+	}
+	if len(left) != 0 {
+		t.Fatalf("staging store holds %d leftover entries after the emit", len(left))
+	}
+	if m, _ := filepath.Glob(filepath.Join(tmp, "vm-box-emit-*")); len(m) != 0 {
+		t.Fatalf("the emit staged in TMPDIR: %v", m)
+	}
+}
