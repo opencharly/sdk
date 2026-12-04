@@ -141,8 +141,8 @@ func TestBuildStageContext_ImportedNamespaceCopySource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The staged suffix is the spec's CONTENT ADDRESS (<name>.<sha256[:16]> — spec CHANGELOG
-	// 0.2026330.2134), so the exact value depends on the candy's tree (the empty temp dir here).
+	// The staged suffix is the spec's CONTENT ADDRESS (<name>.<sha256[:16]> — spec
+	// `v0.2026330.2134`), so the exact value depends on the candy's tree (the empty temp dir here).
 	// The guard is the ORIGIN decision: an imported-namespace candy must stage under
 	// .build/_candy/, never the project-relative candy/<name>/ that cannot exist.
 	if want := ".build/_candy/cachyos-base-check."; !strings.HasPrefix(ctx.CopySrc, want) {
