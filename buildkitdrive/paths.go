@@ -405,18 +405,25 @@ func GCConfigMismatch(rendered string, opts DaemonOptions) (string, bool) {
 		configured.Describe(), opts.wantedGC().Describe()), true
 }
 
-// NeedsRestart reports whether a daemon configured with `configured` must be restarted to
-// honour `want`.
+// ParallelismMismatch reports whether a rendered config's max-parallelism differs from the
+// one opts asks for, and the diagnostic line Ensure prints when it attaches to a RUNNING
+// daemon started with the other value. Like GCConfigMismatch it is a report, never a
+// refusal: the value is fixed at daemon start and the daemon is shared by every caller on
+// the host, so refusing it blocked every build until someone stopped the daemon by hand
+// (opencharly/sdk#665), and restarting it would cut off the builds other callers start
+// while it drains. The build runs on the daemon as it is; the requested value applies when
+// the daemon next starts.
 //
-// ⚑ A `want` of 0 or less is NO OPINION, not "unbounded": it never restarts. That arm is
-// load-bearing. The value is daemon-level, so two callers with different opinions would
-// otherwise restart each other's daemon on every call — a ping-pong that is worse than
-// either setting. The drive resolves the authored `0 = auto` into a CONCRETE value before
-// this layer (`min(NCPU, cap)`), so a value that expresses a real intent always arrives as
-// > 0 and is compared; a caller that does not care passes 0 and leaves the daemon alone.
-func NeedsRestart(configured, want int) bool {
-	if want <= 0 {
-		return false
+// ⚑ A requested value of 0 or less is NO OPINION, not "unbounded": it reports nothing. The
+// drive resolves the authored `0 = auto` into a CONCRETE value before this layer
+// (`min(NCPU, cap)`), so a value that expresses a real intent always arrives as > 0; a
+// caller that does not care passes 0. The line names the RECORD, because the record is all
+// the drive can read: the daemon's API reports no max-parallelism.
+func ParallelismMismatch(rendered string, opts DaemonOptions) (string, bool) {
+	configured := ConfigMaxParallelism(rendered)
+	if opts.MaxParallelism <= 0 || configured == opts.MaxParallelism {
+		return "", false
 	}
-	return configured != want
+	return fmt.Sprintf("buildkitdrive: the running daemon's record says max-parallelism=%d; %d was requested. The value is fixed at daemon start, so this build uses the running daemon as it is — stop the daemon and this drive will start it with the requested value.\n",
+		configured, opts.MaxParallelism), true
 }

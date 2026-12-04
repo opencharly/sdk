@@ -704,25 +704,33 @@ func TestDaemonConfig_CarriesTheResolvedParallelism(t *testing.T) {
 	}
 }
 
-// TestNeedsRestart_DistinguishesTheCases: a control that cannot tell "same" from "different"
-// would pass while restarting on every call (or never), so both arms are pinned — including
-// the no-opinion arm that keeps two callers from restarting each other's daemon.
-func TestNeedsRestart_DistinguishesTheCases(t *testing.T) {
+// TestParallelismMismatch_DistinguishesTheCases: a report that cannot tell "same" from
+// "different" would print on every attach (or never), so both arms are pinned — including
+// the no-opinion arm, and the absent key that a no-opinion caller's record carries.
+func TestParallelismMismatch_DistinguishesTheCases(t *testing.T) {
 	cases := []struct {
 		configured, want int
-		restart          bool
+		report           bool
 		why              string
 	}{
-		{8, 8, false, "same value: nothing to apply"},
-		{8, 4, true, "a different value: daemon-level, so it needs a restart"},
+		{8, 8, false, "same value: nothing to report"},
+		{8, 4, true, "a different value: fixed at daemon start, so it is reported"},
 		{4, 8, true, "a different value, the other direction"},
-		{0, 4, true, "a daemon running the default must adopt an explicit value"},
-		{8, 0, false, "0 expresses NO opinion, so it must not restart another caller's daemon"},
+		{0, 4, true, "a daemon recorded without the key runs unbounded, not at 4"},
+		{8, 0, false, "0 expresses NO opinion, so there is nothing to report"},
 		{0, 0, false, "no opinion on either side"},
 	}
 	for _, c := range cases {
-		if got := NeedsRestart(c.configured, c.want); got != c.restart {
-			t.Errorf("NeedsRestart(%d, %d) = %v, want %v (%s)", c.configured, c.want, got, c.restart, c.why)
+		rendered := DaemonConfig(DaemonOptions{MaxParallelism: c.configured})
+		msg, got := ParallelismMismatch(rendered, DaemonOptions{MaxParallelism: c.want})
+		if got != c.report {
+			t.Errorf("ParallelismMismatch(record %d, want %d) = %v, want %v (%s)", c.configured, c.want, got, c.report, c.why)
+		}
+		if got && !strings.Contains(msg, fmt.Sprintf("max-parallelism=%d; %d was requested", c.configured, c.want)) {
+			t.Errorf("the report must name both values: %q", msg)
+		}
+		if !got && msg != "" {
+			t.Errorf("no mismatch must print nothing, got %q", msg)
 		}
 	}
 }
