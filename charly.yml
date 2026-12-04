@@ -85,10 +85,3 @@ ovmf-skill:
         name: ovmf
         family: internals
         owner: sdk-skill-shelf
-skills-skill:
-    skill:
-        name: skills
-        family: internals
-        owner: sdk-skill-shelf
-        triggers:
-            - "Skill authoring / skill maintenance / where does this doc content belong"
