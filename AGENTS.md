@@ -68,7 +68,7 @@ Canonical files:
   (regenerate there, then tag), and bump the `require github.com/opencharly/spec`
   version here to adopt. There is **no `#SchemaVersion` to bump** — that stamp, the
   `charly.yml` `version:` field and the equality gate were deleted by the contract
-  module (`opencharly/spec` `CHANGELOG/0.2026270.938.md`); compatibility is enforced
+  module (`opencharly/spec` `v0.2026270.938`); compatibility is enforced
   by unifying the authored document against the CLOSED CUE schema, where an unknown
   or removed field is a hard `field not allowed` error. Follow `/charly-internals:go`
   and the SDK-first landing order in `/charly-internals:git-workflow`.
@@ -84,8 +84,8 @@ Canonical files:
 - PR-only. Every change lands through a pull request; the org-required
   `charly/pr-validator` validates the diff and body and arms native auto-merge on
   PASS. Direct pushes to `main` are blocked.
-- History lives in `CHANGELOG/` (written by `tag-on-merge` at merge time); the PR
-  body IS the changelog.
+- History is `git log`: one squash commit per PR, whose message is the PR title and
+  body, at its CalVer tag.
 - The authoritative rulebook is the umbrella `AGENTS.md` in
   `opencharly/opencharly` and `charly/AGENTS.md` in the charly repo. Do not
   restate its rules here.
