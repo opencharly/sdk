@@ -47,7 +47,8 @@ func TestBuildInfoSystemdContents(t *testing.T) {
 
 	for _, format := range []string{"deb", "rpm", "archlinux"} {
 		opts := BuildOptions{Binary: binary, PluginsDir: pluginsDir, Version: "2026.250.0001", Arch: "amd64", Variant: "minimal"}
-		info, err := BuildInfo(pkg, format, opts)
+		info, release, err := BuildInfo(pkg, format, opts)
+		t.Cleanup(release)
 		if err != nil {
 			t.Fatalf("BuildInfo(%s): %v", format, err)
 		}
@@ -74,7 +75,8 @@ func TestBuildInfoSystemdContents(t *testing.T) {
 
 	for _, format := range []string{"msix"} {
 		opts := BuildOptions{Binary: binary, PluginsDir: pluginsDir, Version: "2026.250.0001", Arch: "amd64", Variant: "minimal"}
-		info, err := BuildInfo(pkg, format, opts)
+		info, release, err := BuildInfo(pkg, format, opts)
+		t.Cleanup(release)
 		if err != nil {
 			t.Fatalf("BuildInfo(%s): %v", format, err)
 		}

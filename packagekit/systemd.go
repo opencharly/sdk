@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/goreleaser/nfpm/v2/files"
+	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -23,21 +24,38 @@ import (
 // user scope → /usr/lib/systemd/user/<name>.service. The preset files
 // (/usr/lib/systemd/{system,user}-preset/50-charly.preset) carry
 // `disable <name>.service` for every unit of that scope. The rendered bodies
-// are written to a temp dir (nfpm contents reference on-disk sources) and
-// referenced by Destination; the temp dir lives for the build process.
+// are written to a held temp dir, because nfpm contents reference on-disk
+// sources. The returned cleanup removes that dir; the caller runs it once the
+// package is written.
 //
 // A unit's working_directory ships as a package directory: systemd refuses to
 // start a unit whose WorkingDirectory does not exist (status 200/CHDIR), so a
 // package that names one in a unit owns it. The directory may stay empty; what
 // the service needs inside it is the operator's.
-func systemdUnitContents(pkg *spec.Packaging) (files.Contents, error) {
+func systemdUnitContents(pkg *spec.Packaging) (files.Contents, func(), error) {
 	if len(pkg.Systemd) == 0 {
-		return nil, nil
+		return nil, func() {}, nil
 	}
-	dir, err := os.MkdirTemp("", "charly-systemd-*")
+	dir, release, err := proc.MkdirTempHeld("", "charly-systemd-*")
 	if err != nil {
-		return nil, fmt.Errorf("create systemd temp dir: %w", err)
+		return nil, func() {}, fmt.Errorf("create systemd temp dir: %w", err)
 	}
+	cleanup := func() {
+		_ = os.RemoveAll(dir)
+		proc.UnregisterTempCleanup(dir)
+		release()
+	}
+	contents, err := writeSystemdUnits(pkg, dir)
+	if err != nil {
+		cleanup()
+		return nil, func() {}, err
+	}
+	return contents, cleanup, nil
+}
+
+// writeSystemdUnits writes the unit and preset files into dir and returns the
+// nfpm contents that reference them.
+func writeSystemdUnits(pkg *spec.Packaging, dir string) (files.Contents, error) {
 	var contents files.Contents
 	var systemPreset, userPreset []string
 	workDirs := map[string]bool{}

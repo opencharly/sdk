@@ -34,34 +34,38 @@ type BuildOptions struct {
 }
 
 // BuildInfo constructs the nfpm.Info for one (format, variant) from the packaging
-// section + the build options. A variant naming a plugin absent from the plugins
+// section + the build options, and returns a release that removes the files it
+// staged for the package (the systemd units); the caller runs it once the package
+// is written. A variant naming a plugin absent from the plugins
 // dir fails loudly (R4 — never a silently-dropped plugin).
-func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Info, error) {
+func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (info *nfpm.Info, release func(), err error) {
+	release = func() {}
 	name, variant, err := ResolveVariant(pkg, format, opts.Variant)
 	if err != nil {
-		return nil, err
+		return nil, func() {}, err
 	}
 	f := pkg.Formats[format] // present: ResolveVariant checked it
 	contents, err := buildContents(opts.Binary, opts.PluginsDir, variant.Plugin)
 	if err != nil {
-		return nil, err
+		return nil, func() {}, err
 	}
 	// Depends = what core itself needs in this package format (`depend`) ∪ the OS
 	// packages declared by every plugin the variant ships (`plugin`) or needs
 	// without shipping (`depend`) (D-CANDY-6) — never a transcribed per-plugin list.
 	pluginDeps, err := PluginDepends(opts.PluginsDir, unionNames(variant.Plugin, variant.Depend), format, opts.OS)
 	if err != nil {
-		return nil, err
+		return nil, func() {}, err
 	}
 	depends := unionNames(pkg.Depend[deploykit.PackageFormatForNFPM(format)], pluginDeps)
 	// The systemd units + the system-wide config ship ONLY in the
 	// systemd-capable formats (deb/rpm/archlinux). msix (Windows) has no
 	// systemd — skipped.
 	if systemdFormats[format] {
-		extra, err := systemdContents(pkg)
+		extra, cleanup, err := systemdContents(pkg)
 		if err != nil {
-			return nil, err
+			return nil, func() {}, err
 		}
+		release = cleanup
 		contents = append(contents, extra...)
 	}
 	arch := ArchMap(format, opts.Arch)
@@ -102,7 +106,7 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Inf
 		}
 	}
 
-	info := &nfpm.Info{
+	info = &nfpm.Info{
 		Overridables: nfpm.Overridables{
 			Depends:    depends,
 			Recommends: f.Recommends,
@@ -156,7 +160,7 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (*nfpm.Inf
 		}
 	}
 
-	return info, nil
+	return info, release, nil
 }
 
 // systemdFormats are the nFPM formats that ship the systemd units + the
@@ -168,7 +172,7 @@ var systemdFormats = map[string]bool{"deb": true, "rpm": true, "archlinux": true
 // former system-wide config emission (`/etc/charly/charly.yml`) is DROPPED:
 // the package no longer ships that file, though the loader still checks
 // /etc/charly/charly.yml as a system config location.
-func systemdContents(pkg *spec.Packaging) (files.Contents, error) {
+func systemdContents(pkg *spec.Packaging) (files.Contents, func(), error) {
 	return systemdUnitContents(pkg)
 }
 
