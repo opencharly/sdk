@@ -166,7 +166,8 @@ func TestBuildInfoDependsUnionsThePluginPackages(t *testing.T) {
 	if !contains(v.Plugin, "plugin-clean") {
 		t.Fatalf("fixture drift: the variant %s does not list plugin-clean: %v", name, v.Plugin)
 	}
-	info, err := BuildInfo(pkg, "deb", opts)
+	info, release, err := BuildInfo(pkg, "deb", opts)
+	t.Cleanup(release)
 	if err != nil {
 		t.Fatalf("BuildInfo: %v", err)
 	}
@@ -199,9 +200,10 @@ func TestBuildInfoVariantDependPluginsAreUnionedNotShipped(t *testing.T) {
 	pkg := testPackaging()
 	pkg.Depend = map[string][]string{"pac": {"podman"}, "deb": {"not-for-arch"}}
 	pkg.Variant["cloud"] = &spec.PackagingVariant{Plugin: []string{"plugin-doctor"}, Depend: []string{"plugin-compiled"}}
-	info, err := BuildInfo(pkg, "archlinux", BuildOptions{
+	info, release, err := BuildInfo(pkg, "archlinux", BuildOptions{
 		Binary: binary, PluginsDir: pluginsDir, Version: "2026.225.1200", Arch: "amd64", Variant: "cloud", OS: "arch",
 	})
+	t.Cleanup(release)
 	if err != nil {
 		t.Fatalf("BuildInfo: %v", err)
 	}
