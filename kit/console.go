@@ -32,6 +32,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/opencharly/spec/proc"
 )
 
 // ConsoleStep is ONE step of a console-wizard recipe: OCR-wait for its WaitFor
@@ -459,11 +461,12 @@ func ocrPNGFile(pngBytes []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("OCR needs the `tesseract` engine on the HOST running charly and it is not on PATH: %w", err)
 	}
-	f, err := os.CreateTemp("", "charly-ocr-*.png")
+	f, release, err := proc.CreateTempHeld("", "charly-ocr-*.png")
 	if err != nil {
 		return "", fmt.Errorf("OCR: temp file: %w", err)
 	}
-	defer func() { _ = os.Remove(f.Name()) }()
+	defer release()
+	defer func() { _ = os.Remove(f.Name()); proc.UnregisterTempCleanup(f.Name()) }()
 	if _, err := f.Write(pngBytes); err != nil {
 		_ = f.Close()
 		return "", fmt.Errorf("OCR: writing temp capture: %w", err)

@@ -34,6 +34,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -173,11 +174,12 @@ func RunAgentOnce(ctx context.Context, ai *spec.AgentExecSpec, prompt string, ti
 
 	argv := append([]string(nil), ai.Command...)
 	if ai.PromptVia == "file" {
-		f, err := os.CreateTemp("", "charly-grader-prompt-*.md")
+		f, release, err := proc.CreateTempHeld("", "charly-grader-prompt-*.md")
 		if err != nil {
 			return "", "", fmt.Errorf("writing grader prompt file: %w", err)
 		}
-		defer os.Remove(f.Name()) //nolint:errcheck
+		defer release()
+		defer func() { _ = os.Remove(f.Name()); proc.UnregisterTempCleanup(f.Name()) }()
 		if _, err := f.WriteString(prompt); err != nil {
 			_ = f.Close()
 			return "", "", err

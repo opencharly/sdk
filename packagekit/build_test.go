@@ -113,14 +113,16 @@ func TestBuildOneAppliesPassphrases(t *testing.T) {
 		Variant:    "minimal",
 		Out:        t.TempDir(),
 	}
-	deb, err := buildInfo(testPackaging(), "deb", opts)
+	deb, release, err := buildInfo(testPackaging(), "deb", opts)
+	t.Cleanup(release)
 	if err != nil {
 		t.Fatalf("buildInfo(deb): %v", err)
 	}
 	if deb.Deb.Signature.KeyPassphrase != "general" {
 		t.Errorf("deb passphrase = %q, want general (from the buildOne wiring)", deb.Deb.Signature.KeyPassphrase)
 	}
-	rpm, err := buildInfo(testPackaging(), "rpm", opts)
+	rpm, release, err := buildInfo(testPackaging(), "rpm", opts)
+	t.Cleanup(release)
 	if err != nil {
 		t.Fatalf("buildInfo(rpm): %v", err)
 	}

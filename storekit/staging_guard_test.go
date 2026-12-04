@@ -10,19 +10,12 @@ import (
 	"testing"
 )
 
-// smallTempSites are the only non-test sources in this module allowed to create a temp in
-// $TMPDIR (an empty dir argument): each writes a small file. Everything that can be large
-// stages in StagingRoot instead.
-var smallTempSites = map[string]bool{
-	"kit/console.go":        true, // an OCR screenshot
-	"kit/grader.go":         true, // a grader prompt
-	"packagekit/systemd.go": true, // a few unit files
-}
-
-// TestLargeStagingNeverUsesTMPDIR walks every non-test source of the module and fails on an
-// os.MkdirTemp/os.CreateTemp whose directory argument is "" outside smallTempSites, so a large
-// staging site cannot land in (or move back to) $TMPDIR, a RAM tmpfs on many hosts.
-func TestLargeStagingNeverUsesTMPDIR(t *testing.T) {
+// TestNoUnheldTempInTMPDIR walks every non-test source of the module and fails on any
+// os.MkdirTemp/os.CreateTemp whose directory argument is "" (that is, $TMPDIR). A temp in $TMPDIR
+// is created through proc.MkdirTempHeld / proc.CreateTempHeld, so the stale-temp sweep can tell a
+// live one from a leftover; a large one is staged in storekit.StagingRoot instead, because
+// $TMPDIR is often a RAM tmpfs.
+func TestNoUnheldTempInTMPDIR(t *testing.T) {
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
@@ -59,8 +52,8 @@ func TestLargeStagingNeverUsesTMPDIR(t *testing.T) {
 			if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "os" {
 				return true
 			}
-			if lit, ok := call.Args[0].(*ast.BasicLit); ok && lit.Value == `""` && !smallTempSites[filepath.ToSlash(rel)] {
-				t.Errorf("%s: os.%s(\"\", …) stages in $TMPDIR; stage in storekit.StagingRoot()", rel, sel.Sel.Name)
+			if lit, ok := call.Args[0].(*ast.BasicLit); ok && lit.Value == `""` {
+				t.Errorf("%s: os.%s(\"\", …) makes an unheld temp in $TMPDIR; use proc.%sHeld, or storekit.StagingRoot() for a large one", filepath.ToSlash(rel), sel.Sel.Name, sel.Sel.Name)
 			}
 			return true
 		})
