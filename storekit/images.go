@@ -89,8 +89,8 @@ const (
 	// AnnotationImageReferences is the entry annotation that lists EVERY reference the entry's
 	// content was added under, one per line, sorted. The entry is keyed by its content, so two
 	// builds of byte-identical content under different references (two sessions building one base,
-	// one box tagged twice) land on ONE entry, and that entry answers for both
-	// (opencharly/sdk#731). AnnotationImageName stays the reference of the latest Add. Read the
+	// one box tagged twice) land on ONE entry, and that entry answers for both.
+	// AnnotationImageName stays the reference of the latest Add. Read the
 	// set through ImageReferences, never by splitting the annotation at a call site.
 	AnnotationImageReferences = "ai.opencharly.image.references"
 
@@ -303,8 +303,8 @@ func (s *ImageStore) Add(archivePath, ref string) error {
 		AnnotationCreated:         created,
 	}
 	// Identical content added before under another reference is the SAME entry: the merge keeps
-	// that entry's references beside this one, under the index lock, so neither reference stops
-	// resolving (opencharly/sdk#731).
+	// that entry's references beside this one, under the index lock, so every reference keeps
+	// resolving.
 	if _, err := s.store.upsertEntry(Entry{
 		Key:         payloadDigest,
 		MediaType:   indexMediaType(exported),
@@ -318,7 +318,7 @@ func (s *ImageStore) Add(archivePath, ref string) error {
 
 // ImageReferences returns every reference an image store entry answers for, sorted and without
 // duplicates: the AnnotationImageReferences set plus AnnotationImageName. The name is included so
-// an entry written before the set existed still answers for the one reference it carries.
+// an entry that carries no set still answers for the one reference it names.
 func ImageReferences(e Entry) []string {
 	refs := strings.Split(e.Annotations[AnnotationImageReferences], "\n")
 	refs = append(refs, e.Annotations[AnnotationImageName])

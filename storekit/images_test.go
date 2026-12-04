@@ -551,11 +551,11 @@ func TestConcurrentImageStoreAddsKeepEveryReference(t *testing.T) {
 	}
 }
 
-// TestImageStoreIdenticalContentUnderTwoReferencesKeepsBoth pins opencharly/sdk#731: two builds
-// that produce byte-identical content under DIFFERENT references (two sessions building the same
-// base, or one box tagged twice) land on ONE content-keyed entry, and that entry must answer for
-// BOTH. Measured before the fix: the second Add renamed the entry, the first reference stopped
-// resolving, and the next build's base fell through to the registry (403 on an unpushed tag).
+// TestImageStoreIdenticalContentUnderTwoReferencesKeepsBoth: two builds that produce
+// byte-identical content under DIFFERENT references (two sessions building the same base, or one
+// box tagged twice) land on ONE content-keyed entry, and that entry answers for BOTH: each
+// reference resolves to the one content address, List names both, and each Archive names the
+// reference it was asked for.
 func TestImageStoreIdenticalContentUnderTwoReferencesKeepsBoth(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
 	store, err := OpenImageStore()
@@ -614,11 +614,11 @@ func TestImageStoreIdenticalContentUnderTwoReferencesKeepsBoth(t *testing.T) {
 	}
 }
 
-// TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference is the concurrent half of
-// opencharly/sdk#731: writers adding byte-identical content under different references all reach
-// the SAME entry, so the merge must read the previous entry and write the new one under one lock.
-// A merge that read the entry first and wrote it afterwards would let a writer land between the
-// two, and its reference would be dropped by the replace.
+// TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference: writers adding byte-identical
+// content under different references all reach the SAME entry, so the merge reads the previous
+// entry and writes the new one under one lock, and every reference resolves afterwards. A merge
+// that read the entry first and wrote it afterwards would let a writer land between the two, and
+// the replace would drop that writer's reference.
 func TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
 	const writers = 8

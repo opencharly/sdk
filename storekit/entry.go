@@ -191,13 +191,12 @@ func (s *Store) upsertEntry(e Entry, merge func(prev, next Entry) Entry) (string
 	// form is exactly that — so the `oci-layout` marker is written HERE, by the one function every
 	// store write goes through. Without it `NamedStores()` cannot see the store and D-STORE-7's
 	// sweep has nothing to keep or evict: a store the sweep cannot discover is a store that grows
-	// forever. (Measured before this: no storekit-created store carried the marker at all, so
-	// every named store — buildcache's, the registry's — was invisible to `charly clean --cache`.)
+	// forever.
 	if err := s.EnsureLayout(); err != nil {
 		return "", err
 	}
-	// Through the ONE atomic-write helper: a fixed temp path (`index.json.tmp`) let two concurrent
-	// writers race exactly as two PutBlob calls did.
+	// Through the ONE atomic-write helper, whose temp file is unique per call, so two concurrent
+	// writers never share one temp path.
 	if err := writeFileAtomic(s.indexPath(), out); err != nil {
 		return "", err
 	}
