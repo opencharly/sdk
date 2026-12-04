@@ -33,34 +33,7 @@ func ResolveVariant(pkg *spec.Packaging, format, variant string) (name string, v
 	if v == nil {
 		return "", nil, fmt.Errorf("packaging.variant has no %q entry", variant)
 	}
-	return variantPackageName(pkg.Name, variant), v, nil
-}
-
-// variantPackageName is the one naming rule: the variant keyed by the packaging
-// name is that name, and every other variant `<v>` is `<name>-<v>`.
-func variantPackageName(name, variant string) string {
-	if variant == name {
-		return name
-	}
-	return name + "-" + variant
-}
-
-// FamilyNames returns every package name the packaging section produces, sorted.
-// It is the input the nFPM config uses to declare the family's mutual
-// Provides/Conflicts: every variant installs the SAME paths, so the family
-// members are mutually-exclusive packages over a shared file set, with the base
-// name provided by whichever member is installed and no Replaces between them (a
-// mutual replace makes `-Syu` unresolvable — see nfpm_config.go).
-func FamilyNames(pkg *spec.Packaging) []string {
-	if pkg == nil {
-		return nil
-	}
-	names := make([]string, 0, len(pkg.Variant))
-	for variant := range pkg.Variant {
-		names = append(names, variantPackageName(pkg.Name, variant))
-	}
-	sort.Strings(names)
-	return names
+	return pkg.VariantPackageName(variant), v, nil
 }
 
 // VariantNames returns the variant keys, the one keyed by the packaging name first

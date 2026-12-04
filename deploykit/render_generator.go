@@ -39,15 +39,15 @@ type Generator struct {
 	GlobalOrder    []string          // popularity-weighted global candy order for cache reuse
 	RequestedBoxes []string          // scopes which Containerfiles Generate() writes; empty = all
 
-	// DevLocalPkg makes localpkg candies (the charly toolchain) build from LOCAL
-	// in-development source instead of the published release — set ONLY for
-	// disposable check-bed image builds. See RenderLocalPkgImageInstall (localpkg.go).
-	DevLocalPkg bool
+	// DevPackaging is the charly-packaging node a check instance's image build installs the build
+	// under test from (D-CHK-4) — resolved from the envelope (DevPackagingNode) for a check
+	// instance, nil otherwise. See RenderLocalPkgImageInstall (localpkg.go).
+	DevPackaging spec.CandyReader
 
 	// LocalPkgBuild is the dev-local-pkg build context: the in-development binary
 	// + plugins + CalVer + arch + charly.yml the generate-packages plugin builds
 	// the in-development package from (the `--dev-local-pkg` build path). Set by
-	// the check-bed runner (charly core) when DevLocalPkg is set; nil → the
+	// the check-bed runner (charly core) for a check instance; nil → the
 	// executor discovers defaults (os.Executable(), runtime.GOARCH,
 	// `<binary> version`, the baked plugins dir, `<CandyDir>/charly.yml`).
 	LocalPkgBuild *spec.LocalPkgBuildContext
@@ -130,14 +130,12 @@ type Generator struct {
 	// to pick the inline-builder branch.
 	ExternalizedBuilders map[string]bool
 
-	// RenderLocalPkgImageInstall renders a candy's localpkg OS-package install for
-	// the image build. The PRODUCTION path is pure render (a curl+install RUN); the
-	// DevLocalPkg path builds the in-development package on the HOST via the
-	// generate-packages plugin (localPkgBuild; nil → discovered defaults). This
-	// is a PURE sdk/deploykit function now (W3, deploykit.RenderLocalPkgImageInstall
-	// in localpkg.go) — NOT a host-coupled seam like its siblings above; the bare
-	// constructor wires it directly (no core closure needed). Used by WriteCandySteps.
-	RenderLocalPkgImageInstall func(step *LocalPkgInstallStep, devLocalPkg bool, localPkgBuild *spec.LocalPkgBuildContext, imageDir, boxName string) (string, error)
+	// RenderLocalPkgImageInstall renders a check instance's install of the build under test for
+	// the image build (D-CHK-4): the package is built on the HOST via the generate-packages plugin
+	// (localPkgBuild; nil → discovered defaults) and COPY+installed. A PURE sdk/deploykit function
+	// (deploykit.RenderLocalPkgImageInstall in localpkg.go) — NOT a host-coupled seam like its
+	// siblings above; the bare constructor wires it directly. Used by WriteCandySteps.
+	RenderLocalPkgImageInstall func(step *LocalPkgInstallStep, localPkgBuild *spec.LocalPkgBuildContext, imageDir, boxName string) (string, error)
 
 	// ResolveInlineBuilder OpResolves an externalized INLINE builder and returns its in-candy
 	// fragment (C10 InlineFragment) — plugin-side peer-dispatch since K-wave 2 cone R1, sharing the

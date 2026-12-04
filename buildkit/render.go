@@ -65,8 +65,8 @@ func (m CacheMount) String() string {
 // (e.g. `foo-bar`) is left intact.
 //
 // Exported so non-template consumers share the ONE canonical strip
-// implementation (R3): deploykit's distroRepoProvidesPackage matches the bare
-// packaging.name against a pinned `distro: <d>. package:` entry, and the
+// implementation (R3): a check instance's compile (deploykit's bedPackage) matches a pinned
+// `distro: <d>. package:` entry against the charly-packaging node's package names, and the
 // `pkgName` template func points at this same function.
 func PkgName(s string) string {
 	if i := strings.IndexByte(s, '='); i >= 0 {
@@ -165,7 +165,7 @@ var TemplateFuncs = template.FuncMap{
 	// pkgName strips a version specifier from a package string, leaving the bare
 	// package NAME. Delegates to the exported PkgName — the single canonical
 	// strip implementation (R3) shared with non-template consumers such as
-	// deploykit.distroRepoProvidesPackage.
+	// deploykit's bedPackage.
 	"pkgName": PkgName,
 
 	// anyRepoHasURL reports whether any repo entry declares a `url` key

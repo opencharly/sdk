@@ -1,4 +1,4 @@
-package main
+package hostgen
 
 import (
 	"os"
@@ -18,17 +18,17 @@ func TestGoModuleVersion(t *testing.T) {
 		{"v2026.203.0007", "v0.2026203.7"},
 	}
 	for _, c := range cases {
-		got, err := goModuleVersion(c.tag)
+		got, err := GoModuleVersion(c.tag)
 		if err != nil {
-			t.Fatalf("goModuleVersion(%q): %v", c.tag, err)
+			t.Fatalf("GoModuleVersion(%q): %v", c.tag, err)
 		}
 		if got != c.want {
-			t.Errorf("goModuleVersion(%q) = %q, want %q", c.tag, got, c.want)
+			t.Errorf("GoModuleVersion(%q) = %q, want %q", c.tag, got, c.want)
 		}
 	}
 	for _, bad := range []string{"2026.239.1615", "v2026.239", "v2026.239.16x5", "v26.239.1615"} {
-		if _, err := goModuleVersion(bad); err == nil {
-			t.Errorf("goModuleVersion(%q) = nil error, want failure", bad)
+		if _, err := GoModuleVersion(bad); err == nil {
+			t.Errorf("GoModuleVersion(%q) = nil error, want failure", bad)
 		}
 	}
 }
@@ -44,22 +44,22 @@ func writePins(t *testing.T, body string) string {
 
 func TestParsePins(t *testing.T) {
 	p := writePins(t, "# a comment\n\nplugin-clean@v2026.239.1615\nplugin-secrets@v2026.240.0122\n")
-	pins, err := parsePins(p)
+	pins, err := ParsePins(p)
 	if err != nil {
-		t.Fatalf("parsePins: %v", err)
+		t.Fatalf("ParsePins: %v", err)
 	}
 	if len(pins) != 2 {
 		t.Fatalf("got %d pins, want 2", len(pins))
 	}
 	// sorted by name
-	if pins[0].name != "plugin-clean" || pins[1].name != "plugin-secrets" {
+	if pins[0].Name != "plugin-clean" || pins[1].Name != "plugin-secrets" {
 		t.Fatalf("pins not name-sorted: %+v", pins)
 	}
-	if pins[0].module != "github.com/opencharly/plugin-clean/candy/plugin-clean" {
-		t.Errorf("module = %q", pins[0].module)
+	if pins[0].Module != "github.com/opencharly/plugin-clean/candy/plugin-clean" {
+		t.Errorf("module = %q", pins[0].Module)
 	}
-	if pins[1].version != "v0.2026240.122" {
-		t.Errorf("version = %q, want v0.2026240.122", pins[1].version)
+	if pins[1].Version != "v0.2026240.122" {
+		t.Errorf("version = %q, want v0.2026240.122", pins[1].Version)
 	}
 }
 
@@ -70,25 +70,25 @@ func TestParsePinsRejectsBadInput(t *testing.T) {
 		"badtag":    "plugin-clean@nope\n",
 		"alias":     "plugin-clean@v2026.239.1615\nplugin_clean@v2026.239.1615\n",
 	} {
-		if _, err := parsePins(writePins(t, body)); err == nil {
-			t.Errorf("%s: parsePins = nil error, want failure", name)
+		if _, err := ParsePins(writePins(t, body)); err == nil {
+			t.Errorf("%s: ParsePins = nil error, want failure", name)
 		}
 	}
 }
 
 func TestRenderDeterministic(t *testing.T) {
-	pins, err := parsePins(writePins(t, "plugin-clean@v2026.239.1615\nplugin-secrets@v2026.240.0122\n"))
+	pins, err := ParsePins(writePins(t, "plugin-clean@v2026.239.1615\nplugin-secrets@v2026.240.0122\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	gomod := renderGoMod("github.com/opencharly/charly-lib", "v0.2026255.2249", "1.26.4", pins)
-	main := renderMain("host-command-plugins.txt", pins)
+	gomod := RenderGoMod("github.com/opencharly/charly-lib", "v0.2026255.2249", "1.26.4", pins)
+	main := RenderMain("host-command-plugins.txt", pins)
 
-	if again := string(renderGoMod("github.com/opencharly/charly-lib", "v0.2026255.2249", "1.26.4", pins)); again != string(gomod) {
-		t.Fatal("renderGoMod is not deterministic")
+	if again := string(RenderGoMod("github.com/opencharly/charly-lib", "v0.2026255.2249", "1.26.4", pins)); again != string(gomod) {
+		t.Fatal("RenderGoMod is not deterministic")
 	}
-	if again := string(renderMain("host-command-plugins.txt", pins)); again != string(main) {
-		t.Fatal("renderMain is not deterministic")
+	if again := string(RenderMain("host-command-plugins.txt", pins)); again != string(main) {
+		t.Fatal("RenderMain is not deterministic")
 	}
 
 	gomodS := string(gomod)
@@ -117,21 +117,21 @@ func TestRenderDeterministic(t *testing.T) {
 func TestCheckGeneratedDetectsDrift(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string][]byte{"go.mod": []byte("x"), "main.go": []byte("y")}
-	if err := checkGenerated(dir, files); err == nil {
-		t.Fatal("checkGenerated on an empty dir = nil error, want missing-file failure")
+	if err := CheckGenerated(dir, files); err == nil {
+		t.Fatal("CheckGenerated on an empty dir = nil error, want missing-file failure")
 	}
 	for n, b := range files {
 		if err := os.WriteFile(filepath.Join(dir, n), b, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := checkGenerated(dir, files); err != nil {
-		t.Fatalf("checkGenerated on matching files: %v", err)
+	if err := CheckGenerated(dir, files); err != nil {
+		t.Fatalf("CheckGenerated on matching files: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("z"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkGenerated(dir, files); err == nil {
-		t.Fatal("checkGenerated on drifted content = nil error, want failure")
+	if err := CheckGenerated(dir, files); err == nil {
+		t.Fatal("CheckGenerated on drifted content = nil error, want failure")
 	}
 }

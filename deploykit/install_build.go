@@ -157,109 +157,28 @@ func BuildDeployPlan(ctx context.Context, ex *sdk.Executor, layer CandyModel, im
 	return plan, nil
 }
 
-// CompileLocalPkgStep turns a candy's `localpkg:` field into a single
-// LocalPkgInstallStep, or nil if the candy declares none. It is target-agnostic
-// at compile time — the step carries the published
-// package name (from the candy's `packaging:` section) + the candy dir (the
-// anchor for the candy's charly.yml, the generate-packages plugin's --candy
-// input). Each EmitTarget
-// decides whether to obtain+install (localpkg-capable host/guest), skip (image
-// build, non-pac targets, kubernetes).
+// CompileLocalPkgStep compiles a check instance's install of the build under test (D-CHK-4): a
+// LocalPkgInstallStep for the package the candy names that the charly-packaging node
+// (hostCtx.DevPackaging) builds, built from the running binary by the node's own project and
+// installed in place of the repository's copy. nil outside a check instance, when the candy names
+// none of the node's packages, or when the target distro declares no localpkg-capable format.
 //
-// The localpkg mechanism is fully config-driven: the format's `local_pkg:`
-// block (resolved here via DistroDef.LocalPkgFormat, the SAME DistroDef the
-// system-package steps read) supplies the install/download templates, probe,
-// and dependency-builder name, while the candy's `packaging:` section (the
-// nFPM cutover's single source of package metadata) supplies the published
-// package name. BuilderImage is resolved for that block's dep builder the same
-// way builder steps resolve theirs (resolveBuilderImage) so the executor can
-// build the package's dependency closure through the EXISTING builder before
-// installing. When the distro declares no localpkg-capable format, LocalPkg is
-// nil and the executor skips; when no dep builder resolves, BuilderImage is ""
-// and the dep-build is skipped with a clear log (the candy's own curl/COPY
-// fallback still covers non-localpkg targets).
-func CompileLocalPkgStep(layer CandyModel, img *ResolvedBox, _ HostContext) InstallStep {
-	// The target distro must declare a localpkg-capable package format, AND the
-	// candy must declare a `packaging:` section naming the published package.
-	// Resolve the format FIRST so the per-format `local_pkg:` block supplies the
-	// install/download templates. Either missing → no step (the candy's own
-	// curl/COPY task is the fallback on formats with no native package).
-	if img.DistroDef == nil {
+// The format's `local_pkg:` block (DistroDef.LocalPkgFormat, the SAME DistroDef the
+// system-package steps read) supplies the install template the executor renders.
+func CompileLocalPkgStep(layer CandyModel, img *ResolvedBox, hostCtx HostContext) InstallStep {
+	name, variant := bedPackage(layer, img, hostCtx.DevPackaging)
+	if name == "" {
 		return nil
 	}
 	fmtName, lp := img.DistroDef.LocalPkgFormat(img.Pkg)
-	if lp == nil {
-		return nil
-	}
-	pkg := layer.Packaging()
-	if pkg == nil || pkg.Name == "" {
-		return nil
-	}
-	// The distro repo install is the CANONICAL path: when the candy's `distro:`
-	// section already provides pkg.Name via a repo entry for the target distro,
-	// the local_pkg fallback would double-install the package (apt's "Packages
-	// were downgraded and -y was used without --allow-downgrades" failure when
-	// the same .deb lands twice — the charly candy's packaging: + distro: repo
-	// both name `charly`). Skip the localpkg step entirely; the
-	// SystemPackagesStep (CompileSystemPackageSteps) installs pkg.Name from the
-	// declared repo. local_pkg remains the fallback for candies that declare
-	// packaging: but no distro repo.
-	if distroRepoProvidesPackage(layer, img, pkg.Name) {
-		return nil
-	}
 	return &LocalPkgInstallStep{
-		PackageName: pkg.Name,
+		PackageName: name,
+		Variant:     variant,
 		CandyName:   layer.GetName(),
-		CandyDir:    layer.GetSourceDir(),
+		CandyDir:    hostCtx.DevPackaging.GetSourceDir(),
 		Format:      fmtName,
 		LocalPkg:    lp,
 	}
-}
-
-// distroRepoProvidesPackage reports whether the candy's `distro:` section
-// declares a repo entry whose package list includes pkgName for the target
-// distro. The check walks the SAME cascade chain as ResolveCascadePackages
-// (img.Distro tags most-specific-first + the format-family tag), so the
-// localpkg skip can never diverge from the system-package resolution that
-// installs pkgName from the repo. A tag section counts only when BOTH hold:
-// its `package:` list names pkgName AND it declares at least one `repo:`
-// entry — a package list without a repo is not a repo install, and the
-// localpkg fallback still applies.
-func distroRepoProvidesPackage(layer CandyModel, img *ResolvedBox, pkgName string) bool {
-	if pkgName == "" {
-		return false
-	}
-	for _, tag := range CascadeTagChain(img) {
-		cfg := layer.TagSection(tag)
-		if cfg == nil {
-			continue
-		}
-		if !packageListProvides(cfg.Package, pkgName) {
-			continue
-		}
-		if len(toMapSlice(cfg.Raw["repo"])) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// packageListProvides reports whether any entry in a `distro: <d>. package:`
-// list names the BARE package pkgName, tolerating an exact-version pin. The
-// list may carry `name=version` (pac/apt/apk) or `name-<version>-<rel>` (rpm)
-// to invalidate the install layer on an upstream rebuild; a plain
-// slices.Contains against the bare name would then miss and defeat the
-// localpkg skip (double-install, the second unpinned). Both sides are reduced
-// through buildkit.PkgName — the ONE canonical strip (R3), the same helper the
-// `{{pkgName .}}` render func uses.
-func packageListProvides(packages []string, pkgName string) bool {
-	bare := buildkit.PkgName(pkgName)
-	for _, p := range packages {
-		if buildkit.PkgName(p) == bare {
-			return true
-		}
-	}
-	return false
 }
 
 // CompileExtractSteps emits one ExtractStep per candy `extract:` entry, but ONLY for
@@ -706,7 +625,7 @@ func AppendShellPathLines(body string, paths []string, shell, home string) strin
 // packages via the bare-distro tag (img.Distro = [fedora] / [arch]); there is no
 // format-section fallback -- per-distro tag sections never share a mutable section, so repo
 // selection cannot collapse non-deterministically.
-func CompileSystemPackageSteps(layer CandyModel, img *ResolvedBox, _ HostContext) []InstallStep {
+func CompileSystemPackageSteps(layer CandyModel, img *ResolvedBox, hostCtx HostContext) []InstallStep {
 	if img.DistroDef == nil {
 		return nil
 	}
@@ -714,8 +633,13 @@ func CompileSystemPackageSteps(layer CandyModel, img *ResolvedBox, _ HostContext
 	if formatDef == nil {
 		return nil
 	}
-	pkgs, raw, matched := ResolveCascadePackages(layer, img)
+	pkgs, raw, matched := ResolveBedPackages(layer, img, hostCtx.DevPackaging)
 	if !matched && len(pkgs) == 0 {
+		return nil
+	}
+	if len(pkgs) == 0 {
+		// Every package the candy names here is the bed's in-development build, which
+		// its LocalPkgInstallStep installs; there is nothing left for the repo to install.
 		return nil
 	}
 	return []InstallStep{BuildSystemPackagesStep(img.Pkg, PhaseInstall, pkgs, raw, formatDef.CacheMount)}
@@ -753,6 +677,28 @@ func CascadeTagChain(img *ResolvedBox) []string {
 		chain = append(chain, img.Pkg)
 	}
 	return chain
+}
+
+// ResolveBedPackages is ResolveCascadePackages for a compile that knows whether it is a check
+// instance's: devPackaging is the charly-packaging node then (D-CHK-4), nil otherwise. The package
+// its LocalPkgInstallStep installs as the build under test (bedPackage) is left out of the repo
+// install, while the repo itself stays configured so the build's dependencies still resolve. A
+// nil devPackaging returns ResolveCascadePackages unchanged. Shared by the deploy compiler and the
+// image emitter, so a bed's VM and its pod install the same package.
+func ResolveBedPackages(layer CandyModel, img *ResolvedBox, devPackaging spec.CandyReader) (pkgs []string, raw map[string]any, matched bool) {
+	pkgs, raw, matched = ResolveCascadePackages(layer, img)
+	name, _ := bedPackage(layer, img, devPackaging)
+	if name == "" {
+		return pkgs, raw, matched
+	}
+	kept := pkgs[:0:0]
+	for _, p := range pkgs {
+		if buildkit.PkgName(p) != name {
+			kept = append(kept, p)
+		}
+	}
+	raw["package"] = kept
+	return kept, raw, matched
 }
 
 func ResolveCascadePackages(layer CandyModel, img *ResolvedBox) (pkgs []string, raw map[string]any, matched bool) {

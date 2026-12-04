@@ -71,13 +71,3 @@ func TestVariantNames(t *testing.T) {
 		t.Errorf("VariantNames = %v, want %v", got, want)
 	}
 }
-
-func TestFamilyNames(t *testing.T) {
-	pkg := testPackaging()
-	// The variant keyed by the name is plain `charly`; every other variant is `charly-<v>`.
-	got := FamilyNames(pkg)
-	want := []string{"charly", "charly-broken", "charly-full", "charly-minimal"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("FamilyNames = %v, want %v", got, want)
-	}
-}

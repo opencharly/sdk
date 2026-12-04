@@ -21,6 +21,7 @@ package kit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -59,6 +60,11 @@ type WalkOpts struct {
 	Shell ShellKind
 	// Home overrides the detected venue home. When empty WalkPlans probes `$HOME`.
 	Home string
+	// Emit is the deploy's own emit options (a substrate decodes them from #DeployVenue.opts):
+	// every HOST-ENGINE step the walk hands back to the host runs under them, so a host step on
+	// the venue honours the flags the deploy was started with — --dev-local-pkg among them.
+	// Zero options are what a walk without a deploy behind it passes.
+	Emit spec.EmitOpts
 }
 
 // scope mirrors spec.ScopeSystem for the system-vs-user privilege decision.
@@ -95,9 +101,15 @@ func WalkPlans(ctx context.Context, exec DeployExecutor, plans []spec.InstallPla
 			resolveStepHome(&plans[i].Steps[j], home)
 		}
 	}
+	// The host steps' options, marshalled once in the reverse channel's EmitOpts form (the
+	// optsJSON every DeployExecutor leg takes). The wire-built EmitOpts carries no live field.
+	hostOpts, err := json.Marshal(opts.Emit)
+	if err != nil {
+		return nil, fmt.Errorf("WalkPlans: marshal host-step options: %w", err)
+	}
 	for _, p := range plans {
 		for _, step := range p.Steps {
-			ops, err := walkStep(ctx, exec, step)
+			ops, err := walkStep(ctx, exec, step, hostOpts)
 			if err != nil {
 				return nil, fmt.Errorf("walk step %q (candy=%s): %w", step.Kind, step.CandyName, err)
 			}
@@ -119,26 +131,26 @@ func WalkPlans(ctx context.Context, exec DeployExecutor, plans []spec.InstallPla
 }
 
 // walkStep executes ONE step view on the venue and returns its teardown ops.
-func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepView) ([]spec.ReverseOp, error) {
+func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepView, hostOpts []byte) ([]spec.ReverseOp, error) {
 	switch step.Kind {
 	// ---- HOST-ENGINE kinds → RunHostStep (the host runs the in-core machinery). ----
 	case "Builder", "LocalPkgInstall", "SystemPackages", "Extract":
-		return exec.RunHostStep(ctx, step, nil)
+		return exec.RunHostStep(ctx, step, hostOpts)
 	case "ExternalPlugin":
-		return exec.RunHostStep(ctx, step, nil)
+		return exec.RunHostStep(ctx, step, hostOpts)
 	case "Reboot":
 		// A `reboot: true` layer. The host owns the reboot engine (record the guest boot_id,
 		// fire the reboot, poll until the boot_id changes + the executor reconnects — a
 		// deterministic primitive the leaf plugin cannot replicate). The host is VENUE-AWARE:
 		// it reboots a charly-owned VM guest but skip-and-notes a host venue (target:local),
 		// so this routing is uniform while the reboot policy stays host-side. No teardown op.
-		return exec.RunHostStep(ctx, step, nil)
+		return exec.RunHostStep(ctx, step, hostOpts)
 	case "Op":
 		// An act-verb Op (a builtin ProvisionActor: Plugin set and not the `command` verb)
 		// needs the in-proc registry — route to RunHostStep. Every other Op variant is
 		// plugin-renderable below.
 		if step.Op != nil && step.Op.Plugin != "" && step.Op.Plugin != "command" {
-			return exec.RunHostStep(ctx, step, nil)
+			return exec.RunHostStep(ctx, step, hostOpts)
 		}
 		return walkOp(ctx, exec, step)
 
@@ -162,7 +174,7 @@ func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepVie
 		// class:step plugin over the reverse channel (the leaf plugin cannot run another plugin).
 		// ONE open arm for EVERY external word — no per-kind case (the open default arm).
 		if strings.HasPrefix(step.Kind, "external:") {
-			return exec.RunHostStep(ctx, step, nil)
+			return exec.RunHostStep(ctx, step, hostOpts)
 		}
 		return nil, fmt.Errorf("WalkPlans: unsupported step kind %q", step.Kind)
 	}
