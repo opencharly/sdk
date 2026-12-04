@@ -105,7 +105,7 @@ func (s *Store) blobPath(dgst string) (string, error) {
 
 // writeFileAtomic publishes data at dest through a UNIQUE temp file in dest's own directory, then
 // renames. It is THE single atomic-write definition in this package — every buffered writer
-// (PutBlob, indexEntry, DeleteEntry, the layout marker, the image store's index) calls it, and
+// (PutBlob, upsertEntry, DeleteEntry, the layout marker, the image store's index) calls it, and
 // every streaming writer calls it through copyFileAtomic — because the atomic write was previously
 // duplicated and the fix for a real race landed in only one copy.
 //

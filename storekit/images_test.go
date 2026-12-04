@@ -551,6 +551,110 @@ func TestConcurrentImageStoreAddsKeepEveryReference(t *testing.T) {
 	}
 }
 
+// TestImageStoreIdenticalContentUnderTwoReferencesKeepsBoth: two builds that produce
+// byte-identical content under DIFFERENT references (two sessions building the same base, or one
+// box tagged twice) land on ONE content-keyed entry, and that entry answers for BOTH: each
+// reference resolves to the one content address, List names both, and each Archive names the
+// reference it was asked for.
+func TestImageStoreIdenticalContentUnderTwoReferencesKeepsBoth(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	store, err := OpenImageStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const first = "ghcr.io/opencharly/fedora:2026.338.1620"
+	const second = "ghcr.io/opencharly/fedora:check-tunnel-pod-2026.338.1620"
+	parts := newImageParts(t, "identical-layer")
+	for _, ref := range []string{first, second} {
+		path := writeImageArchive(t, filepath.Join(t.TempDir(), "export.tar"), ref, parts, true)
+		if err := store.Add(path, ref); err != nil {
+			t.Fatalf("Add(%q): %v", ref, err)
+		}
+	}
+
+	digests := make([]string, 0, 2)
+	for _, ref := range []string{first, second} {
+		digest, ok, err := store.Lookup(ref)
+		if err != nil || !ok {
+			t.Fatalf("Lookup(%q) = (_, %v, %v) — adding identical content under another reference must not unname this one", ref, ok, err)
+		}
+		digests = append(digests, digest)
+	}
+	if digests[0] != digests[1] {
+		t.Errorf("the two references resolve to %q and %q, want the one content address", digests[0], digests[1])
+	}
+	// One content, one entry: the store keys by the artifact, so identical bytes are stored once.
+	entries, err := store.store.Entries()
+	if err != nil {
+		t.Fatalf("Entries: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Key != digests[0] {
+		t.Fatalf("Entries() = %+v, want exactly one entry keyed by %q", entries, digests[0])
+	}
+	refs, err := store.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(refs) != 2 || refs[0] != first || refs[1] != second {
+		t.Errorf("List() = %v, want both references [%q %q]", refs, first, second)
+	}
+	// Each reference exports under its OWN name: the archive an engine loads names what was asked.
+	for _, ref := range []string{first, second} {
+		archive, err := store.Archive(ref)
+		if err != nil {
+			t.Fatalf("Archive(%q): %v", ref, err)
+		}
+		idx, err := readArchiveIndex(archive)
+		if err != nil {
+			t.Fatalf("read the archive index of %q: %v", ref, err)
+		}
+		if got := idx.Manifests[0].Annotations[AnnotationImageName]; got != ref {
+			t.Errorf("Archive(%q) names %q", ref, got)
+		}
+	}
+}
+
+// TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference: writers adding byte-identical
+// content under different references all reach the SAME entry, so the merge reads the previous
+// entry and writes the new one under one lock, and every reference resolves afterwards. A merge
+// that read the entry first and wrote it afterwards would let a writer land between the two, and
+// the replace would drop that writer's reference.
+func TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	const writers = 8
+	store, err := OpenImageStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := newImageParts(t, "identical-concurrent-layer")
+	paths := make([]string, writers)
+	refs := make([]string, writers)
+	for i := range writers {
+		refs[i] = fmt.Sprintf("ghcr.io/opencharly/identical:%d", 20263381620+i)
+		paths[i] = writeImageArchive(t, filepath.Join(t.TempDir(), "export.tar"), refs[i], parts, true)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, writers)
+	for i := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = store.Add(paths[i], refs[i])
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent Add(%q): %v", refs[i], err)
+		}
+	}
+	for _, ref := range refs {
+		if _, ok, err := store.Lookup(ref); err != nil || !ok {
+			t.Errorf("Lookup(%q) = (_, %v, %v) — a concurrent Add of the same content dropped this reference", ref, ok, err)
+		}
+	}
+}
+
 // TestImageStoreArchiveCarriesTheNamingAnnotationAndOnlyItsBlobs is the ARCHIVE contract: the
 // marker, an index whose descriptor names the full reference, and exactly the blobs that image
 // reaches. A copy of `blobs/` would carry every other image the host ever built.
