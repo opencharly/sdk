@@ -3,6 +3,7 @@ package deploykit
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -158,5 +159,27 @@ func TestGenerateLocalPkg_BuildsTheStepsVariant(t *testing.T) {
 	}
 	if string(got) != "full" {
 		t.Errorf("generate-packages got --variant %q, want full", got)
+	}
+}
+
+// TestFetchPluginAtTag_Live fetches a pinned plugin from GitHub — the live boundary of a check
+// instance's plugins build — and reads the sdk version its module requires. It skips visibly
+// when GitHub cannot be reached; it never fakes the fetch.
+func TestFetchPluginAtTag_Live(t *testing.T) {
+	p := hostgen.Pin{Name: "plugin-clean", Tag: "v2026.261.0029"}
+	ctx := context.Background()
+	if err := exec.CommandContext(ctx, "git", "ls-remote", "--exit-code", "https://github.com/opencharly/"+p.Name+".git", "refs/tags/"+p.Tag).Run(); err != nil {
+		t.Skipf("GitHub unreachable or %s@%s not published: %v", p.Name, p.Tag, err)
+	}
+	src := t.TempDir()
+	if err := fetchPluginAtTag(ctx, src, filepath.Join(src, p.Name), p); err != nil {
+		t.Fatalf("fetchPluginAtTag: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pluginCandyDir(src, p), "go.mod")); err != nil {
+		t.Fatalf("the fetched plugin has no candy module: %v", err)
+	}
+	v, err := pinnedSDKVersion(src, []hostgen.Pin{p})
+	if err != nil || !strings.HasPrefix(v, "v0.") {
+		t.Errorf("pinnedSDKVersion = %q, %v; want the sdk version %s requires", v, err, p.Name)
 	}
 }

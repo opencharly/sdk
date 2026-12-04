@@ -637,11 +637,6 @@ func CompileSystemPackageSteps(layer CandyModel, img *ResolvedBox, hostCtx HostC
 	if !matched && len(pkgs) == 0 {
 		return nil
 	}
-	if len(pkgs) == 0 {
-		// Every package the candy names here is the bed's in-development build, which
-		// its LocalPkgInstallStep installs; there is nothing left for the repo to install.
-		return nil
-	}
 	return []InstallStep{BuildSystemPackagesStep(img.Pkg, PhaseInstall, pkgs, raw, formatDef.CacheMount)}
 }
 
@@ -682,7 +677,9 @@ func CascadeTagChain(img *ResolvedBox) []string {
 // ResolveBedPackages is ResolveCascadePackages for a compile that knows whether it is a check
 // instance's: devPackaging is the charly-packaging node then (D-CHK-4), nil otherwise. The package
 // its LocalPkgInstallStep installs as the build under test (bedPackage) is left out of the repo
-// install, while the repo itself stays configured so the build's dependencies still resolve. A
+// install; the section's repo entries stay on the step, and the format's install command
+// configures them whenever the step still installs another package (a step left with no package
+// renders no command, like a repo-only section). A
 // nil devPackaging returns ResolveCascadePackages unchanged. Shared by the deploy compiler and the
 // image emitter, so a bed's VM and its pod install the same package.
 func ResolveBedPackages(layer CandyModel, img *ResolvedBox, devPackaging spec.CandyReader) (pkgs []string, raw map[string]any, matched bool) {

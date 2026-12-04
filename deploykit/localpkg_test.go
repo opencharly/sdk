@@ -814,8 +814,10 @@ func TestCompile_CheckInstanceInstallsTheBuildUnderTest(t *testing.T) {
 	if !ok || full.PackageName != "charly-full" || full.Variant != "full" {
 		t.Fatalf("variant step = %#v, want package charly-full built from variant full", full)
 	}
-	if steps := CompileSystemPackageSteps(installs("charly-full=2026.268.1917"), img, bed); len(steps) != 0 {
-		t.Errorf("repo steps for a candy whose only package is the build = %#v, want none", steps)
+	// A candy whose only package is the build keeps its section's step, now with no package —
+	// the same shape a repo-only section compiles to.
+	if got := packagesOf(CompileSystemPackageSteps(installs("charly-full=2026.268.1917"), img, bed)); len(got) != 0 {
+		t.Errorf("repo packages for a candy whose only package is the build = %v, want none", got)
 	}
 
 	// A package the node does not build stays the repository's.
