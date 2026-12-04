@@ -43,7 +43,7 @@ func NormalizeBoxArgs(boxes []string) []string {
 // concurrent stages of one build), and it is now the BuildKit daemon's `[worker.oci]
 // max-parallelism` — the same "limit the number of parallel build steps that can run at the same
 // time", applied when the daemon starts rather than per build. The cap's provenance is unchanged:
-// it was introduced by the podman-5.7.x blob-reuse SIGABRT race (see CHANGELOG/).
+// it was introduced by the podman-5.7.x blob-reuse SIGABRT race.
 const ActionConcurrencyLimitFallback = 4
 
 // NumCPU is a package-level override point for runtime.NumCPU so tests can inject a fixed value.

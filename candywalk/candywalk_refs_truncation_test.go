@@ -20,7 +20,7 @@ import (
 // still come through, which is the half of this test that would catch an over-tightened pattern.
 func TestCollectRefs_IgnoresATruncatedPlaceholderVersion(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "CHANGELOG.md")
+	path := filepath.Join(dir, "NOTES.md")
 	const body = "A ref looks like `@github.com/opencharly/layer-omarchy-base/candy/omarchy-base:v<version>`.\n\n" +
 		"- '@github.com/opencharly/layer-nodejs:v2026.240.0001'\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {

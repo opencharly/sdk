@@ -465,8 +465,8 @@ func desugarStep(entity, listKey string, idx int, st *yaml.Node, t spec.Threaded
 // `<word>: <input>` plugin-verb authoring sugar into the internal `plugin:`/`plugin_input:`
 // pair exactly as entity plans are desugared. It is the seam for USER-AUTHORED step sequences
 // — e.g. `charly check live <bed> --steps-file <file>` — whose authors use the sugar the plan
-// docs teach, while ENGINE-INJECTED steps stay pre-normalized (plugin-check's CHANGELOG
-// records that injection path's contract).
+// docs teach, while ENGINE-INJECTED steps stay pre-normalized (plugin-check owns that
+// injection path's contract).
 //
 // `entity` is used only for error context (typically the steps-file path). Each element of the
 // sequence must be a mapping step carrying exactly one intent keyword (run/check/agent-run/
