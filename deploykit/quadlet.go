@@ -95,8 +95,11 @@ type QuadletConfig struct {
 	// InitDef is the image's baked init contract. It carries the container-runtime
 	// mode a systemd-style init declares (systemd mode + stop signal); nil for an
 	// image with none.
-	InitDef         *spec.CapabilityInitDef
-	CharlyBin       string
+	InitDef   *spec.CapabilityInitDef
+	CharlyBin string
+	// CharlyEnv is the environment the unit's encrypted-mount ExecStartPre runs charly with
+	// (UnitCharlyEnv): the deploy's own resolution of what `charly config mount` reads.
+	CharlyEnv       []string
 	EncryptedMounts bool
 	KeyringBackend  bool
 	PodName         string
@@ -349,6 +352,9 @@ func emitServiceSection(b *strings.Builder, cfg QuadletConfig) {
 		imgArg := cfg.BoxName
 		if cfg.Instance != "" {
 			imgArg = cfg.BoxName + " -i " + cfg.Instance
+		}
+		for _, kv := range cfg.CharlyEnv {
+			fmt.Fprintf(b, "Environment=%q\n", kv)
 		}
 		fmt.Fprintf(b, "ExecStartPre=%s config mount %s\n", cfg.CharlyBin, imgArg)
 		if cfg.KeyringBackend {
