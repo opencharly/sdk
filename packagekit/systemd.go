@@ -25,6 +25,11 @@ import (
 // `disable <name>.service` for every unit of that scope. The rendered bodies
 // are written to a temp dir (nfpm contents reference on-disk sources) and
 // referenced by Destination; the temp dir lives for the build process.
+//
+// A unit's working_directory ships as a package directory: systemd refuses to
+// start a unit whose WorkingDirectory does not exist (status 200/CHDIR), so a
+// package that names one in a unit owns it. The directory may stay empty; what
+// the service needs inside it is the operator's.
 func systemdUnitContents(pkg *spec.Packaging) (files.Contents, error) {
 	if len(pkg.Systemd) == 0 {
 		return nil, nil
@@ -35,6 +40,7 @@ func systemdUnitContents(pkg *spec.Packaging) (files.Contents, error) {
 	}
 	var contents files.Contents
 	var systemPreset, userPreset []string
+	workDirs := map[string]bool{}
 	for _, u := range pkg.Systemd {
 		if u == nil {
 			continue
@@ -61,6 +67,24 @@ func systemdUnitContents(pkg *spec.Packaging) (files.Contents, error) {
 			Source:      src,
 			Destination: filepath.Join(unitDir, u.Name+".service"),
 			FileInfo:    &files.ContentFileInfo{Mode: 0o644},
+		})
+		if u.Working_directory != "" {
+			workDirs[u.Working_directory] = true
+		}
+	}
+	dirs := make([]string, 0, len(workDirs))
+	for d := range workDirs {
+		dirs = append(dirs, d)
+	}
+	sort.Strings(dirs)
+	for _, d := range dirs {
+		if !filepath.IsAbs(d) {
+			return nil, fmt.Errorf("packaging.systemd working_directory %q: must be an absolute path", d)
+		}
+		contents = append(contents, &files.Content{
+			Type:        files.TypeDir,
+			Destination: d,
+			FileInfo:    &files.ContentFileInfo{Mode: 0o755},
 		})
 	}
 	if len(systemPreset) > 0 {

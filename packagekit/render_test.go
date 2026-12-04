@@ -57,9 +57,17 @@ func TestBuildInfoSystemdContents(t *testing.T) {
 			"/usr/lib/systemd/user/charly-mcp.service",
 			"/usr/lib/systemd/system-preset/50-charly.preset",
 			"/usr/lib/systemd/user-preset/50-charly.preset",
+			"/etc/charly",
 		} {
 			if !dests[want] {
 				t.Errorf("%s: missing %s (contents: %v)", format, want, keysOf(dests))
+			}
+		}
+		// The unit's working_directory ships as a DIRECTORY the package owns: systemd
+		// refuses to start a unit whose WorkingDirectory does not exist (CHDIR).
+		for _, c := range info.Contents {
+			if c.Destination == "/etc/charly" && c.Type != "dir" {
+				t.Errorf("%s: /etc/charly ships as %q, want a dir entry", format, c.Type)
 			}
 		}
 	}
