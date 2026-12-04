@@ -14,8 +14,8 @@ import (
 // packages (D-CANDY-11). A check instance's compile widens its envelope with that node at the
 // running charly's release (DevPackagingRef), finds it there (DevPackagingNode), and installs every
 // package a candy names that the node builds from the running binary instead of the repository's
-// copy (bedPackage). A dev build of charly serves the repository from the checkout it was built
-// from, so the node is the one of the source under test, never a published one.
+// copy (bedPackage). The ref resolves like any other: at its release tag, or from a local
+// checkout when CHARLY_REPO_OVERRIDE serves the repository from one.
 
 // devPackagingSource is the location of the charly-packaging node (D-CANDY-11).
 const devPackagingSource = "@github.com/opencharly/charly/packaging"

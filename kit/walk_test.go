@@ -140,9 +140,8 @@ func keysOf(m map[string][]byte) []string {
 
 // TestWalkPlans_HostStepsRunUnderTheDeploysOptions. A substrate walks a
 // deploy's plans on the venue and hands every HOST-ENGINE step back to the host; that step must
-// run under the deploy's own emit options. Before, the walk passed nil, the host decoded zero
-// options, and a check bed's LocalPkgInstall step on a VM installed the PUBLISHED package
-// instead of the build under test (`downloading published charly package (pac)`).
+// run under the deploy's own emit options, so a check bed's LocalPkgInstall step on a VM installs
+// the build under test.
 func TestWalkPlans_HostStepsRunUnderTheDeploysOptions(t *testing.T) {
 	exec := newFakeExec()
 	plans := []spec.InstallPlanView{{Steps: []spec.InstallStepView{{Kind: "LocalPkgInstall"}, {Kind: "SystemPackages"}}}}

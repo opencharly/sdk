@@ -71,9 +71,8 @@ func fakeDevPluginsBuild(t *testing.T) *[][]string {
 
 // A check bed's dev package ships the welded plugins of the build under test (D-CHK-4): with no
 // plugins directory given, generateLocalPkg builds the shared-host layout from the packaging
-// project's own pins and hands it to generate-packages. Before, it handed the baked
-// /usr/lib/charly/plugins of whatever charly the host had installed — on a host with none, the
-// packaging failed with "plugins dir /usr/lib/charly/plugins has no charly-lib shared host".
+// project's own pins and hands it to generate-packages — never the baked /usr/lib/charly/plugins
+// of whatever charly the host has installed, which a host may not have at all.
 func TestGenerateLocalPkg_BuildsTheWeldedPluginsWhenNoneIsGiven(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)
 	project := writePackagingProject(t, "plugin-clean@v2026.261.0029\nplugin-vm@v2026.261.0009\n")
@@ -108,8 +107,12 @@ func TestGenerateLocalPkg_BuildsTheWeldedPluginsWhenNoneIsGiven(t *testing.T) {
 
 	// The directory is kept per pin set: a second package of the same pins builds nothing.
 	builds := len(*ran)
-	if _, err := generateLocalPkg(context.Background(), s, &spec.LocalPkgBuildContext{Binary: fakeCharly}, false); err != nil {
+	again, err := generateLocalPkg(context.Background(), s, &spec.LocalPkgBuildContext{Binary: fakeCharly}, false)
+	if err != nil {
 		t.Fatalf("second generateLocalPkg: %v", err)
+	}
+	if err := CleanupBuiltPackageFiles(again); err != nil {
+		t.Fatal(err)
 	}
 	if len(*ran) != builds {
 		t.Errorf("the second package ran %v, want no rebuild of the same pins", (*ran)[builds:])
@@ -144,6 +147,11 @@ func TestGenerateLocalPkg_BuildsTheStepsVariant(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generateLocalPkg: %v", err)
 	}
+	t.Cleanup(func() {
+		if err := CleanupBuiltPackageFiles(files); err != nil {
+			t.Error(err)
+		}
+	})
 	got, err := os.ReadFile(filepath.Join(filepath.Dir(files[0]), "variant-arg"))
 	if err != nil {
 		t.Fatal(err)

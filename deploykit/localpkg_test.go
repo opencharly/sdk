@@ -202,6 +202,34 @@ func TestGenerateLocalPkg(t *testing.T) {
 
 // TestGenerateLocalPkg_DefaultsDiscovery proves the nil/partial build context
 // discovers defaults: CalVer from `<binary> version`, PluginsDir built from the packaging
+
+// TestGenerateLocalPkg_RemovesItsOutputWhenItReturnsNone proves a dry run and every failed build
+// remove the output directory they created: the caller only ever receives (and removes) a
+// directory that holds the returned package files.
+func TestGenerateLocalPkg_RemovesItsOutputWhenItReturnsNone(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	fakeCharly := writeFakeCharly(t)
+	s := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: testPacLocalPkgDef()}
+	for _, c := range []struct {
+		name   string
+		arch   string
+		dryRun bool
+	}{{"dry run", "", true}, {"no package produced", "none", false}, {"build failed", "fail", false}} {
+		files, _ := generateLocalPkg(context.Background(), s, &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir(), Arch: c.arch}, c.dryRun)
+		if files != nil {
+			t.Fatalf("%s: returned files %v", c.name, files)
+		}
+		left, err := filepath.Glob(filepath.Join(tmp, "charly-localpkg-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(left) != 0 {
+			t.Errorf("%s: left output directories %v", c.name, left)
+		}
+	}
+}
+
 // project's welded pins, CandyYAML from `<CandyDir>/charly.yml`, Arch from runtime.GOARCH.
 func TestGenerateLocalPkg_DefaultsDiscovery(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)

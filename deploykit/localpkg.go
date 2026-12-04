@@ -186,7 +186,7 @@ func IsPackageFormat(key string) bool {
 // parent's project scope replaced by the candy's (spec.ChildProjectEnv) and every path argument
 // absolutised — see those helpers for why the parent's scope is not merely unnecessary here but
 // actively wrong.
-func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.LocalPkgBuildContext, dryRun bool) ([]string, error) {
+func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.LocalPkgBuildContext, dryRun bool) (pkgFiles []string, returnErr error) {
 	if build == nil {
 		build = &spec.LocalPkgBuildContext{}
 	}
@@ -242,6 +242,14 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 		return nil, fmt.Errorf("dev-local-pkg: build output tempdir: %w", err)
 	}
 	defer release()
+	// The output dir is the caller's only when it holds the returned package files (they remove
+	// it with CleanupBuiltPackageFiles); a dry run or a failed build removes it here.
+	defer func() {
+		if len(pkgFiles) == 0 {
+			returnErr = errors.Join(returnErr, os.RemoveAll(outDir))
+			proc.UnregisterTempCleanup(outDir)
+		}
+	}()
 	args := []string{
 		"generate-packages",
 		"--candy", candyYAML,
