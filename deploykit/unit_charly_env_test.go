@@ -12,9 +12,9 @@ import (
 
 // TestUnitCharlyEnvCarriesWhatConfigMountResolves: the encrypted-mount ExecStartPre runs under
 // the systemd user manager, so the unit must carry the deploy's own configuration root, deploy
-// document and encrypted volume store. Measured without them: a check bed's unit read the
-// operator's real ~/.config/charly/charly.yml, and with only the root it found no deployment
-// (the bed's deploy lives in its per-bed CHARLY_DEPLOY_CONFIG overlay).
+// document and encrypted volume store. Without them the mount reads the manager's own
+// configuration root, and with only the root it finds no deployment of a check bed, whose
+// deploy lives in its per-bed CHARLY_DEPLOY_CONFIG overlay.
 func TestUnitCharlyEnvCarriesWhatConfigMountResolves(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CONFIG_HOME", root)
@@ -52,7 +52,7 @@ func TestUnitCharlyEnvCarriesWhatConfigMountResolves(t *testing.T) {
 // TestQuadletEncryptedMountCarriesCharlyEnv: every UnitCharlyEnv value is rendered into the
 // [Service] section, where ExecStartPre runs — including the encrypted volume store, whose
 // default derives from the caller's XDG_DATA_HOME and so differs under a manager that does not
-// share it. It FAILS on the tree that renders no environment for the ExecStartPre.
+// share it. It fails when the renderer emits no environment for the ExecStartPre.
 func TestQuadletEncryptedMountCarriesCharlyEnv(t *testing.T) {
 	cfg := QuadletConfig{
 		BoxName:         "myapp",

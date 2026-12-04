@@ -14,15 +14,15 @@ import (
 const encryptedStoragePathEnv = "CHARLY_ENCRYPTED_STORAGE_PATH"
 
 // UnitCharlyEnv is the environment a unit's encrypted-mount ExecStartPre runs `charly config
-// mount` with, so the mount resolves the deployment exactly as the deploy that wrote the unit
-// did. systemd runs the line under the user manager, whose environment is not the deploying
+// mount` with, so the mount resolves the deployment exactly as the deploy that writes the unit
+// does. systemd runs the line under the user manager, whose environment is not the deploying
 // process's: without these values the mount reads another document and another store.
 //
 // It carries only what `charly config mount` resolves (D-STORE-1):
 //   - CHARLY_CONFIG_HOME — the configuration root (settings, the credential backend);
-//   - CHARLY_DEPLOY_CONFIG — the deploy document, when the deploy used one other than the
+//   - CHARLY_DEPLOY_CONFIG — the deploy document, when the deploy uses one other than the
 //     configuration root's (a check bed's per-bed overlay, carried on ctx's RunEnv);
-//   - CHARLY_ENCRYPTED_STORAGE_PATH — the encrypted volume store, as the deploy resolved it
+//   - CHARLY_ENCRYPTED_STORAGE_PATH — the encrypted volume store, as the deploy resolves it
 //     (encryptedStoragePath, the runtime's EncryptedStoragePath).
 func UnitCharlyEnv(ctx context.Context, encryptedStoragePath string) ([]string, error) {
 	root, err := storekit.Dir(storekit.RootConfig)
