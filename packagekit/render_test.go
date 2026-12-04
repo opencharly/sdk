@@ -130,3 +130,42 @@ func keysOf(m map[string]bool) string {
 	}
 	return strings.Join(keys, ", ")
 }
+
+// A unit's working_directory is a path the package owns, so it is absolute; a relative one is
+// rejected with an error that names it.
+func TestBuildInfoRejectsARelativeWorkingDirectory(t *testing.T) {
+	binary, pluginsDir := fixtureInputs(t)
+	pkg := testPackagingWithSystemd()
+	pkg.Systemd[0].Working_directory = "etc/charly"
+	opts := BuildOptions{Binary: binary, PluginsDir: pluginsDir, Version: "2026.250.0001", Arch: "amd64", Variant: "minimal"}
+	_, release, err := BuildInfo(pkg, "archlinux", opts)
+	t.Cleanup(release)
+	if err == nil || !strings.Contains(err.Error(), `working_directory "etc/charly": must be an absolute path`) {
+		t.Fatalf("BuildInfo with a relative working_directory: err = %v, want the naming error", err)
+	}
+}
+
+// Two units that share one working_directory ship it as exactly one dir entry.
+func TestBuildInfoShipsASharedWorkingDirectoryOnce(t *testing.T) {
+	binary, pluginsDir := fixtureInputs(t)
+	pkg := testPackagingWithSystemd()
+	pkg.Systemd[1].Working_directory = "/etc/charly"
+	opts := BuildOptions{Binary: binary, PluginsDir: pluginsDir, Version: "2026.250.0001", Arch: "amd64", Variant: "minimal"}
+	info, release, err := BuildInfo(pkg, "archlinux", opts)
+	t.Cleanup(release)
+	if err != nil {
+		t.Fatalf("BuildInfo: %v", err)
+	}
+	n := 0
+	for _, c := range info.Contents {
+		if c.Destination == "/etc/charly" {
+			n++
+			if c.Type != "dir" {
+				t.Errorf("/etc/charly ships as %q, want a dir entry", c.Type)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("/etc/charly has %d content entries, want exactly 1", n)
+	}
+}
