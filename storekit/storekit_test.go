@@ -604,7 +604,7 @@ func TestConcurrentPutBlobOfTheSameBytesSucceeds(t *testing.T) {
 }
 
 // TestConcurrentPutEntryOfTheSameKeySucceeds is the deterministic proof for the SECOND call site of
-// the atomic write: indexEntry had its own FIXED temp path (`index.json.tmp`), so concurrent PutEntry
+// the atomic write: the index write had its own FIXED temp path (`index.json.tmp`), so concurrent PutEntry
 // calls for the same key raced exactly as two PutBlob calls did — the loser's rename failed with
 // ENOENT. Both writers now go through one helper; this test fails without it.
 func TestConcurrentPutEntryOfTheSameKeySucceeds(t *testing.T) {

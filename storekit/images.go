@@ -70,6 +70,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -84,6 +85,14 @@ const (
 	// AnnotationImageName is the annotation that NAMES an image inside an OCI layout index, in an
 	// ARCHIVE crossing the engine boundary. See the header for why it is not AnnotationRefName.
 	AnnotationImageName = "io.containerd.image.name"
+
+	// AnnotationImageReferences is the entry annotation that lists EVERY reference the entry's
+	// content was added under, one per line, sorted. The entry is keyed by its content, so two
+	// builds of byte-identical content under different references (two sessions building one base,
+	// one box tagged twice) land on ONE entry, and that entry answers for both
+	// (opencharly/sdk#731). AnnotationImageName stays the reference of the latest Add. Read the
+	// set through ImageReferences, never by splitting the annotation at a call site.
+	AnnotationImageReferences = "ai.opencharly.image.references"
 
 	// The OCI image media types the artifact graph is walked by, and the ones an entry's media
 	// type may declare. The two INDEX types name a set of manifests; the two MANIFEST types name
@@ -177,7 +186,7 @@ func (s *ImageStore) newestEntry(ref string) (*Entry, bool, error) {
 		if uerr := json.Unmarshal(raw, &e); uerr != nil {
 			return nil, false, fmt.Errorf("parse the entry %s: %w", d.Digest, uerr)
 		}
-		if e.Annotations[AnnotationImageName] != ref {
+		if !slices.Contains(ImageReferences(e), ref) {
 			continue
 		}
 		created, _ := time.Parse(time.RFC3339, e.Annotations[AnnotationCreated])
@@ -206,12 +215,13 @@ func (s *ImageStore) List() ([]string, error) {
 	seen := make(map[string]bool, len(entries))
 	refs := make([]string, 0, len(entries))
 	for _, e := range entries {
-		ref := e.Annotations[AnnotationImageName]
-		if ref == "" || seen[ref] {
-			continue
+		for _, ref := range ImageReferences(e) {
+			if seen[ref] {
+				continue
+			}
+			seen[ref] = true
+			refs = append(refs, ref)
 		}
-		seen[ref] = true
-		refs = append(refs, ref)
 	}
 	sort.Strings(refs)
 	return refs, nil
@@ -288,18 +298,42 @@ func (s *ImageStore) Add(archivePath, ref string) error {
 		created = time.Now().UTC().Format(time.RFC3339)
 	}
 	annotations := map[string]string{
-		AnnotationImageName: ref,
-		AnnotationCreated:   created,
+		AnnotationImageName:       ref,
+		AnnotationImageReferences: ref,
+		AnnotationCreated:         created,
 	}
-	if _, err := s.store.PutEntry(Entry{
+	// Identical content added before under another reference is the SAME entry: the merge keeps
+	// that entry's references beside this one, under the index lock, so neither reference stops
+	// resolving (opencharly/sdk#731).
+	if _, err := s.store.upsertEntry(Entry{
 		Key:         payloadDigest,
 		MediaType:   indexMediaType(exported),
 		Payload:     payloadDigest,
 		Annotations: annotations,
-	}); err != nil {
+	}, mergeImageReferences); err != nil {
 		return fmt.Errorf("index %s in the %s store: %w", ref, ImageStoreName, err)
 	}
 	return nil
+}
+
+// ImageReferences returns every reference an image store entry answers for, sorted and without
+// duplicates: the AnnotationImageReferences set plus AnnotationImageName. The name is included so
+// an entry written before the set existed still answers for the one reference it carries.
+func ImageReferences(e Entry) []string {
+	refs := strings.Split(e.Annotations[AnnotationImageReferences], "\n")
+	refs = append(refs, e.Annotations[AnnotationImageName])
+	refs = slices.DeleteFunc(refs, func(r string) bool { return r == "" })
+	slices.Sort(refs)
+	return slices.Compact(refs)
+}
+
+// mergeImageReferences is Add's merge: the new entry (its name and build time are the latest
+// Add's) answering for the previous entry's references as well as its own.
+func mergeImageReferences(prev, next Entry) Entry {
+	refs := append(ImageReferences(prev), ImageReferences(next)...)
+	slices.Sort(refs)
+	next.Annotations[AnnotationImageReferences] = strings.Join(slices.Compact(refs), "\n")
+	return next
 }
 
 // exportCreated returns the build time the export carries, if any. It is re-recorded on the ENTRY

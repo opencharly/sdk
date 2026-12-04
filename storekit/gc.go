@@ -198,7 +198,7 @@ func (s *Store) RemoveBlob(dgst string) error {
 // entry keeps every digest it ever wrote live forever, and a sweep over such a store would be
 // correct about a set that can never shrink.
 //
-// The read-modify-write is serialized through the SAME lock indexEntry uses, so a delete racing a
+// The read-modify-write is serialized through the SAME lock upsertEntry uses, so a delete racing a
 // put cannot lose the other's write. It deliberately does NOT sweep: the caller runs
 // UnreferencedBlobs afterwards if it wants the bytes back.
 func (s *Store) DeleteEntry(key string) (bool, error) {

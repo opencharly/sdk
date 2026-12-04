@@ -71,7 +71,7 @@ const AnnotationCacheKey = "ai.opencharly.cache.key"
 
 // AnnotationRefName is the OCI index descriptor's ref-name annotation, and it is the SAME name the
 // image spec and `spec/cache` use. Named rather than spelled out at each use site because there
-// are four — LookupEntry's match, indexEntry's write, indexEntry's replace test, and the sweep's
+// are four — LookupEntry's match, upsertEntry's write, upsertEntry's replace test, and the sweep's
 // delete — and a vocabulary that must agree across three packages may not be four string
 // literals that happen to be equal today.
 const AnnotationRefName = "org.opencontainers.image.ref.name"
@@ -114,22 +114,55 @@ type Entry struct {
 // A later PutEntry with the same key REPLACES the index pointer; the previous payload stays in
 // the store as the content-addressed blob it is (immutable, and still reachable by digest).
 func (s *Store) PutEntry(e Entry) (string, error) {
-	if e.Key == "" {
-		return "", fmt.Errorf("a store entry must declare its key (the key is the INPUT identity, not the payload digest)")
+	return s.upsertEntry(e, nil)
+}
+
+// upsertEntry is PutEntry with an optional MERGE: when the key already indexes an entry, merge
+// combines that entry with the new one, and the result is what gets stored. The merge runs under
+// the index lock, between the read of the previous entry and the write of the new pointer —
+// reading the previous entry first and calling PutEntry after would let a concurrent writer of
+// the same key land between the two, and its contribution would be dropped by the replace.
+func (s *Store) upsertEntry(e Entry, merge func(prev, next Entry) Entry) (string, error) {
+	if err := s.validateEntry(e); err != nil {
+		return "", err
 	}
-	if e.MediaType == "" {
-		return "", fmt.Errorf("entry %q declares no media type: a reader must know what it holds", e.Key)
+	// The whole read-modify-write is serialized, not just the write. writeFileAtomic makes the WRITE
+	// atomic; it does nothing for the OPERATION — atomicity of a step is not atomicity of the
+	// operation. Two PutEntry calls for DIFFERENT keys both read the same snapshot, each append their
+	// descriptor, and the last rename silently DROPS the other's entry: a data-loss bug, not a
+	// spurious error, and one that a single-key test cannot see.
+	lockPath, err := s.indexLockPath()
+	if err != nil {
+		return "", err
 	}
-	if (e.Payload == "") == (e.Tree == "") {
-		return "", fmt.Errorf("entry %q must name exactly one of payload or tree", e.Key)
+	release, err := lock.AcquireFileLockWithin(lockPath, true, indexLockWait)
+	if err != nil {
+		return "", fmt.Errorf("lock the store index: %w", err)
 	}
-	if e.Payload != "" && !s.HasBlob(e.Payload) {
-		return "", fmt.Errorf("entry %q names payload %s, which is not in the store", e.Key, e.Payload)
+	defer func() { _ = release() }()
+
+	idx, err := s.readIndex()
+	if err != nil {
+		return "", err
 	}
-	if e.Tree != "" {
-		if _, err := s.ReadTree(e.Tree); err != nil {
-			return "", fmt.Errorf("entry %q names tree %s: %w", e.Key, e.Tree, err)
+	tag := entryTag(e.Key)
+	at := -1
+	for i, d := range idx.Manifests {
+		if d.Annotations[AnnotationCacheKey] == e.Key || d.Annotations[AnnotationRefName] == tag {
+			at = i
+			break
 		}
+	}
+	if merge != nil && at >= 0 {
+		raw, rerr := s.ReadBlob(idx.Manifests[at].Digest)
+		if rerr != nil {
+			return "", rerr
+		}
+		var prev Entry
+		if uerr := json.Unmarshal(raw, &prev); uerr != nil {
+			return "", fmt.Errorf("parse entry for key %q: %w", e.Key, uerr)
+		}
+		e = merge(prev, e)
 	}
 	raw, err := json.Marshal(e)
 	if err != nil {
@@ -139,10 +172,58 @@ func (s *Store) PutEntry(e Entry) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := s.indexEntry(e.Key, manifestDigest, int64(len(raw))); err != nil {
+	desc := indexDescriptor{
+		MediaType:   MediaTypeStoreEntry,
+		Digest:      manifestDigest,
+		Size:        int64(len(raw)),
+		Annotations: map[string]string{AnnotationCacheKey: e.Key, AnnotationRefName: tag},
+	}
+	if at >= 0 {
+		idx.Manifests[at] = desc
+	} else {
+		idx.Manifests = append(idx.Manifests, desc)
+	}
+	out, err := json.Marshal(idx)
+	if err != nil {
+		return "", err
+	}
+	// A store that has published an index IS an OCI image layout, and D-STORE-3 says its on-disk
+	// form is exactly that — so the `oci-layout` marker is written HERE, by the one function every
+	// store write goes through. Without it `NamedStores()` cannot see the store and D-STORE-7's
+	// sweep has nothing to keep or evict: a store the sweep cannot discover is a store that grows
+	// forever. (Measured before this: no storekit-created store carried the marker at all, so
+	// every named store — buildcache's, the registry's — was invisible to `charly clean --cache`.)
+	if err := s.EnsureLayout(); err != nil {
+		return "", err
+	}
+	// Through the ONE atomic-write helper: a fixed temp path (`index.json.tmp`) let two concurrent
+	// writers race exactly as two PutBlob calls did.
+	if err := writeFileAtomic(s.indexPath(), out); err != nil {
 		return "", err
 	}
 	return manifestDigest, nil
+}
+
+// validateEntry is the shape an entry must have before anything is written for it.
+func (s *Store) validateEntry(e Entry) error {
+	if e.Key == "" {
+		return fmt.Errorf("a store entry must declare its key (the key is the INPUT identity, not the payload digest)")
+	}
+	if e.MediaType == "" {
+		return fmt.Errorf("entry %q declares no media type: a reader must know what it holds", e.Key)
+	}
+	if (e.Payload == "") == (e.Tree == "") {
+		return fmt.Errorf("entry %q must name exactly one of payload or tree", e.Key)
+	}
+	if e.Payload != "" && !s.HasBlob(e.Payload) {
+		return fmt.Errorf("entry %q names payload %s, which is not in the store", e.Key, e.Payload)
+	}
+	if e.Tree != "" {
+		if _, err := s.ReadTree(e.Tree); err != nil {
+			return fmt.Errorf("entry %q names tree %s: %w", e.Key, e.Tree, err)
+		}
+	}
+	return nil
 }
 
 // LookupEntry resolves an entry BY KEY — one index read, no payload bytes touched and no
@@ -247,64 +328,6 @@ func (s *Store) readIndex() (*storeIndex, error) {
 		idx.MediaType = MediaTypeOCIIndex
 	}
 	return &idx, nil
-}
-
-// indexEntry upserts an entry's descriptor in the store's index.json, writing atomically (tmp +
-// rename) so a concurrent reader sees either the whole old index or the whole new one.
-func (s *Store) indexEntry(key, manifestDigest string, size int64) error {
-	// The whole read-modify-write is serialized, not just the write. writeFileAtomic makes the WRITE
-	// atomic; it does nothing for the OPERATION — atomicity of a step is not atomicity of the
-	// operation. Two PutEntry calls for DIFFERENT keys both read the same snapshot, each append their
-	// descriptor, and the last rename silently DROPS the other's entry: a data-loss bug, not a
-	// spurious error, and one that a single-key test cannot see.
-	lockPath, err := s.indexLockPath()
-	if err != nil {
-		return err
-	}
-	release, err := lock.AcquireFileLockWithin(lockPath, true, indexLockWait)
-	if err != nil {
-		return fmt.Errorf("lock the store index: %w", err)
-	}
-	defer func() { _ = release() }()
-
-	idx, err := s.readIndex()
-	if err != nil {
-		return err
-	}
-	tag := entryTag(key)
-	desc := indexDescriptor{
-		MediaType:   MediaTypeStoreEntry,
-		Digest:      manifestDigest,
-		Size:        size,
-		Annotations: map[string]string{AnnotationCacheKey: key, AnnotationRefName: tag},
-	}
-	replaced := false
-	for i, d := range idx.Manifests {
-		if d.Annotations[AnnotationCacheKey] == key || d.Annotations[AnnotationRefName] == tag {
-			idx.Manifests[i] = desc
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		idx.Manifests = append(idx.Manifests, desc)
-	}
-	raw, err := json.Marshal(idx)
-	if err != nil {
-		return err
-	}
-	// A store that has published an index IS an OCI image layout, and D-STORE-3 says its on-disk
-	// form is exactly that — so the `oci-layout` marker is written HERE, by the one function every
-	// store write goes through. Without it `NamedStores()` cannot see the store and D-STORE-7's
-	// sweep has nothing to keep or evict: a store the sweep cannot discover is a store that grows
-	// forever. (Measured before this: no storekit-created store carried the marker at all, so
-	// every named store — buildcache's, the registry's — was invisible to `charly clean --cache`.)
-	if err := s.EnsureLayout(); err != nil {
-		return err
-	}
-	// Through the ONE atomic-write helper: this call site had its OWN fixed temp path
-	// (`index.json.tmp`), so two concurrent PutEntry calls raced exactly as two PutBlob calls did.
-	return writeFileAtomic(s.indexPath(), raw)
 }
 
 // ManifestDigest answers D-STORE-10's question about ONE entry: which manifest blob does the store's
