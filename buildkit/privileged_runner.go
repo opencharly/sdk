@@ -2,12 +2,14 @@ package buildkit
 
 import (
 	"bytes"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"text/template"
 
@@ -149,7 +151,9 @@ func RunPrivileged(p PrivilegedRun) error {
 		}
 		args = append(args, "-v", fmt.Sprintf("%s:%s", hostStaging, stagingDir))
 	}
-	args = append(args, p.Image, "bash", "-s")
+	// The container is named, so a shutdown can stop it by name (stopOnShutdown).
+	name := "charly-priv-" + strings.ToLower(rand.Text()[:16])
+	args = append(args, "--name", name, p.Image, "bash", "-s")
 
 	// Honor the runtime's engine.rootful setting. Rootless podman blocks pacstrap/bootc-install's
 	// `mount /target/dev` even with --privileged because the user namespace has no CAP_SYS_ADMIN
@@ -177,6 +181,8 @@ func RunPrivileged(p PrivilegedRun) error {
 			return fmt.Errorf("staging %s into rootful storage: %w", p.Image, err)
 		}
 	}
+	running := stopOnShutdown(bin, useSudo, name)
+	defer running.Store(false)
 	var cmd *exec.Cmd
 	if useSudo {
 		cmd = exec.Command("sudo", append([]string{bin}, args...)...)
@@ -220,6 +226,48 @@ func RunPrivileged(p PrivilegedRun) error {
 		_ = os.RemoveAll(hostStaging)
 	}
 	return nil
+}
+
+// stopOnShutdown registers a shutdown hook that stops the named privileged container while it
+// runs, and returns the flag the caller clears when the run is over. A SIGTERM to this process
+// reaches `podman run`, which proxies it to the container's first process; that is `bash -s`,
+// which as PID 1 ignores SIGTERM, and a root container is beyond any signal this user may send.
+// `podman stop` is the stop request the container honours: it sends the container's stop
+// signal, waits podman's stop timeout (10s, the grace D-PROTO-8 declares), and then kills what is
+// left, so the build stops instead of running on after its caller.
+func stopOnShutdown(bin string, useSudo bool, name string) *atomic.Bool {
+	running := &atomic.Bool{}
+	running.Store(true)
+	proc.RegisterShutdownHook(func() {
+		if stop := stopPrivilegedContainer(bin, useSudo, name, running); stop != nil {
+			if err := stop.Process.Release(); err != nil {
+				fmt.Fprintf(os.Stderr, "stopping privileged container %s: %v\n", name, err)
+			}
+		}
+	})
+	return running
+}
+
+// stopPrivilegedContainer is the shutdown hook's body. While the run is in flight it starts
+// `podman stop <name>` (through `sudo -n` when the runtime is rootful) and returns it; once the
+// run is over it starts nothing and returns nil. The stop runs in a session of its own with no
+// standard streams: the shutdown that triggers it ends this process and its process group within
+// the caller's grace, and the stop must outlive both to finish its own.
+func stopPrivilegedContainer(bin string, useSudo bool, name string, running *atomic.Bool) *exec.Cmd {
+	if !running.Load() {
+		return nil
+	}
+	argv := []string{bin, "stop", name}
+	if useSudo {
+		argv = append([]string{"sudo", "-n"}, argv...)
+	}
+	stop := exec.Command(argv[0], argv[1:]...)
+	stop.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := stop.Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "stopping privileged container %s: %v\n", name, err)
+		return nil
+	}
+	return stop
 }
 
 // CopyFileBytes copies src to dst, streaming (io.Copy) rather than reading the
