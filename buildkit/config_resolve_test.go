@@ -20,13 +20,12 @@ func boxMapOf(m map[string]spec.BoxConfig) spec.BoxMap {
 }
 
 // A box states its own fields (DESIGN D-DEF-2); the document's `default:` supplies only the
-// registry it is published to (D-CANDY-10), and a box's own `registry:` wins over it.
+// registry it is published to (D-CANDY-10).
 func TestResolveBox_OwnFieldsAndDocumentRegistry(t *testing.T) {
 	cfg := &spec.Config{
 		Default: &spec.DocumentDefault{ImageRegistry: "ghcr.io/test"},
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"base":  {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Distro: []string{"fedora:43", "fedora"}, Candy: []string{}},
-			"own":   {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Registry: "registry.example/own", Candy: []string{}},
 			"nofmt": {Base: "quay.io/fedora/fedora:43", Candy: []string{}},
 		}),
 	}
@@ -52,14 +51,41 @@ func TestResolveBox_OwnFieldsAndDocumentRegistry(t *testing.T) {
 	if resolved.Registry != "ghcr.io/test" || resolved.FullTag != "ghcr.io/test/base:2026.045.1415" {
 		t.Errorf("Registry/FullTag = %q / %q, want the document's default.image_registry", resolved.Registry, resolved.FullTag)
 	}
-	own, err := ResolveBox(cfg, "own", "v1", "", ResolveOpts{})
-	if err != nil || own.Registry != "registry.example/own" {
-		t.Fatalf("a box's own registry must win: %+v %v", own, err)
-	}
 	// No document-wide `build:` exists any more: a box that states none (and has no local base)
 	// is an error rather than a silently defaulted format.
 	if _, err := ResolveBox(cfg, "nofmt", "v1", "", ResolveOpts{}); err == nil {
 		t.Fatal("a box with no build formats must be an error (no document default exists)")
+	}
+}
+
+// A box is published under its OWNING document's effective `default.image_registry`, and nowhere
+// else (DESIGN D-CANDY-10): a namespaced box takes its namespace's registry, and a document with
+// none publishes nothing — the box resolves with no registry and a bare local name.
+func TestResolveBox_RegistryIsTheOwningDocumentsImageRegistry(t *testing.T) {
+	box := spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Candy: []string{}}
+	sub := &spec.Config{
+		Default: &spec.DocumentDefault{ImageRegistry: "ghcr.io/sub"},
+		Box:     boxMapOf(map[string]spec.BoxConfig{"widget": box}),
+	}
+	bare := &spec.Config{Box: boxMapOf(map[string]spec.BoxConfig{"local": box})}
+	root := &spec.Config{
+		Default:    &spec.DocumentDefault{ImageRegistry: "ghcr.io/root"},
+		Box:        boxMapOf(map[string]spec.BoxConfig{"app": box}),
+		Namespaces: map[string]*spec.Config{"sub": sub, "bare": bare},
+	}
+	cases := []struct{ name, registry, fullTag string }{
+		{"app", "ghcr.io/root", "ghcr.io/root/app:v1"},
+		{"sub.widget", "ghcr.io/sub", "ghcr.io/sub/widget:v1"},
+		{"bare.local", "", "local:v1"},
+	}
+	for _, c := range cases {
+		got, err := ResolveBox(root, c.name, "v1", "", ResolveOpts{})
+		if err != nil {
+			t.Fatalf("ResolveBox(%s): %v", c.name, err)
+		}
+		if got.Registry != c.registry || got.FullTag != c.fullTag {
+			t.Errorf("ResolveBox(%s) Registry/FullTag = %q / %q, want %q / %q", c.name, got.Registry, got.FullTag, c.registry, c.fullTag)
+		}
 	}
 }
 
