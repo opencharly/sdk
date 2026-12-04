@@ -3,8 +3,10 @@ package buildkitdrive
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -189,5 +191,46 @@ func TestEnsureConcurrentCallersStartOneDaemon(t *testing.T) {
 	}
 	if n := spawns.Load(); n != 1 {
 		t.Fatalf("%d daemons were spawned on one root by concurrent callers, want 1", n)
+	}
+}
+
+// Regression test for opencharly/sdk#665: a live daemon whose record names a different
+// max-parallelism than the caller asks for. The setting is fixed at daemon start and the
+// daemon is shared by every session on the host, so a caller that refused it blocked every
+// build until someone stopped the daemon by hand. The record here is the one a no-opinion
+// caller renders (no max-parallelism key): the shape measured on the host that failed every
+// build asking for 4. Ensure must attach, keep the record, start nothing, and REPORT the
+// difference on stderr. It FAILS on the tree that returns the mismatch as an error.
+func TestEnsureAdoptsALiveDaemonWithADifferentParallelism(t *testing.T) {
+	cfg, _, started := liveDaemonFixture(t)
+	record := DaemonConfig(DaemonOptions{})
+	if err := os.WriteFile(cfg, []byte(record), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldErr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	t.Cleanup(func() { os.Stderr = oldErr })
+	d, err := Ensure(context.Background(), fakeWorkers{}, DaemonOptions{MaxParallelism: 4})
+	_ = w.Close()
+	os.Stderr = oldErr
+	if err != nil {
+		t.Fatalf("a build asking for max-parallelism=4 was refused by a live daemon recorded at 0: %v", err)
+	}
+	if d.Started || started.Load() != 0 {
+		t.Errorf("a daemon was started on a live root (Started=%v, spawns=%d)", d.Started, started.Load())
+	}
+	if d.MaxParallelism != 0 {
+		t.Errorf("the attached daemon must carry the running daemon's recorded value 0, got %d", d.MaxParallelism)
+	}
+	assertRecord(t, cfg, record)
+	report, _ := io.ReadAll(r)
+	for _, want := range []string{"max-parallelism=0", "4 was requested", d.Socket} {
+		if !strings.Contains(string(report), want) {
+			t.Errorf("the running-daemon report must name %q:\n%s", want, report)
+		}
 	}
 }
