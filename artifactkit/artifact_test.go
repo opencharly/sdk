@@ -436,6 +436,9 @@ func TestSelectArtifactPrefersTheExactVariantForAQualifiedRequest(t *testing.T) 
 // TestSelectArtifactByDigestSelectsExactlyOnePlatform kills the SELECTOR filter: with the same tag on
 // both entries, a digest selector must resolve to that one platform, not to the variant-preferred one.
 func TestSelectArtifactByDigestSelectsExactlyOnePlatform(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skipf("this test selects through a GOAMD64 host-variant entry; this host is %s", runtime.GOARCH)
+	}
 	t.Setenv("GOAMD64", "v4")
 	st, byVariant := writeTaggedMultiPlatformStore(t, "", "v4")
 	idx, err := ReadIndex(st)
@@ -595,6 +598,9 @@ func TestSelectArtifactKeepsTheBaselineWhenItIsNotFirst(t *testing.T) {
 // a v4-declaring host the empty request becomes linux/amd64/v4 and the exact-variant branch answers it.
 // Remove the default and want stays "", descriptorMatches refuses every entry, and this test fails.
 func TestSelectArtifactResolvesAnEmptyPlatformRequest(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skipf("this test resolves an empty request through a GOAMD64 host; this host is %s", runtime.GOARCH)
+	}
 	t.Setenv("GOAMD64", "v4")
 	st, byVariant := writeTaggedMultiPlatformStore(t, "", "v4")
 	idx, err := ReadIndex(st)
@@ -653,7 +659,7 @@ func TestDescriptorMatchesAcceptsTheHostLevelForAnUnqualifiedRequest(t *testing.
 	}
 }
 
-// TestSelectArtifactRefusesAnUnlabelledDescriptor pins the nil-platform branch the issue names:
+// TestSelectArtifactRefusesAnUnlabelledDescriptor pins the nil-platform branch:
 // descriptorMatches(nil, ...) returns false, so an index descriptor carrying no platform object
 // matches no request and its platformString is "unknown".
 func TestSelectArtifactRefusesAnUnlabelledDescriptor(t *testing.T) {
@@ -692,7 +698,7 @@ func TestVerifyRefusesAMetadataLayerRoleTheManifestDoesNotCarry(t *testing.T) {
 	st := writeArtifactStore(t, fixtureMetadata(func(md map[string]any) {
 		md["layers"] = map[string]any{"extra": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
 	}))
-	_, err := Verify(st, "", HostPlatform(), "glibc")
+	_, err := Verify(st, "", "linux/amd64", "glibc")
 	if err == nil {
 		t.Fatal("metadata naming a layer role the manifest does not carry must be refused")
 	}

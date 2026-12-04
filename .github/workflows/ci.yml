@@ -71,9 +71,9 @@ jobs:
           CGO_ENABLED: "0"
         run: go build ./...
 
-  # opencharly/sdk#385: the variant matrix must be TESTED on the architecture it
-  # keys on, not only cross-compiled. HostPlatform's GOARM64 suffix branch is
-  # unreachable on amd64, so this native arm64 leg is the gate for it.
+  # The variant matrix must be TESTED on the architecture it keys on, not only
+  # cross-compiled. HostPlatform's GOARM64 suffix branch is unreachable on amd64,
+  # so this native arm64 leg is the gate for it.
   test-arm64:
     name: test (arm64)
     runs-on: ubuntu-24.04-arm

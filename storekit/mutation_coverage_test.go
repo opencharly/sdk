@@ -1,9 +1,11 @@
 package storekit
 
-// mutation_coverage_test.go — the arms a gremlins run found unkilled, each made OBSERVABLE.
+// mutation_coverage_test.go — the store arms whose mutations must be made OBSERVABLE, each driven
+// into the exact branch the mutant changes and asserted against the original term's value.
 //
-// The standard is artifactkit/artifact_test.go:631-636: "a kill requires the test's INPUTS to
-// reach the mutated term". Every test below drives the store into the exact branch (or past the
+// The standard is codified in /charly-internals:go-quality, "Mutation coverage — a kill requires
+// the test's inputs to reach the mutated term"; the artifactkit selector tests are its first
+// instance. Every test below drives the store into the exact branch (or past the
 // exact comparison) the mutant changes, and asserts a value only the ORIGINAL term produces.
 // Error paths are forced with real filesystem state — a frozen directory, a destination that is
 // a directory, a destination that is an existing file, a corrupt blob, an index with no media
