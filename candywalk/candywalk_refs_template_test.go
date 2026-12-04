@@ -14,7 +14,7 @@ import (
 // version, and reached the resolver — which ran `git ls-remote` against
 // `https://github.com/opencharly/<kind>-<name>.git <tag>` and got a GitHub 400. Measured effect:
 // `charly marketplace generate|drift` died in `collect entities` before reading a single entity,
-// because the marketplace checkout's own CHANGELOG carries that shape in prose.
+// because a prose file in the marketplace checkout carries that shape.
 //
 // The real refs below are SINGLE-QUOTED, as in the sibling fixture: `'` is one of the delimiters the
 // ref class stops at, so the token comes back bare. (Writing them in backticks — which the class does
@@ -22,8 +22,8 @@ import (
 // the bare ref then fails for a reason that has nothing to do with refs.)
 func TestCollectRefs_IgnoresProseTemplates(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "CHANGELOG.md")
-	const body = "# CHANGELOG\n\n" +
+	path := filepath.Join(dir, "NOTES.md")
+	const body = "# NOTES\n\n" +
 		"A ref is written `@github.com/opencharly/<kind>-<name>:<tag>` — a placeholder, not a dependency.\n\n" +
 		"- '@github.com/opencharly/layer-nodejs:v2026.240.0001'\n" +
 		"- '@github.com/opencharly/pod-charly-hooks:feat/kubevirt-marketplace-family-2'\n"

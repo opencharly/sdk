@@ -30,7 +30,7 @@ import (
 //
 // The wire keys are deliberately snake_case now (op/verb/status/message/elapsed/…), a
 // documented breaking change to `--format json`/TAP output — see sdk/schema/checkresult.cue
-// and CHANGELOG for the old→new key mapping.
+// and checkresult_wire_test.go's renameOldKeys for the old→new key mapping.
 type CheckResult struct {
 	spec.CheckResult
 

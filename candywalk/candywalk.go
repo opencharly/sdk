@@ -394,7 +394,7 @@ func subpathManifest(fetched, subpath string) (manifest, dir string) {
 // (`@github.com/opencharly/<kind>-<name>:<tag>`), and prose about refs is not a ref. Without the
 // exclusion that token parses as a repo path plus a version, reaches the resolver, and is
 // `git ls-remote`d as a URL — measured: `charly marketplace generate|drift` died in `collect entities`
-// on exactly such a line, taken from a marketplace CHANGELOG. Excluding them keeps every real form,
+// on exactly such a line in a prose file. Excluding them keeps every real form,
 // including the branch and SHA cases the anchor above was dropped for.
 //
 // The VERSION class additionally requires two characters, and that is not cosmetic: excluding `<>`
@@ -514,7 +514,7 @@ var (
 // Two consequences of parsing, both deliberate and both measured against the org's 596 in-repo
 // manifests: a versioned ref written in a COMMENT is no longer collected (a comment declares
 // nothing; the raw scan used to fetch one such ref), and a file that does not parse as a manifest —
-// prose, a changelog — still falls back to the text scan, because there the text IS the declaration
+// prose, a README — still falls back to the text scan, because there the text IS the declaration
 // surface. The four refs that live ONLY inside block scalars org-wide are repaid by DIRECT pins in
 // the marketplace refs list, which is where a corpus source belongs (opencharly/plugin-marketplace#41).
 func collectRefs(path string) []string {
