@@ -17,10 +17,8 @@ import (
 var updateGoldens = false
 
 func TestMain(m *testing.M) {
-	reexectest.Record()
 	flag.BoolVar(&updateGoldens, "update", false, "regenerate testdata/*.golden")
-	flag.Parse()
-	os.Exit(m.Run())
+	os.Exit(reexectest.Main(m))
 }
 
 func checkGolden(t *testing.T, name, got string) {

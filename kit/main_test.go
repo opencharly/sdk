@@ -8,6 +8,5 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	reexectest.Record()
-	os.Exit(m.Run())
+	os.Exit(reexectest.Main(m))
 }
