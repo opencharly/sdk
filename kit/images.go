@@ -11,33 +11,31 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/opencharly/spec/proc"
 )
 
-// runEngineCommand runs an engine command bounded by ctx, killing the whole
-// process group on timeout (a shell wrapper's children must not survive and
-// hold the output pipe open).
+// runEngineCommand runs an engine command bounded by ctx under the D-PROTO-8 stop sequence
+// (proc.Bind): at the bound the command's process group is asked to stop, gets the grace, and is
+// ended, and the output drain is bounded by the same grace, so a descendant holding the output
+// pipe cannot keep the call past its bound plus its grace.
 //
-// The bound is also where the kill can be DIAGNOSED: a local engine command has a pid,
-// so when the bound fires the message names what was absent — the process was still
-// alive and had produced no output, or it was already gone — instead of reporting only
-// that a bound fired (see never_hang_evidence.go). Liveness is read INSIDE Cancel, i.e.
-// at the instant the bound fired and before the kill, so the datum is about the probe
-// and not about our own SIGKILL.
+// The bound is also where the kill can be DIAGNOSED: a local engine command has a pid, so when
+// the bound fires the message names what was absent — the process was still alive and had
+// produced no output, or it was already gone — instead of reporting only that a bound fired (see
+// never_hang_evidence.go). Liveness is read in OnStop, which runs when the bound fires and before
+// the first signal, so the datum is about the command and not about the stop sequence.
 func runEngineCommand(ctx context.Context, engineBin string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, engineBin, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	start := time.Now()
 	var killedPid int
 	var killedAlive bool
-	cmd.Cancel = func() error {
-		if cmd.Process != nil {
-			killedPid = cmd.Process.Pid
-			killedAlive = syscall.Kill(killedPid, 0) == nil
-			_ = syscall.Kill(-killedPid, syscall.SIGKILL)
-		}
-		return nil
-	}
-	out, err := cmd.Output()
+	stop := proc.Bind(cmd, proc.CallGrace)
+	stop.OnStop(func(pid int) {
+		killedPid = pid
+		killedAlive = syscall.Kill(pid, 0) == nil
+	})
+	out, err := stop.Output()
 	if err != nil && ctx.Err() == context.DeadlineExceeded {
 		ev := ObserveLocalKill(killedPid, start, time.Now(), func(int) bool { return killedAlive })
 		if dl, ok := ctx.Deadline(); ok {
@@ -52,7 +50,7 @@ func runEngineCommand(ctx context.Context, engineBin string, args ...string) (st
 // Under heavy concurrent load the container engine can stall (a saturated podman
 // daemon), and an unbounded exec would hang the calling bed's cleanup step in
 // futex_wait forever (the recurring deploy-del/remove stall). A package var (not a
-// const) so a test can shorten it. On expiry the whole process group is killed (a shell wrapper's children must not survive and hold the output pipe open).
+// const) so a test can shorten it. On expiry the command runs the stop sequence (runEngineCommand).
 var engineCommandTimeout = 2 * time.Minute
 
 // RemoveImagesByReference best-effort removes every local image whose repository BASENAME exactly
