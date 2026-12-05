@@ -436,6 +436,9 @@ func TestSelectArtifactPrefersTheExactVariantForAQualifiedRequest(t *testing.T) 
 // TestSelectArtifactByDigestSelectsExactlyOnePlatform kills the SELECTOR filter: with the same tag on
 // both entries, a digest selector must resolve to that one platform, not to the variant-preferred one.
 func TestSelectArtifactByDigestSelectsExactlyOnePlatform(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skipf("this test selects through a GOAMD64 host-variant entry; this host is %s", runtime.GOARCH)
+	}
 	t.Setenv("GOAMD64", "v4")
 	st, byVariant := writeTaggedMultiPlatformStore(t, "", "v4")
 	idx, err := ReadIndex(st)
@@ -595,6 +598,9 @@ func TestSelectArtifactKeepsTheBaselineWhenItIsNotFirst(t *testing.T) {
 // a v4-declaring host the empty request becomes linux/amd64/v4 and the exact-variant branch answers it.
 // Remove the default and want stays "", descriptorMatches refuses every entry, and this test fails.
 func TestSelectArtifactResolvesAnEmptyPlatformRequest(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skipf("this test resolves an empty request through a GOAMD64 host; this host is %s", runtime.GOARCH)
+	}
 	t.Setenv("GOAMD64", "v4")
 	st, byVariant := writeTaggedMultiPlatformStore(t, "", "v4")
 	idx, err := ReadIndex(st)
@@ -650,5 +656,70 @@ func TestDescriptorMatchesAcceptsTheHostLevelForAnUnqualifiedRequest(t *testing.
 	t.Setenv("GOAMD64", "")
 	if descriptorMatches(v4, "linux/amd64") {
 		t.Fatal("with no declared level a v4 entry must NOT match an unqualified request")
+	}
+}
+
+// TestSelectArtifactRefusesAnUnlabelledDescriptor pins the nil-platform branch:
+// descriptorMatches(nil, ...) returns false, so an index descriptor carrying no platform object
+// matches no request and its platformString is "unknown".
+func TestSelectArtifactRefusesAnUnlabelledDescriptor(t *testing.T) {
+	st := writeArtifactStore(t, fixtureMetadata(nil))
+	idxPath := filepath.Join(st.Dir(), "index.json")
+	raw, err := os.ReadFile(idxPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var idx map[string]any
+	if err := json.Unmarshal(raw, &idx); err != nil {
+		t.Fatal(err)
+	}
+	manifests := idx["manifests"].([]any)
+	delete(manifests[0].(map[string]any), "platform")
+	out, err := json.Marshal(idx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(idxPath, out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Verify(st, "", HostPlatform(), "glibc")
+	if err == nil {
+		t.Fatal("an index descriptor with no platform object must not be selected")
+	}
+	if !strings.Contains(err.Error(), "carries no") || !strings.Contains(err.Error(), "unknown") {
+		t.Fatalf("refusal = %v, want the no-manifest error naming the unknown platform", err)
+	}
+}
+
+// TestVerifyRefusesAMetadataLayerRoleTheManifestDoesNotCarry reaches the `!ok` arm of the
+// metadata-to-manifest layer-role check: a metadata role the manifest does not carry is a
+// disagreement, not a skip.
+func TestVerifyRefusesAMetadataLayerRoleTheManifestDoesNotCarry(t *testing.T) {
+	st := writeArtifactStore(t, fixtureMetadata(func(md map[string]any) {
+		md["layers"] = map[string]any{"extra": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+	}))
+	_, err := Verify(st, "", "linux/amd64", "glibc")
+	if err == nil {
+		t.Fatal("metadata naming a layer role the manifest does not carry must be refused")
+	}
+	if !strings.Contains(err.Error(), "metadata names a extra layer the manifest does not carry") {
+		t.Fatalf("refusal = %v, want the missing-layer-role error", err)
+	}
+}
+
+// TestHostPlatformCarriesTheDeclaredArm64Level exercises the GOARM64 suffix branch. It is keyed
+// on runtime.GOARCH=arm64, so it runs on the native arm64 CI leg and skips visibly elsewhere —
+// that leg is what makes the second architecture in the variant matrix a TEST, not a build.
+func TestHostPlatformCarriesTheDeclaredArm64Level(t *testing.T) {
+	if runtime.GOARCH != "arm64" {
+		t.Skipf("the GOARM64 suffix branch is keyed on runtime.GOARCH=arm64; this host is %s", runtime.GOARCH)
+	}
+	t.Setenv("GOARM64", "v9.0")
+	if got := HostPlatform(); got != "linux/arm64/v9.0" {
+		t.Fatalf("HostPlatform() = %q with GOARM64=v9.0, want linux/arm64/v9.0", got)
+	}
+	t.Setenv("GOARM64", "")
+	if got := HostPlatform(); got != "linux/arm64" {
+		t.Fatalf("HostPlatform() = %q with no declared level, want linux/arm64", got)
 	}
 }
