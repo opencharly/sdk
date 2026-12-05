@@ -16,14 +16,19 @@ import (
 // that resolves values a step should SEE (not interpolate) hands them to the walk through
 // the seam below, and the walk puts them in the step's env — which the command verb applies
 // as a shell-QUOTED export, so the value arrives as one word no matter what it contains.
+//
+// Precedence: in both channels the host's values beat the step's candy `var:`
+// (LabeledDescription.Vars, runOne), and in the environment the step's own `env:` beats
+// both. The host's map holds the resolved deployment and the operator's own --var, and the
+// walk cannot tell one from the other, so the candy's declaration is the default under both.
 
 // StepEnvExporter is the OPTIONAL seam a host implements to hand the plan walk the values a
 // step's PROCESS ENVIRONMENT should carry.
 //
 // It is deliberately NOT a method on PlanContext: that interface is public and its
 // implementors live outside this repository, so a new method would break every consumer of
-// the kit. A host that does not implement it keeps exactly the behaviour it has today —
-// nothing is exported, and no verdict changes.
+// the kit. A host that does not implement it exports none of its own values; the walk still
+// exports each step's candy `var:` map, which rides the step's description (runOne).
 type StepEnvExporter interface {
 	// StepEnv returns the values a step's process environment carries. The map is
 	// READ-ONLY: the walk copies what it needs and never mutates the map it is given.

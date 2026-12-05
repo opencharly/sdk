@@ -2,11 +2,10 @@ package deploykit
 
 // description_vars_test.go — a candy's declared var: must reach the RESOLVED description.
 //
-// This is the leg that gives the check runner a producer. `BoxMetadata.Vars` has a
-// consumer (kit's buildTimeVars) and no producer, because a container's metadata is
-// decoded from OCI labels and `var:` is deliberately not one -- it is in
-// DeployOnlyCapabilityFields for exactly that reason. The RESOLVED description is built
-// from the project, so it is the shape where a declaration can actually travel.
+// The description is the carrier the plan walk reads a step's candy `var:` from (kit's
+// runOne). A container's metadata is decoded from OCI labels and `var:` is deliberately not
+// one -- it is in DeployOnlyCapabilityFields for exactly that reason. The RESOLVED
+// description is built from the project, so it is the shape where a declaration travels.
 //
 // See opencharly/plugin-pipeline#70 for the six refuted hypotheses that led here, and
 // opencharly/spec#413 for the field itself.
