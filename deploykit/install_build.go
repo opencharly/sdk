@@ -699,6 +699,14 @@ func ResolveBedPackages(layer CandyModel, img *ResolvedBox, devPackaging spec.Ca
 	return kept, raw, matched
 }
 
+// buildUnderTestRepos reports whether repo blocks belong to a check instance's section whose
+// package is the build under test (markBuildUnderTest). Only such a section renders its repo
+// setup with no package to install; a production section with repos and no package renders
+// nothing, as it always has.
+func buildUnderTestRepos(blocks []map[string]any) bool {
+	return len(blocks) > 0 && blocks[0]["build_under_test"] == true
+}
+
 // markBuildUnderTest copies a section's repo blocks with `build_under_test: true`: the section's
 // package is installed from the running build, and its repositories stay configured (D-CHK-4).
 // A repo block is opaque and passes verbatim to the format's install template, which decides

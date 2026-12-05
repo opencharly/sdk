@@ -182,3 +182,44 @@ func TestWriteCandySteps_SucceedingPluginOpStillRenders(t *testing.T) {
 		t.Errorf("the provider's fragment did not reach the Containerfile; emitted:\n%s", b.String())
 	}
 }
+
+// TestWriteCandySteps_RepoOnlySectionRendersOnlyForTheBuildUnderTest pins the image path's
+// repo-only rule (D-CHK-4): a check instance's section whose only package is the build under test
+// renders the format's repo setup, so its repositories stay configured; a production section with
+// repos and no package emits nothing, as it always has — even under a template that would render
+// an install from an empty package list.
+func TestWriteCandySteps_RepoOnlySectionRendersOnlyForTheBuildUnderTest(t *testing.T) {
+	tmpl := "RUN {{range .Repos}}repo {{.name}}{{if .build_under_test}} (not an upgrade source){{end}}; {{end}}pacman -Syu --noconfirm --needed{{range .Packages}} {{.}}{{end}}\n"
+	repo := map[string]any{"repo": []map[string]any{{"name": "charly"}}}
+	prod := &Generator{Candies: map[string]CandyModel{
+		"repo-only": newTestCandy("repo-only", spec.CandyModel{TagSections: map[string]spec.TagPkgConfig{"pac": {Raw: repo}}}),
+	}}
+	var b strings.Builder
+	if _, err := prod.WriteCandySteps(&b, "repo-only", installBox("pac", tmpl), false); err != nil {
+		t.Fatalf("production repo-only section: %v", err)
+	}
+	if strings.Contains(b.String(), "pacman") || strings.Contains(b.String(), "repo charly") {
+		t.Errorf("a production repo-only section emitted %q, want nothing", b.String())
+	}
+
+	bed := &Generator{
+		Candies: map[string]CandyModel{
+			"charly": newTestCandy("charly", spec.CandyModel{TagSections: map[string]spec.TagPkgConfig{"pac": {Package: []string{"charly"}, Raw: repo}}}),
+		},
+		DevPackaging: newTestCandy("charly-packaging", spec.CandyModel{
+			Packaging: &spec.Packaging{Name: "charly", Variant: map[string]*spec.PackagingVariant{"charly": {}}},
+		}),
+	}
+	bed.RenderLocalPkgImageInstall = func(*LocalPkgInstallStep, *spec.LocalPkgBuildContext, string, string) (string, error) {
+		return "RUN install the build under test\n", nil
+	}
+	box := installBox("pac", tmpl)
+	box.DistroDef.Format["pac"].LocalPkg = &spec.LocalPkg{InstallTemplate: "pacman -U {{.StageDir}}/{{.Glob}}", DownloadTemplate: "https://example.invalid/charly.pkg.tar.zst"}
+	b.Reset()
+	if _, err := bed.WriteCandySteps(&b, "charly", box, false); err != nil {
+		t.Fatalf("check-instance build-only section: %v", err)
+	}
+	if !strings.Contains(b.String(), "repo charly (not an upgrade source); pacman -Syu --noconfirm --needed\n") || !strings.Contains(b.String(), "RUN install the build under test") {
+		t.Errorf("a check instance's build-only section emitted %q, want its repo setup", b.String())
+	}
+}

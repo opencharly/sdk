@@ -23,14 +23,15 @@ import (
 // container venue (R3). No hardcoded dnf/apt/pacman dispatch: the format selects the
 // template; the command is config-driven.
 //
-// Returns ("", nil) when the step is not an install-phase step, has neither a package nor a
-// repo, or the format declares no host cell — all "nothing to run", not errors. A step with
-// repos and no package renders the format's repo setup without an install, so a section whose
-// only package is a check instance's build under test still configures its repositories
-// (D-CHK-4). A missing DistroConfig /
+// Returns ("", nil) when the step is not an install-phase step, installs no package and is not a
+// check instance's build-under-test section, or the format declares no host cell — all
+// "nothing to run", not errors. A check instance's section whose only package is the build under
+// test has repos and no package; it renders the format's repo setup without an install, so its
+// repositories stay configured (D-CHK-4). Only that section does: a production section with
+// repos and no package renders nothing, whatever the vocabulary. A missing DistroConfig /
 // format definition IS an error (the deploy can't honor a package step it can't render).
 func RenderHostPackageCommand(distroCfg *buildkit.DistroConfig, s *SystemPackagesStep) (string, error) {
-	if s.Phase != spec.PhaseInstall || (len(s.Packages) == 0 && len(s.Repos) == 0) {
+	if s.Phase != spec.PhaseInstall || (len(s.Packages) == 0 && !buildUnderTestRepos(toMapSlice(s.RawInstallContext["repo"]))) {
 		return "", nil
 	}
 	if distroCfg == nil {
