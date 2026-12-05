@@ -100,7 +100,7 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (info *nfp
 	// plugins, and an upgrade must not quietly undo that choice.
 	// msix (Windows) has no package-relationship concept and ignores these.
 	var conflicts []string
-	for _, fam := range FamilyNames(pkg) {
+	for _, fam := range pkg.PackageNames() {
 		if fam != name {
 			conflicts = append(conflicts, fam)
 		}

@@ -46,10 +46,12 @@ func (g *Generator) WriteCandySteps(b *strings.Builder, candyName string, img *b
 	// failure only surfaces later as a missing binary at runtime. A candy that
 	// resolved NO packages for this box falls through untouched (the common
 	// per-distro case: a `distro:` map with no section for this box's distro).
-	if pkgs, raw, matched := ResolveCascadePackages(layer, img); matched || len(pkgs) > 0 {
-		if len(pkgs) == 0 {
-			// A tag section matched but contributed no packages (it carried only
-			// repo/option keys). Nothing to install, nothing to fail on.
+	if pkgs, raw, matched := ResolveBedPackages(layer, img, g.DevPackaging); matched || len(pkgs) > 0 {
+		if len(pkgs) == 0 && !buildUnderTestRepos(toMapSlice(raw["repo"])) {
+			// A tag section matched but contributed no packages (it carried only repo/option
+			// keys). Nothing to install, nothing to fail on. A check instance's section whose
+			// only package is the build under test is the exception: it renders the format's
+			// repo setup without an install, so its repositories stay configured (D-CHK-4).
 		} else if img.DistroDef == nil {
 			return asUser, fmt.Errorf("candy %s: resolved %d package(s) %v but box %s has no distro definition to install them with",
 				candyName, len(pkgs), pkgs, img.Name)
@@ -75,19 +77,14 @@ func (g *Generator) WriteCandySteps(b *strings.Builder, candyName string, img *b
 		return asUser, err
 	}
 
-	// 2.5 localpkg: install the candy's OS package in the IMAGE build — the same
-	// dep-resolving install the deploy LocalPkgInstallStep performs, so a localpkg
-	// candy (the `charly` toolchain) installs as a proper, OS-tracked,
-	// dependency-resolving package on EVERY distro image, not a curl'd raw binary.
-	// CompileLocalPkgStep resolves the target distro's localpkg-capable format and
-	// the candy's source; RenderLocalPkgImageInstall (shared with OCITarget — R3)
-	// then picks the binary source by box type: a PRODUCTION box downloads the
-	// PUBLISHED release; a DISPOSABLE check bed (g.DevLocalPkg) builds the
-	// IN-DEVELOPMENT package from local source. Emits "" when the format declares
-	// no localpkg contract (the candy's own task: install is the fallback).
-	if step := CompileLocalPkgStep(layer, img, HostContext{}); step != nil {
+	// 2.5 localpkg: a check instance's image installs the build under test (D-CHK-4) — the
+	// package the candy installs that the charly-packaging node builds (g.DevPackaging), built on
+	// the host and installed with the same dep-resolving install the deploy LocalPkgInstallStep
+	// performs. CompileLocalPkgStep compiles nothing outside a check instance; the repository
+	// installs every package there. RenderLocalPkgImageInstall is shared with OCITarget (R3).
+	if step := CompileLocalPkgStep(layer, img, HostContext{DevPackaging: g.DevPackaging}); step != nil {
 		if s, ok := step.(*LocalPkgInstallStep); ok {
-			run, err := g.RenderLocalPkgImageInstall(s, g.DevLocalPkg, g.LocalPkgBuild, filepath.Join(g.BuildDir, img.Name), img.Name)
+			run, err := g.RenderLocalPkgImageInstall(s, g.LocalPkgBuild, filepath.Join(g.BuildDir, img.Name), img.Name)
 			if err != nil {
 				// RenderLocalPkgImageInstall's contract is fail-loudly, never a
 				// silent fallback. Emitting the error as a Containerfile COMMENT
@@ -96,7 +93,7 @@ func (g *Generator) WriteCandySteps(b *strings.Builder, candyName string, img *b
 				// NO /usr/bin/charly, only surfacing downstream as failing charly
 				// checks (the defect that motivated the check-charly-vm toolchain
 				// localpkg deploy witness bed). Hard-error here.
-				return asUser, fmt.Errorf("candy %q: rendering localpkg install for image %q (dev=%v): %w", candyName, img.Name, g.DevLocalPkg, err)
+				return asUser, fmt.Errorf("candy %q: rendering localpkg install for image %q: %w", candyName, img.Name, err)
 			}
 			b.WriteString(run)
 		}

@@ -1,49 +1,29 @@
 package deploykit
 
-// localpkg.go — obtain a candy's package FILE (the published release, or the
-// in-development build) and install it onto a deploy target, fully driven by the
-// package format's `local_pkg:` config (the embedded build vocabulary
-// (charly/charly.yml) `distro.<name>.format.<fmt>.local_pkg`). Relocated from
-// charly core (W3): every function here operates ONLY on
-// CandyModel/ResolvedBox-adjacent SDK types
-// (LocalPkgInstallStep/BuilderStep/EmitOpts/DeployExecutor) plus host-fs/exec —
-// no *Config, no live *Candy graph, no provider registry. The ONE genuine core
-// dependency (resolving/ensuring a builder IMAGE is present — which may recurse
-// into `charly box build` — a loader-coupled operation) is INJECTED as two
-// closures (resolveImage/ensureImage) rather than threaded via *Config, so this
-// file never imports charly core.
+// localpkg.go — build a check instance's package under test (D-CHK-4) and install it onto a
+// deploy target, fully driven by the package format's `local_pkg:` config (the embedded build
+// vocabulary (charly/charly.yml) `distro.<name>.format.<fmt>.local_pkg`). Every function here
+// operates ONLY on SDK types (LocalPkgInstallStep/BuilderStep/EmitOpts/DeployExecutor) plus
+// host-fs/exec — no *Config, no live *Candy graph, no provider registry. The ONE genuine core
+// dependency (resolving/ensuring a builder IMAGE is present — which may recurse into `charly box
+// build`) is INJECTED as two closures (resolveImage/ensureImage), so this file never imports
+// charly core.
 //
-// This is the execution machinery behind LocalPkgInstallStep (the IR form of a
-// candy's `localpkg:` field). The old SOURCE-BUILD machinery (ResolveLocalPkgDir,
-// BuildLocalPkgOnHost, the source-staging copiers) is GONE — the nFPM cutover
-// replaced it with two package-FILE legs, both producing the same transfer+install
-// shape:
-//
-//   1. PRODUCTION (opts.DevLocalPkg=false) — downloadLocalPkg downloads the
-//      PUBLISHED package from the format's download_template URL (the distro
-//      repo's stable copy) on the HOST, then TransferAndInstallPkgs ships it to
-//      the target venue. No package source is needed at deploy time.
-//   2. DISPOSABLE EVAL BED (opts.DevLocalPkg=true) — generateLocalPkg invokes the
-//      `charly generate-packages` plugin (nFPM-based, sdk/packagekit) from the
-//      IN-DEVELOPMENT binary + plugins (opts.LocalPkgBuild), then
-//      TransferAndInstallPkgs ships the built package to the venue. A bed thus
-//      ALWAYS tests the in-development charly, never a stale published release.
-//
-// The install command is the format's AUTO-RESOLVING local-file install
-// (pacman -U / dnf install / apt-get install), so the package's dependencies are
-// satisfied from the target's repos and there is no dependency-closure to
-// pre-build. The package-file glob the install template matches is DERIVED from
-// the download_template URL (localPkgGlobFromDownload) — with PkgGlob gone from
-// the schema, the URL's extension chain is the one stable signal shared by the
-// download leg, the build leg, and the install leg.
+// A LocalPkgInstallStep exists only in a check instance: every other package, and every package
+// outside a check instance, comes from its repository as a system package (D-CHK-4). The step's
+// package is built from the running binary + plugins by the charly-packaging node's own project
+// (generateLocalPkg → `charly generate-packages`), then installed through the format's
+// AUTO-RESOLVING local-file install (pacman -U / dnf install / apt-get install), so its
+// dependencies come from the still-configured repository. The package-file glob the install
+// template matches is DERIVED from the format's download_template URL
+// (localPkgGlobFromDownload) — the URL's extension chain is the one stable signal shared by the
+// build leg and the install leg.
 //
 // Pieces, each a shared primitive (R3):
 //
 //   1. localPkgGlobFromDownload — derive the package-file glob from the format's
 //      download_template URL (e.g. "…/charly-${ARCH}.pkg.tar.zst" → "*.pkg.tar.zst").
-//   2. downloadLocalPkg / generateLocalPkg — the two package-FILE producers
-//      (published download vs in-development plugin build), both returning
-//      package-file paths in a per-call temp dir.
+//   2. generateLocalPkg — build the package files in a per-call temp dir.
 //   3. TransferAndInstallPkgs — the SHARED transfer+install leg: PutFile each
 //      package onto the target venue's filesystem (a local copy for the host
 //      ShellExecutor, scp for the SSHExecutor) then render+run
@@ -197,8 +177,8 @@ func IsPackageFormat(key string) bool {
 // generateLocalPkg builds the IN-DEVELOPMENT package for a disposable check bed
 // via the `charly generate-packages` plugin (nFPM-based, sdk/packagekit),
 // invoked from the in-development binary + plugins. build (nil → discovered
-// defaults: os.Executable(), runtime.GOARCH, `<binary> version`, the baked
-// plugins dir, `<CandyDir>/charly.yml`). Returns the produced package-file paths
+// defaults: os.Executable(), runtime.GOARCH, `<binary> version`, the welded plugins
+// built from the packaging project's pins (localDevPluginsDir), `<CandyDir>/charly.yml`). Returns the produced package-file paths
 // in a per-call temp dir. Shared by the deploy-time dev leg (ExecLocalPkgInstall)
 // and the image-build dev leg (renderLocalPkgImageDevInstall) — R3.
 //
@@ -206,7 +186,7 @@ func IsPackageFormat(key string) bool {
 // parent's project scope replaced by the candy's (spec.ChildProjectEnv) and every path argument
 // absolutised — see those helpers for why the parent's scope is not merely unnecessary here but
 // actively wrong.
-func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.LocalPkgBuildContext, dryRun bool) ([]string, error) {
+func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.LocalPkgBuildContext, dryRun bool) (pkgFiles []string, returnErr error) {
 	if build == nil {
 		build = &spec.LocalPkgBuildContext{}
 	}
@@ -215,9 +195,6 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 		binary, _ = os.Executable()
 	}
 	pluginsDir := build.PluginsDir
-	if pluginsDir == "" {
-		pluginsDir = bakedPluginDir
-	}
 	candyYAML := build.CandyYAML
 	if candyYAML == "" {
 		candyYAML = filepath.Join(s.CandyDir, spec.UnifiedFileName)
@@ -251,11 +228,28 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 	if nfpmFormat == "" {
 		return nil, fmt.Errorf("dev-local-pkg: no nFPM format for charly format %q (candy=%s)", s.Format, s.CandyName)
 	}
+	// The welded plugins the package ships are built here from the packaging project's own pins
+	// (localDevPluginsDir) unless the caller hands a directory: a check bed installs the build
+	// under test and never a published plugin set (D-CHK-4).
+	if pluginsDir == "" && !dryRun {
+		var err error
+		if pluginsDir, err = localDevPluginsDir(ctx, binary, childDir); err != nil {
+			return nil, err
+		}
+	}
 	outDir, release, err := proc.MkdirTempHeld("", "charly-localpkg-")
 	if err != nil {
 		return nil, fmt.Errorf("dev-local-pkg: build output tempdir: %w", err)
 	}
 	defer release()
+	// The output dir is the caller's only when it holds the returned package files (they remove
+	// it with CleanupBuiltPackageFiles); a dry run or a failed build removes it here.
+	defer func() {
+		if len(pkgFiles) == 0 {
+			returnErr = errors.Join(returnErr, os.RemoveAll(outDir))
+			proc.UnregisterTempCleanup(outDir)
+		}
+	}()
 	args := []string{
 		"generate-packages",
 		"--candy", candyYAML,
@@ -265,6 +259,9 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 		"--arch", arch,
 		"--formats", nfpmFormat,
 		"--out", outDir,
+	}
+	if s.Variant != "" {
+		args = append(args, "--variant", s.Variant)
 	}
 	if dryRun {
 		fmt.Fprintf(os.Stderr, "[dry-run] %s %s\n", binary, strings.Join(args, " "))
@@ -291,7 +288,7 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 // absFromHere resolves p against the CURRENT working directory. Used on every path the packaging
 // child is handed, because that child resolves its own project scope and chdirs into it — a path
 // still relative when it crosses the process boundary would resolve against the child's directory,
-// not ours. A path that is already absolute (os.Executable(), MkdirTemp, bakedPluginDir) is
+// not ours. A path that is already absolute (os.Executable(), MkdirTemp, the dev plugins store) is
 // returned unchanged; an unresolvable one is left as authored so the child reports it verbatim.
 func absFromHere(p string) string {
 	if p == "" || filepath.IsAbs(p) {
@@ -332,45 +329,8 @@ func candyProjectDir(candyYAML string) string {
 	}
 }
 
-// downloadLocalPkg downloads the PUBLISHED package for a LocalPkgInstallStep from
-// the format's download_template URL (the distro repo's stable "latest" copy) on
-// the HOST — where curl lives — into a per-call temp dir, resolving the ${ARCH}
-// placeholder to runtime.GOARCH (the production path builds for the host's own
-// arch). Returns the downloaded package-file path. The transfer+install leg
-// (TransferAndInstallPkgs) then ships it to the target venue — the same
-// obtain-on-host → transfer → install shape the old source-build path used, with
-// the download replacing the build.
-func downloadLocalPkg(ctx context.Context, s *LocalPkgInstallStep, opts EmitOpts) ([]string, error) {
-	url := strings.ReplaceAll(s.LocalPkg.DownloadTemplate, "${ARCH}", runtime.GOARCH)
-	glob := localPkgGlobFromDownload(s.LocalPkg.DownloadTemplate)
-	if glob == "" {
-		return nil, fmt.Errorf("cannot derive package glob from download_template %q (candy=%s)", s.LocalPkg.DownloadTemplate, s.CandyName)
-	}
-	// The download filename must match the derived glob so the install template's
-	// {{.StageDir}}/{{.Glob}} matches the downloaded file (e.g. "*.pkg.tar.zst" →
-	// "pkg.pkg.tar.zst").
-	pkgFile := "pkg" + strings.TrimPrefix(glob, "*")
-	dir, release, err := proc.MkdirTempHeld("", "charly-localpkg-")
-	if err != nil {
-		return nil, fmt.Errorf("download tempdir: %w", err)
-	}
-	defer release()
-	dst := filepath.Join(dir, pkgFile)
-	if opts.DryRun {
-		fmt.Fprintf(os.Stderr, "[dry-run] download %s → %s\n", url, dst)
-		return nil, nil
-	}
-	cmd := exec.CommandContext(ctx, "curl", "-fsSL", url, "-o", dst)
-	cmd.Stdout = os.Stderr
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("downloading %s: %w", url, err)
-	}
-	return []string{dst}, nil
-}
-
 // CleanupBuiltPackageFiles releases the temporary package directory returned by
-// downloadLocalPkg, generateLocalPkg, or BuildDepPkgsOnHost after its final
+// generateLocalPkg or BuildDepPkgsOnHost after its final
 // consumer has copied, transferred, or installed the artifacts. It refuses every
 // path outside the two MkdirTemp namespaces under the process temp root, so a
 // caller mistake can never broaden cleanup into an arbitrary directory.
@@ -651,46 +611,28 @@ func VenueHasPkgManager(ctx context.Context, exec DeployExecutor, lp *LocalPkgDe
 	return strings.TrimSpace(stdout) == "yes"
 }
 
-// ExecLocalPkgInstall is the shared body both the local deploy target and
-// the external vm deploy call for a LocalPkgInstallStep: obtain the package FILE
-// (published download for a production deploy, in-development plugin build for a
-// disposable eval bed), then transfer+install onto the target venue. `supported`
-// gates whether the install leg runs (the venue's package manager must match the
-// step's format); an unsupported target or a format with no download_template is
-// a clean no-op (the candy's own curl/COPY task covers it).
+// ExecLocalPkgInstall is the shared body both the local deploy target and the external vm deploy
+// call for a LocalPkgInstallStep — a check instance's install of the build under test (D-CHK-4):
+// build the package from the running binary (generateLocalPkg), then transfer+install it onto the
+// target venue. `supported` gates whether the install leg runs (the venue's package manager must
+// match the step's format); an unsupported target is a clean, logged skip.
 //
 // venueName is used only for log lines (e.g. "host", "vm:cachyos-gpu").
 func ExecLocalPkgInstall(ctx context.Context, exec DeployExecutor, s *LocalPkgInstallStep, supported bool, venueName string, opts EmitOpts) error {
 	if s.LocalPkg == nil {
-		fmt.Fprintf(os.Stderr, "%s skip: localpkg %s (candy=%s) — target distro declares no localpkg-capable package format; the candy's curl/COPY task installs it instead\n",
+		fmt.Fprintf(os.Stderr, "%s skip: localpkg %s (candy=%s) — target distro declares no localpkg-capable package format\n",
 			venueName, s.PackageName, s.CandyName)
 		return nil
 	}
 	if !supported {
-		fmt.Fprintf(os.Stderr, "%s skip: localpkg %s (candy=%s) — target has no %s package manager; the candy's curl/COPY task installs it instead\n",
+		fmt.Fprintf(os.Stderr, "%s skip: localpkg %s (candy=%s) — target has no %s package manager\n",
 			venueName, s.PackageName, s.CandyName, s.Format)
 		return nil
 	}
 
-	var pkgFiles []string
-	var err error
-	if opts.DevLocalPkg {
-		// DISPOSABLE EVAL BED: build the IN-DEVELOPMENT package via the
-		// generate-packages plugin from the in-development binary + plugins.
-		fmt.Fprintf(os.Stderr, "%s: building in-development %s package (%s) for candy %s via generate-packages\n",
-			venueName, s.PackageName, s.Format, s.CandyName)
-		pkgFiles, err = generateLocalPkg(ctx, s, opts.LocalPkgBuild, opts.DryRun)
-	} else {
-		// PRODUCTION: download the PUBLISHED package from the distro repo.
-		if strings.TrimSpace(s.LocalPkg.DownloadTemplate) == "" {
-			fmt.Fprintf(os.Stderr, "%s skip: localpkg %s (candy=%s) — format %s declares no download_template; the candy's curl/COPY task installs it instead\n",
-				venueName, s.PackageName, s.CandyName, s.Format)
-			return nil
-		}
-		fmt.Fprintf(os.Stderr, "%s: downloading published %s package (%s) for candy %s\n",
-			venueName, s.PackageName, s.Format, s.CandyName)
-		pkgFiles, err = downloadLocalPkg(ctx, s, opts)
-	}
+	fmt.Fprintf(os.Stderr, "%s: building in-development %s package (%s) for candy %s via generate-packages\n",
+		venueName, s.PackageName, s.Format, s.CandyName)
+	pkgFiles, err := generateLocalPkg(ctx, s, opts.LocalPkgBuild, opts.DryRun)
 	if err != nil {
 		return fmt.Errorf("localpkg %s (candy=%s): %w", s.PackageName, s.CandyName, err)
 	}
@@ -709,33 +651,18 @@ func ExecLocalPkgInstall(ctx context.Context, exec DeployExecutor, s *LocalPkgIn
 	return errors.Join(installErr, cleanupErr)
 }
 
-// RenderLocalPkgImageInstall emits the IMAGE-build install of a candy's
-// `localpkg:` package. It is the ONE place the check-vs-production charly-binary
-// distinction lives (R3 — shared by every build-mode image-install path so it
-// can never drift):
-//
-//   - PRODUCTION boxes (devLocalPkg=false) DOWNLOAD the candy's PUBLISHED package
-//     (LocalPkgDef.DownloadTemplate → the distro repo's stable copy, ${ARCH}
-//     resolved by BuildKit) and install it. A real box ships the latest RELEASED
-//     toolchain.
-//
-//   - DISPOSABLE EVAL BEDS (devLocalPkg=true) BUILD the candy's package from the
-//     IN-DEVELOPMENT binary + plugins via the `charly generate-packages` plugin
-//     (localPkgBuild; nil → discovered defaults), stage it into the image build
-//     context, and COPY+install it. A bed thus ALWAYS tests the in-development
-//     charly, never a stale published release.
-//
-// Both modes install via the SAME dep-resolving InstallTemplate (pacman -U /
-// dnf install / apt-get install), so the toolchain is OS-tracked either way.
-// Returns "" (no directive) when the format declares no localpkg contract (the
-// candy's own task: install is the fallback).
-func RenderLocalPkgImageInstall(s *LocalPkgInstallStep, devLocalPkg bool, localPkgBuild *spec.LocalPkgBuildContext, imageDir, boxName string) (string, error) {
+// RenderLocalPkgImageInstall emits the IMAGE-build install of a LocalPkgInstallStep — a check
+// instance's build under test (D-CHK-4): the package is built from the running binary + plugins
+// via `charly generate-packages` (localPkgBuild; nil → discovered defaults), staged into the image
+// build context, and COPY+installed through the format's dependency-resolving InstallTemplate
+// (pacman -U / dnf install / apt-get install). The ONE image-install path, shared by every
+// build-mode emitter. Returns "" when the format declares no package-file contract.
+func RenderLocalPkgImageInstall(s *LocalPkgInstallStep, localPkgBuild *spec.LocalPkgBuildContext, imageDir, boxName string) (string, error) {
 	lp := s.LocalPkg
 	if lp == nil {
 		return "", nil
 	}
-	// No download_template → no package-file contract at all: the candy's own
-	// task: install is the fallback (both modes).
+	// No download_template → no package-file contract to glob the built package with.
 	if strings.TrimSpace(lp.DownloadTemplate) == "" {
 		return "", nil
 	}
@@ -755,27 +682,14 @@ func RenderLocalPkgImageInstall(s *LocalPkgInstallStep, devLocalPkg bool, localP
 		return "", fmt.Errorf("localpkg install template rendered empty (format config missing install_template?)")
 	}
 
-	if devLocalPkg {
-		return renderLocalPkgImageDevInstall(s, install, localPkgBuild, imageDir, boxName)
-	}
-
-	// PRODUCTION: download the published release package. Download to a
-	// glob-matching filename (e.g. "*.rpm" → "pkg.rpm") so the install template's
-	// {{.StageDir}}/{{.Glob}} matches the downloaded file.
-	pkgFile := "pkg" + strings.TrimPrefix(glob, "*")
-	return fmt.Sprintf("RUN mkdir -p %[1]s && curl -fsSL \"%[2]s\" -o %[1]s/%[3]s && %[4]s && rm -rf %[1]s\n",
-		localPkgGuestStage, lp.DownloadTemplate, pkgFile, install), nil
+	return renderLocalPkgImageDevInstall(s, install, localPkgBuild, imageDir, boxName)
 }
 
-// renderLocalPkgImageDevInstall is the DISPOSABLE-EVAL-BED leg of
-// RenderLocalPkgImageInstall: build the candy's localpkg package from the
-// IN-DEVELOPMENT binary + plugins via the `charly generate-packages` plugin (the
-// SAME generateLocalPkg the deploy path uses — R3), stage it into the per-image
-// build context (the charly source itself is excluded from the context, so the
-// built package FILE is what the COPY reaches), and emit a COPY + the same
-// dep-resolving install the download path runs. A failed plugin build is a HARD
-// ERROR — an check bed that cannot build the in-development package must fail
-// loudly, never silently fall back to a release.
+// renderLocalPkgImageDevInstall builds the package under test (the SAME generateLocalPkg the
+// deploy path uses — R3), stages it into the per-image build context (the charly source itself is
+// excluded from the context, so the built package FILE is what the COPY reaches), and emits a
+// COPY + the dep-resolving install. A failed build is a HARD ERROR — a check instance that cannot
+// build the package under test fails loudly, never falls back to a release.
 func renderLocalPkgImageDevInstall(s *LocalPkgInstallStep, install string, localPkgBuild *spec.LocalPkgBuildContext, imageDir, boxName string) (directive string, returnErr error) {
 	pkgFiles, err := generateLocalPkg(context.Background(), s, localPkgBuild, false)
 	if err != nil {

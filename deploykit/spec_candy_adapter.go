@@ -244,3 +244,16 @@ func (a *specCandyAdapter) TerminalProfiles() map[string]spec.TerminalProfile {
 }
 
 var _ CandyModel = (*specCandyAdapter)(nil)
+
+// EnvelopeCandyModels re-hydrates every candy of the resolved-project envelope into the
+// CandyModel map ResolveCandyOrder and the render generator take — the ONE construction the
+// deploy compiler, the image render and the check gather share, so the candy graph a deploy
+// installs and the one a check walks are the same graph. The envelope assembler emits a model
+// and its view together; a model without one wraps the zero view (no composition, no deps).
+func EnvelopeCandyModels(rp *spec.ResolvedProject) map[string]CandyModel {
+	out := make(map[string]CandyModel, len(rp.CandyModels))
+	for name, cm := range rp.CandyModels {
+		out[name] = NewSpecCandyModel(cm, rp.Candies[name])
+	}
+	return out
+}

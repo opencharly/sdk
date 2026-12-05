@@ -1,9 +1,10 @@
 package deploykit
 
 import (
-	"github.com/opencharly/sdk/rawbody"
 	"testing"
 
+	"github.com/opencharly/sdk/buildkit"
+	"github.com/opencharly/sdk/rawbody"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -93,5 +94,39 @@ func TestHostReverseExec_AccessorPassthrough(t *testing.T) {
 	}
 	if e.ReverseRunner() != nil {
 		t.Errorf("ReverseRunner non-nil, want nil")
+	}
+}
+
+// TestRenderHostPackageCommand_RepoOnlyStepConfiguresItsRepos proves a check instance's section
+// whose only package is the build under test (its repos marked build_under_test) renders the
+// format's host cell — its repositories stay configured (D-CHK-4) — while a production section
+// with repos and no package renders nothing, as it always has, even under a template that would
+// render an install from an empty package list. The fixture template stands in for a format's
+// cell: it names each repo, and installs or only refreshes.
+func TestRenderHostPackageCommand_RepoOnlyStepConfiguresItsRepos(t *testing.T) {
+	newVocab := `{{range .Repos}}repo {{.name}}{{if .build_under_test}} (not an upgrade source){{end}}; {{end}}{{if .Packages}}install{{range .Packages}} {{.}}{{end}}{{else}}refresh{{end}}`
+	oldVocab := `{{range .Repos}}repo {{.name}}; {{end}}pacman -Syu --noconfirm --needed{{range .Packages}} {{.}}{{end}}`
+	cfg := func(tmpl string) *buildkit.DistroConfig {
+		return &buildkit.DistroConfig{Distro: map[string]*spec.ResolvedDistro{"arch": {
+			Format: map[string]*spec.Format{"pac": {Phases: &spec.PhaseSet{Install: &spec.PhaseTemplates{Install: tmpl}}}},
+		}}}
+	}
+	bed := map[string]any{"repo": []map[string]any{{"name": "charly", "build_under_test": true}}}
+	prod := map[string]any{"repo": []map[string]any{{"name": "charly"}}}
+	for name, c := range map[string]struct {
+		tmpl string
+		step *SystemPackagesStep
+		want string
+	}{
+		"check-instance repo-only":             {newVocab, BuildSystemPackagesStep("pac", PhaseInstall, nil, bed, nil), "repo charly (not an upgrade source); refresh"},
+		"production repo-only":                 {newVocab, BuildSystemPackagesStep("pac", PhaseInstall, nil, prod, nil), ""},
+		"production repo-only, old vocabulary": {oldVocab, BuildSystemPackagesStep("pac", PhaseInstall, nil, prod, nil), ""},
+		"with package":                         {newVocab, BuildSystemPackagesStep("pac", PhaseInstall, []string{"jq"}, map[string]any{"package": []string{"jq"}}, nil), "install jq"},
+		"neither":                              {newVocab, BuildSystemPackagesStep("pac", PhaseInstall, nil, map[string]any{}, nil), ""},
+	} {
+		got, err := RenderHostPackageCommand(cfg(c.tmpl), c.step)
+		if err != nil || got != c.want {
+			t.Errorf("%s: RenderHostPackageCommand = %q, %v; want %q", name, got, err, c.want)
+		}
 	}
 }

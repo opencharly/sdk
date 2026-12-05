@@ -45,6 +45,30 @@ The generated Containerfile follows this order:
 
 **Config-driven generation:** Format-specific install commands, cache mounts, repo setup, and init fragments are defined in the embedded build vocabulary (`charly/charly.yml`, `//go:embed`) as Go `text/template` strings — three top-level sections: `distro:`, `builder:`, `init:`. Each distro entry contains both bootstrap config and its package format definitions. The `builder:` section retains each builder's DETECTION (`detect_file`; a manager declaration under a candy's `distro.<tag>` section, selected by the image's tag chain, triggers its builder too), cache mounts, the deploy-time host phase, and (pixi) the runtime-env contract + `install_command`/`manylinux_fix`/`build_script` context inputs — but the build-time multi-stage TEMPLATE moved out to the builder plugins' `kit.BuilderResolve` (C10). The embedded vocabulary is parsed by the same unified loader as any project `charly.yml`. Adding a new format (e.g., `apk` for Alpine) requires only YAML changes — zero Go code modifications.
 
+## A check instance's image installs the build under test
+
+A check instance (D-CHK-4) builds its image from the build under test, not from the package
+repositories' copy of charly. Three rules hold on this path, and the deploy compile shares them
+(`deploykit.CompileLocalPkgStep`, `ResolveBedPackages`):
+
+- **The packaging node is found by the ref the scan added, never by scanning for a `packaging`
+  section.** `CheckInstanceRefs` widens the scan with
+  `@github.com/opencharly/charly/packaging:v<running release>`, and `DevPackagingNode` returns the
+  candy the envelope holds under that ref's key (`NewRenderGeneratorFromProject` sets
+  `Generator.DevPackaging` from it). The envelope keys one remote node under its name and its
+  qualified ref alike, and an older release of another repository can still declare `packaging`,
+  so a section scan sees two nodes, or the wrong one.
+- **The build's package leaves the section's install, and its repositories stay configured.**
+  `ResolveBedPackages` drops the package the node builds and marks the section's repo blocks
+  `build_under_test: true`. A repo block is opaque and reaches the format's template verbatim, so
+  the key stays format-neutral here; the vocabulary decides what it means (on pac, a repository
+  that is not a system-upgrade source).
+- **Only a marked section renders with no package.** `WriteCandySteps` (and
+  `RenderHostPackageCommand` on a host) renders a section left with repos and no package only when
+  its repos are marked; a production section with repos and no package renders nothing, as it
+  always has. An older vocabulary renders an install from an empty package list there — `pacman
+  -Syu` alone upgrades the whole system.
+
 ## Reference Index
 
 | Topic | File |

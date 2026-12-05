@@ -157,14 +157,16 @@ func NewRenderGeneratorFromProject(ctx context.Context, ex *sdk.Executor, rp *sp
 	dg.Containerfiles = make(map[string]string)
 	dg.GlobalOrder = rp.GlobalOrder
 	dg.RequestedBoxes = nil // the order is already filtered by the host
-	dg.DevLocalPkg = devLocalPkg
 	dg.LocalPkgBuild = localPkgBuild
 
 	// Build the CandyModel map from the envelope.
-	dg.Candies = make(map[string]CandyModel, len(rp.CandyModels))
-	for name, cm := range rp.CandyModels {
-		cv := rp.Candies[name]
-		dg.Candies[name] = NewSpecCandyModel(cm, cv)
+	dg.Candies = EnvelopeCandyModels(rp)
+	if devLocalPkg {
+		node, err := DevPackagingNode(dg.Candies)
+		if err != nil {
+			return nil, err
+		}
+		dg.DevPackaging = node
 	}
 
 	// Build the Boxes map from the envelope (re-attach build-render caches).

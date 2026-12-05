@@ -112,7 +112,7 @@ func TestBuildInfoVariantRelationships(t *testing.T) {
 	// (opencharly/charly-arch#13), and a flavour is meant to keep its flavour
 	// across upgrades. The family is format-derived, so assert it directly.
 	for _, format := range []string{"archlinux", "deb", "rpm"} {
-		family := FamilyNames(pkg)
+		family := pkg.PackageNames()
 		for _, variant := range VariantNames(pkg) {
 			info, release, err := BuildInfo(pkg, format, BuildOptions{
 				Binary: binary, PluginsDir: pluginsDir, Version: "2026.225.1200",

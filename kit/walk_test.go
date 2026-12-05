@@ -2,6 +2,7 @@ package kit
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ type fakeExec struct {
 	sysScripts []string
 	usrScripts []string
 	hostKinds  []string // step kinds routed to RunHostStep
+	hostOpts   [][]byte // the optsJSON each RunHostStep received
 	getReturn  map[string][]byte
 }
 
@@ -47,8 +49,9 @@ func (e *fakeExec) GetFile(_ context.Context, path string, _ bool) ([]byte, erro
 func (e *fakeExec) RunCapture(_ context.Context, _ string) (string, string, int, error) {
 	return "/home/u", "", 0, nil // venue $HOME / $SHELL probe
 }
-func (e *fakeExec) RunHostStep(_ context.Context, step spec.InstallStepView, _ []byte) ([]spec.ReverseOp, error) {
+func (e *fakeExec) RunHostStep(_ context.Context, step spec.InstallStepView, optsJSON []byte) ([]spec.ReverseOp, error) {
 	e.hostKinds = append(e.hostKinds, step.Kind)
+	e.hostOpts = append(e.hostOpts, optsJSON)
 	return []spec.ReverseOp{{Kind: spec.ReverseOpPluginScript, Extra: map[string]string{spec.ReverseOpPluginScriptKey: "echo teardown " + step.Kind}}}, nil
 }
 
@@ -133,4 +136,29 @@ func keysOf(m map[string][]byte) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// TestWalkPlans_HostStepsRunUnderTheDeploysOptions. A substrate walks a
+// deploy's plans on the venue and hands every HOST-ENGINE step back to the host; that step must
+// run under the deploy's own emit options, so a check bed's LocalPkgInstall step on a VM installs
+// the build under test.
+func TestWalkPlans_HostStepsRunUnderTheDeploysOptions(t *testing.T) {
+	exec := newFakeExec()
+	plans := []spec.InstallPlanView{{Steps: []spec.InstallStepView{{Kind: "LocalPkgInstall"}, {Kind: "SystemPackages"}}}}
+	want := spec.EmitOpts{DevLocalPkg: true, AllowRepoChanges: true}
+	if _, err := WalkPlans(context.Background(), exec, plans, WalkOpts{Home: "/home/u", Emit: want}); err != nil {
+		t.Fatalf("WalkPlans: %v", err)
+	}
+	if len(exec.hostOpts) != 2 {
+		t.Fatalf("host steps run = %d, want 2", len(exec.hostOpts))
+	}
+	for i, b := range exec.hostOpts {
+		var got spec.EmitOpts
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatalf("host step %d options %q: %v", i, b, err)
+		}
+		if !got.DevLocalPkg || !got.AllowRepoChanges {
+			t.Errorf("host step %s ran under %+v, want the deploy's %+v", exec.hostKinds[i], got, want)
+		}
+	}
 }
