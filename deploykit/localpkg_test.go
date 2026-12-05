@@ -808,6 +808,20 @@ func TestCompile_CheckInstanceInstallsTheBuildUnderTest(t *testing.T) {
 	if got := packagesOf(CompileSystemPackageSteps(candy, img, bed)); !slices.Equal(got, []string{"tailscale"}) {
 		t.Errorf("check-instance repo packages = %v, want [tailscale] (charly comes from the build, once)", got)
 	}
+	// The section's repositories stay configured (D-CHK-4), marked as the build under test's so
+	// the format's template keeps them from replacing it; an operator compile marks nothing.
+	repoMarked := func(steps []InstallStep) bool {
+		t.Helper()
+		sp := steps[0].(*SystemPackagesStep)
+		blocks := toMapSlice(sp.RawInstallContext["repo"])
+		return len(blocks) == 1 && blocks[0]["build_under_test"] == true && blocks[0]["name"] == "charly"
+	}
+	if !repoMarked(CompileSystemPackageSteps(candy, img, bed)) {
+		t.Error("check-instance section repo is not marked build_under_test")
+	}
+	if repoMarked(CompileSystemPackageSteps(candy, img, HostContext{})) {
+		t.Error("operator section repo is marked build_under_test")
+	}
 
 	// A variant package is the node's too, and a pinned spelling matches its bare name.
 	full, ok := CompileLocalPkgStep(installs("charly-full=2026.268.1917"), img, bed).(*LocalPkgInstallStep)

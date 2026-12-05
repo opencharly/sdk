@@ -1,9 +1,10 @@
 package deploykit
 
 import (
-	"github.com/opencharly/sdk/rawbody"
 	"testing"
 
+	"github.com/opencharly/sdk/buildkit"
+	"github.com/opencharly/sdk/rawbody"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -93,5 +94,31 @@ func TestHostReverseExec_AccessorPassthrough(t *testing.T) {
 	}
 	if e.ReverseRunner() != nil {
 		t.Errorf("ReverseRunner non-nil, want nil")
+	}
+}
+
+// TestRenderHostPackageCommand_RepoOnlyStepConfiguresItsRepos proves a step with repos and no
+// package renders the format's host cell — the repo setup a check instance's build-only section
+// needs, since its repositories stay configured (D-CHK-4) — while a step with neither still
+// renders nothing. The fixture template stands in for a format's cell: it names each repo, and
+// installs or only refreshes.
+func TestRenderHostPackageCommand_RepoOnlyStepConfiguresItsRepos(t *testing.T) {
+	tmpl := `{{range .Repos}}repo {{.name}}{{if .build_under_test}} (not an upgrade source){{end}}; {{end}}{{if .Packages}}install{{range .Packages}} {{.}}{{end}}{{else}}refresh{{end}}`
+	cfg := &buildkit.DistroConfig{Distro: map[string]*spec.ResolvedDistro{"arch": {
+		Format: map[string]*spec.Format{"pac": {Phases: &spec.PhaseSet{Install: &spec.PhaseTemplates{Install: tmpl}}}},
+	}}}
+	repo := map[string]any{"repo": []map[string]any{{"name": "charly", "build_under_test": true}}}
+	for name, c := range map[string]struct {
+		step *SystemPackagesStep
+		want string
+	}{
+		"repo-only":    {BuildSystemPackagesStep("pac", PhaseInstall, nil, repo, nil), "repo charly (not an upgrade source); refresh"},
+		"with package": {BuildSystemPackagesStep("pac", PhaseInstall, []string{"jq"}, map[string]any{"package": []string{"jq"}}, nil), "install jq"},
+		"neither":      {BuildSystemPackagesStep("pac", PhaseInstall, nil, map[string]any{}, nil), ""},
+	} {
+		got, err := RenderHostPackageCommand(cfg, c.step)
+		if err != nil || got != c.want {
+			t.Errorf("%s: RenderHostPackageCommand = %q, %v; want %q", name, got, err, c.want)
+		}
 	}
 }

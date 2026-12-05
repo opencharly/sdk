@@ -47,9 +47,10 @@ func (g *Generator) WriteCandySteps(b *strings.Builder, candyName string, img *b
 	// resolved NO packages for this box falls through untouched (the common
 	// per-distro case: a `distro:` map with no section for this box's distro).
 	if pkgs, raw, matched := ResolveBedPackages(layer, img, g.DevPackaging); matched || len(pkgs) > 0 {
-		if len(pkgs) == 0 {
-			// A tag section matched but contributed no packages (it carried only
-			// repo/option keys). Nothing to install, nothing to fail on.
+		if len(pkgs) == 0 && len(toMapSlice(raw["repo"])) == 0 {
+			// A tag section matched but contributed neither a package nor a repo (it carried
+			// only option keys). Nothing to install, nothing to fail on. A section left with
+			// repos and no package renders the format's repo setup without an install.
 		} else if img.DistroDef == nil {
 			return asUser, fmt.Errorf("candy %s: resolved %d package(s) %v but box %s has no distro definition to install them with",
 				candyName, len(pkgs), pkgs, img.Name)

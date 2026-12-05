@@ -695,7 +695,31 @@ func ResolveBedPackages(layer CandyModel, img *ResolvedBox, devPackaging spec.Ca
 		}
 	}
 	raw["package"] = kept
+	raw["repo"] = markBuildUnderTest(raw["repo"])
 	return kept, raw, matched
+}
+
+// markBuildUnderTest copies a section's repo blocks with `build_under_test: true`: the section's
+// package is installed from the running build, and its repositories stay configured (D-CHK-4).
+// A repo block is opaque and passes verbatim to the format's install template, which decides
+// what the key means — a pac repository, for one, is then configured for sync, search and
+// install but not as a system-upgrade source, so a later upgrade neither replaces the build
+// under test nor reports it as newer than the repository's copy.
+func markBuildUnderTest(repos any) any {
+	blocks := toMapSlice(repos)
+	if len(blocks) == 0 {
+		return repos
+	}
+	marked := make([]map[string]any, len(blocks))
+	for i, b := range blocks {
+		c := make(map[string]any, len(b)+1)
+		for k, v := range b {
+			c[k] = v
+		}
+		c["build_under_test"] = true
+		marked[i] = c
+	}
+	return marked
 }
 
 func ResolveCascadePackages(layer CandyModel, img *ResolvedBox) (pkgs []string, raw map[string]any, matched bool) {
