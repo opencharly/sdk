@@ -85,12 +85,11 @@ func CollectDescriptions(cfg *spec.Config, layers map[string]spec.CandyReader, b
 			continue
 		}
 		baked := BakeableSteps(layer.PlanSteps())
-		// vars rides the description so a bed's check runner can substitute `${NAME}`
-		// from (candy var: ∪ auto-exports) — the union #Op's config: comment already
-		// states for generate time, and which `check:` steps never received. It is the
-		// RESOLVED carrier: BoxMetadata.Vars has a consumer and no producer, because a
-		// container's metadata is decoded from OCI labels and var: is deliberately not
-		// one (opencharly/spec#403, opencharly/sdk#600, opencharly/plugin-pipeline#70).
+		// vars rides the description, and the plan walk supplies it to each of this
+		// candy's steps (kit's runOne): `${NAME}` substitutes from (candy var: ∪ the
+		// host's env), and the same values reach the step's environment. It is the
+		// RESOLVED carrier, because a container's metadata is decoded from OCI labels and
+		// var: is deliberately not one.
 		vars := layer.Vars()
 		if layer.GetDescription() == "" && len(baked) == 0 && len(vars) == 0 {
 			continue

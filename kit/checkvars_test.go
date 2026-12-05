@@ -260,3 +260,11 @@ func TestResolveTestVarsRuntime_DeployName(t *testing.T) {
 		t.Errorf("DEPLOY_NAME = %q, want vm-k3s-vm", got)
 	}
 }
+
+// TestBuildTimeVarsNilMetaIsEmpty pins the nil guard: a deployment with no metadata does not
+// panic and invents no keys.
+func TestBuildTimeVarsNilMetaIsEmpty(t *testing.T) {
+	if env := buildTimeVars(nil, ""); len(env) != 0 {
+		t.Errorf("buildTimeVars(nil) = %v, want an empty map", env)
+	}
+}

@@ -3,6 +3,7 @@ package kit
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -128,6 +129,10 @@ type flatStep struct {
 	// bed marks a step of the plan's Deploy section: the deployment's own steps, which a
 	// bed-actions run executes even when they mutate (see PlanContext.BedActions).
 	bed bool
+	// vars is the declaring candy's `var:` map, carried on the step's description
+	// (LabeledDescription.Vars). The walk supplies it to this step only, so a step sees its
+	// OWN candy's values even when two candies declare the same name.
+	vars map[string]string
 }
 
 // assertOnlyOp reports whether the walk stamped op as an ASSERT step. The stamp comes from the
@@ -164,8 +169,21 @@ func unresolvedOnAssertOnlyStep(pc PlanContext, op *spec.Op, missing []string) [
 // expansion, venue swap, do-mode routing) and dispatches to a verb handler through the
 // VerbResolver seam. The `eventually:` retry wraps the verb dispatch when requested.
 //
-//nolint:gocyclo // verb dispatch router with venue-swap and eventually: retry wrapper; branching is essential to the execution model
+// RunOne supplies no candy variables; the plan walk runs each step through runOne with the
+// `var:` map of the description the step came from.
 func RunOne(ctx context.Context, pc PlanContext, c *spec.Op) CheckResult {
+	return runOne(ctx, pc, c, nil)
+}
+
+// runOne is RunOne with the declaring candy's `var:` map (candyVars). A step's ${NAME} is
+// substituted from that map together with the host's env, and the same values reach the
+// step's process environment through the data channel, so a step reads its candy's `var:`
+// either way — as the install timeline it checks did (the build's ENV, a host install's
+// export). The precedence between the candy's values, the host's and the step's own env: is
+// stated once, in stepenv.go.
+//
+//nolint:gocyclo // verb dispatch router with venue-swap and eventually: retry wrapper; branching is essential to the execution model
+func runOne(ctx context.Context, pc PlanContext, c *spec.Op, candyVars map[string]string) CheckResult {
 	start := time.Now()
 	kind, err := c.Kind()
 	result := CheckResult{CheckResult: spec.CheckResult{Op: c, Verb: kind}}
@@ -212,25 +230,27 @@ func RunOne(ctx context.Context, pc PlanContext, c *spec.Op) CheckResult {
 
 	// Expand variables in-place on a copy so repeated runs over the same check list don't
 	// accumulate substitutions. The env overlays the scenario captures + ${HOST:…} onto the
-	// resolver base.
+	// resolver base, over the step's candy `var:` map.
 	expanded := *c
-	env := pc.EffectiveEnv()
+	env := withCandyVars(candyVars, pc.EffectiveEnv())
 	missing := ExpandOpVars(&expanded, env)
 	// The DATA channel: the host's exported values reach the step's PROCESS ENVIRONMENT.
 	// It runs AFTER the text expansion, because the two channels are different by
 	// construction — the text channel substitutes a value into the step's TEXT (where the
 	// shell re-parses it), and this one puts the value in the step's ENV (where the
-	// command verb applies it as a shell-QUOTED export, so it arrives as one word). A
-	// host that does not implement the optional StepEnvExporter seam exports nothing and
-	// this walk behaves exactly as it did before.
+	// command verb applies it as a shell-QUOTED export, so it arrives as one word). It
+	// carries the step's candy `var:` map overlaid by the values of a host that implements
+	// the optional StepEnvExporter seam; a step with neither exports nothing.
 	//
 	// The step's own `env:` wins on a name collision, and the map is COPIED: `expanded`
 	// is a struct copy that SHARES the Op's Env map, so mutating it in place would leak
 	// one run's values into the next run of the same plan.
-	var stepEnvRejected []string
+	var hostStepEnv map[string]string
 	if ex, ok := pc.(StepEnvExporter); ok {
-		expanded.Env, stepEnvRejected = MergeStepEnv(expanded.Env, ex.StepEnv())
+		hostStepEnv = ex.StepEnv()
 	}
+	var stepEnvRejected []string
+	expanded.Env, stepEnvRejected = MergeStepEnv(expanded.Env, withCandyVars(candyVars, hostStepEnv))
 	if len(missing) > 0 {
 		// An unresolved cross-deployment var (${HOST:…}) means the peer this probe targets is
 		// UNREACHABLE — the probe's premise failed, so it FAILS (a SKIP there would be a fake
@@ -425,7 +445,7 @@ func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *Scenario
 	stepCtx.CurrentStepID = stepID
 	// RunOne returns the engine CheckResult (with DeadlineExceeded); the StepResult wire field
 	// carries the embedded spec.CheckResult only (DeadlineExceeded is engine-internal, json:"-").
-	sr.Result = RunOne(ctx, pc, &op).CheckResult
+	sr.Result = runOne(ctx, pc, &op, fs.vars).CheckResult
 	return sr
 }
 
@@ -454,4 +474,18 @@ func sendSIGTERM(pid int) error {
 		return err
 	}
 	return nil
+}
+
+// withCandyVars returns host overlaid on the declaring candy's `var:` map: the host's value
+// wins a name both carry. With no candy variables the host's map is returned as-is, so a step
+// whose candy declares none costs no copy. The result is a new map whenever both are
+// non-empty; neither input is mutated.
+func withCandyVars(candyVars, host map[string]string) map[string]string {
+	if len(candyVars) == 0 {
+		return host
+	}
+	merged := make(map[string]string, len(candyVars)+len(host))
+	maps.Copy(merged, candyVars)
+	maps.Copy(merged, host)
+	return merged
 }

@@ -171,7 +171,8 @@ func ResolveCheckVarsRuntime(meta *spec.BoxMetadata, deploy *vmshared.DeployNode
 // (meta.User -> USER, meta.Home -> HOME, meta.UID -> UID, meta.GID -> GID,
 // meta.Box -> IMAGE, meta.DNS -> DNS) and INSTANCE from this function's own
 // `instance` argument -- which is NOT a metadata field, despite sitting in the
-// same map. meta.Vars then adds the candy's own declared variables on top.
+// same map. A candy's declared `var:` is not among them: it rides the step's description
+// (LabeledDescription.Vars), and the plan walk supplies it per step (runOne).
 //
 // Stated as a count AND a provenance because writing one without the other is
 // how a caller comes to believe INSTANCE is read from somewhere it is not.
@@ -200,19 +201,6 @@ func buildTimeVars(meta *spec.BoxMetadata, instance string) map[string]string {
 	}
 	if instance != "" {
 		env["INSTANCE"] = instance
-	}
-	// The candy's OWN declared variables, LAST so a declaration wins over the derived
-	// defaults above (a candy that declares USER means it). This is the `candy var:`
-	// half of the union `#Op`'s config: comment already states --
-	// "substitutes ${VAR} refs in content: at generate time (candy var: ∪ auto-exports)"
-	// -- which `check:` steps never received. Without it a bed can declare a variable
-	// the runner KNOWS (its unresolved classifier sees the declaration, so the step
-	// SKIPs rather than failing DEAD) and can never SUPPLY a value for.
-	//
-	// spec#403 carried var: onto BoxMetadata for exactly this; before it there was no
-	// field to read.
-	for name, value := range meta.Vars {
-		env[name] = value
 	}
 	return env
 }

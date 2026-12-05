@@ -89,7 +89,7 @@ func RunPlanStaged(ctx context.Context, members []MemberRun, parallel bool, stri
 		for _, sec := range sections {
 			for _, ld := range sec.plan {
 				for i, s := range ld.Plan {
-					fs := flatStep{origin: ld.Origin, desc: ld.Description, idx: i, step: s, bed: sec.bed}
+					fs := flatStep{origin: ld.Origin, desc: ld.Description, idx: i, step: s, bed: sec.bed, vars: ld.Vars}
 					flat = append(flat, fs)
 					if st := s.Stage; st != "" {
 						hasStages = true
