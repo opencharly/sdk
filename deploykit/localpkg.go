@@ -177,8 +177,10 @@ func IsPackageFormat(key string) bool {
 // generateLocalPkg builds the IN-DEVELOPMENT package for a disposable check bed
 // via the `charly generate-packages` plugin (nFPM-based, sdk/packagekit),
 // invoked from the in-development binary + plugins. build (nil → discovered
-// defaults: os.Executable(), runtime.GOARCH, `<binary> version`, the welded plugins
-// built from the packaging project's pins (localDevPluginsDir), `<CandyDir>/charly.yml`). Returns the produced package-file paths
+// defaults: the running charly and its build as this process registered them (kit.ActiveCharly),
+// runtime.GOARCH, the welded plugins built from the packaging project's pins (localDevPluginsDir),
+// `<CandyDir>/charly.yml`); an explicit Binary without a CalVer is asked for its build
+// (kit.CharlyVersionOf). Returns the produced package-file paths
 // in a per-call temp dir. Shared by the deploy-time dev leg (ExecLocalPkgInstall)
 // and the image-build dev leg (renderLocalPkgImageDevInstall) — R3.
 //
@@ -190,9 +192,18 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 	if build == nil {
 		build = &spec.LocalPkgBuildContext{}
 	}
-	binary := build.Binary
+	binary, calVer := build.Binary, build.CalVer
 	if binary == "" {
-		binary, _ = os.Executable()
+		// The running charly is the default build under test (D-CHK-4) — named by the build the
+		// process registered, never by executing whatever os.Executable() happens to be.
+		path, version, err := kit.ActiveCharly()
+		if err != nil {
+			return nil, fmt.Errorf("dev-local-pkg: no build under test: %w", err)
+		}
+		binary = path
+		if calVer == "" {
+			calVer = version
+		}
 	}
 	pluginsDir := build.PluginsDir
 	candyYAML := build.CandyYAML
@@ -210,15 +221,12 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 	// no candies (and therefore declares no `generate-packages` command plugin).
 	childDir := candyProjectDir(candyYAML)
 	childEnv := spec.ChildProjectEnv(os.Environ(), childDir)
-	calVer := build.CalVer
 	if calVer == "" {
-		verCmd := exec.CommandContext(ctx, binary, "version")
-		verCmd.Dir, verCmd.Env = childDir, childEnv
-		out, err := verCmd.Output()
+		v, err := kit.CharlyVersionOf(binary)
 		if err != nil {
-			return nil, fmt.Errorf("dev-local-pkg: resolving in-development CalVer from %q version: %w", binary, err)
+			return nil, fmt.Errorf("dev-local-pkg: resolving in-development CalVer from %q: %w", binary, err)
 		}
-		calVer = strings.TrimSpace(string(out))
+		calVer = v
 	}
 	arch := build.Arch
 	if arch == "" {

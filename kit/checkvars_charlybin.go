@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+
+	"github.com/opencharly/spec/proc"
 )
 
 // checkvars_charlybin.go — CHARLY_BIN and CHARLY_VERSION stamping for a runtime check-var
@@ -21,11 +23,30 @@ import (
 // prove the resolver contract uses the ACTIVE binary rather than a stale PATH selection.
 var CurrentCharlyExecutable = os.Executable
 
-// CharlyVersionOf reports the build a charly executable was made from — its own `version`
-// output. A package var so a test proves the stamping without executing a binary.
+// CharlyVersionOf reports the build a charly executable was made from. For another executable it
+// is that executable's own `version` output. For THIS process's executable it is the build the
+// process registered as the charly CLI (proc.CharlyCLI), and an error when it registered none:
+// the process never executes itself to ask, because only a charly CLI answers `version` with its
+// build — a `go test` binary re-runs its whole suite instead, which reaches this call again and
+// recurses without bound. A package var so a test proves the stamping without executing a binary.
 var CharlyVersionOf = func(path string) (string, error) {
+	if isOwnExecutable(path) {
+		_, version, err := proc.CharlyCLI()
+		return version, err
+	}
 	out, err := exec.Command(path, "version").Output()
 	return strings.TrimSpace(string(out)), err
+}
+
+// isOwnExecutable reports whether path names this process's executable file.
+func isOwnExecutable(path string) bool {
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	a, errA := os.Stat(self)
+	b, errB := os.Stat(path)
+	return errA == nil && errB == nil && os.SameFile(a, b)
 }
 
 // charlyVersions memoizes CharlyVersionOf per executable path: a run builds many resolvers,
