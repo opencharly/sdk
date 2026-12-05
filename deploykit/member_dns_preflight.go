@@ -28,13 +28,13 @@ package deploykit
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"sort"
 	"strings"
 
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/deploy"
+	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -70,9 +70,9 @@ var resolveContainerForPreflight = func(ctx context.Context, name, instance stri
 // not go through proc.RunCharlySubcommand, which streams to the parent's stdio and so cannot hand
 // back the resolver's own output for the diagnostic.
 func charlyCmdCapture(memberKey, script string) (string, error) {
-	exe, err := os.Executable()
+	exe, _, err := proc.CharlyCLI()
 	if err != nil {
-		exe = os.Args[0]
+		return "", err
 	}
 	out, err := exec.Command(exe, "cmd", memberKey, script).CombinedOutput()
 	return string(out), err

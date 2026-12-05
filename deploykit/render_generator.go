@@ -48,8 +48,8 @@ type Generator struct {
 	// + plugins + CalVer + arch + charly.yml the generate-packages plugin builds
 	// the in-development package from (the `--dev-local-pkg` build path). Set by
 	// the check-bed runner (charly core) for a check instance; nil → the
-	// executor discovers defaults (os.Executable(), runtime.GOARCH,
-	// `<binary> version`, the baked plugins dir, `<CandyDir>/charly.yml`).
+	// executor discovers defaults (the registered charly CLI and its build,
+	// runtime.GOARCH, the welded plugins dir, `<CandyDir>/charly.yml`).
 	LocalPkgBuild *spec.LocalPkgBuildContext
 
 	// Config + InitConfig are the RESOLVE-side inputs the host render-prep pass

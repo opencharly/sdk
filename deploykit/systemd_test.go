@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/spec/proc/reexectest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -16,6 +17,7 @@ import (
 var updateGoldens = false
 
 func TestMain(m *testing.M) {
+	reexectest.Record()
 	flag.BoolVar(&updateGoldens, "update", false, "regenerate testdata/*.golden")
 	flag.Parse()
 	os.Exit(m.Run())
