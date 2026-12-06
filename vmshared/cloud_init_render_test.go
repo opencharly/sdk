@@ -1,9 +1,11 @@
 package vmshared
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/opencharly/spec/spec"
 	"gopkg.in/yaml.v3"
 )
 
@@ -180,6 +182,33 @@ func TestComposeRunCmd(t *testing.T) {
 			}
 			if got[3] != "echo hi" {
 				t.Errorf("composeRunCmd(%q)[3] = %v, want the user's own runcmd entry", c.distro, got[3])
+			}
+		})
+	}
+}
+
+// TestComposeRunCmd_EveryDistroTakesTheSystemdStart is the standing witness for the unbranched
+// sshd start: every id the vocabulary carries, alpine included, must get the
+// `systemctl unmask ssh.socket` + `systemctl enable --now <unit>` pair and no rc-* command. It
+// fails if a per-init branch is ever reintroduced.
+func TestComposeRunCmd_EveryDistroTakesTheSystemdStart(t *testing.T) {
+	for _, id := range spec.DistroIDs {
+		t.Run(id, func(t *testing.T) {
+			got := composeRunCmd(&VmSpec{Source: VmSource{Distro: id}}, &VmCloudInit{})
+			if len(got) != 3 {
+				t.Fatalf("composeRunCmd(%q) = %v, want 3 entries (drop-in + unmask + enable)", id, got)
+			}
+			for _, cmd := range got {
+				line, _ := cmd.(string)
+				if strings.HasPrefix(line, "rc-update") || strings.HasPrefix(line, "rc-service") {
+					t.Errorf("composeRunCmd(%q) emitted %q: an init-specific branch is back", id, line)
+				}
+			}
+			if want := "systemctl unmask ssh.socket || true"; got[1] != want {
+				t.Errorf("composeRunCmd(%q)[1] = %v, want %q", id, got[1], want)
+			}
+			if want := fmt.Sprintf("systemctl enable --now %s", sshUnitForDistro(id)); got[2] != want {
+				t.Errorf("composeRunCmd(%q)[2] = %v, want %q", id, got[2], want)
 			}
 		})
 	}
