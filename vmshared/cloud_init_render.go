@@ -383,9 +383,9 @@ func sshUnitForDistro(distro string) string {
 
 // validateDistroVocabulary rejects an id the generated tables do not carry.
 //
-// `sshUnitForDistro` and `distroInit` are bare lookups, so an unknown id yields "" — and "" renders
-// `systemctl enable --now ` with no unit name, or falls to the systemd arm on an OpenRC guest. Both
-// produce a guest that boots and is unreachable, with nothing in the output saying why. That is the
+// `sshUnitForDistro` is a bare lookup, so an unknown id yields "" — and "" renders
+// `systemctl enable --now ` with no unit name. That produces a guest that boots and is unreachable,
+// with nothing in the output saying why. That is the
 // same silent-drop class as the four this cutover converted to hard errors in the emitter; this one
 // simply was not counted among them.
 //
@@ -399,10 +399,6 @@ func validateDistroVocabulary(distro string) error {
 		return fmt.Errorf("cloud-init render: source.distro %q is not in the distro vocabulary, so the "+
 			"sshd unit name would render EMPTY and the guest would boot unreachable; valid ids are %v",
 			distro, spec.DistroIDs)
-	}
-	if _, ok := spec.DistroInits[distro]; !ok {
-		return fmt.Errorf("cloud-init render: source.distro %q has no init system in the vocabulary, so "+
-			"the guest would silently take the systemd path; valid ids are %v", distro, spec.DistroIDs)
 	}
 	return nil
 }
@@ -468,26 +464,15 @@ const sshHardeningDropInCmd = `sh -c 'echo "PerSourcePenalties no" > ` + sshHard
 func composeRunCmd(spec *VmSpec, ci *VmCloudInit) []any {
 	runcmd := make([]any, 0, 3+len(ci.RunCmd))
 	// The hardening drop-in is ALWAYS first and is the same on every guest — it is plain
-	// shell writing into sshd_config.d, which OpenSSH Includes regardless of init system.
-	// Hoisted above the branch so that invariant is structural rather than a duplicated
-	// line each arm has to remember (R3): only the START of sshd is per-init.
+	// shell writing into sshd_config.d, which OpenSSH Includes.
 	runcmd = append(runcmd, sshHardeningDropInCmd)
-	if distroInit(spec.Source.Distro) == "openrc" {
-		// Alpine uses OpenRC, not systemd: there is no ssh.socket to unmask and
-		// no systemctl to enable with. The OpenSSH package ships an /etc/init.d/sshd
-		// script — rc-update registers it for the default runlevel (so it survives
-		// reboot) and rc-service starts it now.
-		runcmd = append(runcmd,
-			"rc-update add sshd default && rc-service sshd start",
-		)
-	} else {
-		// source.distro is REQUIRED and closed to #DistroID, so the unit name is
-		// known exactly — no inference, and no try-both fallback.
-		runcmd = append(runcmd,
-			"systemctl unmask ssh.socket || true",
-			fmt.Sprintf("systemctl enable --now %s", sshUnitForDistro(spec.Source.Distro)),
-		)
-	}
+	// Every distro in the vocabulary is systemd, so the start is unbranched. source.distro
+	// is REQUIRED and closed to #DistroID, so the unit name is known exactly — no
+	// inference, and no try-both fallback.
+	runcmd = append(runcmd,
+		"systemctl unmask ssh.socket || true",
+		fmt.Sprintf("systemctl enable --now %s", sshUnitForDistro(spec.Source.Distro)),
+	)
 
 	for _, cmd := range ci.RunCmd {
 		runcmd = append(runcmd, cmd)
@@ -550,17 +535,4 @@ func ResolveKeyInjectionChannels(spec *VmSpec) (smbios, cloudInit bool) {
 		cloudInit = false
 	}
 	return smbios, cloudInit
-}
-
-// distroInit returns the guest init system declared for a distro id, from the generated
-// spec.DistroInits table (schema/distro_vocab.cue's #Distros). It is the ONLY thing that
-// decides how a service is enabled and started in a guest.
-//
-// This replaced `if spec.Source.Distro == "alpine"`. A branch on a distro NAME encodes an
-// init system as a hardcoded fact about one distro: it cannot be enumerated, cannot be
-// validated, silently treats every unlisted distro as systemd, and has to be found and
-// edited again for the next OpenRC distro. The init system is a trait of the distro, so it
-// is declared alongside its package format and ssh unit.
-func distroInit(distro string) string {
-	return spec.DistroInits[distro]
 }

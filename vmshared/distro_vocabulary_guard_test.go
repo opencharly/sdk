@@ -7,9 +7,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// The fifth silent drop: sshUnitForDistro and distroInit are bare table lookups, so an id the
-// vocabulary does not carry yields "" — which renders `systemctl enable --now ` with no unit, or
-// takes the systemd arm on an OpenRC guest. Either way the guest boots unreachable and says nothing.
+// The fifth silent drop: sshUnitForDistro is a bare table lookup, so an id the vocabulary does not
+// carry yields "" — which renders `systemctl enable --now ` with no unit. The guest boots
+// unreachable and says nothing.
 func TestValidateDistroVocabulary_RejectsAnIdOutsideTheVocabulary(t *testing.T) {
 	err := validateDistroVocabulary("gentoo")
 	if err == nil {
