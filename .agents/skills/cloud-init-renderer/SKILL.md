@@ -99,11 +99,15 @@ The renderer prepends defaults to user-declared lists:
 - `composeBootCmd`: prepends `systemctl mask ssh.socket || true` — the EARLIEST cloud-init phase (`bootcmd` runs before `write_files`/packages/`runcmd`), so a socket-activated sshd (enabled by default on some cloud images, notably Debian/Ubuntu) can never accept a connection before cloud-init has finished configuring the guest. `|| true` makes this a harmless no-op on a distro that ships no `ssh.socket` unit at all (Arch/Fedora typically don't).
 - `composeRunCmd`: prepends the hardening drop-in, then an UNBRANCHED sshd start — `systemctl unmask ssh.socket || true` and `systemctl enable --now <unit>`. The drop-in goes first because it is plain shell writing into `sshd_config.d`, which OpenSSH Includes; the unit name comes from `sshUnitForDistro`, a lookup into the generated `spec.DistroSSHUnits` table (`sshd`, or `ssh` on debian/ubuntu). Every distro in the vocabulary is systemd, so there is no per-init arm to select. `composeBootCmd`'s `systemctl mask ssh.socket || true` is unbranched for the same reason.
 
+### Witnessing a renderer path, and what a cutover owes it
+
+Each renderer path has a test that names its shape: `TestComposeRunCmd_EveryDistroTakesTheSystemdStart` walks every id the vocabulary carries and requires the unbranched systemd start, so reintroducing a per-init branch fails it; `TestRenderCloudInit_RejectsAlpine` renders an id the vocabulary does not carry and requires the named error. A cutover that deletes a branch owes a witness for the path that REMAINS — deleting the old test proves only that the old path is gone.
+
 User-supplied fields **extend** defaults; they don't replace them. Prevents the common footgun where an author puts `packages: [nginx]` and accidentally breaks SSH because they overrode the default list.
 
 ### Guest SSH hardening (D18) — the RCA'd kex-reset wedge class
 
-The bootcmd-mask + runcmd hardening-drop-in + sshd-start sequence above (the start being unmask+enable on systemd, `rc-update`+`rc-service` on OpenRC) closes a
+The bootcmd-mask + runcmd hardening-drop-in + sshd-start sequence above closes a
 confirmed wedge: OpenSSH ≥ 9.8 defaults `PerSourcePenalties` ON, penalizing
 repeated connection attempts from ONE source. Every VM guest is reached through
 the SAME single passt gateway source IP, so `kit.WaitForSSH`'s own readiness
