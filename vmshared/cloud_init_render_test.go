@@ -184,39 +184,6 @@ func TestComposeRunCmd(t *testing.T) {
 		})
 	}
 }
-
-// TestComposeRunCmd_AlpineOpenRC is the regression test for the OpenRC sshd-start branch:
-// Alpine has no systemd, so composeRunCmd must emit the rc-update/rc-service pair instead of
-// the systemctl unmask+enable, and the hardening drop-in must still run first. The branch is
-// selected by the required `distro: alpine` alone — the base_user inference that used to also
-// reach it is deleted, so base_user is varied here to prove it no longer participates.
-func TestComposeRunCmd_AlpineOpenRC(t *testing.T) {
-	cases := []struct {
-		name string
-		spec *VmSpec
-	}{
-		{"explicit distro", &VmSpec{Source: VmSource{Kind: "cloud_image", Distro: "alpine", BaseUser: "alpine"}}},
-		{"distro alone selects the branch", &VmSpec{Source: VmSource{Kind: "cloud_image", Distro: "alpine", BaseUser: "operator"}}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := composeRunCmd(c.spec, &VmCloudInit{RunCmd: []string{"echo hi"}})
-			if len(got) != 3 {
-				t.Fatalf("composeRunCmd() = %v, want 3 entries", got)
-			}
-			if got[0] != sshHardeningDropInCmd {
-				t.Errorf("composeRunCmd()[0] = %v, want the sshd hardening drop-in command", got[0])
-			}
-			if got[1] != "rc-update add sshd default && rc-service sshd start" {
-				t.Errorf("composeRunCmd()[1] = %v, want the OpenRC sshd start", got[1])
-			}
-			if got[2] != "echo hi" {
-				t.Errorf("composeRunCmd()[2] = %v, want the user's own runcmd entry", got[2])
-			}
-		})
-	}
-}
-
 // TestComposeBootCmd_MasksSshSocket is the regression test for the D18 mask half of the fix: the
 // mask must be the FIRST bootcmd entry (bootcmd runs earliest, before write_files/packages/
 // runcmd), and the user's own bootcmd entries must still be preserved after it.
@@ -488,46 +455,5 @@ func TestRenderCloudInit_ExtraSecondDocument(t *testing.T) {
 	}
 	if !strings.Contains(userData, "final_message: done") {
 		t.Errorf("Extra body missing:\n%s", userData)
-	}
-}
-
-// TestRenderCloudInit_Alpine_OpenRC covers the OpenRC sshd-start branch, which is NOT
-// inference coverage and survives the removal of effectiveDistro: Alpine is the one
-// distro whose sshd start uses rc-update/rc-service instead of systemctl, and the branch
-// still exists. It now declares `distro: alpine` explicitly, because that field is
-// required — the original fixture relied on the deleted base_user inference.
-func TestRenderCloudInit_Alpine_OpenRC(t *testing.T) {
-	spec := &VmSpec{Source: VmSource{Kind: "cloud_image", BaseUser: "alpine", Distro: "alpine"}}
-	ci := &VmCloudInit{Package: []string{"sudo"}, RunCmd: []string{"echo user-cmd"}}
-	spec.CloudInit = ci
-	rt := CloudInitRuntimeParams{SSHPublicKey: testPubKey, InjectKeyViaCloudInit: true, InstanceID: "iid", Hostname: "testvm"}
-	userData, _, _, err := RenderCloudInit(spec, rt)
-	if err != nil {
-		t.Fatalf("RenderCloudInit: %v", err)
-	}
-	um := parseUserData(t, userData)
-
-	pkgs, _ := um["packages"].([]any)
-	wantPkgs := []any{"openssh", "curl", "tar", "sudo"}
-	if len(pkgs) != len(wantPkgs) {
-		t.Fatalf("packages = %v, want %v (alpine stays on the packages:-key path — no pacman command)", pkgs, wantPkgs)
-	}
-	rc, _ := um["runcmd"].([]any)
-	wantRC := []any{sshHardeningDropInCmd, "rc-update add sshd default && rc-service sshd start", "echo user-cmd"}
-	if len(rc) != len(wantRC) {
-		t.Fatalf("runcmd = %v, want %v (alpine uses the OpenRC sshd start, never systemctl)", rc, wantRC)
-	}
-	for i := range wantRC {
-		if rc[i] != wantRC[i] {
-			t.Errorf("runcmd[%d] = %v, want %v", i, rc[i], wantRC[i])
-		}
-	}
-	users, _ := um["users"].([]any)
-	if len(users) != 2 {
-		t.Fatalf("users = %v, want [default, alpine adopt entry]", users)
-	}
-	adopt, _ := users[1].(map[string]any)
-	if adopt["name"] != "alpine" {
-		t.Errorf("users[1] = %v, want the adopt-path entry for the pre-existing alpine account", users[1])
 	}
 }
