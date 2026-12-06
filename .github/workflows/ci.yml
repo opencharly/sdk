@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   go:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -51,7 +51,7 @@ jobs:
   # difference (Statfs_t.Bsize int32 vs int64) is only observable off amd64, so
   # this matrix is the only thing that can catch it.
   cross-compile:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
