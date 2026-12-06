@@ -184,6 +184,7 @@ func TestComposeRunCmd(t *testing.T) {
 		})
 	}
 }
+
 // TestComposeBootCmd_MasksSshSocket is the regression test for the D18 mask half of the fix: the
 // mask must be the FIRST bootcmd entry (bootcmd runs earliest, before write_files/packages/
 // runcmd), and the user's own bootcmd entries must still be preserved after it.

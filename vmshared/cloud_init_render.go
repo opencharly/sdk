@@ -536,4 +536,3 @@ func ResolveKeyInjectionChannels(spec *VmSpec) (smbios, cloudInit bool) {
 	}
 	return smbios, cloudInit
 }
-
