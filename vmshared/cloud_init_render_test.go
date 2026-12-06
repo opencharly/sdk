@@ -214,6 +214,27 @@ func TestComposeRunCmd_EveryDistroTakesTheSystemdStart(t *testing.T) {
 	}
 }
 
+// TestRenderCloudInit_RejectsAlpine renders an alpine cloud_image end to end and requires the
+// renderer to refuse it: `alpine` is not in the distro vocabulary any more, so there is no package
+// format, no sshd unit and no init to resolve — the omission is a named error at render time rather
+// than a guest that boots unreachable. This is the render-level witness for the removal; the
+// `composeRunCmd` witness below covers the start every remaining distro gets.
+func TestRenderCloudInit_RejectsAlpine(t *testing.T) {
+	sp := &VmSpec{Source: VmSource{Kind: "cloud_image", BaseUser: "alpine", Distro: "alpine"}}
+	sp.CloudInit = &VmCloudInit{Package: []string{"sudo"}, RunCmd: []string{"echo user-cmd"}}
+	rt := CloudInitRuntimeParams{SSHPublicKey: testPubKey, InjectKeyViaCloudInit: true, InstanceID: "iid", Hostname: "testvm"}
+	_, _, _, err := RenderCloudInit(sp, rt)
+	if err == nil {
+		t.Fatal("RenderCloudInit accepted distro \"alpine\"; the vocabulary does not carry it, so the " +
+			"sshd unit would render empty and the guest would boot unreachable with nothing naming the cause")
+	}
+	for _, want := range []string{"alpine", "not in the distro vocabulary"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
+	}
+}
+
 // TestComposeBootCmd_MasksSshSocket is the regression test for the D18 mask half of the fix: the
 // mask must be the FIRST bootcmd entry (bootcmd runs earliest, before write_files/packages/
 // runcmd), and the user's own bootcmd entries must still be preserved after it.
