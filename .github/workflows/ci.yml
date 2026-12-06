@@ -5,6 +5,10 @@
 # failure in sdk/buildkit was invisible until someone cross-compiled by hand.
 # The cross-arch matrix below is the gate that catches that class.
 #
+# The golangci-lint set runs in the `lint` job — the org's ONE reusable workflow,
+# called with this module's directory — so every Go repo runs the same linter and
+# the same pin.
+#
 # Adds gates only — it removes and weakens nothing.
 name: ci
 
@@ -22,6 +26,11 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    uses: opencharly/.github/.github/workflows/lint.yml@main
+    with:
+      working-directory: "."
+
   go:
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     steps:
@@ -37,11 +46,6 @@ jobs:
 
       - name: go vet
         run: go vet ./...
-
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v7
-        with:
-          version: v2.13.2
 
       - name: go test
         run: go test ./...
