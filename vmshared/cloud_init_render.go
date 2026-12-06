@@ -383,9 +383,9 @@ func sshUnitForDistro(distro string) string {
 
 // validateDistroVocabulary rejects an id the generated tables do not carry.
 //
-// `sshUnitForDistro` and `distroInit` are bare lookups, so an unknown id yields "" — and "" renders
-// `systemctl enable --now ` with no unit name, or falls to the systemd arm on an OpenRC guest. Both
-// produce a guest that boots and is unreachable, with nothing in the output saying why. That is the
+// `sshUnitForDistro` is a bare lookup, so an unknown id yields "" — and "" renders
+// `systemctl enable --now ` with no unit name. That produces a guest that boots and is unreachable,
+// with nothing in the output saying why. That is the
 // same silent-drop class as the four this cutover converted to hard errors in the emitter; this one
 // simply was not counted among them.
 //
