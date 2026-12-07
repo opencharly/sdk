@@ -204,11 +204,11 @@ type Result struct {
 // buildArgs is the ONE `go build` argument list every plugin build uses; version, when set,
 // becomes the binary's PluginVersion stamp.
 func buildArgs(target, out, version string) []string {
-	args := []string{"build", "-buildvcs=false", "-o", out, target}
+	args := []string{"build", "-buildvcs=false"}
 	if version != "" {
 		args = append(args, "-ldflags", "-X github.com/opencharly/sdk.PluginVersion="+version)
 	}
-	return args
+	return append(args, "-o", out, target)
 }
 
 // Build resolves D-STORE-4's key for req, serves the entry from the store on a HIT without
