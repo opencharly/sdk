@@ -13,8 +13,6 @@ require (
 	github.com/goreleaser/nfpm/v2 v2.47.0
 	github.com/klauspost/compress v1.20.0
 	github.com/openai/openai-go/v3 v3.61.0
-	github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026237.1419
-	github.com/opencharly/plugin-init/candy/plugin-init v0.2026237.1424
 	github.com/opencharly/spec v0.2026340.1309
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/robfig/cron/v3 v3.0.1

@@ -61,7 +61,7 @@ func TestBuildCapabilitiesRequiresRoundTrip(t *testing.T) {
 // fixedMeta.requires field or the Describe wiring were dropped (the BuildCapabilities
 // tests above would still pass, so this exercises the branch they do not).
 func TestNewMetaWithRequiresDescribeCarriesRequires(t *testing.T) {
-	srv := NewMetaWithRequires("2026.176.0001",
+	srv := NewMetaWithRequires(
 		[]ProvidedCapability{{Class: "verb", Word: "x", InputDef: "#Input"}},
 		[]Requirement{{Class: "verb", Word: "enc"}},
 		testSchemaFS())
@@ -81,7 +81,7 @@ func TestNewMetaWithRequiresDescribeCarriesRequires(t *testing.T) {
 // NewMeta (no requires) must Describe with an empty requires — the unchanged path the
 // existing 145 sdk.NewMeta( call sites rely on.
 func TestNewMetaDescribeHasNoRequires(t *testing.T) {
-	srv := NewMeta("2026.176.0001", []ProvidedCapability{{Class: "verb", Word: "x", InputDef: "#Input"}}, testSchemaFS())
+	srv := NewMeta([]ProvidedCapability{{Class: "verb", Word: "x", InputDef: "#Input"}}, testSchemaFS())
 	caps, err := srv.Describe(context.Background(), &pb.Empty{})
 	if err != nil {
 		t.Fatal(err)
