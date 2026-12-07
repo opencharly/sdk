@@ -96,7 +96,7 @@ func EmitBakedPlugins(ctx context.Context, b *strings.Builder, buildDir, boxName
 			if plugin.GetSourceDir() == "" {
 				return fmt.Errorf("candy %q: bake_plugin %q has no source dir to build from", candyName, key)
 			}
-			built, err := buildcache.Build(ctx, buildcache.Request{SrcDir: plugin.GetSourceDir(), Name: key})
+			built, err := buildcache.Build(ctx, buildcache.Request{SrcDir: plugin.GetSourceDir(), Name: key, Version: ref.Version()})
 			if err != nil {
 				return fmt.Errorf("candy %q: bake_plugin %q: %w", candyName, key, err)
 			}

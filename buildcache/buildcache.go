@@ -178,6 +178,12 @@ type Request struct {
 	// @github ref with slashes, so it is never used as a path component; the view filename uses
 	// its LEAF name, the same keying a baked plugin binary uses.
 	Name string
+	// Version is the plugin's derived release identity, injected into the compiled binary with
+	// -ldflags "-X github.com/opencharly/sdk.PluginVersion=<version>". It is PROVENANCE, not a
+	// key component: D-STORE-4 defines the key as module source, go.sum, the toolchain and the
+	// platform, and the version is a label on that content. Empty leaves the binary's version at
+	// the derivation's honest fallback.
+	Version string
 }
 
 // Result is the outcome of Build.
@@ -193,6 +199,16 @@ type Result struct {
 	// Key is the store key this build was published under ("" only when the key could not be
 	// computed, in which case Build degrades to an unconditional rebuild).
 	Key string
+}
+
+// buildArgs is the ONE `go build` argument list every plugin build uses; version, when set,
+// becomes the binary's PluginVersion stamp.
+func buildArgs(target, out, version string) []string {
+	args := []string{"build", "-buildvcs=false", "-o", out, target}
+	if version != "" {
+		args = append(args, "-ldflags", "-X github.com/opencharly/sdk.PluginVersion="+version)
+	}
+	return args
 }
 
 // Build resolves D-STORE-4's key for req, serves the entry from the store on a HIT without
@@ -246,7 +262,7 @@ func Build(ctx context.Context, req Request) (Result, error) {
 		return Result{}, fmt.Errorf("plugin %q: build dir %s: %w", req.Name, buildDir, err)
 	}
 	tmp := viewPath + ".build"
-	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", tmp, target)
+	cmd := exec.CommandContext(ctx, "go", buildArgs(target, tmp, req.Version)...)
 	cmd.Dir = req.SrcDir
 	cmd.Env = buildEnvFor(os.Environ())
 	if out, berr := cmd.CombinedOutput(); berr != nil {
