@@ -10,11 +10,13 @@ import (
 //	-ldflags "-X github.com/opencharly/sdk.PluginVersion=<ref>"
 //
 // (charly's host build and the image bake both know the ref before they compile). It is empty
-// in a plain `go build`; the derivation in version() then falls back to the module build info.
+// in a plain `go build`; the derivation in version() then consults the plugin's named module
+// (FromModule) and, failing that, answers "(devel)".
 var PluginVersion string
 
-// moduleVersion returns the build-info version recorded for path — a dependency's go.mod
-// version, the main module's own, or "" when the binary records none for it.
+// moduleVersion returns the build-info version recorded for path as a DEPENDENCY — the case a
+// plugin compiled into the host hits (its module is one of the host binary's go.mod deps) — or
+// "" when the binary records none.
 func moduleVersion(path string) string {
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {
@@ -28,9 +30,6 @@ func moduleVersion(path string) string {
 			return dep.Version
 		}
 	}
-	if bi.Main.Path == path {
-		return bi.Main.Version
-	}
 	return ""
 }
 
@@ -40,9 +39,10 @@ func moduleVersion(path string) string {
 //  1. PluginVersion, when the builder injected it (the default external placement);
 //  2. moduleVersion(modulePath), when the plugin passes its own module path through FromModule —
 //     a plugin compiled INTO the host: its go.mod version is in the host binary's build info;
-//  3. the main module's build-info version — a plugin built as its own main module from a tagged
-//     module records it;
-//  4. "(devel)" — an honest answer for a local/workspace build that records no version.
+//  3. "(devel)" — an honest answer for a build that records no version. A standalone plugin built
+//     by the host records "(devel)" as its main module version (measured: `go version -m` on a
+//     tagged plugin built the way the host builds it), so there is no main-module fallback to
+//     consult — the builder injects PluginVersion for that placement.
 func version(modulePath string) string {
 	if PluginVersion != "" {
 		return PluginVersion
@@ -51,9 +51,6 @@ func version(modulePath string) string {
 		if v := moduleVersion(modulePath); v != "" && v != "(devel)" {
 			return v
 		}
-	}
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
-		return bi.Main.Version
 	}
 	return "(devel)"
 }

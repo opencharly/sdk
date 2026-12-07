@@ -30,8 +30,8 @@ func TestDescribeVersionDerived(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := caps.GetCalver(); got == "" || got == "v0.2026341.414" {
-		t.Fatalf("Describe Calver = %q, want a derived value (not empty, not the previous injection)", got)
+	if got := caps.GetCalver(); got != "(devel)" {
+		t.Fatalf("Describe Calver = %q, want the honest (devel) fallback with no injection and no module named", got)
 	}
 }
 
