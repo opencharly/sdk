@@ -72,7 +72,7 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 			spec.CandyView{
 				Name:        "redis",
 				Description: "redis store",
-				Volumes:     rawbody.Encode([]spec.CandyVolume{{Name: "data", Path: "/var/lib/redis"}}, "volumes"),
+				Volumes:     rawbody.Encode(map[string]spec.MountPoint{"data": {Path: "/var/lib/redis"}}, "mounts"),
 				Aliases:     rawbody.Encode([]spec.CandyAlias{{Name: "r", Command: "redis-cli"}}, "aliases"),
 			},
 		),

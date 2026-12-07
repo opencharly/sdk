@@ -42,7 +42,7 @@ func collectSeamFixture() (*spec.Config, map[string]CandyModel) {
 			spec.CandyView{
 				Name:        "supervisord",
 				Description: "process control system that runs as container init",
-				Volumes:     rawbody.Encode([]spec.CandyVolume{{Name: "supervisord-run", Path: "/run/supervisord"}}, "volumes"),
+				Volumes:     rawbody.Encode(map[string]spec.MountPoint{"supervisord-run": {Path: "/run/supervisord"}}, "mounts"),
 			},
 		),
 	}

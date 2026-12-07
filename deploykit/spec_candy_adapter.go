@@ -201,11 +201,18 @@ func (a *specCandyAdapter) Alias() []AliasYAML {
 }
 func (a *specCandyAdapter) HasAliases() bool { return len(a.v.Aliases) > 0 }
 
-// Volume decodes the box model's opaque volume list through the shared crossing.
-func (a *specCandyAdapter) Volume() []VolumeYAML {
-	return decodeOpaque[VolumeYAML](a.v.Volumes, "volumes")
+// Mounts decodes the box model's opaque mount-point MAP through the shared crossing: the map
+// key is the mount point's name (D-VOL-1), so the entries come back with Name filled.
+func (a *specCandyAdapter) Mounts() []MountYAML {
+	m := decodeOpaqueMap[MountYAML](a.v.Volumes, "mounts")
+	out := make([]MountYAML, 0, len(m))
+	for name, mp := range m {
+		mp.Name = name
+		out = append(out, mp)
+	}
+	return out
 }
-func (a *specCandyAdapter) HasVolumes() bool               { return len(a.v.Volumes) > 0 }
+func (a *specCandyAdapter) HasMounts() bool                { return len(a.v.Volumes) > 0 }
 func (a *specCandyAdapter) EnvProvides() map[string]string { return a.v.EnvProvides }
 func (a *specCandyAdapter) MCPProvide() []MCPServerYAML    { return a.v.MCPProvide }
 

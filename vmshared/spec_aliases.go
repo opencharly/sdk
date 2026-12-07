@@ -157,7 +157,7 @@ type (
 	VmSource                 = spec.VmSource
 	VmSpec                   = spec.ResolvedVm
 	VmSsh                    = spec.VmSsh
-	VolumeYAML               = spec.ResolvedCandyVolume
+	MountYAML                = spec.ResolvedCandyMount
 
 	// --- nested types renamed in spec (charly name != cue-def name) ---
 	AgentConfig            = spec.Agent

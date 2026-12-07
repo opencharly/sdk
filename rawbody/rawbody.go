@@ -37,6 +37,23 @@ func Encode[T any](v T, what string) spec.RawBody {
 // guard has to ask the same question the predicate asks.
 func HasSlice[T any](v []T) bool { return len(v) > 0 }
 
+// HasMap reports whether a MAP field should produce a body. Same rule as HasSlice: `len() > 0`,
+// because a non-nil empty map marshals to "{}" and would read back as "declares nothing".
+func HasMap[V any](m map[string]V) bool { return len(m) > 0 }
+
+// DecodeMap reads a body that holds a MAPPING into typed entries keyed by name. Empty bytes mean
+// the candy declared nothing and yield nil; bytes that do not decode panic, as Decode does.
+func DecodeMap[V any](body spec.RawBody, what string) map[string]V {
+	if len(body) == 0 {
+		return nil
+	}
+	var out map[string]V
+	if err := json.Unmarshal(body, &out); err != nil {
+		panic(fmt.Sprintf("rawbody: the IR %s body does not decode: %v", what, err))
+	}
+	return out
+}
+
 // HasPtr reports whether a POINTER field should produce a body. A pointer's only "absent" is nil;
 // `len()` does not apply. Two functions rather than one because `[]T` does not accept a `*T`.
 func HasPtr[T any](v *T) bool { return v != nil }
