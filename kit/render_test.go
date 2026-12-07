@@ -44,9 +44,10 @@ func TestRenderOpCommand_Verbs(t *testing.T) {
 // TestRenderOpCommand_WriteIsPortable pins the write render's portability: the body
 // must land through the shell's own heredoc redirection (`cat >`), never through an
 // `install … /dev/stdin` path. uutils coreutils (Ubuntu 26.04's default) makes that
-// path fail with ENOENT whenever the destination file already exists, which broke
-// every re-deploy on such a guest. The mode and the parent-dir creation stay part of
-// the render, and the `&&` chain keeps a failed body write from being silent.
+// path fail with ENOENT whenever the destination file already exists, so a render that
+// uses it fails every re-deploy on such a guest. The mode and the parent-dir creation
+// stay part of the render, and the `&&` chain keeps a failed body write from being
+// silent.
 func TestRenderOpCommand_WriteIsPortable(t *testing.T) {
 	op := &spec.Op{Write: "/etc/conf.d/marker", Content: "a=1\nb=2\n"}
 	cmd, handled := RenderOpCommand(op, "", nil)
