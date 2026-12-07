@@ -161,7 +161,6 @@ type (
 
 	// --- nested types renamed in spec (charly name != cue-def name) ---
 	AgentConfig            = spec.Agent
-	AlpineBootstrapDef     = spec.AlpineBootstrap
 	AURPackages            = spec.AUR
 	BaseUserDef            = spec.BaseUser
 	BootloaderDef          = spec.Bootloader

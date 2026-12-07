@@ -1,9 +1,11 @@
 package vmshared
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/opencharly/spec/spec"
 	"gopkg.in/yaml.v3"
 )
 
@@ -185,35 +187,51 @@ func TestComposeRunCmd(t *testing.T) {
 	}
 }
 
-// TestComposeRunCmd_AlpineOpenRC is the regression test for the OpenRC sshd-start branch:
-// Alpine has no systemd, so composeRunCmd must emit the rc-update/rc-service pair instead of
-// the systemctl unmask+enable, and the hardening drop-in must still run first. The branch is
-// selected by the required `distro: alpine` alone — the base_user inference that used to also
-// reach it is deleted, so base_user is varied here to prove it no longer participates.
-func TestComposeRunCmd_AlpineOpenRC(t *testing.T) {
-	cases := []struct {
-		name string
-		spec *VmSpec
-	}{
-		{"explicit distro", &VmSpec{Source: VmSource{Kind: "cloud_image", Distro: "alpine", BaseUser: "alpine"}}},
-		{"distro alone selects the branch", &VmSpec{Source: VmSource{Kind: "cloud_image", Distro: "alpine", BaseUser: "operator"}}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := composeRunCmd(c.spec, &VmCloudInit{RunCmd: []string{"echo hi"}})
+// TestComposeRunCmd_EveryDistroTakesTheSystemdStart is the standing witness for the unbranched
+// sshd start: every id the vocabulary carries must get the `systemctl unmask ssh.socket` +
+// `systemctl enable --now <unit>` pair and no rc-* command. It fails if a per-init branch is ever
+// reintroduced.
+func TestComposeRunCmd_EveryDistroTakesTheSystemdStart(t *testing.T) {
+	for _, id := range spec.DistroIDs {
+		t.Run(id, func(t *testing.T) {
+			got := composeRunCmd(&VmSpec{Source: VmSource{Distro: id}}, &VmCloudInit{})
 			if len(got) != 3 {
-				t.Fatalf("composeRunCmd() = %v, want 3 entries", got)
+				t.Fatalf("composeRunCmd(%q) = %v, want 3 entries (drop-in + unmask + enable)", id, got)
 			}
-			if got[0] != sshHardeningDropInCmd {
-				t.Errorf("composeRunCmd()[0] = %v, want the sshd hardening drop-in command", got[0])
+			for _, cmd := range got {
+				line, _ := cmd.(string)
+				if strings.HasPrefix(line, "rc-update") || strings.HasPrefix(line, "rc-service") {
+					t.Errorf("composeRunCmd(%q) emitted %q: an init-specific branch is back", id, line)
+				}
 			}
-			if got[1] != "rc-update add sshd default && rc-service sshd start" {
-				t.Errorf("composeRunCmd()[1] = %v, want the OpenRC sshd start", got[1])
+			if want := "systemctl unmask ssh.socket || true"; got[1] != want {
+				t.Errorf("composeRunCmd(%q)[1] = %v, want %q", id, got[1], want)
 			}
-			if got[2] != "echo hi" {
-				t.Errorf("composeRunCmd()[2] = %v, want the user's own runcmd entry", got[2])
+			if want := fmt.Sprintf("systemctl enable --now %s", sshUnitForDistro(id)); got[2] != want {
+				t.Errorf("composeRunCmd(%q)[2] = %v, want %q", id, got[2], want)
 			}
 		})
+	}
+}
+
+// TestRenderCloudInit_RejectsAlpine renders an alpine cloud_image end to end and requires the
+// renderer to refuse it: `alpine` is not in the distro vocabulary any more, so there is no package
+// format, no sshd unit and no init to resolve — the omission is a named error at render time rather
+// than a guest that boots unreachable. This is the render-level witness for the removal; the
+// `composeRunCmd` witness below covers the start every remaining distro gets.
+func TestRenderCloudInit_RejectsAlpine(t *testing.T) {
+	sp := &VmSpec{Source: VmSource{Kind: "cloud_image", BaseUser: "alpine", Distro: "alpine"}}
+	sp.CloudInit = &VmCloudInit{Package: []string{"sudo"}, RunCmd: []string{"echo user-cmd"}}
+	rt := CloudInitRuntimeParams{SSHPublicKey: testPubKey, InjectKeyViaCloudInit: true, InstanceID: "iid", Hostname: "testvm"}
+	_, _, _, err := RenderCloudInit(sp, rt)
+	if err == nil {
+		t.Fatal("RenderCloudInit accepted distro \"alpine\"; the vocabulary does not carry it, so the " +
+			"sshd unit would render empty and the guest would boot unreachable with nothing naming the cause")
+	}
+	for _, want := range []string{"alpine", "not in the distro vocabulary"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
 	}
 }
 
@@ -488,46 +506,5 @@ func TestRenderCloudInit_ExtraSecondDocument(t *testing.T) {
 	}
 	if !strings.Contains(userData, "final_message: done") {
 		t.Errorf("Extra body missing:\n%s", userData)
-	}
-}
-
-// TestRenderCloudInit_Alpine_OpenRC covers the OpenRC sshd-start branch, which is NOT
-// inference coverage and survives the removal of effectiveDistro: Alpine is the one
-// distro whose sshd start uses rc-update/rc-service instead of systemctl, and the branch
-// still exists. It now declares `distro: alpine` explicitly, because that field is
-// required — the original fixture relied on the deleted base_user inference.
-func TestRenderCloudInit_Alpine_OpenRC(t *testing.T) {
-	spec := &VmSpec{Source: VmSource{Kind: "cloud_image", BaseUser: "alpine", Distro: "alpine"}}
-	ci := &VmCloudInit{Package: []string{"sudo"}, RunCmd: []string{"echo user-cmd"}}
-	spec.CloudInit = ci
-	rt := CloudInitRuntimeParams{SSHPublicKey: testPubKey, InjectKeyViaCloudInit: true, InstanceID: "iid", Hostname: "testvm"}
-	userData, _, _, err := RenderCloudInit(spec, rt)
-	if err != nil {
-		t.Fatalf("RenderCloudInit: %v", err)
-	}
-	um := parseUserData(t, userData)
-
-	pkgs, _ := um["packages"].([]any)
-	wantPkgs := []any{"openssh", "curl", "tar", "sudo"}
-	if len(pkgs) != len(wantPkgs) {
-		t.Fatalf("packages = %v, want %v (alpine stays on the packages:-key path — no pacman command)", pkgs, wantPkgs)
-	}
-	rc, _ := um["runcmd"].([]any)
-	wantRC := []any{sshHardeningDropInCmd, "rc-update add sshd default && rc-service sshd start", "echo user-cmd"}
-	if len(rc) != len(wantRC) {
-		t.Fatalf("runcmd = %v, want %v (alpine uses the OpenRC sshd start, never systemctl)", rc, wantRC)
-	}
-	for i := range wantRC {
-		if rc[i] != wantRC[i] {
-			t.Errorf("runcmd[%d] = %v, want %v", i, rc[i], wantRC[i])
-		}
-	}
-	users, _ := um["users"].([]any)
-	if len(users) != 2 {
-		t.Fatalf("users = %v, want [default, alpine adopt entry]", users)
-	}
-	adopt, _ := users[1].(map[string]any)
-	if adopt["name"] != "alpine" {
-		t.Errorf("users[1] = %v, want the adopt-path entry for the pre-existing alpine account", users[1])
 	}
 }
