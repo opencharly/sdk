@@ -39,10 +39,9 @@ func moduleVersion(path string) string {
 //  1. PluginVersion, when the builder injected it (the default external placement);
 //  2. moduleVersion(modulePath), when the plugin passes its own module path through FromModule —
 //     a plugin compiled INTO the host: its go.mod version is in the host binary's build info;
-//  3. "(devel)" — an honest answer for a build that records no version. A standalone plugin built
-//     by the host records "(devel)" as its main module version (measured: `go version -m` on a
-//     tagged plugin built the way the host builds it), so there is no main-module fallback to
-//     consult — the builder injects PluginVersion for that placement.
+//  3. "(devel)" — an honest answer when the binary records no version of its own: a standalone
+//     plugin built from its source tree carries none, so the builder injects PluginVersion for
+//     that placement.
 func version(modulePath string) string {
 	if PluginVersion != "" {
 		return PluginVersion
