@@ -188,9 +188,9 @@ func TestComposeRunCmd(t *testing.T) {
 }
 
 // TestComposeRunCmd_EveryDistroTakesTheSystemdStart is the standing witness for the unbranched
-// sshd start: every id the vocabulary carries, alpine included, must get the
-// `systemctl unmask ssh.socket` + `systemctl enable --now <unit>` pair and no rc-* command. It
-// fails if a per-init branch is ever reintroduced.
+// sshd start: every id the vocabulary carries must get the `systemctl unmask ssh.socket` +
+// `systemctl enable --now <unit>` pair and no rc-* command. It fails if a per-init branch is ever
+// reintroduced.
 func TestComposeRunCmd_EveryDistroTakesTheSystemdStart(t *testing.T) {
 	for _, id := range spec.DistroIDs {
 		t.Run(id, func(t *testing.T) {
