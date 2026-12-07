@@ -72,7 +72,7 @@ func fakeDevPluginsBuild(t *testing.T) *[][]string {
 
 // A check bed's dev package ships the welded plugins of the build under test (D-CHK-4): with no
 // plugins directory given, generateLocalPkg builds the shared-host layout from the packaging
-// project's own pins and hands it to generate-packages — never the baked /usr/lib/charly/plugins
+// project's own pins and hands it to release-package — never the baked /usr/lib/charly/plugins
 // of whatever charly the host has installed, which a host may not have at all.
 func TestGenerateLocalPkg_BuildsTheWeldedPluginsWhenNoneIsGiven(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)
@@ -90,7 +90,7 @@ func TestGenerateLocalPkg_BuildsTheWeldedPluginsWhenNoneIsGiven(t *testing.T) {
 	}
 	dir := string(arg)
 	if !hasSharedHost(dir) {
-		t.Fatalf("generate-packages got --plugins %q, which holds no %s", dir, sharedHostBinary)
+		t.Fatalf("release-package got --plugins %q, which holds no %s", dir, sharedHostBinary)
 	}
 	for _, p := range []string{"plugin-clean", "plugin-vm"} {
 		if target, err := os.Readlink(filepath.Join(dir, p)); err != nil || target != sharedHostBinary {
@@ -158,7 +158,7 @@ func TestGenerateLocalPkg_BuildsTheStepsVariant(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(got) != "full" {
-		t.Errorf("generate-packages got --variant %q, want full", got)
+		t.Errorf("release-package got --variant %q, want full", got)
 	}
 }
 

@@ -288,7 +288,7 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 	}
 	matches, _ := filepath.Glob(filepath.Join(outDir, glob))
 	if len(matches) == 0 {
-		return nil, fmt.Errorf("dev-local-pkg: generate-packages produced no %s in %s (candy=%s)", glob, outDir, s.CandyName)
+		return nil, fmt.Errorf("dev-local-pkg: release-package produced no %s in %s (candy=%s)", glob, outDir, s.CandyName)
 	}
 	return matches, nil
 }
@@ -313,13 +313,13 @@ func absFromHere(p string) string {
 // no ancestor does.
 //
 // This is the project scope the `charly release-package` child must run under. The word
-// `generate-packages` is contributed by an out-of-process COMMAND plugin, and on the dev path the
+// `release-package` is contributed by an out-of-process COMMAND plugin, and on the dev path the
 // CLI learns that word by pre-scanning the project's discovered candies — so the child only parses
 // its own verb when its project is one that declares the plugin. The project that declares it is
 // the same one that declares the candy whose `packaging:` section the child is about to read: both
 // come from the one tree the `--candy` path points into. Inheriting the PARENT's project instead
 // (a box submodule, which vendors no candies) leaves the word unregistered and the child dies on
-// `unexpected argument generate-packages` — the packaging inputs all arrive as explicit flags, so
+// `unexpected argument release-package` — the packaging inputs all arrive as explicit flags, so
 // the parent's scope was never anything the child needed, only something it happened to be handed.
 //
 // Ancestors only: the candy dir itself holds the candy manifest, which is a charly.yml too.
@@ -638,7 +638,7 @@ func ExecLocalPkgInstall(ctx context.Context, exec DeployExecutor, s *LocalPkgIn
 		return nil
 	}
 
-	fmt.Fprintf(os.Stderr, "%s: building in-development %s package (%s) for candy %s via generate-packages\n",
+	fmt.Fprintf(os.Stderr, "%s: building in-development %s package (%s) for candy %s via release-package\n",
 		venueName, s.PackageName, s.Format, s.CandyName)
 	pkgFiles, err := generateLocalPkg(ctx, s, opts.LocalPkgBuild, opts.DryRun)
 	if err != nil {

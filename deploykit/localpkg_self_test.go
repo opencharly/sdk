@@ -12,7 +12,7 @@ import (
 )
 
 // With no build context, a process that never registered as the charly CLI — this test binary —
-// has no build under test and executes nothing: run as `version` or `generate-packages`, it would
+// has no build under test and executes nothing: run as `version` or `release-package`, it would
 // re-run the suite, which reaches this call again and recurses without bound.
 func TestGenerateLocalPkg_UnregisteredDefaultExecutesNothing(t *testing.T) {
 	read := reexectest.Log(t)
