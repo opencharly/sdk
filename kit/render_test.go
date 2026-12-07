@@ -16,7 +16,7 @@ func TestRenderOpCommand_Verbs(t *testing.T) {
 		wantHandle bool
 		wantSubstr string
 	}{
-		{"write", &spec.Op{Write: "/etc/marker", Mode: "0644", Content: "hi\n"}, true, `install -d -m0755 "/etc" && cat > "/etc/marker" <<'CHARLY_WRITE' && chmod 0644 "/etc/marker"`},
+		{"write", &spec.Op{Write: "/etc/marker", Mode: "0644", Content: "hi\n"}, true, `umask 0077 && install -d -m0755 "/etc" && cat > "/etc/marker" <<'CHARLY_WRITE' && chmod 0644 "/etc/marker"`},
 		{"mkdir", &spec.Op{Mkdir: "/opt/x"}, true, "install -d -m0755"},
 		{"link", &spec.Op{Link: "/usr/local/bin/foo", Target: "/opt/foo"}, true, "ln -sfn"},
 		{"command", &spec.Op{Command: "echo hi"}, true, "echo hi"},
@@ -57,7 +57,7 @@ func TestRenderOpCommand_WriteIsPortable(t *testing.T) {
 		t.Fatalf("write render carries the /dev/stdin idiom: %q", cmd)
 	}
 	for _, want := range []string{
-		`install -d -m0755 "/etc/conf.d"`,
+		`umask 0077 && install -d -m0755 "/etc/conf.d"`,
 		`cat > "/etc/conf.d/marker" <<'CHARLY_WRITE'`,
 		`chmod 0644 "/etc/conf.d/marker"`,
 		"\na=1\nb=2\n\nCHARLY_WRITE",

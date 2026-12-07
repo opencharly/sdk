@@ -181,9 +181,11 @@ func RenderOpCommand(op *spec.Op, ctxPath string, candyVars map[string]string) (
 		// coreutils is uutils (Ubuntu 26.04's default): uutils' `install` fails with
 		// ENOENT once the destination file already exists and its source is
 		// `/dev/stdin`, so an `install -m<mode> /dev/stdin` write breaks every re-deploy.
+		// `umask 0077` lets the shell create the file no wider than owner-only, so a
+		// `0600` write is never briefly readable — `chmod` then sets the exact mode.
 		// The `&&` keeps the failure owned by the step (a failed `cat` runs no
 		// `chmod` and fails the step).
-		return fmt.Sprintf("install -d -m0755 %s && cat > %s <<'CHARLY_WRITE' && chmod %s %s\n%s\nCHARLY_WRITE",
+		return fmt.Sprintf("umask 0077 && install -d -m0755 %s && cat > %s <<'CHARLY_WRITE' && chmod %s %s\n%s\nCHARLY_WRITE",
 			ShDoubleQuote(filepath.Dir(op.Write)), ShDoubleQuote(op.Write), mode, ShDoubleQuote(op.Write), op.Content), true
 	case op.Download != "":
 		return RenderDownloadScript(op, candyVars), true
