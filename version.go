@@ -10,17 +10,11 @@ import (
 //	-ldflags "-X github.com/opencharly/sdk.PluginVersion=<ref>"
 //
 // (charly's host build and the image bake both know the ref before they compile). It is empty
-// in a plain `go build`; Version() then falls back to the module build info.
+// in a plain `go build`; the derivation in version() then falls back to the module build info.
 var PluginVersion string
 
-// Version returns the plugin's own release identity. It is DERIVED, never a hand-kept literal:
-//
-//  1. PluginVersion, when the builder injected it (the default external placement);
-//  2. the main module's version from debug.ReadBuildInfo — a plugin built as its own main
-//     module from a tagged module records it;
-//  3. moduleVersion(path), when the plugin passes its own module path through FromModule (a
-//     plugin compiled INTO the host: its go.mod version is in the host binary's build info);
-//  4. "(devel)" — an honest answer for a local/workspace build that records no version.
+// moduleVersion returns the build-info version recorded for path — a dependency's go.mod
+// version, the main module's own, or "" when the binary records none for it.
 func moduleVersion(path string) string {
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {
@@ -40,9 +34,15 @@ func moduleVersion(path string) string {
 	return ""
 }
 
-// version resolves the plugin's release identity for one meta server: the injected
-// PluginVersion first, then the named module's build-info version, then the main module's,
-// then "(devel)".
+// version resolves the plugin's release identity for one meta server. It is DERIVED, never a
+// hand-kept literal:
+//
+//  1. PluginVersion, when the builder injected it (the default external placement);
+//  2. moduleVersion(modulePath), when the plugin passes its own module path through FromModule —
+//     a plugin compiled INTO the host: its go.mod version is in the host binary's build info;
+//  3. the main module's build-info version — a plugin built as its own main module from a tagged
+//     module records it;
+//  4. "(devel)" — an honest answer for a local/workspace build that records no version.
 func version(modulePath string) string {
 	if PluginVersion != "" {
 		return PluginVersion
