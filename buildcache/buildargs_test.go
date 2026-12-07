@@ -50,7 +50,11 @@ func TestBuildWithVersionExecutes(t *testing.T) {
 		t.Fatalf("built plugin reports %q, want the injected version vTEST", got)
 	}
 
-	plain, err := Build(context.Background(), Request{SrcDir: srcDir, Name: "versionprobe-plain"})
+	plainSrc, err := filepath.Abs(filepath.Join("testdata", "versionprobe-plain"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := Build(context.Background(), Request{SrcDir: plainSrc, Name: "versionprobe-plain"})
 	if err != nil {
 		t.Fatalf("Build(no version): %v", err)
 	}
