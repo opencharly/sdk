@@ -29,7 +29,7 @@ import (
 // block — the config that drives the localpkg mechanism. Tests use it so they
 // exercise the SAME config-driven path the loader produces, without parsing YAML.
 // PkgGlob/SourceSentinel/BuildTemplate/DepBuilder are GONE from the schema (the
-// generate-packages plugin builds packages now); the package-file glob is DERIVED
+// release-package plugin builds packages now); the package-file glob is DERIVED
 // from the download_template URL (localPkgGlobFromDownload).
 func testPacLocalPkgDef() *LocalPkgDef {
 	return &LocalPkgDef{
@@ -40,7 +40,7 @@ func testPacLocalPkgDef() *LocalPkgDef {
 }
 
 // writeFakeCharly writes a fake `charly` binary into a temp dir and returns its
-// path. `version` prints a CalVer; `generate-packages` writes a package file
+// path. `version` prints a CalVer; `release-package` writes a package file
 // matching the derived glob into --out, unless --arch is "none" (writes
 // nothing) or "fail" (exits 1). Tests pass the path as LocalPkgBuildContext.Binary.
 func writeFakeCharly(t *testing.T) string {
@@ -52,7 +52,7 @@ if [ "$1" = "version" ]; then
   echo "2026.225.1200"
   exit 0
 fi
-if [ "$1" = "generate-packages" ]; then
+if [ "$1" = "release-package" ]; then
   out=""
   arch=""
   prev=""
@@ -64,12 +64,12 @@ if [ "$1" = "generate-packages" ]; then
     prev="$arg"
   done
   if [ -z "$out" ]; then
-    echo "fake charly: generate-packages missing --out" >&2
+    echo "fake charly: release-package missing --out" >&2
     exit 2
   fi
   case "$arch" in
     none) ;; # write nothing — the caller must error on an empty glob match
-    fail) echo "fake charly: generate-packages failed" >&2; exit 1 ;;
+    fail) echo "fake charly: release-package failed" >&2; exit 1 ;;
     *) printf 'package-content\n' > "$out/charly-2026.225.1200-1-x86_64.pkg.tar.zst"; printf '%s' "$plugins" > "$out/plugins-arg"; printf '%s' "$variant" > "$out/variant-arg" ;;
   esac
   exit 0
@@ -154,7 +154,7 @@ func TestLocalPkgGlobFromDownload(t *testing.T) {
 }
 
 // TestCharlyFormatToNFPM proves the charly format-key → nFPM format-name mapping
-// the dev-local-pkg build uses to invoke the generate-packages plugin. A format
+// the dev-local-pkg build uses to invoke the release-package plugin. A format
 // the plugin cannot build maps to "" (the caller errors loudly).
 func TestCharlyFormatToNFPM(t *testing.T) {
 	for _, tc := range []struct {
@@ -177,7 +177,7 @@ func TestCharlyFormatToNFPM(t *testing.T) {
 }
 
 // TestGenerateLocalPkg proves the DISPOSABLE-EVAL-BED leg invokes the
-// generate-packages plugin from the in-development binary + plugins with the
+// release-package plugin from the in-development binary + plugins with the
 // full flag surface, and globs the output dir for the derived package glob.
 func TestGenerateLocalPkg(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)
@@ -336,7 +336,7 @@ func TestExecLocalPkgInstall_SkipsNilLocalPkg(t *testing.T) {
 }
 
 // TestExecLocalPkgInstall_DevBuildsAndInstalls proves the DISPOSABLE-EVAL-BED
-// leg builds the IN-DEVELOPMENT package via the generate-packages plugin (fake
+// leg builds the IN-DEVELOPMENT package via the release-package plugin (fake
 // binary) and ships it through the same transfer+install leg.
 func TestExecLocalPkgInstall_DevBuildsAndInstalls(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)
@@ -501,7 +501,7 @@ func TestRenderLocalPkgImageInstall_EmptyDownloadTemplateNoop(t *testing.T) {
 }
 
 // RenderLocalPkgImageInstall: a check instance builds
-// the package under test via the generate-packages plugin (fake binary),
+// the package under test via the release-package plugin (fake binary),
 // stages it into the image build context, and emits a COPY + the same
 // dep-resolving install.
 func TestRenderLocalPkgImageInstall_DevBuildsAndCopies(t *testing.T) {
@@ -538,7 +538,7 @@ func TestRenderLocalPkgImageInstall_DevFailureHardErrors(t *testing.T) {
 		LocalPkg:  lp,
 	}
 	// A binary that cannot run (missing) with a pinned CalVer (so the failure is
-	// the generate-packages invocation, not the version probe).
+	// the release-package invocation, not the version probe).
 	build := &spec.LocalPkgBuildContext{Binary: "/no/such/binary", CalVer: "2026.225.1200"}
 	_, err := RenderLocalPkgImageInstall(s, build, t.TempDir(), "charly-arch")
 	if err == nil {
@@ -565,9 +565,9 @@ func writeProjectFile(t *testing.T, dir, name, body string) {
 // real CLI applies before it ever reaches the packaging work, so a test can assert the child's
 // invocation instead of only its output. The gate mirrors three real mechanisms:
 //
-//   - `generate-packages` is an out-of-process COMMAND plugin whose word enters the Kong grammar
+//   - `release-package` is an out-of-process COMMAND plugin whose word enters the Kong grammar
 //     only by pre-scanning the candies of the child's OWN project, so a project that declares no
-//     such candy rejects the verb outright (`unexpected argument generate-packages`);
+//     such candy rejects the verb outright (`unexpected argument release-package`);
 //   - CHARLY_PROJECT_DIR and CHARLY_PROJECT_REPO are mutually exclusive — a child handed both
 //     exits before it parses anything;
 //   - the child chdirs into its project, so a path argument still relative on arrival names a
@@ -597,8 +597,8 @@ for arg in "$@"; do
     esac
   fi
 done
-if [ "$1" = "generate-packages" ] && [ ! -f "$proj/candy/generate-packages/charly.yml" ]; then
-  echo "charly: error: unexpected argument generate-packages" >&2
+if [ "$1" = "release-package" ] && [ ! -f "$proj/candy/generate-packages/charly.yml" ]; then
+  echo "charly: error: unexpected argument release-package" >&2
   exit 1
 fi
 exec "` + plain + `" "$@"
@@ -616,9 +616,9 @@ exec "` + plain + `" "$@"
 // inherited scope stripped and every path argument absolute.
 //
 // Before the fix the child inherited CHARLY_PROJECT_DIR (and cwd) from the parent, so on every bed
-// whose image composes candy/charly from a box submodule the word `generate-packages` was never in
+// whose image composes candy/charly from a box submodule the word `release-package` was never in
 // the child's grammar and --dev-local-pkg died at image-build time with
-// `charly: error: unexpected argument generate-packages`.
+// `charly: error: unexpected argument release-package`.
 func TestGenerateLocalPkg_ChildRunsInCandysProject(t *testing.T) {
 	cases := []struct {
 		name string
@@ -642,7 +642,7 @@ func TestGenerateLocalPkg_ChildRunsInCandysProject(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// The project that owns the charly candy AND declares the generate-packages command
+			// The project that owns the charly candy AND declares the release-package command
 			// plugin.
 			owner := t.TempDir()
 			writeProjectFile(t, owner, spec.UnifiedFileName, "discover:\n    - path: candy\n")

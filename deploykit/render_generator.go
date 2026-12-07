@@ -45,7 +45,7 @@ type Generator struct {
 	DevPackaging spec.CandyReader
 
 	// LocalPkgBuild is the dev-local-pkg build context: the in-development binary
-	// + plugins + CalVer + arch + charly.yml the generate-packages plugin builds
+	// + plugins + CalVer + arch + charly.yml the release-package plugin builds
 	// the in-development package from (the `--dev-local-pkg` build path). Set by
 	// the check-bed runner (charly core) for a check instance; nil → the
 	// executor discovers defaults (the registered charly CLI and its build,
@@ -131,7 +131,7 @@ type Generator struct {
 	ExternalizedBuilders map[string]bool
 
 	// RenderLocalPkgImageInstall renders a check instance's install of the build under test for
-	// the image build (D-CHK-4): the package is built on the HOST via the generate-packages plugin
+	// the image build (D-CHK-4): the package is built on the HOST via the release-package plugin
 	// (localPkgBuild; nil → discovered defaults) and COPY+installed. A PURE sdk/deploykit function
 	// (deploykit.RenderLocalPkgImageInstall in localpkg.go) — NOT a host-coupled seam like its
 	// siblings above; the bare constructor wires it directly. Used by WriteCandySteps.

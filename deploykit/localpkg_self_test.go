@@ -12,7 +12,7 @@ import (
 )
 
 // With no build context, a process that never registered as the charly CLI — this test binary —
-// has no build under test and executes nothing: run as `version` or `generate-packages`, it would
+// has no build under test and executes nothing: run as `version` or `release-package`, it would
 // re-run the suite, which reaches this call again and recurses without bound.
 func TestGenerateLocalPkg_UnregisteredDefaultExecutesNothing(t *testing.T) {
 	read := reexectest.Log(t)
@@ -28,7 +28,7 @@ func TestGenerateLocalPkg_UnregisteredDefaultExecutesNothing(t *testing.T) {
 }
 
 // A registered charly CLI is the default build under test: it packages itself, at its registered
-// build, through its own generate-packages.
+// build, through its own release-package.
 func TestGenerateLocalPkg_RegisteredDefaultIsTheRunningCLI(t *testing.T) {
 	read := reexectest.Log(t)
 	t.Cleanup(proc.RegisterCharlyCLI("2026.339.0900"))
@@ -39,8 +39,8 @@ func TestGenerateLocalPkg_RegisteredDefaultIsTheRunningCLI(t *testing.T) {
 	s := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: testPacLocalPkgDef()}
 	_, _ = generateLocalPkg(context.Background(), s, &spec.LocalPkgBuildContext{PluginsDir: t.TempDir()}, false)
 	got := read()
-	if strings.Count(got, "\n") != 0 || !strings.HasPrefix(got, "generate-packages ") ||
+	if strings.Count(got, "\n") != 0 || !strings.HasPrefix(got, "release-package ") ||
 		!strings.Contains(got, "--binary "+self+" ") || !strings.Contains(got, "--version 2026.339.0900 ") {
-		t.Fatalf("executions = %q, want one `generate-packages --binary %s … --version 2026.339.0900`", got, self)
+		t.Fatalf("executions = %q, want one `release-package --binary %s … --version 2026.339.0900`", got, self)
 	}
 }
