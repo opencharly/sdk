@@ -52,7 +52,7 @@ if [ "$1" = "version" ]; then
   echo "2026.225.1200"
   exit 0
 fi
-if [ "$1" = "generate-packages" ]; then
+if [ "$1" = "release-package" ]; then
   out=""
   arch=""
   prev=""
@@ -154,7 +154,7 @@ func TestLocalPkgGlobFromDownload(t *testing.T) {
 }
 
 // TestCharlyFormatToNFPM proves the charly format-key → nFPM format-name mapping
-// the dev-local-pkg build uses to invoke the generate-packages plugin. A format
+// the dev-local-pkg build uses to invoke the release-package plugin. A format
 // the plugin cannot build maps to "" (the caller errors loudly).
 func TestCharlyFormatToNFPM(t *testing.T) {
 	for _, tc := range []struct {
@@ -336,7 +336,7 @@ func TestExecLocalPkgInstall_SkipsNilLocalPkg(t *testing.T) {
 }
 
 // TestExecLocalPkgInstall_DevBuildsAndInstalls proves the DISPOSABLE-EVAL-BED
-// leg builds the IN-DEVELOPMENT package via the generate-packages plugin (fake
+// leg builds the IN-DEVELOPMENT package via the release-package plugin (fake
 // binary) and ships it through the same transfer+install leg.
 func TestExecLocalPkgInstall_DevBuildsAndInstalls(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)
@@ -501,7 +501,7 @@ func TestRenderLocalPkgImageInstall_EmptyDownloadTemplateNoop(t *testing.T) {
 }
 
 // RenderLocalPkgImageInstall: a check instance builds
-// the package under test via the generate-packages plugin (fake binary),
+// the package under test via the release-package plugin (fake binary),
 // stages it into the image build context, and emits a COPY + the same
 // dep-resolving install.
 func TestRenderLocalPkgImageInstall_DevBuildsAndCopies(t *testing.T) {
@@ -597,7 +597,7 @@ for arg in "$@"; do
     esac
   fi
 done
-if [ "$1" = "generate-packages" ] && [ ! -f "$proj/candy/generate-packages/charly.yml" ]; then
+if [ "$1" = "release-package" ] && [ ! -f "$proj/candy/generate-packages/charly.yml" ]; then
   echo "charly: error: unexpected argument generate-packages" >&2
   exit 1
 fi

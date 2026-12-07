@@ -12,7 +12,7 @@ package deploykit
 // A LocalPkgInstallStep exists only in a check instance: every other package, and every package
 // outside a check instance, comes from its repository as a system package (D-CHK-4). The step's
 // package is built from the running binary + plugins by the charly-packaging node's own project
-// (generateLocalPkg → `charly generate-packages`), then installed through the format's
+// (generateLocalPkg → `charly release-package`), then installed through the format's
 // AUTO-RESOLVING local-file install (pacman -U / dnf install / apt-get install), so its
 // dependencies come from the still-configured repository. The package-file glob the install
 // template matches is DERIVED from the format's download_template URL
@@ -106,7 +106,7 @@ type localPkgInstallContext struct {
 // download_template URL. The download URL names the published package file
 // (e.g. "…/charly-${ARCH}.pkg.tar.zst"); the install template globs the staged
 // dir for the same file shape ("*.pkg.tar.zst"). With PkgGlob gone from the
-// schema (the generate-packages plugin builds packages now), the URL's extension
+// schema (the release-package plugin builds packages now), the URL's extension
 // chain is the one stable signal shared by the download leg, the build leg, and
 // the install leg. Returns "" when the URL has no recognizable extension.
 func localPkgGlobFromDownload(downloadTemplate string) string {
@@ -129,7 +129,7 @@ func localPkgGlobFromDownload(downloadTemplate string) string {
 // packageFormatNFPM is the ONE table between a charly package-format name (the
 // embedded build vocabulary's format keys, which are also the format-level
 // `distro:` section keys of a candy: pac/deb/rpm/apk) and the nFPM format name the
-// generate-packages plugin's --formats flag takes (archlinux/deb/rpm/msix).
+// release-package plugin's --formats flag takes (archlinux/deb/rpm/msix).
 // nFPM's msix has no charly package format, so it is absent: no candy can declare
 // packages for it. apk is a charly package format (Alpine images build with it)
 // with NO nFPM packager — charly publishes no Alpine package — so it maps to "":
@@ -175,7 +175,7 @@ func IsPackageFormat(key string) bool {
 }
 
 // generateLocalPkg builds the IN-DEVELOPMENT package for a disposable check bed
-// via the `charly generate-packages` plugin (nFPM-based, sdk/packagekit),
+// via the `charly release-package` plugin (nFPM-based, sdk/packagekit),
 // invoked from the in-development binary + plugins. build (nil → discovered
 // defaults: the running charly and its build as this process registered them (kit.ActiveCharly),
 // runtime.GOARCH, the welded plugins built from the packaging project's pins (localDevPluginsDir),
@@ -218,7 +218,7 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 	candyYAML = absFromHere(candyYAML)
 	// The packaging child's project scope is the project that OWNS the candy being packaged —
 	// never the parent's, which is about the BOX being built and may be a submodule that vendors
-	// no candies (and therefore declares no `generate-packages` command plugin).
+	// no candies (and therefore declares no `release-package` command plugin).
 	childDir := candyProjectDir(candyYAML)
 	childEnv := spec.ChildProjectEnv(os.Environ(), childDir)
 	if calVer == "" {
@@ -259,7 +259,7 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 		}
 	}()
 	args := []string{
-		"generate-packages",
+		"release-package",
 		"--candy", candyYAML,
 		"--binary", binary,
 		"--plugins", pluginsDir,
@@ -280,7 +280,7 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 	cmd.Stdout = os.Stderr // surface plugin output (operator debugging) without polluting stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("dev-local-pkg: %s generate-packages: %w", binary, err)
+		return nil, fmt.Errorf("dev-local-pkg: %s release-package: %w", binary, err)
 	}
 	glob := localPkgGlobFromDownload(s.LocalPkg.DownloadTemplate)
 	if glob == "" {
@@ -312,7 +312,7 @@ func absFromHere(p string) string {
 // nearest ANCESTOR directory (above the candy's own dir) that holds a charly.yml. Returns "" when
 // no ancestor does.
 //
-// This is the project scope the `charly generate-packages` child must run under. The word
+// This is the project scope the `charly release-package` child must run under. The word
 // `generate-packages` is contributed by an out-of-process COMMAND plugin, and on the dev path the
 // CLI learns that word by pre-scanning the project's discovered candies — so the child only parses
 // its own verb when its project is one that declares the plugin. The project that declares it is
@@ -661,7 +661,7 @@ func ExecLocalPkgInstall(ctx context.Context, exec DeployExecutor, s *LocalPkgIn
 
 // RenderLocalPkgImageInstall emits the IMAGE-build install of a LocalPkgInstallStep — a check
 // instance's build under test (D-CHK-4): the package is built from the running binary + plugins
-// via `charly generate-packages` (localPkgBuild; nil → discovered defaults), staged into the image
+// via `charly release-package` (localPkgBuild; nil → discovered defaults), staged into the image
 // build context, and COPY+installed through the format's dependency-resolving InstallTemplate
 // (pacman -U / dnf install / apt-get install). The ONE image-install path, shared by every
 // build-mode emitter. Returns "" when the format declares no package-file contract.
