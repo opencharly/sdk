@@ -35,6 +35,20 @@ func TestDescribeVersionDerived(t *testing.T) {
 	}
 }
 
+// TestVersionExport covers the exported derivation a custom meta uses.
+func TestVersionExport(t *testing.T) {
+	old := PluginVersion
+	defer func() { PluginVersion = old }()
+	PluginVersion = "vTEST-export"
+	if got := Version(); got != "vTEST-export" {
+		t.Fatalf("Version() = %q, want the injected vTEST-export", got)
+	}
+	PluginVersion = ""
+	if got := Version(); got != "(devel)" {
+		t.Fatalf("Version() = %q, want the honest (devel) with no injection", got)
+	}
+}
+
 // TestFromModuleDerivesDependencyVersion proves the compiled-in path: a plugin that names its
 // own module through FromModule reports that module's build-info version. The EXPECTED value is
 // read here from the test binary's build info directly (not through the code under test), so

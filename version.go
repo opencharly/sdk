@@ -53,3 +53,7 @@ func version(modulePath string) string {
 	}
 	return "(devel)"
 }
+
+// Version returns the plugin's derived release identity for a meta that assembles its own
+// capabilities (a custom meta rather than NewMeta): the injected PluginVersion, or "(devel)".
+func Version() string { return version("") }
