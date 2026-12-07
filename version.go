@@ -42,6 +42,11 @@ func moduleVersion(path string) string {
 //  3. "(devel)" — an honest answer when the binary records no version of its own: a standalone
 //     plugin built from its source tree carries none, so the builder injects PluginVersion for
 //     that placement.
+//
+// Version returns the plugin's derived release identity for a meta that assembles its own
+// capabilities (a custom meta rather than NewMeta): the injected PluginVersion, or "(devel)".
+func Version() string { return version("") }
+
 func version(modulePath string) string {
 	if PluginVersion != "" {
 		return PluginVersion
