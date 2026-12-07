@@ -27,8 +27,8 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 	// outermost box priority), skip excluded names. A mount point declares a guest path and a
 	// lease mode, never a sharing class: the volume a deployment mounts there is the
 	// deployment's (D-VOL-2), and this box-level list is the IMPLICIT default it starts from —
-	// the realized volume takes the mount point's name, and the backing's sharing default is
-	// exclusive (D-VOL-1's retired `sharing:` has no candy-side replacement).
+	// the realized volume takes the mount point's name, and the backing it starts from is
+	// exclusive (the deployment's node chooses its own sharing, D-VOL-2).
 	seen := make(map[string]bool)
 	var mounts []VolumeMount
 	for _, candyName := range allCandyNames {
