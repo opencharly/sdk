@@ -1,7 +1,6 @@
 package deploykit
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/opencharly/spec/spec"
@@ -24,32 +23,27 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 		return nil, err
 	}
 
-	// Collect volumes, dedup by name (first wins), skip excluded names. A duplicate with a
-	// DIFFERENT sharing is a stack defect, not a silent first-wins: a shared store and a
-	// per-deploy store are different directories, so the two declarations cannot both hold.
-	seenSharing := make(map[string]string)
-	declaredBy := make(map[string]string)
+	// Collect the candies' MOUNT POINTS (D-VOL-1), dedup by the mount point's name (first wins,
+	// outermost box priority), skip excluded names. A mount point declares a guest path and a
+	// lease mode, never a sharing class: the volume a deployment mounts there is the
+	// deployment's (D-VOL-2), and this box-level list is the IMPLICIT default it starts from —
+	// the realized volume takes the mount point's name, and the backing's sharing default is
+	// exclusive (D-VOL-1's retired `sharing:` has no candy-side replacement).
+	seen := make(map[string]bool)
 	var mounts []VolumeMount
 	for _, candyName := range allCandyNames {
 		layer, ok := layers[candyName]
-		if !ok || !layer.HasVolumes() {
+		if !ok || !layer.HasMounts() {
 			continue
 		}
-		for _, vol := range layer.Volume() {
-			if excludeNames[vol.Name] {
+		for _, mp := range layer.Mounts() {
+			if mp.Name == "" || excludeNames[mp.Name] || seen[mp.Name] {
 				continue
 			}
-			added, err := addVolumeSharing(seenSharing, declaredBy, vol.Name, EffectiveVolumeSharing(vol.Sharing), candyName)
-			if err != nil {
-				return nil, err
-			}
-			if !added {
-				continue
-			}
+			seen[mp.Name] = true
 			mounts = append(mounts, VolumeMount{
-				VolumeName:    volname.BoxVolumeName(boxName, vol.Name),
-				ContainerPath: expandVolumeHome(vol.Path, home),
-				Sharing:       vol.Sharing,
+				VolumeName:    volname.BoxVolumeName(boxName, mp.Name),
+				ContainerPath: expandVolumeHome(mp.Path, home),
 			})
 		}
 	}
@@ -57,22 +51,6 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 	// Sort by volume name for deterministic output
 	sortVolumeMounts(mounts)
 	return mounts, nil
-}
-
-// addVolumeSharing records a volume's normalized sharing. It returns added=false for a
-// duplicate declaration, and an error when the duplicate declares a DIFFERENT sharing —
-// a shared store and a per-deploy store are different directories, so the stack cannot
-// hold both.
-func addVolumeSharing(seen map[string]string, declaredBy map[string]string, name, sharing, candy string) (bool, error) {
-	if prev, ok := seen[name]; ok {
-		if prev != sharing {
-			return false, fmt.Errorf("volume %q: %s declares sharing %q, %s declares sharing %q", name, declaredBy[name], prev, candy, sharing)
-		}
-		return false, nil
-	}
-	seen[name] = sharing
-	declaredBy[name] = candy
-	return true, nil
 }
 
 // expandVolumeHome replaces ~ and $HOME with the resolved home directory.

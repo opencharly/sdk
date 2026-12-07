@@ -326,8 +326,8 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 
 	// The model and the view carry the SAME authored list, encoded ONCE and shared: two
 	// hasOpaqueSlice predicates over one value would be the duplication this cutover removes.
-	if hasOpaqueSlice(ly.Volume) {
-		body := marshalOpaque(ly.Volume, "the candy volume list")
+	if hasOpaqueMap(ly.Mount) {
+		body := marshalOpaque(ly.Mount, "the candy mount map")
 		m.Volumes, v.Volumes = body, body
 	}
 	if hasOpaqueSlice(ly.Alias) {

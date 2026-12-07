@@ -27,7 +27,7 @@ type (
 	SecretYAML        = spec.SecretYAML
 	SecurityConfig    = spec.SecurityConfig
 	ServiceEntry      = spec.ServiceEntry
-	VolumeYAML        = spec.ResolvedCandyVolume
+	MountYAML         = spec.ResolvedCandyMount
 
 	EnvConfig = kit.EnvConfig
 

@@ -10,3 +10,6 @@ func decodeOpaque[T any](body spec.RawBody, what string) []T { return rawbody.De
 func decodeOpaqueOne[T any](body spec.RawBody, what string) *T {
 	return rawbody.DecodeOne[T](body, what)
 }
+func decodeOpaqueMap[V any](body spec.RawBody, what string) map[string]V {
+	return rawbody.DecodeMap[V](body, what)
+}

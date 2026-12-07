@@ -9,3 +9,4 @@ import (
 func marshalOpaque[T any](v T, what string) spec.RawBody { return rawbody.Encode(v, what) }
 func hasOpaqueSlice[T any](v []T) bool                   { return rawbody.HasSlice(v) }
 func hasOpaquePtr[T any](v *T) bool                      { return rawbody.HasPtr(v) }
+func hasOpaqueMap[V any](m map[string]V) bool            { return rawbody.HasMap(m) }

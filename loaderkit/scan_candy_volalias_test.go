@@ -18,21 +18,21 @@ func TestPopulateFromYAMLWritesVolumesAndAliases(t *testing.T) {
 	t.Run("authored lists become their JSON bytes", func(t *testing.T) {
 		m := &spec.CandyModel{}
 		ly := &spec.CandyYAML{
-			Name:   "demo",
-			Volume: []spec.CandyVolume{{Name: "workspace", Path: "/workspace"}},
-			Alias:  []spec.CandyAlias{{Name: "app", Command: "/opt/app"}},
+			Name:  "demo",
+			Mount: map[string]spec.MountPoint{"workspace": {Path: "/workspace"}},
+			Alias: []spec.CandyAlias{{Name: "app", Command: "/opt/app"}},
 		}
 		populateFromYAML(m, &spec.CandyView{}, ly)
 
 		if len(m.Volumes) == 0 {
-			t.Fatal("m.Volumes is empty — the producer dropped the authored volumes")
+			t.Fatal("m.Volumes is empty — the producer dropped the authored mount points")
 		}
-		var vols []spec.CandyVolume
-		if err := json.Unmarshal(m.Volumes, &vols); err != nil {
+		var volts map[string]spec.MountPoint
+		if err := json.Unmarshal(m.Volumes, &volts); err != nil {
 			t.Fatalf("m.Volumes is not decodable JSON (%q): %v", m.Volumes, err)
 		}
-		if len(vols) != 1 || vols[0].Name != "workspace" || vols[0].Path != "/workspace" {
-			t.Fatalf("round-tripped volumes = %+v, want the authored entry", vols)
+		if len(volts) != 1 || volts["workspace"].Path != "/workspace" {
+			t.Fatalf("round-tripped mounts = %+v, want the authored entry", volts)
 		}
 
 		if len(m.Aliases) == 0 {
@@ -59,9 +59,9 @@ func TestPopulateFromYAMLWritesVolumesAndAliases(t *testing.T) {
 	t.Run("EMPTY non-nil lists are also no bodies", func(t *testing.T) {
 		m := &spec.CandyModel{}
 		populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{
-			Name:   "demo",
-			Volume: []spec.CandyVolume{},
-			Alias:  []spec.CandyAlias{},
+			Name:  "demo",
+			Mount: map[string]spec.MountPoint{},
+			Alias: []spec.CandyAlias{},
 		})
 		if len(m.Volumes) != 0 || len(m.Aliases) != 0 {
 			t.Fatalf("m.Volumes=%q m.Aliases=%q for EMPTY non-nil lists, want empty bodies", m.Volumes, m.Aliases)
@@ -77,21 +77,21 @@ func TestPopulateFromYAMLWritesTheVIEWVolumesAndAliases(t *testing.T) {
 	m := &spec.CandyModel{}
 	v := &spec.CandyView{}
 	ly := &spec.CandyYAML{
-		Name:   "demo",
-		Volume: []spec.CandyVolume{{Name: "workspace", Path: "/workspace"}},
-		Alias:  []spec.CandyAlias{{Name: "app", Command: "/opt/app"}},
+		Name:  "demo",
+		Mount: map[string]spec.MountPoint{"workspace": {Path: "/workspace"}},
+		Alias: []spec.CandyAlias{{Name: "app", Command: "/opt/app"}},
 	}
 	populateFromYAML(m, v, ly)
 
 	if len(v.Volumes) == 0 || len(v.Aliases) == 0 {
 		t.Fatalf("the view bodies are empty (volumes=%q aliases=%q) — the producer dropped them", v.Volumes, v.Aliases)
 	}
-	var vols []spec.CandyVolume
-	if err := json.Unmarshal(v.Volumes, &vols); err != nil {
-		t.Fatalf("view volumes are not decodable JSON (%q): %v", v.Volumes, err)
+	var volts map[string]spec.MountPoint
+	if err := json.Unmarshal(v.Volumes, &volts); err != nil {
+		t.Fatalf("view mounts are not decodable JSON (%q): %v", v.Volumes, err)
 	}
-	if len(vols) != 1 || vols[0].Name != "workspace" {
-		t.Fatalf("view volumes round-tripped to %+v, want the authored entry", vols)
+	if len(volts) != 1 || volts["workspace"].Path != "/workspace" {
+		t.Fatalf("view mounts round-tripped to %+v, want the authored entry", volts)
 	}
 	var als []spec.CandyAlias
 	if err := json.Unmarshal(v.Aliases, &als); err != nil {
