@@ -126,7 +126,7 @@ var sharedCueSchema = sync.OnceValue(func() cue.Value {
 // files, concatenated exactly as they are served) and the definition path the plugin declared;
 // compiling that source here is what lets a loader-side helper see a body that moved into a
 // plugin, without a registry query and without a second private copy of the schema
-// (PROGRAM/schema-ownership-rca-rdd.md §3 I2/I3/I4).
+// (D-SCH-1, D-SCH-3).
 // compileGateSource loads a gate's served CUE source as a FILE OF THE SPEC SCHEMA PACKAGE in the
 // same assembled module the base is composed from: the embedded schema, the module's own cue.mod
 // declaration, and the gate file. Everything the source imports then resolves the way it does at
