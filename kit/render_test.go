@@ -16,7 +16,7 @@ func TestRenderOpCommand_Verbs(t *testing.T) {
 		wantHandle bool
 		wantSubstr string
 	}{
-		{"write", &spec.Op{Write: "/etc/marker", Mode: "0644", Content: "hi\n"}, true, `install -d -m0755 "/etc" && install -m0644 /dev/stdin "/etc/marker"`},
+		{"write", &spec.Op{Write: "/etc/marker", Mode: "0644", Content: "hi\n"}, true, `install -d -m0755 "/etc" && cat > "/etc/marker" <<'CHARLY_WRITE' && chmod 0644 "/etc/marker"`},
 		{"mkdir", &spec.Op{Mkdir: "/opt/x"}, true, "install -d -m0755"},
 		{"link", &spec.Op{Link: "/usr/local/bin/foo", Target: "/opt/foo"}, true, "ln -sfn"},
 		{"command", &spec.Op{Command: "echo hi"}, true, "echo hi"},
@@ -38,6 +38,33 @@ func TestRenderOpCommand_Verbs(t *testing.T) {
 				t.Fatalf("cmd %q missing %q", cmd, c.wantSubstr)
 			}
 		})
+	}
+}
+
+// TestRenderOpCommand_WriteIsPortable pins the write render's portability: the body
+// must land through the shell's own heredoc redirection (`cat >`), never through an
+// `install … /dev/stdin` path. uutils coreutils (Ubuntu 26.04's default) makes that
+// path fail with ENOENT whenever the destination file already exists, which broke
+// every re-deploy on such a guest. The mode and the parent-dir creation stay part of
+// the render, and the `&&` chain keeps a failed body write from being silent.
+func TestRenderOpCommand_WriteIsPortable(t *testing.T) {
+	op := &spec.Op{Write: "/etc/conf.d/marker", Content: "a=1\nb=2\n"}
+	cmd, handled := RenderOpCommand(op, "", nil)
+	if !handled {
+		t.Fatal("write op not handled")
+	}
+	if strings.Contains(cmd, "/dev/stdin") {
+		t.Fatalf("write render carries the /dev/stdin idiom: %q", cmd)
+	}
+	for _, want := range []string{
+		`install -d -m0755 "/etc/conf.d"`,
+		`cat > "/etc/conf.d/marker" <<'CHARLY_WRITE'`,
+		`chmod 0644 "/etc/conf.d/marker"`,
+		"\na=1\nb=2\n\nCHARLY_WRITE",
+	} {
+		if !strings.Contains(cmd, want) {
+			t.Fatalf("write render missing %q: %q", want, cmd)
+		}
 	}
 }
 

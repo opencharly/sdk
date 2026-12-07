@@ -174,8 +174,17 @@ func RenderOpCommand(op *spec.Op, ctxPath string, candyVars map[string]string) (
 		// distro whose nginx package ships no conf.d) fails where the same candy
 		// succeeds on a container substrate. `install -d` is a no-op on an
 		// existing dir, so this is always safe.
-		return fmt.Sprintf("install -d -m0755 %s && install -m%s /dev/stdin %s <<'CHARLY_WRITE'\n%s\nCHARLY_WRITE",
-			ShDoubleQuote(filepath.Dir(op.Write)), mode, ShDoubleQuote(op.Write), op.Content), true
+		//
+		// The body lands through the shell's own heredoc redirection, then `chmod`
+		// sets the mode: `cat >` writes to an fd the shell already holds, so the
+		// render carries no `/dev/stdin` path. That matters on a venue whose
+		// coreutils is uutils (Ubuntu 26.04's default): uutils' `install` fails with
+		// ENOENT once the destination file already exists and its source is
+		// `/dev/stdin`, so an `install -m<mode> /dev/stdin` write breaks every re-deploy.
+		// The `&&` keeps the failure owned by the step (a failed `cat` runs no
+		// `chmod` and fails the step).
+		return fmt.Sprintf("install -d -m0755 %s && cat > %s <<'CHARLY_WRITE' && chmod %s %s\n%s\nCHARLY_WRITE",
+			ShDoubleQuote(filepath.Dir(op.Write)), ShDoubleQuote(op.Write), mode, ShDoubleQuote(op.Write), op.Content), true
 	case op.Download != "":
 		return RenderDownloadScript(op, candyVars), true
 	case op.Plugin != "":
