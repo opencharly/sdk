@@ -269,3 +269,26 @@ func TestStopPrivilegedContainerStopsOnlyARunningContainer(t *testing.T) {
 		t.Fatal("a finished run was stopped again")
 	}
 }
+
+// The bootstrap's network mode must not cost it the user namespace: on a ROOTLESS engine
+// `--net host` puts the container in the host's network namespace and `mount -t sysfs` is then
+// refused, so pacstrap cannot create its target rootfs (measured: --net host -> "permission
+// denied"; --network pasta -> mount OK with the mirror reachable, HTTP 200). This pins the argv so
+// the flag cannot regress to the one that only works rootful.
+func TestRunPrivilegedUsesAPodmanNetworkModeNotHostNet(t *testing.T) {
+	bin, log := fakeRunner(t)
+	t.Setenv("CHARLY_PRIV_RUNNER", bin)
+	if err := RunPrivileged(PrivilegedRun{Image: "localhost/builder:1", Script: "true\n"}); err != nil {
+		t.Fatalf("RunPrivileged: %v", err)
+	}
+	got, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "--network pasta") {
+		t.Errorf("runner argv = %q, want --network pasta", got)
+	}
+	if strings.Contains(string(got), "--net host") {
+		t.Errorf("runner argv = %q still carries --net host, which costs the user namespace on a rootless engine", got)
+	}
+}
