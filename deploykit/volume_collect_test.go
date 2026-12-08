@@ -17,9 +17,10 @@ func TestExpandVolumeHome(t *testing.T) {
 		want string
 	}{
 		{"~/.openclaw", "/home/user", "/home/user/.openclaw"},
-		{"~", "/home/user", "/home/user"},
-		{"$HOME/.config", "/home/user", "/home/user/.config"},
 		{"/absolute/path", "/home/user", "/absolute/path"},
+		// A guest path is absolute or `~/` (DESIGN D-SCH-7): the schema refuses a variable, so the
+		// resolver rewrites exactly one prefix, `~/`, and leaves every other path as written.
+		{"$HOME/.config", "/home/user", "$HOME/.config"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
@@ -50,7 +51,7 @@ func TestSortVolumeMounts(t *testing.T) {
 func TestCollectBoxVolume_FirstWinsPerMountPoint(t *testing.T) {
 	cfg := boxCfg(map[string][]string{"demo": {"a", "b"}})
 	mounts := func(path string) spec.RawBody {
-		return rawbody.Encode(map[string]spec.MountPoint{"data": {Path: spec.AbsPath(path)}}, "mounts")
+		return rawbody.Encode(map[string]spec.MountPoint{"data": {Path: spec.GuestPath(path)}}, "mounts")
 	}
 	layers := map[string]CandyModel{
 		"a": NewSpecCandyModel(
