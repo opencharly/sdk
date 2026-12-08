@@ -36,9 +36,7 @@ func candyMountsUF(t *testing.T, root string, boxCandies []string, fromCandies m
 
 func candyRefs(names []string) []spec.CandyRef {
 	out := make([]spec.CandyRef, len(names))
-	for i, n := range names {
-		out[i] = n
-	}
+	copy(out, names)
 	return out
 }
 
@@ -78,7 +76,7 @@ const probeCandyManifest = `mount-probe:
 // TestCandyMountsForBox_FromDirectory is the config-path acceptance: a `from:`-directory candy (the
 // shape uf.Candy actually holds on the config path — `{"from":"candy/<name>","__manifest":…}`, NOT a
 // decoded body) reaches the resolver with ALL FOUR fields — Path, the exclusive Lease, and the Pull
-// row. Without the change uf.Candy decodes to a bare reference and this set is empty.
+// row.
 func TestCandyMountsForBox_FromDirectory(t *testing.T) {
 	root := t.TempDir()
 	writeCandyManifest(t, root, "candy/mount-probe", probeCandyManifest)
@@ -152,7 +150,7 @@ func TestCandyMountsForBox_InlineCandy(t *testing.T) {
 }
 
 // TestCandyMountsForBox_MissingManifestErrors proves a `from:` candy whose manifest cannot be read is
-// a LOUD error, never a silent zero — the failure mode opencharly/sdk#775 exists to close.
+// a LOUD error, never a silent zero.
 func TestCandyMountsForBox_MissingManifestErrors(t *testing.T) {
 	// No manifest written for "candy/gone".
 	uf := candyMountsUF(t, t.TempDir(), []string{"gone"}, map[string]string{"gone": "candy/gone"}, nil)
