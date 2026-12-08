@@ -157,8 +157,11 @@ func TestResolveBoxRef_BoxShortNameCalVer(t *testing.T) {
 
 // TestResolveBoxRef_BoxShortName proves a short box: name resolves against REAL
 // local container storage through kit.ResolveLocalImageRef (label-preferred:
-// a box built with `charly box build` carries ai.opencharly.box). Skips when
-// the resolved engine's CLI is absent or local storage holds no images.
+// a box built with `charly box build` carries ai.opencharly.box). Only a
+// box-labelled local image drives the test: a plain distro image pulled onto
+// the host (say `archlinux:latest` in a runner's storage) is not a box, and its
+// name says nothing about the box resolver's contract. Skips visibly when the
+// engine or a box-labelled local image is absent.
 func TestResolveBoxRef_BoxShortName(t *testing.T) {
 	engine := resolveEngine()
 	if _, err := exec.LookPath(engine); err != nil {
@@ -174,19 +177,9 @@ func TestResolveBoxRef_BoxShortName(t *testing.T) {
 			short = b
 			break
 		}
-		if short == "" && len(info.Names) > 0 {
-			n := info.Names[0]
-			if i := strings.LastIndex(n, "/"); i >= 0 {
-				n = n[i+1:]
-			}
-			if i := strings.LastIndex(n, ":"); i > 0 {
-				n = n[:i]
-			}
-			short = n
-		}
 	}
 	if short == "" {
-		t.Skip("no local images to resolve a short name against")
+		t.Skipf("local %s storage holds no image labelled %s — no box to resolve a short name against", engine, spec.LabelBox)
 	}
 
 	got, err := ResolveBoxRef(context.Background(), nil, short)
@@ -196,12 +189,31 @@ func TestResolveBoxRef_BoxShortName(t *testing.T) {
 	if got.SourceKind != BoxSourceBootc {
 		t.Errorf("SourceKind = %q, want %q", got.SourceKind, BoxSourceBootc)
 	}
-	if got.DiskSource == short || !strings.Contains(got.DiskSource, "/") {
-		t.Errorf("DiskSource = %q, want a resolved full ref (not the raw short name %q)", got.DiskSource, short)
+	if got.DiskSource == short || imageRefBase(got.DiskSource) != short {
+		t.Errorf("DiskSource = %q, want a resolved local ref for the box %q (not the raw short name)", got.DiskSource, short)
+	}
+	if strings.Contains(got.DiskSource, ":latest") {
+		t.Errorf("DiskSource = %q — charly is CalVer-only, never :latest", got.DiskSource)
 	}
 	if got.Metadata != nil {
 		t.Errorf("Metadata = %+v, want nil", got.Metadata)
 	}
+}
+
+// imageRefBase strips the tag or digest and the registry path from an image
+// reference, returning the bare repository name.
+func imageRefBase(ref string) string {
+	name := ref
+	if i := strings.LastIndex(name, "@"); i >= 0 {
+		name = name[:i]
+	}
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		name = name[:i]
+	}
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	return name
 }
 
 // TestResolveBoxRef_VmSnapshot proves the vm:@snapshot arm resolves the
