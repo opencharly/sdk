@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,16 +43,35 @@ const (
 	PullSource  PullArm = "source"
 )
 
-// pullArmFieldOrder names the fields each arm carries besides its own arm key, in the schema's
-// order (schema/default.cue #PullAlt). The arm key holds the arm's value; these are its siblings.
-var pullArmFieldOrder = map[PullArm][]string{
-	PullURL:     {"to", "sha256", "secret", "extract"},
-	PullCommand: {"guard", "after", "background", "timeout", "run_as"},
-	PullSource:  {"to"},
+// pullArmFields returns the yaml field names the arm's generated struct carries besides its own arm
+// key, read from spec.PullAlt's yaml tags. The accepted sibling set therefore tracks the schema's
+// generated type with no second, hand-kept list (D-LAW-4).
+func pullArmFields(arm PullArm) []string {
+	alt := reflect.TypeOf(spec.PullAlt{})
+	for i := 0; i < alt.NumField(); i++ {
+		f := alt.Field(i)
+		if yamlFieldName(f) != string(arm) {
+			continue
+		}
+		var out []string
+		for j := 0; j < f.Type.NumField(); j++ {
+			name := yamlFieldName(f.Type.Field(j))
+			if name != "" && name != string(arm) {
+				out = append(out, name)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func yamlFieldName(f reflect.StructField) string {
+	name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+	return name
 }
 
 func pullArmField(arm PullArm, key string) bool {
-	for _, f := range pullArmFieldOrder[arm] {
+	for _, f := range pullArmFields(arm) {
 		if f == key {
 			return true
 		}
@@ -93,7 +113,7 @@ func DecodePull(p spec.Pull) (spec.PullAlt, PullArm, error) {
 			continue
 		}
 		if !pullArmField(arm, key) {
-			return spec.PullAlt{}, "", fmt.Errorf("pull %s: unknown key %q (the %s arm carries %s)", arm, key, arm, strings.Join(pullArmFieldOrder[arm], ", "))
+			return spec.PullAlt{}, "", fmt.Errorf("pull %s: unknown key %q (the %s arm carries %s)", arm, key, arm, strings.Join(pullArmFields(arm), ", "))
 		}
 		fields[key] = v
 	}

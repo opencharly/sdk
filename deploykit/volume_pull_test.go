@@ -196,6 +196,28 @@ volume:
 	}
 }
 
+// TestDecodePull_ArmFieldsTrackTheGeneratedType proves the accepted sibling set is read from
+// spec.PullAlt's yaml tags: every derived field is accepted, and a bogus one is refused.
+func TestDecodePull_ArmFieldsTrackTheGeneratedType(t *testing.T) {
+	for _, arm := range []PullArm{PullURL, PullCommand, PullSource} {
+		fields := pullArmFields(arm)
+		if len(fields) == 0 {
+			t.Fatalf("%s: no sibling fields derived from spec.PullAlt", arm)
+		}
+		for _, f := range fields {
+			if !pullArmField(arm, f) {
+				t.Fatalf("%s: derived field %q not accepted", arm, f)
+			}
+		}
+		if pullArmField(arm, "bogus") {
+			t.Fatalf("%s: accepted an unknown field", arm)
+		}
+		if pullArmField(arm, string(arm)) {
+			t.Fatalf("%s: treats its own arm key as a sibling field", arm)
+		}
+	}
+}
+
 func TestDecodePull_RejectsMalformedRows(t *testing.T) {
 	for _, tc := range []struct {
 		name string
