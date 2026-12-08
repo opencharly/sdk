@@ -83,6 +83,10 @@ func (g *Generator) WriteLabels(b *strings.Builder, meta *spec.BakedLabelSet, bo
 	// not a box field. The label is the definition only; publishing is a deployment's (D-PUB-1).
 	writeJSONLabel(b, spec.LabelEndpoint, meta.Endpoint)
 
+	// The box's declared need (D-HW-1, D-CAP-6): what a deploy plugin grants from, read back
+	// by BoxMetadata.Need. An empty need marshals to {} and emits nothing.
+	writeJSONLabel(b, spec.LabelNeed, meta.Need)
+
 	// Volumes: short form names (LabelVolumeEntry{Name, Path} — the wire form).
 	if len(meta.Volume) > 0 {
 		writeJSONLabel(b, spec.LabelVolume, meta.Volume)
