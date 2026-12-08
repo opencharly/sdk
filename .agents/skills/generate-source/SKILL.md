@@ -21,7 +21,7 @@ reader's accessors (e.g. `CandyModel.Mounts()`); the deploy CONFIG path holds on
 the authored manifest field directly — `loaderkit.CandyMountsForBox` does this for `mount:`. Do NOT
 go through `ParseCandyManifest`/`ProjectCandiesScanned` there: that scan desugars the candy `plan:`
 and needs the host's registry-derived `spec.Threaded` snapshot, which a plugin does not hold, so it
-fails on an ordinary candy whose plan carries a builtin step (opencharly/sdk#775).
+fails on an ordinary candy whose plan carries a builtin step.
 
 ## Quick Reference
 

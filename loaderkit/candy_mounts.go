@@ -7,7 +7,7 @@ package loaderkit
 // views. The deploy CONFIG path holds only a *spec.UnifiedFile, whose uf.Candy entries are directory
 // REFERENCES (`{"from":"candy/<name>","__manifest":"charly.yml"}`), not decoded bodies — so a deploy
 // plugin's config_setup mount resolver sees zero mount points and can neither take the writer lease
-// (D-VOL-6) nor run the pull legs (D-PULL-1) (opencharly/sdk#775).
+// (D-VOL-6) nor run the pull legs (D-PULL-1).
 //
 // This helper reads the ONE field the config path needs — the authored `mount:` map — straight from
 // each candy in the box chain and maps it to the ResolvedCandyMount set Mounts() produces. It does
