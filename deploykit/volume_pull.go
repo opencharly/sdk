@@ -42,9 +42,30 @@ const (
 	PullSource  PullArm = "source"
 )
 
-// DecodePull decodes one #Pull map into the CUE-generated spec.PullAlt and names its arm. The
-// authored shape is the schema's (D-LAW-4/SDD): this only applies the schema's defaults and
-// enforces the closed arm set at the boundary.
+// pullArmFieldOrder names the fields each arm carries besides its own arm key, in the schema's
+// order (schema/default.cue #PullAlt). The arm key holds the arm's value; these are its siblings.
+var pullArmFieldOrder = map[PullArm][]string{
+	PullURL:     {"to", "sha256", "secret", "extract"},
+	PullCommand: {"guard", "after", "background", "timeout", "run_as"},
+	PullSource:  {"to"},
+}
+
+func pullArmField(arm PullArm, key string) bool {
+	for _, f := range pullArmFieldOrder[arm] {
+		if f == key {
+			return true
+		}
+	}
+	return false
+}
+
+// DecodePull decodes one authored #Pull row into the CUE-generated spec.PullAlt and names its arm.
+// The authored row is FLAT (schema/default.cue #PullAlt, D-PULL-1): the arm key holds its value and
+// the row's other keys are that arm's fields — `{url: "https://…", to: models, sha256: …}`. The
+// generated Go type nests each arm under its own key (`PullAlt.Url.Url`), so this normalises the
+// authored row into that shape, then applies the schema's defaults and enforces the closed arm and
+// per-arm field sets at the boundary. The nested authored form `{url: {url: …}}` is not a #PullAlt
+// row — the schema refuses it — so it is refused here too.
 func DecodePull(p spec.Pull) (spec.PullAlt, PullArm, error) {
 	if len(p) == 0 {
 		return spec.PullAlt{}, "", fmt.Errorf("pull: the entry is empty")
@@ -53,18 +74,30 @@ func DecodePull(p spec.Pull) (spec.PullAlt, PullArm, error) {
 	for key := range p {
 		switch PullArm(key) {
 		case PullURL, PullCommand, PullSource:
-			if arm != "" {
+			if arm != "" && arm != PullArm(key) {
 				return spec.PullAlt{}, "", fmt.Errorf("pull: the entry carries two arms (%s and %s)", arm, key)
 			}
 			arm = PullArm(key)
-		default:
-			return spec.PullAlt{}, "", fmt.Errorf("pull: unknown key %q (want url, command or source)", key)
 		}
 	}
 	if arm == "" {
 		return spec.PullAlt{}, "", fmt.Errorf("pull: the entry carries no arm (want url, command or source)")
 	}
-	raw, err := yaml.Marshal(map[string]any(p))
+	value, ok := p[string(arm)].(string)
+	if !ok {
+		return spec.PullAlt{}, "", fmt.Errorf("pull %s: the arm's value must be a string (the authored row is flat: {%s: <string>, …}); the nested {%s: {%s: …}} form is not a #PullAlt row", arm, arm, arm, arm)
+	}
+	fields := map[string]any{string(arm): value}
+	for key, v := range p {
+		if key == string(arm) {
+			continue
+		}
+		if !pullArmField(arm, key) {
+			return spec.PullAlt{}, "", fmt.Errorf("pull %s: unknown key %q (the %s arm carries %s)", arm, key, arm, strings.Join(pullArmFieldOrder[arm], ", "))
+		}
+		fields[key] = v
+	}
+	raw, err := yaml.Marshal(map[string]any{string(arm): fields})
 	if err != nil {
 		return spec.PullAlt{}, "", fmt.Errorf("pull: encode %s arm: %w", arm, err)
 	}
