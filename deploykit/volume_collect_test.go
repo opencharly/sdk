@@ -18,9 +18,8 @@ func TestExpandVolumeHome(t *testing.T) {
 	}{
 		{"~/.openclaw", "/home/user", "/home/user/.openclaw"},
 		{"/absolute/path", "/home/user", "/absolute/path"},
-		// A guest path is absolute or `~/` (DESIGN D-SCH-7) — the schema refuses a variable — so the
-		// resolver leaves one exactly as written. This row FAILS on the resolver that replaced
-		// `$HOME`, which is the behavior this change removes.
+		// A guest path is absolute or `~/` (DESIGN D-SCH-7): the schema refuses a variable, so the
+		// resolver rewrites exactly one prefix, `~/`, and leaves every other path as written.
 		{"$HOME/.config", "/home/user", "$HOME/.config"},
 	}
 	for _, tt := range tests {
