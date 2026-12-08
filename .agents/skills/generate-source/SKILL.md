@@ -12,6 +12,17 @@ description: |-
 
 Build-mode Containerfile generation is the `WriteCandySteps` → `EmitTasks` path in `sdk/deploykit` (`deploykit.Generator`, relocated from `charly/generate.go` in #67, driven by `candy/plugin-build` over the resolved-project envelope + `HostBuild("render-seam")`; the `charly/generate.go` top-level `Generate`/`writeCandySteps` orchestrator is DELETED). the pod-overlay deploy path reaches `deploykit.Generator.EmitTasks` DIRECTLY — `charly/tasks.go` holds no shim and cannot hold one (P16 import purity forbids `charly/` importing the sdk); that path stays for the pod-overlay deploy path (the candy `plugin-deploy-pod` constructs `deploykit.OCITarget` + renders via `deploykit.NewRenderGeneratorFromProject`, the per-step fragment over the `HostBuild("step-emit","oci-emit-step")` seam). The render walks each layer's ops directly to write Containerfile text — NOT the `InstallPlan` IR. The IR + `deploykit.OCITarget.Emit` is the DEPLOY-mode path: `deploykit.OCITarget` is constructed only by the candy `plugin-deploy-pod`'s `buildOverlay` for `add_candy:` overlay-Containerfile synthesis, alongside the external out-of-process deploys consuming the same IR. (The local/vm/kubernetes substrates are external plugins via `pluginDeployTarget` (S3b, dispatched through `candy/plugin-fleet`'s `Invoke(OpDeployDispatch)`): `deploy:local` (candy/plugin-deploy-local) and `deploy:vm` (candy/plugin-deploy-vm) DO consume the IR — the plugin walks it via `kit.WalkPlans` over the reverse channel, the vm one over the guest `SSHExecutor` so the walk runs inside the guest — while `deploy:kubernetes` (candy/plugin-kube) does NOT, materializing its Kustomize tree PLUGIN-side (`candy/plugin-kube/materialize.go`'s `materializeKustomize`, reaching `candy/plugin-k8sgen` peer-to-peer over `verb:k8sgen`/`OpEmit`).) Build shares the compiler helpers (`ResolveCascadePackages`, `CompileShellSnippetSteps`, `deploykit.RenderLocalPkgImageInstall` — one source of truth, C4, relocated to sdk/deploykit in W3) with the IR, but not the `deploykit.OCITarget` walk. For the IR shape and step kinds, see **`/charly-internals:install-plan`**. For local-deploy supporting files (ledger, builder_run, shell_profile, reverse_ops, `sdk/deploykit/compile_service_steps.go` (service_render, relocated), `candy/plugin-fleet/deploy_ref.go` (deploy_ref, relocated)), see **`/charly-internals:local-infra`**.
 
+## Reading a candy's fields on the deploy config path
+
+The build (box-model) path builds a `spec.CandyReader` per candy and reaches its fields through the
+reader's accessors (e.g. `CandyModel.Mounts()`); the deploy CONFIG path holds only a
+`*spec.UnifiedFile`, whose `uf.Candy` entries are directory REFERENCES
+(`{"from":"candy/<name>","__manifest":"charly.yml"}`), not decoded bodies. On the config path, read
+the authored manifest field directly — `loaderkit.CandyMountsForBox` does this for `mount:`. Do NOT
+go through `ParseCandyManifest`/`ProjectCandiesScanned` there: that scan desugars the candy `plan:`
+and needs the host's registry-derived `spec.Threaded` snapshot, which a plugin does not hold, so it
+fails on an ordinary candy whose plan carries a builtin step.
+
 ## Quick Reference
 
 | Action | Command | Description |
