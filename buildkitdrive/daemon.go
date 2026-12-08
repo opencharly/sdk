@@ -208,6 +208,46 @@ func daemonOwnsRoot(stateRoot string) (bool, error) {
 	return false, release()
 }
 
+// daemonEnvAllow names the caller variables the daemon may inherit.
+//
+// The daemon OUTLIVES the process that starts it and is shared by every caller on the
+// host (the state root is per-user), so it must not carry the starting job's identity. A
+// GitHub Actions runner sets RUNNER_TRACKING_ID on every process a job starts and, at job
+// end, SIGKILLs every process that still carries it (runner v2.337.0,
+// src/Runner.Worker/JobExtension.cs — "Terminate orphan process"), so an inherited value
+// makes the shared daemon a casualty of the job that happens to start it. Everything else
+// stays behind.
+var daemonEnvAllow = map[string]bool{
+	"HOME":   true,
+	"PATH":   true,
+	"TMPDIR": true,
+	// USER is load-bearing, not decoration: buildkitd decides it runs rootless by reading
+	// $USER (v0.34.1, cmd/buildkitd/main.go:640-650, isRootlessConfig). Without it the
+	// daemon takes the ROOTFUL trace socket /run/buildkit/otel-grpc.sock, which a non-root
+	// daemon cannot bind (`failed to create unix socket on /run/buildkit/otel-grpc.sock:
+	// permission denied`), so the daemon never serves.
+	"USER": true,
+}
+
+// daemonEnv returns the environment the daemon child is started with: the allowlisted
+// variables from environ, plus every XDG_* base (rootlesskit and the daemon resolve their
+// runtime paths from those). It DERIVES BY ALLOWLIST rather than dropping a known key,
+// because a denylist has to name the next CI runner's spelling of job identity; it is
+// PURE, so a unit test asserts the scrub without launching a daemon.
+func daemonEnv(environ []string) []string {
+	out := make([]string, 0, len(daemonEnvAllow)+5)
+	for _, kv := range environ {
+		key, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		if daemonEnvAllow[key] || strings.HasPrefix(key, "XDG_") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 // startDaemon launches the detached rootlesskit/daemon process and releases it.
 //
 // It is a package variable, not an inline exec, so Ensure's decision to WRITE the rendered
@@ -221,6 +261,10 @@ var startDaemon = func(ctx context.Context, logPath string, args []string) error
 	}
 	defer func() { _ = logFile.Close() }() // the child keeps its own descriptor
 	cmd := exec.CommandContext(ctx, RootlesskitBinary, args...)
+	// The daemon outlives its caller, so it must not inherit the caller's identity:
+	// a CI runner kills every process that still carries the job's RUNNER_TRACKING_ID
+	// at job end.
+	cmd.Env = daemonEnv(os.Environ())
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("buildkitdrive: start %s: %w", RootlesskitBinary, err)

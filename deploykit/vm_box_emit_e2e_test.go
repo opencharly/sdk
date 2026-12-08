@@ -20,6 +20,7 @@ import (
 )
 
 func TestEmitVmBoxAt_OverlayIsFlattenedIntoSelfContainedBox(t *testing.T) {
+	isolateDaemonRoots(t)
 	if _, err := exec.LookPath("qemu-img"); err != nil {
 		t.Skip("qemu-img not installed — live tool required")
 	}
@@ -77,6 +78,7 @@ func TestEmitVmBoxAt_OverlayIsFlattenedIntoSelfContainedBox(t *testing.T) {
 // the failure — which is exactly how a failed build leaked a multi-GB tarball
 // (opencharly/plugin-build#64, 68 GiB of them on one host).
 func TestEmitVmBox_RemovesTheExportWhenTheBridgeFails(t *testing.T) {
+	isolateDaemonRoots(t)
 	requireBuildkitDrive(t)
 	dir := t.TempDir()
 	disk := filepath.Join(dir, "disk.raw")
@@ -115,6 +117,7 @@ func TestEmitVmBox_RemovesTheExportWhenTheBridgeFails(t *testing.T) {
 // cache root's staging store, not in $TMPDIR: the store exists after the emit (only the staging
 // path creates it), it is empty (the emit removed its tree), and $TMPDIR holds no emit tree.
 func TestEmitVmBoxAt_StagesUnderTheCacheRootNotTMPDIR(t *testing.T) {
+	isolateDaemonRoots(t)
 	if _, err := exec.LookPath("qemu-img"); err != nil {
 		t.Skip("qemu-img not installed — live tool required")
 	}

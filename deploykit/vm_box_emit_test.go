@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,11 +82,90 @@ func TestVmBoxLabelCompleteness(t *testing.T) {
 	}
 }
 
+// isolateDaemonRoots points every daemon root this package's tests can resolve at the
+// test's own temp dirs, so `go test ./...` never starts, adopts or reclaims the host's
+// SHARED per-user daemon. That daemon belongs to whichever process started it, and a CI
+// runner kills every process still carrying the owning job's RUNNER_TRACKING_ID at job
+// end, so a test that adopted it would be killed with that job. The CHARLY_* overrides
+// are cleared with it: each names a COMPLETE charly root, so a host that sets one would
+// otherwise defeat the XDG values.
+func isolateDaemonRoots(t *testing.T) {
+	t.Helper()
+	cacheDir, stateDir := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheDir)
+	t.Setenv("XDG_STATE_HOME", stateDir)
+	// A UNIX socket address is capped at 108 bytes (sun_path), and rootlesskit binds
+	// <runtime>/charly/rootlesskit-state/api.sock under the runtime root. A t.TempDir()
+	// path carries the test's name and overflows that cap — the bind fails with
+	// `invalid argument` — so the runtime root is a SHORT temp dir, falling back to /tmp
+	// when TMPDIR itself is long.
+	const sunPathMax = 108
+	const rootlesskitSockTail = "/charly/rootlesskit-state/api.sock"
+	base := os.TempDir()
+	if len(base)+len("/sdkrt-XXXXXXXXXX")+len(rootlesskitSockTail)+1 > sunPathMax {
+		base = "/tmp"
+	}
+	runtimeDir, err := os.MkdirTemp(base, "sdkrt-")
+	if err != nil {
+		t.Fatalf("creating the isolated runtime root: %v", err)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	for _, key := range []string{"CHARLY_CACHE_HOME", "CHARLY_CACHE_DIR", "CHARLY_STATE_HOME", "CHARLY_RUNTIME_DIR"} {
+		t.Setenv(key, "")
+	}
+	// The daemon is deliberately detached from its starter (buildkitdrive.Release) and
+	// carries no job identity a runner would reap it by, so the test that starts a
+	// private-root daemon is the one that reaps it.
+	t.Cleanup(func() {
+		stopIsolatedDaemons(t, cacheDir, runtimeDir)
+	})
+}
+
+// stopIsolatedDaemons kills every process whose command line names one of the given
+// isolated roots. It only ever touches a daemon this test created on its own temp roots;
+// the shared production daemon is never named by those paths.
+func stopIsolatedDaemons(t *testing.T, markers ...string) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return
+	}
+	entries, err := filepath.Glob("/proc/[0-9]*/cmdline")
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		raw, err := os.ReadFile(entry)
+		if err != nil {
+			continue
+		}
+		if !containsAny(string(raw), markers) {
+			continue
+		}
+		pid, err := strconv.Atoi(filepath.Base(filepath.Dir(entry)))
+		if err != nil {
+			continue
+		}
+		if proc, err := os.FindProcess(pid); err == nil {
+			_ = proc.Kill()
+		}
+	}
+}
+
+func containsAny(haystack string, needles []string) bool {
+	for _, needle := range needles {
+		if needle != "" && strings.Contains(haystack, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 // TestVmBoxEmitReadBackRoundTrip is the live integration test: EmitVmBox a tiny
 // fixture "disk" (a 1-byte file) with a populated metadata contract into local podman
 // storage, read the contract back with VmCapabilitiesFromLabels, and assert equality.
 // Skips when the engine is absent OR installed-but-unusable (see engineUsable).
 func TestVmBoxEmitReadBackRoundTrip(t *testing.T) {
+	isolateDaemonRoots(t)
 	requireUsableEngine(t)
 	requireBuildkitDrive(t)
 
@@ -151,6 +231,7 @@ func TestVmBoxEmitReadBackRoundTrip(t *testing.T) {
 // OCI layout and the layer tar inspected directly (the scratch image has no shell to run
 // `find` in). Skips when the engine is absent OR installed-but-unusable (see engineUsable).
 func TestEmitVmBoxAtContainerDiskPathLive(t *testing.T) {
+	isolateDaemonRoots(t)
 	requireUsableEngine(t)
 	requireBuildkitDrive(t)
 
