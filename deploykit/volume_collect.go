@@ -53,15 +53,12 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 	return mounts, nil
 }
 
-// expandVolumeHome replaces ~ and $HOME with the resolved home directory.
+// expandVolumeHome resolves a guest path's one relative form, a leading `~/`, against the home of
+// the box's user (DESIGN D-SCH-7: a guest path is absolute or `~/`, never a variable).
 func expandVolumeHome(path, home string) string {
 	if strings.HasPrefix(path, "~/") {
 		return home + path[1:]
 	}
-	if path == "~" {
-		return home
-	}
-	path = strings.ReplaceAll(path, "$HOME", home)
 	return path
 }
 

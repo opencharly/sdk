@@ -17,8 +17,6 @@ func TestExpandVolumeHome(t *testing.T) {
 		want string
 	}{
 		{"~/.openclaw", "/home/user", "/home/user/.openclaw"},
-		{"~", "/home/user", "/home/user"},
-		{"$HOME/.config", "/home/user", "/home/user/.config"},
 		{"/absolute/path", "/home/user", "/absolute/path"},
 	}
 	for _, tt := range tests {
@@ -50,7 +48,7 @@ func TestSortVolumeMounts(t *testing.T) {
 func TestCollectBoxVolume_FirstWinsPerMountPoint(t *testing.T) {
 	cfg := boxCfg(map[string][]string{"demo": {"a", "b"}})
 	mounts := func(path string) spec.RawBody {
-		return rawbody.Encode(map[string]spec.MountPoint{"data": {Path: spec.AbsPath(path)}}, "mounts")
+		return rawbody.Encode(map[string]spec.MountPoint{"data": {Path: spec.GuestPath(path)}}, "mounts")
 	}
 	layers := map[string]CandyModel{
 		"a": NewSpecCandyModel(
