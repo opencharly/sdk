@@ -60,19 +60,13 @@ func HeldPublications(dc *DeployConfig, excludeKey string) (held map[int]string,
 	return held, reserved
 }
 
-// DeploymentPublish is what a deployment publishes (D-PUB-1), for every kind: its authored
-// `publish:` with the CLI's `--publish` layer over it per entry (D-DEF-3 layer 1). INTERIM, until
-// the D-DEF `default:` wave lands (opencharly/plugin-deploy-pod#136): a deployment that names no
-// publication publishes every endpoint it provides with a derived port — the behaviour every
-// existing deployment relies on, and what DESIGN spells `publish: {default: {}}` (D-DEF-6).
-func DeploymentPublish(authored, cli map[string]spec.Publication, endpoints map[string]spec.Endpoint) map[string]spec.Publication {
-	out := map[string]spec.Publication{}
-	if len(authored) == 0 && len(cli) == 0 {
-		for name := range endpoints {
-			out[name] = spec.Publication{Address: "127.0.0.1"}
-		}
-		return out
-	}
+// DeploymentPublish is what a deployment publishes (D-PUB-1): its authored `publish:` with the
+// CLI's `--publish` layer over it per entry (D-DEF-3 layer 1). An empty map publishes nothing;
+// "publish every provided endpoint" is the entry default `publish: {default: {}}`, which charly's
+// linker expands over the declared endpoints before the plugin sees the node (D-DEF-6), so the
+// map this function receives already carries them.
+func DeploymentPublish(authored, cli map[string]spec.Publication) map[string]spec.Publication {
+	out := make(map[string]spec.Publication, len(authored)+len(cli))
 	for name, p := range authored {
 		out[name] = p
 	}
