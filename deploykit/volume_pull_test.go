@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/opencharly/spec/spec"
+	"gopkg.in/yaml.v3"
 )
 
 func sha256Hex(b []byte) string {
@@ -29,6 +30,9 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// urlPull, commandPull and sourcePull build the AUTHORED flat #Pull row (schema/default.cue
+// #PullAlt, D-PULL-1): the arm key holds its value and the row's other keys are that arm's
+// fields, never a nested `{url: {url: …}}` body.
 func urlPull(rawURL, to, wantSHA string) spec.Pull {
 	m := map[string]any{"url": rawURL}
 	if to != "" {
@@ -37,7 +41,7 @@ func urlPull(rawURL, to, wantSHA string) spec.Pull {
 	if wantSHA != "" {
 		m["sha256"] = wantSHA
 	}
-	return spec.Pull{"url": m}
+	return spec.Pull(m)
 }
 
 func commandPull(command, guardKey, guardValue string, extra map[string]any) spec.Pull {
@@ -45,7 +49,7 @@ func commandPull(command, guardKey, guardValue string, extra map[string]any) spe
 	for k, v := range extra {
 		m[k] = v
 	}
-	return spec.Pull{"command": m}
+	return spec.Pull(m)
 }
 
 func sourcePull(ref, to string) spec.Pull {
@@ -53,7 +57,7 @@ func sourcePull(ref, to string) spec.Pull {
 	if to != "" {
 		m["to"] = to
 	}
-	return spec.Pull{"source": m}
+	return spec.Pull(m)
 }
 
 func testPullEnv(volumeRoot, lockRoot, mountPath string) PullEnv {
@@ -108,22 +112,131 @@ func TestDecodePull_Arms(t *testing.T) {
 	}
 }
 
+// TestDecodePull_AuthoredFlatShape decodes the authored rows exactly as schema/default.cue
+// #PullAlt (and spec's own #Pull shape test) writes them — the arm key holding a string, its
+// fields as siblings — into the generated spec.PullAlt.
+func TestDecodePull_AuthoredFlatShape(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+	alt, arm, err := DecodePull(spec.Pull{
+		"url": "https://example.com/model.bin", "sha256": sha, "to": "models",
+		"secret": "hf-token", "extract": true,
+	})
+	if err != nil {
+		t.Fatalf("url arm: %v", err)
+	}
+	if arm != PullURL || alt.Url.Url != "https://example.com/model.bin" ||
+		string(alt.Url.Sha256) != sha || string(alt.Url.To) != "models" ||
+		string(alt.Url.Secret) != "hf-token" || !alt.Url.Extract {
+		t.Fatalf("url arm = %q %+v", arm, alt.Url)
+	}
+
+	alt, arm, err = DecodePull(spec.Pull{
+		"command": "ollama pull llama3", "guard": map[string]any{"unless": "test -d /data/llama3"},
+		"after": []any{"ollama"}, "background": true, "timeout": "10m", "run_as": "ollama",
+	})
+	if err != nil {
+		t.Fatalf("command arm: %v", err)
+	}
+	if arm != PullCommand || string(alt.Command.Command) != "ollama pull llama3" ||
+		alt.Command.Guard["unless"] != "test -d /data/llama3" || len(alt.Command.After) != 1 ||
+		string(alt.Command.After[0]) != "ollama" || !alt.Command.Background ||
+		alt.Command.Timeout != "10m" || string(alt.Command.Run_as) != "ollama" {
+		t.Fatalf("command arm = %q %+v", arm, alt.Command)
+	}
+
+	alt, arm, err = DecodePull(spec.Pull{"source": "ollama", "to": "models"})
+	if err != nil {
+		t.Fatalf("source arm: %v", err)
+	}
+	if arm != PullSource || string(alt.Source.Source) != "ollama" || string(alt.Source.To) != "models" {
+		t.Fatalf("source arm = %q %+v", arm, alt.Source)
+	}
+}
+
+// TestDecodePull_FromAuthoredYAML is the loader-shaped input: an authored document's `pull:` rows
+// decode to flat spec.Pull maps, which DecodePull must accept (the deploy config path hands over
+// exactly these).
+func TestDecodePull_FromAuthoredYAML(t *testing.T) {
+	const doc = `
+volume:
+  pull:
+    - url: "https://example.com/model.bin"
+      to: models
+      extract: true
+    - command: "ollama pull llama3"
+      guard:
+        creates: /data/models/llama3
+      after: [ollama]
+      background: true
+      timeout: 10m
+    - source: ollama
+      to: models
+`
+	var got struct {
+		Volume struct {
+			Pull []spec.Pull `yaml:"pull"`
+		} `yaml:"volume"`
+	}
+	if err := yaml.Unmarshal([]byte(doc), &got); err != nil {
+		t.Fatalf("unmarshal authored document: %v", err)
+	}
+	if len(got.Volume.Pull) != 3 {
+		t.Fatalf("decoded %d rows, want 3", len(got.Volume.Pull))
+	}
+	want := []PullArm{PullURL, PullCommand, PullSource}
+	for i, row := range got.Volume.Pull {
+		_, arm, err := DecodePull(row)
+		if err != nil {
+			t.Fatalf("row %d: %v", i, err)
+		}
+		if arm != want[i] {
+			t.Fatalf("row %d arm = %q, want %q", i, arm, want[i])
+		}
+	}
+}
+
+// TestDecodePull_ArmFieldsTrackTheGeneratedType proves the accepted sibling set is read from
+// spec.PullAlt's yaml tags: every derived field is accepted, and a bogus one is refused.
+func TestDecodePull_ArmFieldsTrackTheGeneratedType(t *testing.T) {
+	for _, arm := range []PullArm{PullURL, PullCommand, PullSource} {
+		fields := pullArmFields(arm)
+		if len(fields) == 0 {
+			t.Fatalf("%s: no sibling fields derived from spec.PullAlt", arm)
+		}
+		for _, f := range fields {
+			if !pullArmField(arm, f) {
+				t.Fatalf("%s: derived field %q not accepted", arm, f)
+			}
+		}
+		if pullArmField(arm, "bogus") {
+			t.Fatalf("%s: accepted an unknown field", arm)
+		}
+		if pullArmField(arm, string(arm)) {
+			t.Fatalf("%s: treats its own arm key as a sibling field", arm)
+		}
+	}
+}
+
 func TestDecodePull_RejectsMalformedRows(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		p    spec.Pull
 	}{
 		{"empty", spec.Pull{}},
-		{"two arms", spec.Pull{"url": map[string]any{"url": "https://x/y"}, "source": map[string]any{"source": "s"}}},
-		{"unknown arm", spec.Pull{"http": map[string]any{"url": "https://x/y"}}},
-		{"url names no url", spec.Pull{"url": map[string]any{"to": "a"}}},
+		{"two arms", spec.Pull{"url": "https://x/y", "source": "s"}},
+		{"unknown arm", spec.Pull{"http": "https://x/y"}},
+		{"url names no url", spec.Pull{"url": ""}},
 		{"url bad sha", urlPull("https://x/y", "y", "not-a-digest")},
 		{"url absolute to", urlPull("https://x/y", "/etc/passwd", "")},
 		{"url escaping to", urlPull("https://x/y", "../y", "")},
-		{"command names no command", spec.Pull{"command": map[string]any{"guard": map[string]any{"creates": "/x"}}}},
-		{"command without guard", spec.Pull{"command": map[string]any{"command": "echo hi"}}},
+		{"url with a field the arm does not carry", spec.Pull{"url": "https://x/y", "lease": "sole"}},
+		{"command with a url-arm field", spec.Pull{"command": "true", "guard": map[string]any{"creates": "/x"}, "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}},
+		{"command names no command", spec.Pull{"command": "", "guard": map[string]any{"creates": "/x"}}},
+		{"command without guard", spec.Pull{"command": "echo hi"}},
 		{"command bad timeout", commandPull("echo hi", "creates", "/x", map[string]any{"timeout": "soon"})},
-		{"source names no source", spec.Pull{"source": map[string]any{"to": "s"}}},
+		{"source names no source", spec.Pull{"source": ""}},
+		{"the nested authored form", spec.Pull{"url": map[string]any{"url": "https://x/y"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, _, err := DecodePull(tc.p); err == nil {
@@ -235,7 +348,7 @@ func TestRunVolumePull_ExtractNoClobber(t *testing.T) {
 	req := VolumePullRequest{
 		VolumeName: "charly-models",
 		Entries: []spec.Pull{{
-			"url": map[string]any{"url": server.URL + "/models.tar.gz", "to": "models", "extract": true, "sha256": sha256Hex(first)},
+			"url": server.URL + "/models.tar.gz", "to": "models", "extract": true, "sha256": sha256Hex(first),
 		}},
 		Env: testPullEnv(volumeRoot, lockRoot, "/models"),
 	}
@@ -251,7 +364,7 @@ func TestRunVolumePull_ExtractNoClobber(t *testing.T) {
 
 	// A later configuration's archive adds a new file but never replaces an existing one.
 	archive = second
-	req.Entries[0] = spec.Pull{"url": map[string]any{"url": server.URL + "/models.tar.gz", "to": "models", "extract": true, "sha256": sha256Hex(second)}}
+	req.Entries[0] = spec.Pull{"url": server.URL + "/models.tar.gz", "to": "models", "extract": true, "sha256": sha256Hex(second)}
 	if _, err := RunVolumePull(context.Background(), req); err != nil {
 		t.Fatalf("second extract: %v", err)
 	}
@@ -273,7 +386,7 @@ func TestRunVolumePull_ZipExtract(t *testing.T) {
 	_, err := RunVolumePull(context.Background(), VolumePullRequest{
 		VolumeName: "charly-models",
 		Entries: []spec.Pull{{
-			"url": map[string]any{"url": "file://" + src, "to": "z", "extract": true, "sha256": sha256Hex(archive)},
+			"url": "file://" + src, "to": "z", "extract": true, "sha256": sha256Hex(archive),
 		}},
 		Env: testPullEnv(volumeRoot, lockRoot, "/models"),
 	})
@@ -536,7 +649,7 @@ func TestRunVolumePull_SeamAndValidationErrors(t *testing.T) {
 	secretEnv := base
 	if _, err := RunVolumePull(context.Background(), VolumePullRequest{
 		VolumeName: "v",
-		Entries:    []spec.Pull{{"url": map[string]any{"url": "https://x/y", "secret": "token"}}},
+		Entries:    []spec.Pull{{"url": "https://x/y", "secret": "token"}},
 		Env:        secretEnv,
 	}); err == nil {
 		t.Error("a secret with no resolver: want an error")
