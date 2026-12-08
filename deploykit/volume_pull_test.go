@@ -1,0 +1,641 @@
+package deploykit
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/opencharly/spec/spec"
+)
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func urlPull(rawURL, to, wantSHA string) spec.Pull {
+	m := map[string]any{"url": rawURL}
+	if to != "" {
+		m["to"] = to
+	}
+	if wantSHA != "" {
+		m["sha256"] = wantSHA
+	}
+	return spec.Pull{"url": m}
+}
+
+func commandPull(command, guardKey, guardValue string, extra map[string]any) spec.Pull {
+	m := map[string]any{"command": command, "guard": map[string]any{guardKey: guardValue}}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return spec.Pull{"command": m}
+}
+
+func sourcePull(ref, to string) spec.Pull {
+	m := map[string]any{"source": ref}
+	if to != "" {
+		m["to"] = to
+	}
+	return spec.Pull{"source": m}
+}
+
+func testPullEnv(volumeRoot, lockRoot, mountPath string) PullEnv {
+	return PullEnv{VolumeRoot: volumeRoot, LockRoot: lockRoot, MountPath: mountPath, LockWait: 5 * time.Second}
+}
+
+// shellRunner is a real venue command runner: it runs the command through `sh -c` and reports
+// its own exit code, so a guard and a command are exercised at their real boundary.
+func shellRunner() func(context.Context, string, string) (string, string, int, error) {
+	return func(ctx context.Context, command, _ string) (string, string, int, error) {
+		cmd := exec.CommandContext(ctx, "sh", "-c", command)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		if err == nil {
+			return stdout.String(), stderr.String(), 0, nil
+		}
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return stdout.String(), stderr.String(), exitErr.ExitCode(), nil
+		}
+		return stdout.String(), stderr.String(), -1, err
+	}
+}
+
+func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'" }
+
+func TestDecodePull_Arms(t *testing.T) {
+	alt, arm, err := DecodePull(urlPull("https://example.org/a.bin", "data/a.bin", sha256Hex([]byte("x"))))
+	if err != nil {
+		t.Fatalf("DecodePull(url): %v", err)
+	}
+	if arm != PullURL || alt.Url.Url != "https://example.org/a.bin" || string(alt.Url.To) != "data/a.bin" {
+		t.Fatalf("url decode = arm %q alt %+v", arm, alt)
+	}
+
+	alt, arm, err = DecodePull(commandPull("echo hi", "creates", "/models/ready", nil))
+	if err != nil {
+		t.Fatalf("DecodePull(command): %v", err)
+	}
+	if arm != PullCommand || alt.Command.Timeout != "60s" {
+		t.Fatalf("command decode = arm %q timeout %q", arm, alt.Command.Timeout)
+	}
+
+	alt, arm, err = DecodePull(sourcePull("models", "models"))
+	if err != nil {
+		t.Fatalf("DecodePull(source): %v", err)
+	}
+	if arm != PullSource || alt.Source.Source != "models" || string(alt.Source.To) != "models" {
+		t.Fatalf("source decode = arm %q alt %+v", arm, alt)
+	}
+}
+
+func TestDecodePull_RejectsMalformedRows(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		p    spec.Pull
+	}{
+		{"empty", spec.Pull{}},
+		{"two arms", spec.Pull{"url": map[string]any{"url": "https://x/y"}, "source": map[string]any{"source": "s"}}},
+		{"unknown arm", spec.Pull{"http": map[string]any{"url": "https://x/y"}}},
+		{"url names no url", spec.Pull{"url": map[string]any{"to": "a"}}},
+		{"url bad sha", urlPull("https://x/y", "y", "not-a-digest")},
+		{"url absolute to", urlPull("https://x/y", "/etc/passwd", "")},
+		{"url escaping to", urlPull("https://x/y", "../y", "")},
+		{"command names no command", spec.Pull{"command": map[string]any{"guard": map[string]any{"creates": "/x"}}}},
+		{"command without guard", spec.Pull{"command": map[string]any{"command": "echo hi"}}},
+		{"command bad timeout", commandPull("echo hi", "creates", "/x", map[string]any{"timeout": "soon"})},
+		{"source names no source", spec.Pull{"source": map[string]any{"to": "s"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := DecodePull(tc.p); err == nil {
+				t.Fatal("want an error")
+			}
+		})
+	}
+}
+
+func TestRunVolumePull_URLLocalFileAndNoClobber(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	payload := []byte("artifact bytes")
+	src := filepath.Join(t.TempDir(), "artifact.bin")
+	if err := os.WriteFile(src, payload, 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	env := testPullEnv(volumeRoot, lockRoot, "/models")
+	req := VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries:    []spec.Pull{urlPull("file://"+src, "data/artifact.bin", sha256Hex(payload))},
+		Env:        env,
+	}
+	run, err := RunVolumePull(context.Background(), req)
+	if err != nil {
+		t.Fatalf("RunVolumePull(): %v", err)
+	}
+	if err := run.Wait(context.Background()); err != nil {
+		t.Fatalf("Wait(): %v", err)
+	}
+	dest := filepath.Join(volumeRoot, "data", "artifact.bin")
+	got, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatalf("read filled file: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("filled content = %q, want %q", got, payload)
+	}
+
+	// Overwrite the source: a second fill must not replace the file already in the volume.
+	if err := os.WriteFile(src, []byte("replacement"), 0o644); err != nil {
+		t.Fatalf("rewrite source: %v", err)
+	}
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("second RunVolumePull(): %v", err)
+	}
+	got, err = os.ReadFile(dest)
+	if err != nil {
+		t.Fatalf("read after second fill: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("a filled volume was refilled: %q", got)
+	}
+}
+
+func TestRunVolumePull_HTTPNoClobber(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	payload := []byte("downloaded once")
+	var hits int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		_, _ = w.Write(payload)
+	}))
+	defer server.Close()
+
+	req := VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries:    []spec.Pull{urlPull(server.URL+"/base.bin", "base.bin", sha256Hex(payload))},
+		Env:        testPullEnv(volumeRoot, lockRoot, "/models"),
+	}
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("first fill: %v", err)
+	}
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("second fill: %v", err)
+	}
+	if got := atomic.LoadInt32(&hits); got != 1 {
+		t.Fatalf("the server was hit %d times; a satisfied entry must not be refetched", got)
+	}
+}
+
+func TestRunVolumePull_DigestMismatchLeavesNoFile(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("actual"))
+	}))
+	defer server.Close()
+	_, err := RunVolumePull(context.Background(), VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries:    []spec.Pull{urlPull(server.URL+"/x.bin", "x.bin", sha256Hex([]byte("expected")))},
+		Env:        testPullEnv(volumeRoot, lockRoot, "/models"),
+	})
+	if err == nil {
+		t.Fatal("a digest mismatch must fail the fill")
+	}
+	if _, statErr := os.Stat(filepath.Join(volumeRoot, "x.bin")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("a mismatched file was left behind: %v", statErr)
+	}
+}
+
+func TestRunVolumePull_ExtractNoClobber(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	first := tarGzBytes(t, map[string]string{"a.txt": "one", "sub/b.txt": "two"})
+	second := tarGzBytes(t, map[string]string{"a.txt": "changed", "sub/c.txt": "three"})
+	archive := first
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(archive)
+	}))
+	defer server.Close()
+	req := VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries: []spec.Pull{{
+			"url": map[string]any{"url": server.URL + "/models.tar.gz", "to": "models", "extract": true, "sha256": sha256Hex(first)},
+		}},
+		Env: testPullEnv(volumeRoot, lockRoot, "/models"),
+	}
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("first extract: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(volumeRoot, "models", "a.txt")); string(got) != "one" {
+		t.Fatalf("a.txt = %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(volumeRoot, "models", "sub", "b.txt")); string(got) != "two" {
+		t.Fatalf("sub/b.txt = %q", got)
+	}
+
+	// A later configuration's archive adds a new file but never replaces an existing one.
+	archive = second
+	req.Entries[0] = spec.Pull{"url": map[string]any{"url": server.URL + "/models.tar.gz", "to": "models", "extract": true, "sha256": sha256Hex(second)}}
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("second extract: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(volumeRoot, "models", "a.txt")); string(got) != "one" {
+		t.Fatalf("extract overwrote a.txt: %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(volumeRoot, "models", "sub", "c.txt")); string(got) != "three" {
+		t.Fatalf("extract did not add sub/c.txt: %q", got)
+	}
+}
+
+func TestRunVolumePull_ZipExtract(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	archive := zipBytes(t, map[string]string{"z.txt": "zipped"})
+	src := filepath.Join(t.TempDir(), "a.zip")
+	if err := os.WriteFile(src, archive, 0o644); err != nil {
+		t.Fatalf("write zip: %v", err)
+	}
+	_, err := RunVolumePull(context.Background(), VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries: []spec.Pull{{
+			"url": map[string]any{"url": "file://" + src, "to": "z", "extract": true, "sha256": sha256Hex(archive)},
+		}},
+		Env: testPullEnv(volumeRoot, lockRoot, "/models"),
+	})
+	if err != nil {
+		t.Fatalf("zip extract: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(volumeRoot, "z", "z.txt")); string(got) != "zipped" {
+		t.Fatalf("z/z.txt = %q", got)
+	}
+}
+
+func TestRunVolumePull_CommandGuardAndAfter(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	ready := filepath.Join(volumeRoot, "ready")
+	var ran int32
+	var waited []string
+	env := testPullEnv(volumeRoot, lockRoot, "/models")
+	env.RunCommand = func(ctx context.Context, command, runAs string) (string, string, int, error) {
+		atomic.AddInt32(&ran, 1)
+		return shellRunner()(ctx, command, runAs)
+	}
+	env.WaitService = func(_ context.Context, service string) error {
+		waited = append(waited, service)
+		return nil
+	}
+	req := VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries: []spec.Pull{commandPull(
+			fmt.Sprintf("touch %s", shq(ready)), "creates", "/models/ready",
+			map[string]any{"after": []any{"db"}},
+		)},
+		Env: env,
+	}
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if got := atomic.LoadInt32(&ran); got != 1 {
+		t.Fatalf("the command ran %d times, want once", got)
+	}
+	if len(waited) != 1 || waited[0] != "db" {
+		t.Fatalf("after: waited for %v, want [db]", waited)
+	}
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+	if got := atomic.LoadInt32(&ran); got != 1 {
+		t.Fatalf("the command re-ran although its creates guard holds (%d runs)", got)
+	}
+}
+
+func TestRunVolumePull_CommandUnlessGuard(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	ready := filepath.Join(volumeRoot, "ready")
+	if err := os.WriteFile(ready, []byte("x"), 0o644); err != nil {
+		t.Fatalf("write ready: %v", err)
+	}
+	var ran int32
+	env := testPullEnv(volumeRoot, lockRoot, "/models")
+	env.RunCommand = func(ctx context.Context, command, runAs string) (string, string, int, error) {
+		atomic.AddInt32(&ran, 1)
+		return shellRunner()(ctx, command, runAs)
+	}
+	req := VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries:    []spec.Pull{commandPull(fmt.Sprintf("touch %s", shq(ready)), "unless", fmt.Sprintf("test -f %s", shq(ready)), nil)},
+		Env:        env,
+	}
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if got := atomic.LoadInt32(&ran); got != 1 {
+		t.Fatalf("the unless guard probe ran %d times, want once and the fill skipped", got)
+	}
+}
+
+func TestRunVolumePull_SourceOCILayout(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	src := filepath.Join(t.TempDir(), "oci")
+	if err := os.MkdirAll(filepath.Join(src, "blobs", "sha256"), 0o755); err != nil {
+		t.Fatalf("create layout: %v", err)
+	}
+	blob := []byte("manifest bytes")
+	blobName := sha256Hex(blob)
+	if err := os.WriteFile(filepath.Join(src, "blobs", "sha256", blobName), blob, 0o644); err != nil {
+		t.Fatalf("write blob: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "oci-layout"), []byte(`{"imageLayoutVersion":"1.0.0"}`), 0o644); err != nil {
+		t.Fatalf("write oci-layout: %v", err)
+	}
+	env := testPullEnv(volumeRoot, lockRoot, "/models")
+	env.ResolveSource = func(_ context.Context, ref string) (string, error) { return src, nil }
+	req := VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries:    []spec.Pull{sourcePull("models@v1", "layout")},
+		Env:        env,
+	}
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("source fill: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(volumeRoot, "layout", "blobs", "sha256", blobName))
+	if err != nil {
+		t.Fatalf("read copied blob: %v", err)
+	}
+	if !bytes.Equal(got, blob) {
+		t.Fatalf("copied blob = %q", got)
+	}
+
+	// A second source fill adds nothing and never replaces the copied blob.
+	if err := os.WriteFile(filepath.Join(src, "blobs", "sha256", blobName), []byte("changed"), 0o644); err != nil {
+		t.Fatalf("rewrite blob: %v", err)
+	}
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("second source fill: %v", err)
+	}
+	got, _ = os.ReadFile(filepath.Join(volumeRoot, "layout", "blobs", "sha256", blobName))
+	if !bytes.Equal(got, blob) {
+		t.Fatalf("source fill overwrote an existing file: %q", got)
+	}
+}
+
+func TestRunVolumePull_SerializesUnderTheVolumeLock(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	ready := filepath.Join(volumeRoot, "ready")
+	release := make(chan struct{})
+	firstEntered := make(chan struct{})
+	secondEntered := make(chan struct{})
+	var entries int32
+	env := testPullEnv(volumeRoot, lockRoot, "/models")
+	env.RunCommand = func(ctx context.Context, command, runAs string) (string, string, int, error) {
+		if atomic.AddInt32(&entries, 1) == 1 {
+			close(firstEntered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return "", "", -1, ctx.Err()
+			}
+		} else {
+			select {
+			case <-secondEntered:
+			default:
+				close(secondEntered)
+			}
+		}
+		return shellRunner()(ctx, command, runAs)
+	}
+	req := VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries:    []spec.Pull{commandPull(fmt.Sprintf("touch %s", shq(ready)), "creates", "/models/ready", nil)},
+		Env:        env,
+	}
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := RunVolumePull(context.Background(), req)
+		firstDone <- err
+	}()
+	select {
+	case <-firstEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first fill never reached its command")
+	}
+
+	secondDone := make(chan error, 1)
+	go func() {
+		_, err := RunVolumePull(context.Background(), req)
+		secondDone <- err
+	}()
+	select {
+	case <-secondEntered:
+		t.Fatal("the second fill entered its command while the first held the volume node lock")
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	close(release)
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first fill: %v", err)
+	}
+	if err := <-secondDone; err != nil {
+		t.Fatalf("second fill: %v", err)
+	}
+	if got := atomic.LoadInt32(&entries); got != 1 {
+		t.Fatalf("the guarded command ran %d times under two concurrent fills, want once", got)
+	}
+}
+
+func TestRunVolumePull_BackgroundHoldsTheVolumeLock(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	ready := filepath.Join(volumeRoot, "ready")
+	release := make(chan struct{})
+	env := testPullEnv(volumeRoot, lockRoot, "/models")
+	env.RunCommand = func(ctx context.Context, command, runAs string) (string, string, int, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return "", "", -1, ctx.Err()
+		}
+		return shellRunner()(ctx, command, runAs)
+	}
+	req := VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries: []spec.Pull{commandPull(
+			fmt.Sprintf("touch %s", shq(ready)), "creates", "/models/ready",
+			map[string]any{"background": true},
+		)},
+		Env: env,
+	}
+	run, err := RunVolumePull(context.Background(), req)
+	if err != nil {
+		t.Fatalf("RunVolumePull(): %v", err)
+	}
+	select {
+	case <-run.done:
+		t.Fatal("the run finished before the background row completed")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// The volume is not ready while the background row runs: a second fill must not start.
+	fillSrc := filepath.Join(t.TempDir(), "fill.bin")
+	if err := os.WriteFile(fillSrc, []byte("fill"), 0o644); err != nil {
+		t.Fatalf("write fill source: %v", err)
+	}
+	blockedEnv := testPullEnv(volumeRoot, lockRoot, "/models")
+	blockedEnv.LockWait = 300 * time.Millisecond
+	_, err = RunVolumePull(context.Background(), VolumePullRequest{
+		VolumeName: "charly-models",
+		Entries:    []spec.Pull{urlPull("file://"+fillSrc, "x", "")},
+		Env:        blockedEnv,
+	})
+	if err == nil {
+		t.Fatal("a second fill took the volume node lock while a background row held it")
+	}
+	if !strings.Contains(err.Error(), "volume node lock") {
+		t.Fatalf("the second fill failed for another reason: %v", err)
+	}
+
+	close(release)
+	if err := run.Wait(context.Background()); err != nil {
+		t.Fatalf("background Wait(): %v", err)
+	}
+
+	// After completion the fill is satisfied and the lock is free.
+	if _, err := RunVolumePull(context.Background(), req); err != nil {
+		t.Fatalf("fill after the background completed: %v", err)
+	}
+}
+
+func TestRunVolumePull_SeamAndValidationErrors(t *testing.T) {
+	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
+	base := testPullEnv(volumeRoot, lockRoot, "/models")
+
+	if _, err := RunVolumePull(context.Background(), VolumePullRequest{Entries: nil, Env: base}); err == nil {
+		t.Error("empty volume name: want an error")
+	}
+	if _, err := RunVolumePull(context.Background(), VolumePullRequest{VolumeName: "v", Env: PullEnv{LockRoot: lockRoot}}); err == nil {
+		t.Error("empty volume root: want an error")
+	}
+	if _, err := RunVolumePull(context.Background(), VolumePullRequest{VolumeName: "v", Env: PullEnv{VolumeRoot: volumeRoot}}); err == nil {
+		t.Error("empty lock root: want an error")
+	}
+
+	secretEnv := base
+	if _, err := RunVolumePull(context.Background(), VolumePullRequest{
+		VolumeName: "v",
+		Entries:    []spec.Pull{{"url": map[string]any{"url": "https://x/y", "secret": "token"}}},
+		Env:        secretEnv,
+	}); err == nil {
+		t.Error("a secret with no resolver: want an error")
+	}
+
+	afterEnv := base
+	if _, err := RunVolumePull(context.Background(), VolumePullRequest{
+		VolumeName: "v",
+		Entries:    []spec.Pull{commandPull("echo hi", "creates", "/models/x", map[string]any{"after": []any{"db"}})},
+		Env:        afterEnv,
+	}); err == nil {
+		t.Error("an after with no WaitService: want an error")
+	}
+
+	guardEnv := base
+	guardEnv.RunCommand = shellRunner()
+	if _, err := RunVolumePull(context.Background(), VolumePullRequest{
+		VolumeName: "v",
+		Entries:    []spec.Pull{commandPull("echo hi", "creates", "/elsewhere/x", nil)},
+		Env:        guardEnv,
+	}); err == nil {
+		t.Error("a guard creates outside the mount point: want an error")
+	}
+
+	// A different mount point maps its own guard path: /models/x is outside /data.
+	otherMountEnv := testPullEnv(volumeRoot, lockRoot, "/data")
+	otherMountEnv.RunCommand = shellRunner()
+	if _, err := RunVolumePull(context.Background(), VolumePullRequest{
+		VolumeName: "v",
+		Entries:    []spec.Pull{commandPull("echo hi", "creates", "/models/x", nil)},
+		Env:        otherMountEnv,
+	}); err == nil {
+		t.Error("a guard under another mount point: want an error")
+	}
+
+	if _, err := RunVolumePull(context.Background(), VolumePullRequest{
+		VolumeName: "v",
+		Entries:    []spec.Pull{urlPull("https://x/", "", "")},
+		Env:        base,
+	}); err == nil {
+		t.Error("a url with no file name and no to: want an error")
+	}
+}
+
+func TestPlaceReader_NoClobber(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "data.bin")
+	if err := os.WriteFile(dest, []byte("original"), 0o644); err != nil {
+		t.Fatalf("write destination: %v", err)
+	}
+	if err := placeReader(strings.NewReader("replacement"), dest, ""); err != nil {
+		t.Fatalf("placeReader over an existing file: %v", err)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatalf("read destination: %v", err)
+	}
+	if string(got) != "original" {
+		t.Fatalf("placeReader overwrote an existing file: %q", got)
+	}
+}
+
+func tarGzBytes(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, content := range files {
+		hdr := &tar.Header{Name: name, Mode: 0o644, Size: int64(len(content)), Typeflag: tar.TypeReg}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatalf("tar header %s: %v", name, err)
+		}
+		if _, err := tw.Write([]byte(content)); err != nil {
+			t.Fatalf("tar body %s: %v", name, err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("tar close: %v", err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("gzip close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func zipBytes(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, content := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("zip entry %s: %v", name, err)
+		}
+		if _, err := io.WriteString(w, content); err != nil {
+			t.Fatalf("zip body %s: %v", name, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("zip close: %v", err)
+	}
+	return buf.Bytes()
+}
