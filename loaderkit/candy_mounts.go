@@ -28,11 +28,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// CandyMountsForBox returns the resolved mount points every candy in boxName's chain declares, in
-// outermost-first order with one entry per mount-point name (a name a more-specific box already
-// declared is skipped — the precedence CollectBoxVolume uses). Each entry carries Path, the Lease
-// mode with the #MountPoint default applied, Writable and Pull — the set spec.CandyReader.Mounts()
-// yields on the box-model path.
+// CandyMountsForBox returns the resolved mount points every candy in boxName's chain declares, one
+// entry per mount-point name, sorted by name. A name a more-specific box already declared is skipped
+// — the precedence CollectBoxVolume uses (outermost wins). Each entry carries Path, the Lease mode
+// with the #MountPoint default applied, Writable and Pull — the set spec.CandyReader.Mounts() yields
+// on the box-model path.
 //
 // A candy whose uf.Candy entry is a `from:` directory reference is read from its manifest, so a chain
 // candy that declares mounts never silently vanishes: an unreadable manifest is an error. A boxName
