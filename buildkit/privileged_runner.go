@@ -118,13 +118,11 @@ func RunPrivileged(p PrivilegedRun) error {
 	// override the image's USER directive.
 	// -i required so podman attaches stdin to bash -s; without it the piped script is silently
 	// dropped and the container exits immediately (no error, no stdout).
-	// --network pasta, NOT --net host. The bootstrap fetches packages over the network, and
-	// --net host was chosen for connectivity — but sharing the host's network namespace costs
-	// this container its own user namespace on a ROOTLESS engine, and with it the ability to
-	// mount: `mount -t sysfs sysfs /target/sys` then fails with "permission denied" and pacstrap
-	// cannot create its target rootfs. Measured on a rootless host: --net host -> denied,
-	// --network pasta -> MOUNT-OK with the mirror reachable (HTTP 200). pasta is podman's rootless
-	// network mode and keeps the user namespace intact.
+	// --network pasta, NOT --net host: the bootstrap fetches packages over the network, and pasta
+	// is podman's rootless network mode — it reaches the mirrors while keeping the container's own
+	// user namespace, which is what `mount -t sysfs` needs to build the target rootfs. Sharing the
+	// host's network namespace instead costs the container that user namespace, and the mount is
+	// then refused.
 	args := []string{"run", "--privileged", "--rm", "-i", "--user", "0", "--network", "pasta", "-v", "/dev:/dev"}
 	for _, e := range p.Env {
 		args = append(args, "-e", e)

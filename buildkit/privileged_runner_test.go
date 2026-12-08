@@ -270,11 +270,9 @@ func TestStopPrivilegedContainerStopsOnlyARunningContainer(t *testing.T) {
 	}
 }
 
-// The bootstrap's network mode must not cost it the user namespace: on a ROOTLESS engine
-// `--net host` puts the container in the host's network namespace and `mount -t sysfs` is then
-// refused, so pacstrap cannot create its target rootfs (measured: --net host -> "permission
-// denied"; --network pasta -> mount OK with the mirror reachable, HTTP 200). This pins the argv so
-// the flag cannot regress to the one that only works rootful.
+// The bootstrap's network mode must keep the container its own user namespace: pasta reaches the
+// mirrors and leaves `mount -t sysfs` possible, where the host's network namespace does not. This
+// pins the argv so the flag cannot regress to the one that only works rootful.
 func TestRunPrivilegedUsesAPodmanNetworkModeNotHostNet(t *testing.T) {
 	bin, log := fakeRunner(t)
 	t.Setenv("CHARLY_PRIV_RUNNER", bin)
