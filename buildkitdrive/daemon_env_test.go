@@ -6,16 +6,13 @@ import (
 	"testing"
 )
 
-// TestDaemonEnvDropsJobIdentityAndKeepsRuntimeRoots is the control for
-// opencharly/sdk#778. The daemon OUTLIVES the process that starts it and is shared by
-// every caller on the host, so the environment it is spawned with must not carry the
-// starting job's identity: a GitHub Actions runner sets RUNNER_TRACKING_ID on every
-// process a job starts and, at job end, SIGKILLs every process that still carries it
-// (runner v2.337.0, src/Runner.Worker/JobExtension.cs). Measured on the CI fleet: it
-// killed the shared buildkitd mid-build and a concurrent build died with
-// `Unavailable: error reading from server: EOF`. daemonEnv is the allowlist that keeps
-// the daemon; it must keep HOME/PATH/TMPDIR/USER and the XDG roots, and drop everything
-// else.
+// TestDaemonEnvDropsJobIdentityAndKeepsRuntimeRoots is the control on the environment the
+// shared daemon is spawned with. The daemon OUTLIVES the process that starts it and is
+// shared by every caller on the host, so it must not carry the starting job's identity: a
+// GitHub Actions runner sets RUNNER_TRACKING_ID on every process a job starts and, at job
+// end, SIGKILLs every process that still carries it (runner v2.337.0,
+// src/Runner.Worker/JobExtension.cs). daemonEnv is the allowlist that keeps the daemon; it
+// must keep HOME/PATH/TMPDIR/USER and the XDG roots, and drop everything else.
 func TestDaemonEnvDropsJobIdentityAndKeepsRuntimeRoots(t *testing.T) {
 	environ := []string{
 		"HOME=/home/ubuntu",

@@ -9,13 +9,13 @@ import (
 	"github.com/opencharly/sdk/buildkitdrive"
 )
 
-// TestIsolateDaemonRootsConfinesTheDaemonToTempDirs is the control for the second half
-// of opencharly/sdk#778: a `go test ./...` in this package must never start, adopt or
-// reclaim the host's SHARED per-user BuildKit daemon, because that daemon belongs to
-// whichever process started it (on the CI fleet, whichever job). isolateDaemonRoots must
-// move both the cache root (StateRoot) and the runtime root (SocketPath) under the
-// test's own temp dirs, and clear every CHARLY_* root override, which names a COMPLETE
-// charly root and would otherwise defeat the XDG values.
+// TestIsolateDaemonRootsConfinesTheDaemonToTempDirs is the control that keeps a
+// `go test ./...` in this package from starting, adopting or reclaiming the host's
+// SHARED per-user BuildKit daemon: that daemon belongs to whichever process started it,
+// and a CI runner kills the starter's processes at job end. isolateDaemonRoots must move
+// both the cache root (StateRoot) and the runtime root (SocketPath) under the test's own
+// temp dirs, and clear every CHARLY_* root override, which names a COMPLETE charly root
+// and would otherwise defeat the XDG values.
 func TestIsolateDaemonRootsConfinesTheDaemonToTempDirs(t *testing.T) {
 	hostCache, hostRuntime := os.Getenv("XDG_CACHE_HOME"), os.Getenv("XDG_RUNTIME_DIR")
 	isolateDaemonRoots(t)

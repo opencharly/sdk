@@ -214,18 +214,18 @@ func daemonOwnsRoot(stateRoot string) (bool, error) {
 // host (the state root is per-user), so it must not carry the starting job's identity. A
 // GitHub Actions runner sets RUNNER_TRACKING_ID on every process a job starts and, at job
 // end, SIGKILLs every process that still carries it (runner v2.337.0,
-// src/Runner.Worker/JobExtension.cs — "Terminate orphan process"). Measured: it killed
-// the shared buildkitd mid-build and a concurrent job's build died with `Unavailable:
-// error reading from server: EOF` (opencharly/sdk#778). Everything else stays behind.
+// src/Runner.Worker/JobExtension.cs — "Terminate orphan process"), so an inherited value
+// makes the shared daemon a casualty of the job that happens to start it. Everything else
+// stays behind.
 var daemonEnvAllow = map[string]bool{
 	"HOME":   true,
 	"PATH":   true,
 	"TMPDIR": true,
 	// USER is load-bearing, not decoration: buildkitd decides it runs rootless by reading
 	// $USER (v0.34.1, cmd/buildkitd/main.go:640-650, isRootlessConfig). Without it the
-	// daemon takes the ROOTFUL trace socket /run/buildkit/otel-grpc.sock and a non-root
-	// daemon cannot bind it — measured as `failed to create unix socket on
-	// /run/buildkit/otel-grpc.sock: permission denied`, so the daemon never serves.
+	// daemon takes the ROOTFUL trace socket /run/buildkit/otel-grpc.sock, which a non-root
+	// daemon cannot bind (`failed to create unix socket on /run/buildkit/otel-grpc.sock:
+	// permission denied`), so the daemon never serves.
 	"USER": true,
 }
 
@@ -261,9 +261,9 @@ var startDaemon = func(ctx context.Context, logPath string, args []string) error
 	}
 	defer func() { _ = logFile.Close() }() // the child keeps its own descriptor
 	cmd := exec.CommandContext(ctx, RootlesskitBinary, args...)
-	// The daemon outlives its caller, so it must not inherit the caller's identity
-	// (opencharly/sdk#778): a CI runner kills every process that carries the job's
-	// RUNNER_TRACKING_ID at job end.
+	// The daemon outlives its caller, so it must not inherit the caller's identity:
+	// a CI runner kills every process that still carries the job's RUNNER_TRACKING_ID
+	// at job end.
 	cmd.Env = daemonEnv(os.Environ())
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {

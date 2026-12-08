@@ -84,11 +84,11 @@ func TestVmBoxLabelCompleteness(t *testing.T) {
 
 // isolateDaemonRoots points every daemon root this package's tests can resolve at the
 // test's own temp dirs, so `go test ./...` never starts, adopts or reclaims the host's
-// SHARED per-user daemon. That daemon belongs to whichever process started it, and on
-// the CI fleet the runner kills every process still carrying the owning job's
-// RUNNER_TRACKING_ID at job end (opencharly/sdk#778). The CHARLY_* overrides are cleared
-// with it: each names a COMPLETE charly root, so a host that sets one would otherwise
-// defeat the XDG values.
+// SHARED per-user daemon. That daemon belongs to whichever process started it, and a CI
+// runner kills every process still carrying the owning job's RUNNER_TRACKING_ID at job
+// end, so a test that adopted it would be killed with that job. The CHARLY_* overrides
+// are cleared with it: each names a COMPLETE charly root, so a host that sets one would
+// otherwise defeat the XDG values.
 func isolateDaemonRoots(t *testing.T) {
 	t.Helper()
 	cacheDir, stateDir := t.TempDir(), t.TempDir()
@@ -96,9 +96,9 @@ func isolateDaemonRoots(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", stateDir)
 	// A UNIX socket address is capped at 108 bytes (sun_path), and rootlesskit binds
 	// <runtime>/charly/rootlesskit-state/api.sock under the runtime root. A t.TempDir()
-	// path carries the test's name and overflows that cap — measured as
-	// `listen unix .../api.sock: bind: invalid argument` — so the runtime root is a SHORT
-	// temp dir, falling back to /tmp when TMPDIR itself is long.
+	// path carries the test's name and overflows that cap — the bind fails with
+	// `invalid argument` — so the runtime root is a SHORT temp dir, falling back to /tmp
+	// when TMPDIR itself is long.
 	const sunPathMax = 108
 	const rootlesskitSockTail = "/charly/rootlesskit-state/api.sock"
 	base := os.TempDir()
@@ -113,10 +113,9 @@ func isolateDaemonRoots(t *testing.T) {
 	for _, key := range []string{"CHARLY_CACHE_HOME", "CHARLY_CACHE_DIR", "CHARLY_STATE_HOME", "CHARLY_RUNTIME_DIR"} {
 		t.Setenv(key, "")
 	}
-	// The daemon is DELIBERATELY detached from its starter (buildkitdrive.Release), so
-	// nothing else reaps it. On the shared root the CI runner used to, by killing every
-	// process carrying the job's RUNNER_TRACKING_ID — the very behaviour this change
-	// removes — so a private-root daemon must be reaped by the test that started it.
+	// The daemon is deliberately detached from its starter (buildkitdrive.Release) and
+	// carries no job identity a runner would reap it by, so the test that starts a
+	// private-root daemon is the one that reaps it.
 	t.Cleanup(func() {
 		stopIsolatedDaemons(t, cacheDir, runtimeDir)
 	})
