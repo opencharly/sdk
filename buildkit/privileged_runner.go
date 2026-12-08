@@ -118,12 +118,16 @@ func RunPrivileged(p PrivilegedRun) error {
 	// override the image's USER directive.
 	// -i required so podman attaches stdin to bash -s; without it the piped script is silently
 	// dropped and the container exits immediately (no error, no stdout).
+	// No -v /dev:/dev: binding the host's /dev into the container makes the container's /dev a
+	// bind mount itself, and the bootstrap's chroot setup then cannot bind it onto the target
+	// rootfs (`mount --bind /dev /target/dev` fails). Podman's own /dev has the nodes and binds
+	// cleanly.
 	// --network pasta, NOT --net host: the bootstrap fetches packages over the network, and pasta
 	// is podman's rootless network mode — it reaches the mirrors while keeping the container's own
 	// user namespace, which is what `mount -t sysfs` needs to build the target rootfs. Sharing the
 	// host's network namespace instead costs the container that user namespace, and the mount is
 	// then refused.
-	args := []string{"run", "--privileged", "--rm", "-i", "--user", "0", "--network", "pasta", "-v", "/dev:/dev"}
+	args := []string{"run", "--privileged", "--rm", "-i", "--user", "0", "--network", "pasta"}
 	for _, e := range p.Env {
 		args = append(args, "-e", e)
 	}

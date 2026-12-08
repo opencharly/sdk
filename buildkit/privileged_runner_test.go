@@ -289,4 +289,7 @@ func TestRunPrivilegedUsesAPodmanNetworkModeNotHostNet(t *testing.T) {
 	if strings.Contains(string(got), "--net host") {
 		t.Errorf("runner argv = %q still carries --net host, which costs the user namespace on a rootless engine", got)
 	}
+	if strings.Contains(string(got), "/dev:/dev") {
+		t.Errorf("runner argv = %q binds the host /dev, which the chroot setup cannot then bind onto the target rootfs", got)
+	}
 }
