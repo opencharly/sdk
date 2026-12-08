@@ -37,7 +37,7 @@ func candyMountsUF(t *testing.T, root string, boxCandies []string, fromCandies m
 func candyRefs(names []string) []spec.CandyRef {
 	out := make([]spec.CandyRef, len(names))
 	for i, n := range names {
-		out[i] = spec.CandyRef(n)
+		out[i] = n
 	}
 	return out
 }

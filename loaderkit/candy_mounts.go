@@ -92,7 +92,7 @@ func CandyMountsForBox(uf *spec.UnifiedFile, boxName string) ([]spec.ResolvedCan
 // no `mount:` is nil (legitimate — not every candy mounts a volume).
 func candyMountMap(uf *spec.UnifiedFile, name string, il *spec.InlineCandy) (map[string]spec.MountPoint, error) {
 	if il.From == "" {
-		return il.CandyYAML.Mount, nil
+		return il.Mount, nil
 	}
 	dir := il.From
 	if !filepath.IsAbs(dir) {
@@ -150,7 +150,7 @@ func boxCandyChainNames(uf *spec.UnifiedFile, boxName string) []string {
 			break
 		}
 		for _, ref := range bc.Candy {
-			c := string(ref)
+			c := ref
 			if !seen[c] {
 				seen[c] = true
 				out = append(out, c)
