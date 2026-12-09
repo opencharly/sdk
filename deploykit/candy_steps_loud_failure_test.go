@@ -59,13 +59,12 @@ func packagedCandy(t *testing.T) *Generator {
 func TestWriteCandySteps_UnrenderableInstallPhaseIsLoud(t *testing.T) {
 	g := packagedCandy(t)
 	var b strings.Builder
-	// `base` is not in buildkit.TemplateFuncs — exactly the defect that shipped
-	// in the alpine apk phase.install.container template and rendered nothing, silently.
-	_, err := g.WriteCandySteps(&b, "pkg-candy", installBox("apk", "RUN install {{base .key}}\n"), false)
+	// `base` is not in buildkit.TemplateFuncs, so a template using it renders nothing.
+	_, err := g.WriteCandySteps(&b, "pkg-candy", installBox("pac", "RUN install {{base .key}}\n"), false)
 	if err == nil {
 		t.Fatalf("an install.container template that cannot render must be a hard error, got nil (emitted %q)", b.String())
 	}
-	for _, want := range []string{"pkg-candy", "apk", "install-img"} {
+	for _, want := range []string{"pkg-candy", "pac", "install-img"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error should name %q so the author can find it; got: %v", want, err)
 		}
@@ -74,26 +73,26 @@ func TestWriteCandySteps_UnrenderableInstallPhaseIsLoud(t *testing.T) {
 
 func TestWriteCandySteps_MissingFormatDefIsLoud(t *testing.T) {
 	g := packagedCandy(t)
-	// The box's primary build format is apk, but its distro defines only rpm —
+	// The box's primary build format is pac, but its distro defines only rpm —
 	// the shape a box hits when it inherits defaults.build without declaring
 	// its own. Previously: packages resolved, nothing emitted, exit 0.
 	img := installBox("rpm", "RUN dnf install\n")
-	img.Pkg = "apk"
-	img.BuildFormats = []string{"apk"}
+	img.Pkg = "pac"
+	img.BuildFormats = []string{"pac"}
 
 	var b strings.Builder
 	_, err := g.WriteCandySteps(&b, "pkg-candy", img, false)
 	if err == nil {
 		t.Fatalf("a primary format with no format definition must be a hard error, got nil (emitted %q)", b.String())
 	}
-	if !strings.Contains(err.Error(), "apk") {
+	if !strings.Contains(err.Error(), "pac") {
 		t.Errorf("error should name the unresolvable format; got: %v", err)
 	}
 }
 
 func TestWriteCandySteps_NoDistroDefIsLoud(t *testing.T) {
 	g := packagedCandy(t)
-	img := installBox("apk", "RUN apk add\n")
+	img := installBox("pac", "RUN pacman -S add\n")
 	img.DistroDef = nil
 
 	var b strings.Builder
@@ -112,10 +111,10 @@ func TestWriteCandySteps_NoPackagesStillRenders(t *testing.T) {
 		"bare": newTestCandy("bare", spec.CandyModel{}),
 	}}
 	var b strings.Builder
-	if _, err := g.WriteCandySteps(&b, "bare", installBox("apk", "RUN apk add\n"), false); err != nil {
+	if _, err := g.WriteCandySteps(&b, "bare", installBox("pac", "RUN pacman -S add\n"), false); err != nil {
 		t.Fatalf("a candy declaring no packages must not error: %v", err)
 	}
-	if strings.Contains(b.String(), "apk add") {
+	if strings.Contains(b.String(), "pacman -S add") {
 		t.Errorf("a candy declaring no packages must emit no install; got %q", b.String())
 	}
 }

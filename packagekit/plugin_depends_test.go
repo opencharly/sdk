@@ -220,24 +220,22 @@ func TestBuildInfoVariantDependPluginsAreUnionedNotShipped(t *testing.T) {
 	}
 }
 
-// TestPluginDependsTreatsApkSectionAsFormatLevel — charly builds no Alpine package
-// any more (opencharly/opencharly#1419), but apk is still a charly package FORMAT:
-// Alpine images build with it, so a plugin candy's `distro: apk:` section is a
-// format-level declaration, not an OS-level one. With no target OS it must not be
-// refused as "OS-level packages", and it contributes nothing to a deb package.
-func TestPluginDependsTreatsApkSectionAsFormatLevel(t *testing.T) {
+// TestPluginDependsTreatsAnApkSectionAsOSLevel — an `apk:` distro section is an
+// OS-level section, so with no target OS the call fails by name instead of dropping
+// its packages.
+func TestPluginDependsTreatsAnApkSectionAsOSLevel(t *testing.T) {
 	dir := t.TempDir()
-	writePluginCandy(t, dir, "plugin-alpine", `        package:
+	writePluginCandy(t, dir, "plugin-apk", `        package:
             - git
         distro:
             apk:
                 package: [openssh-client-default]
 `)
-	got, err := PluginDepends(dir, []string{"plugin-alpine"}, "deb", "")
-	if err != nil {
-		t.Fatalf("PluginDepends(deb, no OS) = %v; an apk section is format-level, not OS-level", err)
+	_, err := PluginDepends(dir, []string{"plugin-apk"}, "deb", "")
+	if err == nil {
+		t.Fatal("PluginDepends(deb, no OS) = nil; an apk: section is OS-level and must be named")
 	}
-	if !reflect.DeepEqual(got, []string{"git"}) {
-		t.Errorf("PluginDepends(deb, no OS) = %v, want [git]", got)
+	if !strings.Contains(err.Error(), "apk") {
+		t.Errorf("the error should name the OS-level section; got: %v", err)
 	}
 }

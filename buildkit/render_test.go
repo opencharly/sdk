@@ -343,7 +343,7 @@ func TestPacTemplateBasic(t *testing.T) {
 	}
 }
 
-// A pinned package version (`name=VERSION` on pac/apt/apk, `name-VERSION-<rel>`
+// A pinned package version (`name=VERSION` on pac/apt, `name-VERSION-<rel>`
 // on rpm) must reach the INSTALL template verbatim — that is what makes the
 // emitted Containerfile line change on a version bump and so invalidates exactly
 // the install layer (RCA 2026-09-25) — while the UNINSTALL template strips it

@@ -56,11 +56,11 @@ func (m CacheMount) String() string {
 // PkgName strips a version specifier from a package string, leaving the bare
 // package NAME. A candy pins an exact version in `distro: <d>. package:` so a
 // rebuilt upstream package invalidates the install layer (the RUN text
-// changes) — `name=version` on pac/apt/apk, `name-<version>-<rel>` on rpm.
+// changes) — `name=version` on pac/apt, `name-<version>-<rel>` on rpm.
 // The SAME `.Packages` list feeds the UNINSTALL template, where every package
 // manager wants the bare name (`pacman -Rs name=version` fails with "target
-// not found"; `apk del name=version` likewise). An uninstall_template renders
-// `{{pkgName .}}` so an install-side pin never breaks teardown. Only a suffix
+// not found"). A template that renders `{{pkgName .}}` maps a pinned entry to
+// the bare name, so an install-side pin never breaks teardown. Only a suffix
 // that begins with a DIGIT is stripped, so a genuinely hyphenated name
 // (e.g. `foo-bar`) is left intact.
 //
