@@ -461,13 +461,11 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		reader, ok := g.Candies[name].(spec.CandyReader)
+		_, view, ok := RawCandyPair(g.Candies[name])
 		if !ok {
-			continue
+			return nil, fmt.Errorf("candy %q: its CandyReader exposes no raw view, so its declared need cannot be read", name)
 		}
-		if _, view, ok := RawCandyPair(reader); ok {
-			need = unionNeed(need, view.Need)
-		}
+		need = unionNeed(need, view.Need)
 	}
 	meta.Need = need
 

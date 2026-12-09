@@ -38,11 +38,7 @@ func TestNewRenderGeneratorFromProject_CarriesNeedOnCandies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRenderGeneratorFromProject: %v", err)
 	}
-	reader, ok := g.Candies["kvm-candy"].(spec.CandyReader)
-	if !ok {
-		t.Fatal("the envelope candy is not a CandyReader, so the render-prep cannot read its need")
-	}
-	_, view, ok := RawCandyPair(reader)
+	_, view, ok := RawCandyPair(g.Candies["kvm-candy"])
 	if !ok {
 		t.Fatal("RawCandyPair returned no view for the envelope candy")
 	}

@@ -6,6 +6,7 @@ package deploykit
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/opencharly/sdk/buildkit"
@@ -45,6 +46,15 @@ func TestBuildBakedMetadata_NeedUnion(t *testing.T) {
 	}
 	if _, ok := meta.Need.Device["kvm"]; !ok {
 		t.Fatalf("meta.Need device kvm missing (the candy's member): %+v", meta.Need.Device)
+	}
+	// The emitted LABEL, not only the computed field: the formatter the render calls must carry it.
+	var b strings.Builder
+	g.WriteLabels(&b, meta, "gpu-box")
+	if !strings.Contains(b.String(), "LABEL ai.opencharly.need=") {
+		t.Fatalf("the emitted labels carry no ai.opencharly.need:\n%s", b.String())
+	}
+	if !strings.Contains(b.String(), `"kvm"`) {
+		t.Fatalf("the emitted ai.opencharly.need label lacks the kvm device:\n%s", b.String())
 	}
 }
 
