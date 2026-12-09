@@ -254,6 +254,9 @@ func scanFromParsed(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel
 func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML) spec.CandyRefs {
 	v.Description = ly.Description
 	v.Status = ly.Status
+	// The candy's own declared need (D-CAP-6, D-HW-1), projected onto the resolved view; a nil
+	// need yields the zero Need.
+	v.Need = ly.Need.AsNeed()
 	v.Info = deploykit.DescriptionInfo(ly.Description)
 	v.IsPlugin = ly.Plugin != nil
 	if ly.Plugin != nil {
