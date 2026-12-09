@@ -38,6 +38,18 @@ Key entries:
 | `EnvProvide` / `MCPProvide` | `LabelEnvProvide` / `LabelMCPProvide` | Cross-container discovery: what env vars / MCP servers this image advertises to pod peers. |
 | `EnvRequire` / `MCPRequire` | `LabelEnvRequire` / `LabelMCPRequire` | What this image *needs* from peers — validated at `charly config` time. |
 
+## `ai.opencharly.need` — the stack's declared need
+
+`LabelNeed` (`ai.opencharly.need`) carries the deployment stack's declared need (D-HW-1, D-CAP-6).
+The BUILD side fills `Generator.CandyNeeds` from the resolved project's `CandyView.Need` (the host
+does this in `NewRenderGeneratorFromProject`; the authored `CandyReader` interface is never widened
+with resolution data), and `buildBakedMetadata` unions the box's `ResolvedBox.need` with those in
+candy-name order into `meta.Need`. The union starts from a COPY of the box's need (`cloneNeed`) so
+the gathered label never mutates the shared `Boxes` entry. A key both declare keeps the first
+entry — the union is the caller's, and the GRANT resolves a conflict. The deploy side reads the
+label back into `BoxMetadata.Need`, and the deploy plugin computes the deployment-side union where
+it uses it.
+
 ## `TestCapabilityLabelCompleteness` — the guardrail
 
 `sdk/deploykit/capabilities_test.go:TestCapabilityLabelCompleteness` runs on every `go test ./...` invocation. It uses `reflect.TypeOf(spec.BoxMetadata{})` to enumerate every exported field and fails if any field is missing from `CapabilityLabelMap`:
