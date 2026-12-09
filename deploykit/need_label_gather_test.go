@@ -37,7 +37,7 @@ func TestBuildBakedMetadata_NeedUnion(t *testing.T) {
 		"gpu-candy": NewSpecCandyModel(spec.CandyModel{Name: "gpu-candy"}, spec.CandyView{Name: "gpu-candy", Need: candyNeed}),
 	}
 
-	meta, err := g.buildBakedMetadata("gpu-box", nil)
+	meta, err := g.buildBakedMetadata("gpu-box", []string{"gpu-candy"})
 	if err != nil {
 		t.Fatalf("buildBakedMetadata: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestBuildBakedMetadata_NeedUnionDoesNotMutateBox(t *testing.T) {
 		"gpu-candy": NewSpecCandyModel(spec.CandyModel{Name: "gpu-candy"}, spec.CandyView{Name: "gpu-candy", Need: candyNeed}),
 	}
 
-	meta, err := g.buildBakedMetadata("gpu-box", nil)
+	meta, err := g.buildBakedMetadata("gpu-box", []string{"gpu-candy"})
 	if err != nil {
 		t.Fatalf("buildBakedMetadata: %v", err)
 	}
