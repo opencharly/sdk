@@ -1,10 +1,9 @@
 package deploykit
 
 // need_envelope_fill_test.go — the PRODUCTION fill of the gather's input (D-HW-1, D-CAP-6): the
-// one production constructor, NewRenderGeneratorFromProject, must carry the envelope's candy
-// needs into Generator.CandyNeeds, so buildBakedMetadata's union puts a candy's declared need into
-// ai.opencharly.need. Before the fill, CandyNeeds stayed nil and a candy's need was silently
-// dropped. (The gather's consumption of CandyNeeds is proven end-to-end by
+// one production constructor, NewRenderGeneratorFromProject, carries the envelope's candy needs
+// into Generator.CandyNeeds — the union's input — so buildBakedMetadata puts each candy's declared
+// need into ai.opencharly.need. (The gather's consumption of CandyNeeds is proven end-to-end by
 // TestBuildBakedMetadata_NeedUnion; this control drives the shipped constructor, which cannot run
 // the render-prep gather itself — the plugin-build constructor leaves Config nil by design.)
 
