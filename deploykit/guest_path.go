@@ -11,10 +11,10 @@ import "strings"
 // error, never a spelling to expand here; expanding one would silently accept a path D-SCH-7
 // forbids.
 //
-// Every consumer of a guest path — the box-volume collector that bakes the image label
-// (CollectBoxVolume) and the deploy substrate that renders the mount (the pod deploy plugin) —
-// calls this function, so one rule has one implementation. home is the home of the box's user;
-// a consumer that does not know it must refuse a `~/` path rather than pass it on.
+// The box-volume collector that bakes the image label (CollectBoxVolume) calls this function;
+// the pod deploy substrate is its intended second consumer, adopting it in its own cutover
+// (opencharly/plugin-deploy-pod#160). home is the home of the box's user; a consumer that does
+// not know it must refuse a `~/` path rather than pass it on.
 
 // ExpandGuestPath resolves a #GuestPath against the home of the box's user: a leading `~/`
 // becomes home + "/…"; every other path is returned as written. The grammar is `#GuestPath`
