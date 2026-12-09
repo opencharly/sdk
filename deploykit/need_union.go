@@ -33,7 +33,7 @@ func cloneNeed(n spec.Need) spec.Need {
 }
 
 func cloneNeedMap[V any](m map[string]V) map[string]V {
-	if len(m) == 0 {
+	if m == nil {
 		return nil
 	}
 	out := make(map[string]V, len(m))
@@ -72,9 +72,11 @@ func unionNeed(a, b spec.Need) spec.Need {
 }
 
 // mergeNeedMap adds b's entries b does not already hold into a, leaving a's entry on a duplicate
-// key. A nil a is allocated; a nil/empty b leaves a unchanged.
+// key. A nil a is allocated; a nil b (the type is ABSENT) leaves a unchanged. An EMPTY, non-nil
+// b is itself a declaration (`gpu: {}` — any vendor, D-HW-9), so it makes a non-nil too; the
+// nil/empty distinction is the contract, and dropping it loses the need.
 func mergeNeedMap[V any](a, b map[string]V) map[string]V {
-	if len(b) == 0 {
+	if b == nil {
 		return a
 	}
 	if a == nil {

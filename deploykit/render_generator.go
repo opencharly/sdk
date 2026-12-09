@@ -30,15 +30,10 @@ import (
 // (runBoxBuild/runBoxGenerate/push/retry/manifest) lives in candy/plugin-build
 // and drives the build, calling back HostBuild for this host-side render.
 type Generator struct {
-	Dir     string
-	Candies map[string]CandyModel
-	Tag     string
-	Boxes   map[string]*buildkit.ResolvedBox
-	// CandyNeeds is each candy's RESOLVED need (spec.CandyView.Need), filled by the host
-	// (charly's toDeploykit) from the resolved project. buildBakedMetadata unions it with the
-	// box's Need into the ai.opencharly.need label (D-HW-1, D-CAP-6): the host resolves, the
-	// generator formats, and the plugin-build path reads the precomputed BakedMetadata.
-	CandyNeeds     map[string]spec.Need
+	Dir            string
+	Candies        map[string]CandyModel
+	Tag            string
+	Boxes          map[string]*buildkit.ResolvedBox
 	BuildDir       string
 	Containerfiles map[string]string // cached content per image (build pipes via stdin)
 	GlobalOrder    []string          // popularity-weighted global candy order for cache reuse

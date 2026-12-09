@@ -450,20 +450,22 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 		meta.DataImage = true
 	}
 
-	// The stack's declared need (D-HW-1, D-CAP-6): the box's, unioned with each resolved candy's
-	// need (CandyNeeds, filled by the host from the resolved project's CandyView.Need), in name
-	// order for a deterministic result. The union is this caller's to compute; the grant resolves
-	// any conflict. Start from a COPY: the box's Need is shared resolved state, never mutated.
+	// The stack's declared need (D-HW-1, D-CAP-6): the box's, unioned with each candy IN THIS
+	// IMAGE'S ORDER, read from the scanned view the CandyModel wraps. The order is the image's
+	// own stack, never every candy the project defines. The union is this caller's to compute;
+	// the grant resolves any conflict. Start from a COPY: the box's Need is shared resolved
+	// state, never mutated.
 	need := cloneNeed(img.Need)
-	if len(g.CandyNeeds) > 0 {
-		names := make([]string, 0, len(g.CandyNeeds))
-		for name := range g.CandyNeeds {
-			names = append(names, name)
+	for _, name := range candyOrder {
+		model, ok := g.Candies[name]
+		if !ok {
+			return nil, fmt.Errorf("candy %q in the render order is not in the scanned set, so its declared need cannot be read", name)
 		}
-		sort.Strings(names)
-		for _, name := range names {
-			need = unionNeed(need, g.CandyNeeds[name])
+		_, view, ok := RawCandyPair(model)
+		if !ok {
+			return nil, fmt.Errorf("candy %q: its CandyReader exposes no raw view, so its declared need cannot be read", name)
 		}
+		need = unionNeed(need, view.Need)
 	}
 	meta.Need = need
 

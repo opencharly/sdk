@@ -1,11 +1,12 @@
 package deploykit
 
 // need_label_gather_test.go — the build-side gather of the stack's need (D-HW-1, D-CAP-6): the
-// box's resolved need unioned with each candy's resolved need (Generator.CandyNeeds, filled by
-// the host) into the ai.opencharly.need label the render emits.
+// box's resolved need unioned with each candy's resolved need, read from the scanned view the
+// CandyModel wraps, into the ai.opencharly.need label the render emits.
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/opencharly/sdk/buildkit"
@@ -32,9 +33,11 @@ func TestBuildBakedMetadata_NeedUnion(t *testing.T) {
 			Need: boxNeed,
 		}},
 	}
-	g.CandyNeeds = map[string]spec.Need{"gpu-candy": candyNeed}
+	g.Candies = map[string]CandyModel{
+		"gpu-candy": NewSpecCandyModel(spec.CandyModel{Name: "gpu-candy"}, spec.CandyView{Name: "gpu-candy", Need: candyNeed}),
+	}
 
-	meta, err := g.buildBakedMetadata("gpu-box", nil)
+	meta, err := g.buildBakedMetadata("gpu-box", []string{"gpu-candy"})
 	if err != nil {
 		t.Fatalf("buildBakedMetadata: %v", err)
 	}
@@ -43,6 +46,15 @@ func TestBuildBakedMetadata_NeedUnion(t *testing.T) {
 	}
 	if _, ok := meta.Need.Device["kvm"]; !ok {
 		t.Fatalf("meta.Need device kvm missing (the candy's member): %+v", meta.Need.Device)
+	}
+	// The emitted LABEL, not only the computed field: the formatter the render calls must carry it.
+	var b strings.Builder
+	g.WriteLabels(&b, meta, "gpu-box")
+	if !strings.Contains(b.String(), "LABEL ai.opencharly.need=") {
+		t.Fatalf("the emitted labels carry no ai.opencharly.need:\n%s", b.String())
+	}
+	if !strings.Contains(b.String(), `"kvm"`) {
+		t.Fatalf("the emitted ai.opencharly.need label lacks the kvm device:\n%s", b.String())
 	}
 }
 
@@ -61,9 +73,11 @@ func TestBuildBakedMetadata_NeedUnionDoesNotMutateBox(t *testing.T) {
 	g.Boxes = map[string]*buildkit.ResolvedBox{
 		"gpu-box": {ResolvedBox: spec.ResolvedBox{Name: "gpu-box", User: "charly", Home: "/home/charly", Need: boxNeed}},
 	}
-	g.CandyNeeds = map[string]spec.Need{"gpu-candy": candyNeed}
+	g.Candies = map[string]CandyModel{
+		"gpu-candy": NewSpecCandyModel(spec.CandyModel{Name: "gpu-candy"}, spec.CandyView{Name: "gpu-candy", Need: candyNeed}),
+	}
 
-	meta, err := g.buildBakedMetadata("gpu-box", nil)
+	meta, err := g.buildBakedMetadata("gpu-box", []string{"gpu-candy"})
 	if err != nil {
 		t.Fatalf("buildBakedMetadata: %v", err)
 	}
