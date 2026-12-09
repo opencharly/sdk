@@ -1,0 +1,47 @@
+package deploykit
+
+// need_label_gather_test.go — the build-side gather of the stack's need (D-HW-1, D-CAP-6): the
+// box's resolved need unioned with each candy's resolved need (Generator.CandyNeeds, filled by
+// the host) into the ai.opencharly.need label the render emits.
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/opencharly/sdk/buildkit"
+	"github.com/opencharly/spec/spec"
+)
+
+func TestBuildBakedMetadata_NeedUnion(t *testing.T) {
+	var boxNeed, candyNeed spec.Need
+	if err := json.Unmarshal([]byte(`{"gpu":{"amd":{"memory":"8G"}}}`), &boxNeed); err != nil {
+		t.Fatalf("build the box need: %v", err)
+	}
+	if err := json.Unmarshal([]byte(`{"device":{"kvm":{}}}`), &candyNeed); err != nil {
+		t.Fatalf("build the candy need: %v", err)
+	}
+
+	g := NewRenderGenerator()
+	g.Config = &spec.Config{}
+	g.Candies = map[string]CandyModel{}
+	g.Boxes = map[string]*buildkit.ResolvedBox{
+		"gpu-box": {ResolvedBox: spec.ResolvedBox{
+			Name: "gpu-box",
+			User: "charly",
+			Home: "/home/charly",
+			Need: boxNeed,
+		}},
+	}
+	g.CandyNeeds = map[string]spec.Need{"gpu-candy": candyNeed}
+
+	meta, err := g.buildBakedMetadata("gpu-box", nil)
+	if err != nil {
+		t.Fatalf("buildBakedMetadata: %v", err)
+	}
+	if got := meta.Need.Gpu["amd"].Memory; got != "8G" {
+		t.Fatalf("meta.Need gpu amd memory = %q, want 8G (the box's member)", got)
+	}
+	if _, ok := meta.Need.Device["kvm"]; !ok {
+		t.Fatalf("meta.Need device kvm missing (the candy's member): %+v", meta.Need.Device)
+	}
+}
