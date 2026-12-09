@@ -220,9 +220,9 @@ func TestBuildInfoVariantDependPluginsAreUnionedNotShipped(t *testing.T) {
 	}
 }
 
-// TestPluginDependsTreatsAnApkSectionAsOSLevel — apk is no longer a charly package
-// format (opencharly/opencharly#1414): an `apk:` distro section is an OS-level section,
-// so with no target OS the call fails by name instead of dropping its packages.
+// TestPluginDependsTreatsAnApkSectionAsOSLevel — an `apk:` distro section is an
+// OS-level section, so with no target OS the call fails by name instead of dropping
+// its packages.
 func TestPluginDependsTreatsAnApkSectionAsOSLevel(t *testing.T) {
 	dir := t.TempDir()
 	writePluginCandy(t, dir, "plugin-apk", `        package:
