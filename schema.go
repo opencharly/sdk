@@ -78,6 +78,34 @@ func BuildCapabilities(calver string, provided []ProvidedCapability, schemaFS fs
 	return BuildCapabilitiesWithRequires(calver, provided, nil, schemaFS, dir)
 }
 
+// deployTraitsToProto projects a substrate's DECLARED #DeployTraits onto the wire message. Every
+// field the host consults must cross, including the D-NEST-7 host row: it travels as CUE #Need
+// JSON in host_json (the same bytes-carrier pattern as command_model_json), because a field the
+// trait schema grows and this conversion omits is silently absent from the host's snapshot
+// (opencharly/spec#604).
+func deployTraitsToProto(t *spec.DeployTraits) (*pb.DeployTraits, error) {
+	dt := &pb.DeployTraits{
+		Venue:                t.Venue,
+		ImageBacked:          t.ImageBacked,
+		ImageContext:         t.ImageContext,
+		MachineVenue:         t.MachineVenue,
+		ExclusiveVenue:       t.ExclusiveVenue,
+		LeafOnly:             t.LeafOnly,
+		BracketedLifecycle:   t.BracketedLifecycle,
+		BedTarget:            t.BedTarget,
+		SupportsEphemeral:    t.SupportsEphemeral,
+		SupportsFromSnapshot: t.SupportsFromSnapshot,
+	}
+	if t.Host != nil {
+		raw, err := json.Marshal(t.Host)
+		if err != nil {
+			return nil, fmt.Errorf("marshal the host row: %w", err)
+		}
+		dt.HostJson = raw
+	}
+	return dt, nil
+}
+
 // BuildCapabilitiesWithRequires is BuildCapabilities plus the plugin's declared
 // inter-plugin dependencies. They travel on the wire Capabilities.requires field, so
 // the host can resolve + connect each peer declaratively (identical in every
@@ -136,18 +164,11 @@ func BuildCapabilitiesWithRequires(calver string, provided []ProvidedCapability,
 			pc.Subcommands = append(pc.Subcommands, &pb.CLISubcommand{Name: sc.Name, Help: sc.Help, Hidden: sc.Hidden})
 		}
 		if c.DeployTraits != nil {
-			pc.DeployTraits = &pb.DeployTraits{
-				Venue:                c.DeployTraits.Venue,
-				ImageBacked:          c.DeployTraits.ImageBacked,
-				ImageContext:         c.DeployTraits.ImageContext,
-				MachineVenue:         c.DeployTraits.MachineVenue,
-				ExclusiveVenue:       c.DeployTraits.ExclusiveVenue,
-				LeafOnly:             c.DeployTraits.LeafOnly,
-				BracketedLifecycle:   c.DeployTraits.BracketedLifecycle,
-				BedTarget:            c.DeployTraits.BedTarget,
-				SupportsEphemeral:    c.DeployTraits.SupportsEphemeral,
-				SupportsFromSnapshot: c.DeployTraits.SupportsFromSnapshot,
+			dt, err := deployTraitsToProto(c.DeployTraits)
+			if err != nil {
+				return nil, fmt.Errorf("plugin capability %s:%s deploy traits: %w", c.Class, c.Word, err)
 			}
+			pc.DeployTraits = dt
 		}
 		out = append(out, pc)
 	}
