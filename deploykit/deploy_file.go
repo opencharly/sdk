@@ -436,6 +436,11 @@ func MergeDeployOntoMetadata(meta *spec.BoxMetadata, dc *DeployConfig, deployNam
 			meta.Security.Cpus = overlay.Security.Cpus
 		}
 	}
+	// The deployment's own resolved need — its authored `need:` plus the tree-position needs
+	// D-NEST-7 derives (DeriveNestedParentNeeds) — is part of the stack union the grant reads
+	// (D-CAP-6, D-HW-1): the image label carries the box and its candies, and the deploy entry
+	// carries the deployment.
+	meta.Need = unionNeed(meta.Need, overlay.Need)
 	if overlay.Network != "" {
 		meta.Network = overlay.Network
 	}

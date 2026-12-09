@@ -197,6 +197,9 @@ func ProjectResolvedProject(cfg *spec.Config, layers map[string]spec.CandyReader
 			node := v
 			rp.Deploy[k] = &node
 		}
+		// D-NEST-7: a node written inside a pod or vm adds its kind's host row to the parent's
+		// needs, derived from the dotted tree position (D-NEST-1/D-NEST-4), never authored.
+		deploykit.DeriveNestedParentNeeds(rp.Deploy)
 	}
 
 	// resolved `resource:` kind entities. ResolvedResource is an intra-spec alias, so this is a straight
