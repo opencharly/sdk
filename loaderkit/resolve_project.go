@@ -192,14 +192,15 @@ func ProjectResolvedProject(cfg *spec.Config, layers map[string]spec.CandyReader
 	if uf != nil && len(uf.Deploy) > 0 {
 		// DeployNode is a type alias for spec.Deploy, so the folded deploy tree projects into the
 		// envelope's map[string]*Deploy directly (a per-iteration copy, addressed).
+		// D-NEST-7: a node written inside a pod or vm adds its kind's host row to the parent's
+		// needs, derived from the dotted tree position (D-NEST-1/D-NEST-4), never authored. It
+		// runs on the deploy TREE before the envelope copies it, so rp.Deploy carries it.
+		deploykit.DeriveNestedParentNeeds(uf.Deploy)
 		rp.Deploy = make(map[string]*spec.Deploy, len(uf.Deploy))
 		for k, v := range uf.Deploy {
 			node := v
 			rp.Deploy[k] = &node
 		}
-		// D-NEST-7: a node written inside a pod or vm adds its kind's host row to the parent's
-		// needs, derived from the dotted tree position (D-NEST-1/D-NEST-4), never authored.
-		deploykit.DeriveNestedParentNeeds(rp.Deploy)
 	}
 
 	// resolved `resource:` kind entities. ResolvedResource is an intra-spec alias, so this is a straight

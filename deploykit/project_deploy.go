@@ -27,6 +27,10 @@ func ProjectDeployConfig(uf *spec.UnifiedFile) *DeployConfig {
 	if len(deploys) == 0 && uf.Provides == nil && len(sidecars) == 0 {
 		return nil
 	}
+	// D-NEST-7: the deployments section is the deployment's resolved view, so the tree-position
+	// derivation runs HERE too — this is the map MergeDeployOntoMetadata reads as the deploy
+	// overlay, and the one the grant ultimately sees (D-CAP-6, D-HW-1).
+	DeriveNestedParentNeeds(deploys)
 	return &DeployConfig{
 		Provides: uf.Provides,
 		Deploy:   deploys,

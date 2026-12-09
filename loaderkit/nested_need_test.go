@@ -1,19 +1,19 @@
 package loaderkit
 
-// nested_need_test.go — the resolve step D-NEST-7 owns: a deploy tree (dotted keys, D-NEST-4)
-// carrying a vm inside a pod gives the parent kvm+vhost_net, and a pod inside it gives the parent
-// fuse+tun and userns; a local child adds nothing. The step runs in ProjectResolvedProject over
-// the resolved deploy map.
+// nested_need_test.go — the RESOLVE WIRING D-NEST-7 owns. The deploy tree (dotted keys, D-NEST-4)
+// is carried by the unified file; ProjectResolvedProject must project it with each nested node's
+// host row unioned into its parent's resolved Need. The control fails if the derivation call is
+// deleted from the assembler.
 
 import (
 	"testing"
 
-	"github.com/opencharly/sdk/deploykit"
+	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/spec/spec"
 )
 
-func TestResolvedDeployTreeDerivesNestedParentNeeds(t *testing.T) {
-	rp := &spec.ResolvedProject{Deploy: map[string]*spec.Deploy{
+func TestProjectResolvedProject_DerivesNestedParentNeeds(t *testing.T) {
+	uf := &spec.UnifiedFile{Deploy: map[string]spec.Deploy{
 		"sandbox":        {Target: "pod"},
 		"sandbox.guest":  {Target: "vm"},
 		"sandbox.nested": {Target: "pod"},
@@ -21,21 +21,28 @@ func TestResolvedDeployTreeDerivesNestedParentNeeds(t *testing.T) {
 		"plain.shell":    {Target: "local"},
 	}}
 
-	deploykit.DeriveNestedParentNeeds(rp.Deploy)
+	rp, err := ProjectResolvedProject(&spec.Config{}, nil, uf, &buildkit.DistroConfig{}, &buildkit.BuilderConfig{}, nil, t.TempDir(), "2026.1.1", "2026.1.1", projectTestSeams(), nil, nil)
+	if err != nil {
+		t.Fatalf("ProjectResolvedProject: %v", err)
+	}
 
-	devices := rp.Deploy["sandbox"].Need.Device
+	parent := rp.Deploy["sandbox"]
+	if parent == nil {
+		t.Fatalf("rp.Deploy lost the sandbox entry: %v", rp.Deploy)
+	}
 	for _, want := range []string{"kvm", "vhost_net", "fuse", "tun"} {
-		if _, ok := devices[want]; !ok {
-			t.Errorf("sandbox.Need.Device lacks %q, want it derived from the nested nodes: %+v", want, devices)
+		if _, ok := parent.Need.Device[want]; !ok {
+			t.Errorf("sandbox.Need.Device lacks %q, want it derived from the nested nodes: %+v", want, parent.Need.Device)
 		}
 	}
-	if _, ok := rp.Deploy["sandbox"].Need.Isolation["userns"]; !ok {
-		t.Errorf("sandbox.Need.Isolation lacks userns, want it derived from the nested pod: %+v", rp.Deploy["sandbox"].Need.Isolation)
+	if _, ok := parent.Need.Isolation["userns"]; !ok {
+		t.Errorf("sandbox.Need.Isolation lacks userns, want it derived from the nested pod: %+v", parent.Need.Isolation)
 	}
-	if len(rp.Deploy["plain"].Need.Device) != 0 {
-		t.Errorf("plain.Need.Device = %+v, want nothing (a local child adds nothing)", rp.Deploy["plain"].Need.Device)
+	plain := rp.Deploy["plain"]
+	if plain == nil || len(plain.Need.Device) != 0 {
+		t.Errorf("plain.Need.Device = %+v, want nothing (a local child adds nothing)", plain.Need.Device)
 	}
-	if len(rp.Deploy["sandbox.guest"].Need.Device) != 0 {
-		t.Errorf("the child's own Need was mutated: %+v", rp.Deploy["sandbox.guest"].Need.Device)
+	if child := rp.Deploy["sandbox.guest"]; child == nil || len(child.Need.Device) != 0 {
+		t.Errorf("the child's own Need was mutated: %+v", child.Need.Device)
 	}
 }
