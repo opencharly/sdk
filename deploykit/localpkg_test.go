@@ -164,9 +164,6 @@ func TestCharlyFormatToNFPM(t *testing.T) {
 		{"pac", "archlinux"},
 		{"deb", "deb"},
 		{"rpm", "rpm"},
-		// apk is a charly build format with no nFPM packager: charly publishes no
-		// Alpine package (opencharly/opencharly#1419), so the build leg refuses it.
-		{"apk", ""},
 		{"ipk", ""}, // no charly format key and no nFPM packager
 		{"", ""},
 	} {
@@ -260,7 +257,7 @@ func TestGenerateLocalPkg_Errors(t *testing.T) {
 	lp := testPacLocalPkgDef()
 
 	// No nFPM format for the charly format key.
-	noFormat := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "apk", LocalPkg: lp}
+	noFormat := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "ipk", LocalPkg: lp}
 	if _, err := generateLocalPkg(context.Background(), noFormat, &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir()}, false); err == nil {
 		t.Error("format with no nFPM mapping should error")
 	}
@@ -905,9 +902,8 @@ func TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion(t *testing.T) {
 	}
 }
 
-// TestPackageFormatForNFPM proves the inverse mapping over the real nFPM formats, and
-// that the apk row (a charly format with no nFPM packager, opencharly/opencharly#1419)
-// is never reached through it: "" is not a format, so it inverts to "", never "apk".
+// TestPackageFormatForNFPM proves the inverse mapping over the real nFPM formats: an
+// nFPM format no candy can declare packages for (msix) inverts to "", never to a format.
 func TestPackageFormatForNFPM(t *testing.T) {
 	for _, tc := range []struct {
 		nfpm string
@@ -917,7 +913,6 @@ func TestPackageFormatForNFPM(t *testing.T) {
 		{"deb", "deb"},
 		{"rpm", "rpm"},
 		{"msix", ""},
-		{"apk", ""},
 		{"ipk", ""},
 		{"", ""},
 	} {

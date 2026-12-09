@@ -128,18 +128,14 @@ func localPkgGlobFromDownload(downloadTemplate string) string {
 
 // packageFormatNFPM is the ONE table between a charly package-format name (the
 // embedded build vocabulary's format keys, which are also the format-level
-// `distro:` section keys of a candy: pac/deb/rpm/apk) and the nFPM format name the
+// `distro:` section keys of a candy: pac/deb/rpm) and the nFPM format name the
 // release-package plugin's --formats flag takes (archlinux/deb/rpm/msix).
 // nFPM's msix has no charly package format, so it is absent: no candy can declare
-// packages for it. apk is a charly package format (Alpine images build with it)
-// with NO nFPM packager — charly publishes no Alpine package — so it maps to "":
-// charlyFormatToNFPM refuses it loudly and IsPackageFormat still classifies a
-// candy's `distro: apk:` section as format-level.
+// packages for it.
 var packageFormatNFPM = map[string]string{
 	"pac": "archlinux",
 	"deb": "deb",
 	"rpm": "rpm",
-	"apk": "",
 }
 
 // charlyFormatToNFPM maps a charly package-format name to its nFPM format name.
@@ -153,8 +149,7 @@ func charlyFormatToNFPM(format string) string {
 // PackageFormatForNFPM inverts charlyFormatToNFPM over the REAL nFPM formats of the
 // same table: the charly package-format name (the candy's format-level `distro:` key)
 // for an nFPM format, or "" for an nFPM format no candy can declare packages for
-// (msix). apk maps to no nFPM format, so the inverse does not round-trip for it: ""
-// is never a format, and PackageFormatForNFPM("") is "" rather than "apk".
+// (msix).
 func PackageFormatForNFPM(nfpmFormat string) string {
 	if nfpmFormat == "" {
 		return ""
@@ -168,7 +163,7 @@ func PackageFormatForNFPM(nfpmFormat string) string {
 }
 
 // IsPackageFormat reports whether key is a charly package-format name — a
-// format-level `distro:` key (pac/deb/rpm/apk), as opposed to an OS-level one.
+// format-level `distro:` key (pac/deb/rpm), as opposed to an OS-level one.
 func IsPackageFormat(key string) bool {
 	_, ok := packageFormatNFPM[key]
 	return ok

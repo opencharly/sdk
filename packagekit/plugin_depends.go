@@ -30,7 +30,7 @@ const pluginCandySuffix = ".candy.yml"
 // listed plugins declare for one nFPM format, resolved for the OS family osID.
 //
 // The resolution is the candy package cascade: a candy's top `package:` list, then
-// its format-level `distro:` section (deb/rpm/pac/apk), then its section for osID.
+// its format-level `distro:` section (deb/rpm/pac), then its section for osID.
 // osID may be empty: then only the OS-agnostic declarations apply, and a plugin that
 // declares an OS-level section FAILS the call by name — its packages would otherwise
 // be dropped silently. Every listed plugin's candy is read for every format; a

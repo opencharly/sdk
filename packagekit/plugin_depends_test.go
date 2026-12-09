@@ -219,25 +219,3 @@ func TestBuildInfoVariantDependPluginsAreUnionedNotShipped(t *testing.T) {
 		}
 	}
 }
-
-// TestPluginDependsTreatsApkSectionAsFormatLevel — charly builds no Alpine package
-// any more (opencharly/opencharly#1419), but apk is still a charly package FORMAT:
-// Alpine images build with it, so a plugin candy's `distro: apk:` section is a
-// format-level declaration, not an OS-level one. With no target OS it must not be
-// refused as "OS-level packages", and it contributes nothing to a deb package.
-func TestPluginDependsTreatsApkSectionAsFormatLevel(t *testing.T) {
-	dir := t.TempDir()
-	writePluginCandy(t, dir, "plugin-alpine", `        package:
-            - git
-        distro:
-            apk:
-                package: [openssh-client-default]
-`)
-	got, err := PluginDepends(dir, []string{"plugin-alpine"}, "deb", "")
-	if err != nil {
-		t.Fatalf("PluginDepends(deb, no OS) = %v; an apk section is format-level, not OS-level", err)
-	}
-	if !reflect.DeepEqual(got, []string{"git"}) {
-		t.Errorf("PluginDepends(deb, no OS) = %v, want [git]", got)
-	}
-}
