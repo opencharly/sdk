@@ -4,6 +4,12 @@ package deploykit
 // adds the `host` of its kind's row to its parent's needs, and only there. The dotted key IS the
 // tree position (D-NEST-4), so one walk over the resolved deploy map finds every parent and
 // unions the child kind's row into it — never an authored capability, never a special case.
+//
+// Both halves are the STAMPED declared traits (D-LAW-8, D-GEN-5): the row is what the child
+// kind's substrate declared as `#DeployTraits.host` (stamped onto node.Descent by
+// DescentFromTraits), and the nesting position is the parent's declared venue — the container
+// venue (pod) or the exclusive ssh machine venue (vm). The derivation never consults a
+// substrate kind word.
 
 import (
 	"sort"
@@ -14,8 +20,8 @@ import (
 
 // DeriveNestedParentNeeds unions each nested node's derived host row into its parent
 // deployment's resolved need (D-NEST-7, D-HW-1). It mutates the deploy map's parent entries in
-// place; the caller runs it once, after the resolved project's deploy tree is built and before
-// the envelope is exported.
+// place; the caller runs it once, after the resolved project's deploy tree is built and stamped,
+// and before the envelope is exported.
 func DeriveNestedParentNeeds(deploy map[string]spec.Deploy) {
 	keys := make([]string, 0, len(deploy))
 	for key := range deploy {
@@ -28,17 +34,18 @@ func DeriveNestedParentNeeds(deploy map[string]spec.Deploy) {
 		if parentKey == "" {
 			continue
 		}
+		if child.Descent == nil || child.Descent.Host == nil {
+			// The kind's row is its declared trait; a kind that declares none (local, agent,
+			// volume) contributes nothing from tree position.
+			continue
+		}
 		parent := deploy[parentKey]
-		if parent.Target != "pod" && parent.Target != "vm" {
-			// D-NEST-7's table is the host row a node adds INSIDE a pod or vm; any other
-			// parent grants nothing from tree position.
+		if !nestingHostVenue(parent.Descent) {
+			// D-NEST-7's row is what a node adds INSIDE a pod or vm; the venue's declared
+			// traits place the parent there, so the check reads the stamp, never the word.
 			continue
 		}
-		row := nestedHostNeed(child.Target)
-		if row == nil {
-			continue
-		}
-		parent.Need = unionNeed(parent.Need, *row)
+		parent.Need = unionNeed(parent.Need, *child.Descent.Host)
 		deploy[parentKey] = parent
 	}
 }
@@ -55,30 +62,11 @@ func parentDeployKey(deploy map[string]spec.Deploy, key string) string {
 	return ""
 }
 
-// nestedHostNeed is the D-NEST-7 table verbatim: the host row of a kind written inside a pod or
-// vm — a container engine needs fuse and tun plus user-namespace sandboxes; a hypervisor needs
-// kvm and vhost_net. local, agent and volume add nothing.
-//
-// The map value types are reconstructed because spec generates Need.Device/Need.Isolation as
-// ANONYMOUS structs: the CUE `#Need` embeds `#LeaseFields` at the embedding site, so the generator
-// has no named element type to emit (checked: spec's spec package defines no DeviceNeed/Isolation
-// entry type). The struct here matches the generated field EXACTLY (fields and tags), so the
-// assignment is type-identical; a drift would fail the build.
-func nestedHostNeed(kind string) *spec.Need {
-	switch kind {
-	case "pod", "kubernetes":
-		return &spec.Need{
-			Device: map[string]struct {
-				Exclusive bool `yaml:"exclusive,omitempty" json:"exclusive"`
-			}{"fuse": {}, "tun": {}},
-			Isolation: map[string]struct{}{"userns": {}},
-		}
-	case "vm":
-		return &spec.Need{
-			Device: map[string]struct {
-				Exclusive bool `yaml:"exclusive,omitempty" json:"exclusive"`
-			}{"kvm": {}, "vhost_net": {}},
-		}
-	}
-	return nil
+// nestingHostVenue reports whether a node's stamped traits place it at D-NEST-7's nesting
+// position: the container venue (pod) or the exclusive ssh machine venue (vm). The traits are
+// the substrate's DECLARED #DeployTraits, projected onto node.Descent by DescentFromTraits; the
+// substrate kind word is never consulted. A kubevirt node (its own venue) and a microvm backend
+// (ssh, but not the exclusive machine venue) are not the table's parents.
+func nestingHostVenue(d *spec.DescentDescriptor) bool {
+	return d != nil && (d.Venue == "container" || (d.Venue == "ssh" && d.ExclusiveVenue))
 }
