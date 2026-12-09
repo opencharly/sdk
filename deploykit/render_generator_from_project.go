@@ -161,6 +161,13 @@ func NewRenderGeneratorFromProject(ctx context.Context, ex *sdk.Executor, rp *sp
 
 	// Build the CandyModel map from the envelope.
 	dg.Candies = EnvelopeCandyModels(rp)
+	// The candies' RESOLVED needs (spec.CandyView.Need): the one production fill of the gather's
+	// input, so buildBakedMetadata's union carries a candy's declared need into
+	// ai.opencharly.need (D-HW-1, D-CAP-6). An empty need is harmless to the union.
+	dg.CandyNeeds = make(map[string]spec.Need, len(rp.Candies))
+	for name, v := range rp.Candies {
+		dg.CandyNeeds[name] = v.Need
+	}
 	if devLocalPkg {
 		node, err := DevPackagingNode(dg.Candies)
 		if err != nil {
