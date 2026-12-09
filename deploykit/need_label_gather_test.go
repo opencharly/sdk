@@ -45,3 +45,36 @@ func TestBuildBakedMetadata_NeedUnion(t *testing.T) {
 		t.Fatalf("meta.Need device kvm missing (the candy's member): %+v", meta.Need.Device)
 	}
 }
+
+func TestBuildBakedMetadata_NeedUnionDoesNotMutateBox(t *testing.T) {
+	var boxNeed, candyNeed spec.Need
+	if err := json.Unmarshal([]byte(`{"gpu":{"amd":{"memory":"8G"}}}`), &boxNeed); err != nil {
+		t.Fatalf("build the box need: %v", err)
+	}
+	if err := json.Unmarshal([]byte(`{"gpu":{"nvidia":{"memory":"4G"}}}`), &candyNeed); err != nil {
+		t.Fatalf("build the candy need: %v", err)
+	}
+
+	g := NewRenderGenerator()
+	g.Config = &spec.Config{}
+	g.Candies = map[string]CandyModel{}
+	g.Boxes = map[string]*buildkit.ResolvedBox{
+		"gpu-box": {ResolvedBox: spec.ResolvedBox{Name: "gpu-box", User: "charly", Home: "/home/charly", Need: boxNeed}},
+	}
+	g.CandyNeeds = map[string]spec.Need{"gpu-candy": candyNeed}
+
+	meta, err := g.buildBakedMetadata("gpu-box", nil)
+	if err != nil {
+		t.Fatalf("buildBakedMetadata: %v", err)
+	}
+	if len(meta.Need.Gpu) != 2 {
+		t.Fatalf("meta.Need.Gpu = %+v, want both amd and nvidia", meta.Need.Gpu)
+	}
+	box := g.Boxes["gpu-box"].Need
+	if _, ok := box.Gpu["nvidia"]; ok {
+		t.Fatalf("the gather mutated the resolved box's Need (nvidia leaked into Boxes): %+v", box.Gpu)
+	}
+	if len(box.Gpu) != 1 {
+		t.Fatalf("the resolved box's Need.Gpu = %+v, want only amd", box.Gpu)
+	}
+}

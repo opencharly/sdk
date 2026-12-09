@@ -4,6 +4,45 @@ package deploykit
 
 import "github.com/opencharly/spec/spec"
 
+// cloneNeed returns a copy of n whose maps are fresh, so a union into it never writes into the
+// source's maps (the resolved box's Need is shared state the gather must not mutate).
+func cloneNeed(n spec.Need) spec.Need {
+	return spec.Need{
+		Env:        cloneNeedMap(n.Env),
+		Parameter:  cloneNeedMap(n.Parameter),
+		Secret:     cloneNeedMap(n.Secret),
+		Endpoint:   cloneNeedMap(n.Endpoint),
+		Network:    cloneNeedMap(n.Network),
+		Harness:    cloneNeedMap(n.Harness),
+		Gpu:        cloneNeedMap(n.Gpu),
+		Device:     cloneNeedMap(n.Device),
+		Cpu:        cloneNeedMap(n.Cpu),
+		Memory:     cloneNeedMap(n.Memory),
+		Storage:    cloneNeedMap(n.Storage),
+		Mount:      cloneNeedMap(n.Mount),
+		Nesting:    cloneNeedMap(n.Nesting),
+		Isolation:  cloneNeedMap(n.Isolation),
+		Privilege:  cloneNeedMap(n.Privilege),
+		Driver_api: cloneNeedMap(n.Driver_api),
+		Kind:       cloneNeedMap(n.Kind),
+		Verb:       cloneNeedMap(n.Verb),
+		Subcommand: cloneNeedMap(n.Subcommand),
+		Type:       cloneNeedMap(n.Type),
+		Api:        cloneNeedMap(n.Api),
+	}
+}
+
+func cloneNeedMap[V any](m map[string]V) map[string]V {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]V, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
 // unionNeed merges b into a. Every map-valued capability type is the union of its entries; a key
 // both declare keeps a's entry (the box's, then the candies in name order), because a conflict is
 // not this layer's to resolve — D-CAP-6 makes the union the caller's, and the GRANT resolves it.

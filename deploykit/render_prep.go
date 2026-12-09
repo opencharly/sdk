@@ -453,8 +453,8 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 	// The stack's declared need (D-HW-1, D-CAP-6): the box's, unioned with each resolved candy's
 	// need (CandyNeeds, filled by the host from the resolved project's CandyView.Need), in name
 	// order for a deterministic result. The union is this caller's to compute; the grant resolves
-	// any conflict.
-	need := img.Need
+	// any conflict. Start from a COPY: the box's Need is shared resolved state, never mutated.
+	need := cloneNeed(img.Need)
 	if len(g.CandyNeeds) > 0 {
 		names := make([]string, 0, len(g.CandyNeeds))
 		for name := range g.CandyNeeds {
