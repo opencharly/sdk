@@ -81,8 +81,7 @@ func BuildCapabilities(calver string, provided []ProvidedCapability, schemaFS fs
 // deployTraitsToProto projects a substrate's DECLARED #DeployTraits onto the wire message. Every
 // field the host consults must cross, including the D-NEST-7 host row: it travels as CUE #Need
 // JSON in host_json (the same bytes-carrier pattern as command_model_json), because a field the
-// trait schema grows and this conversion omits is silently absent from the host's snapshot
-// (opencharly/spec#604).
+// trait schema grows and this conversion omits is silently absent from the host's snapshot.
 func deployTraitsToProto(t *spec.DeployTraits) (*pb.DeployTraits, error) {
 	dt := &pb.DeployTraits{
 		Venue:                t.Venue,
