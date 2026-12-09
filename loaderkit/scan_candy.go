@@ -254,10 +254,8 @@ func scanFromParsed(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel
 func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML) spec.CandyRefs {
 	v.Description = ly.Description
 	v.Status = ly.Status
-	// The candy's own declared need (D-CAP-6, D-HW-1), projected onto the resolved view. A nil
-	// need yields the zero Need. Without this the resolved envelope — and every ai.opencharly.need
-	// label the build writes from it — carries no need for a candy-declared one
-	// (opencharly/sdk#789).
+	// The candy's own declared need (D-CAP-6, D-HW-1), projected onto the resolved view; a nil
+	// need yields the zero Need.
 	v.Need = ly.Need.AsNeed()
 	v.Info = deploykit.DescriptionInfo(ly.Description)
 	v.IsPlugin = ly.Plugin != nil

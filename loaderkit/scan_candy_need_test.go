@@ -1,9 +1,8 @@
 package loaderkit
 
 // scan_candy_need_test.go — the scan-time half of the need projection (D-CAP-6, D-HW-1): a
-// candy's authored `need:` must land on CandyView.Need, the surface the resolved envelope and
-// the image's ai.opencharly.need label read. Without it the field is inert
-// (opencharly/sdk#789).
+// candy's authored `need:` lands on CandyView.Need, the surface the resolved envelope and the
+// image's ai.opencharly.need label read.
 
 import (
 	"os"
