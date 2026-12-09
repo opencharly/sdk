@@ -1,8 +1,6 @@
 package deploykit
 
 import (
-	"strings"
-
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/volname"
 )
@@ -43,7 +41,7 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 			seen[mp.Name] = true
 			mounts = append(mounts, VolumeMount{
 				VolumeName:    volname.BoxVolumeName(boxName, mp.Name),
-				ContainerPath: expandVolumeHome(mp.Path, home),
+				ContainerPath: ExpandGuestPath(mp.Path, home),
 			})
 		}
 	}
@@ -51,15 +49,6 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 	// Sort by volume name for deterministic output
 	sortVolumeMounts(mounts)
 	return mounts, nil
-}
-
-// expandVolumeHome resolves a guest path's one relative form, a leading `~/`, against the home of
-// the box's user (DESIGN D-SCH-7: a guest path is absolute or `~/`, never a variable).
-func expandVolumeHome(path, home string) string {
-	if strings.HasPrefix(path, "~/") {
-		return home + path[1:]
-	}
-	return path
 }
 
 // sortVolumeMounts sorts volume mounts by name for deterministic output.

@@ -8,25 +8,32 @@ import (
 )
 
 // Relocated from charly/volumes_test.go in the core-min wave-3 build-cluster split, alongside
-// the expandVolumeHome + sortVolumeMounts helpers they cover (volume_collect.go).
+// sortVolumeMounts (volume_collect.go). The guest-path arms cover ExpandGuestPath (guest_path.go),
+// the ONE implementation of D-SCH-7's `~/` rule.
 
-func TestExpandVolumeHome(t *testing.T) {
+func TestExpandGuestPath(t *testing.T) {
 	tests := []struct {
 		path string
 		home string
 		want string
 	}{
-		{"~/.openclaw", "/home/user", "/home/user/.openclaw"},
+		{"~/.ollama", "/home/user", "/home/user/.ollama"},
+		// A bare `~` is not a #GuestPath either; it is left for the loader to refuse.
+		{"~", "/home/user", "~"},
 		{"/absolute/path", "/home/user", "/absolute/path"},
-		// A guest path is absolute or `~/` (DESIGN D-SCH-7): the schema refuses a variable, so the
-		// resolver rewrites exactly one prefix, `~/`, and leaves every other path as written.
+		// A guest path is absolute or `~/` and never a variable (D-SCH-7; the schema's #GuestPath
+		// refuses one), so a variable form is returned as written — the loader refuses it, and the
+		// resolver never legitimizes it by expanding it.
 		{"$HOME/.config", "/home/user", "$HOME/.config"},
+		{"${HOME}/.config", "/home/user", "${HOME}/.config"},
+		// Without a known home the relative form is returned unchanged, for the consumer to refuse.
+		{"~/.ollama", "", "~/.ollama"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.path, func(t *testing.T) {
-			got := expandVolumeHome(tt.path, tt.home)
+		t.Run(tt.path+"@"+tt.home, func(t *testing.T) {
+			got := ExpandGuestPath(tt.path, tt.home)
 			if got != tt.want {
-				t.Errorf("expandVolumeHome(%q, %q) = %q, want %q", tt.path, tt.home, got, tt.want)
+				t.Errorf("ExpandGuestPath(%q, %q) = %q, want %q", tt.path, tt.home, got, tt.want)
 			}
 		})
 	}
