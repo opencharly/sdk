@@ -1,8 +1,8 @@
 package deploykit
 
 // need_label_gather_test.go — the build-side gather of the stack's need (D-HW-1, D-CAP-6): the
-// box's resolved need unioned with each candy's resolved need (Generator.CandyNeeds, filled by
-// the host) into the ai.opencharly.need label the render emits.
+// box's resolved need unioned with each candy's resolved need, read from the scanned view the
+// CandyModel wraps, into the ai.opencharly.need label the render emits.
 
 import (
 	"encoding/json"
@@ -32,7 +32,9 @@ func TestBuildBakedMetadata_NeedUnion(t *testing.T) {
 			Need: boxNeed,
 		}},
 	}
-	g.CandyNeeds = map[string]spec.Need{"gpu-candy": candyNeed}
+	g.Candies = map[string]CandyModel{
+		"gpu-candy": NewSpecCandyModel(spec.CandyModel{Name: "gpu-candy"}, spec.CandyView{Name: "gpu-candy", Need: candyNeed}),
+	}
 
 	meta, err := g.buildBakedMetadata("gpu-box", nil)
 	if err != nil {
@@ -61,7 +63,9 @@ func TestBuildBakedMetadata_NeedUnionDoesNotMutateBox(t *testing.T) {
 	g.Boxes = map[string]*buildkit.ResolvedBox{
 		"gpu-box": {ResolvedBox: spec.ResolvedBox{Name: "gpu-box", User: "charly", Home: "/home/charly", Need: boxNeed}},
 	}
-	g.CandyNeeds = map[string]spec.Need{"gpu-candy": candyNeed}
+	g.Candies = map[string]CandyModel{
+		"gpu-candy": NewSpecCandyModel(spec.CandyModel{Name: "gpu-candy"}, spec.CandyView{Name: "gpu-candy", Need: candyNeed}),
+	}
 
 	meta, err := g.buildBakedMetadata("gpu-box", nil)
 	if err != nil {

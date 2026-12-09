@@ -1,11 +1,8 @@
 package deploykit
 
-// need_envelope_fill_test.go — the PRODUCTION fill of the gather's input (D-HW-1, D-CAP-6): the
-// one production constructor, NewRenderGeneratorFromProject, carries the envelope's candy needs
-// into Generator.CandyNeeds — the union's input — so buildBakedMetadata puts each candy's declared
-// need into ai.opencharly.need. (The gather's consumption of CandyNeeds is proven end-to-end by
-// TestBuildBakedMetadata_NeedUnion; this control drives the shipped constructor, which cannot run
-// the render-prep gather itself — the plugin-build constructor leaves Config nil by design.)
+// need_envelope_fill_test.go — the envelope constructor keeps each candy's RESOLVED need on the
+// scanned view the render-prep gather reads (D-HW-1, D-CAP-6): NewRenderGeneratorFromProject wraps
+// rp.Candies into the CandyModel adapters, and RawCandyPair returns the view carrying Need.
 
 import (
 	"context"
@@ -15,7 +12,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-func TestNewRenderGeneratorFromProject_FillsCandyNeeds(t *testing.T) {
+func TestNewRenderGeneratorFromProject_CarriesNeedOnCandies(t *testing.T) {
 	var candyNeed spec.Need
 	if err := json.Unmarshal([]byte(`{"device":{"kvm":{}}}`), &candyNeed); err != nil {
 		t.Fatalf("build the candy need: %v", err)
@@ -29,6 +26,9 @@ func TestNewRenderGeneratorFromProject_FillsCandyNeeds(t *testing.T) {
 				Tag:              "2026.001.0000",
 			},
 		},
+		CandyModels: map[string]spec.CandyModel{
+			"kvm-candy": {Name: "kvm-candy"},
+		},
 		Candies: map[string]spec.CandyView{
 			"kvm-candy": {Name: "kvm-candy", Need: candyNeed},
 		},
@@ -38,11 +38,15 @@ func TestNewRenderGeneratorFromProject_FillsCandyNeeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRenderGeneratorFromProject: %v", err)
 	}
-	got, ok := g.CandyNeeds["kvm-candy"]
+	reader, ok := g.Candies["kvm-candy"].(spec.CandyReader)
 	if !ok {
-		t.Fatalf("the constructor never filled CandyNeeds from the envelope: %+v", g.CandyNeeds)
+		t.Fatal("the envelope candy is not a CandyReader, so the render-prep cannot read its need")
 	}
-	if _, ok := got.Device["kvm"]; !ok {
-		t.Fatalf("CandyNeeds[kvm-candy] lacks the declared device kvm: %+v", got.Device)
+	_, view, ok := RawCandyPair(reader)
+	if !ok {
+		t.Fatal("RawCandyPair returned no view for the envelope candy")
+	}
+	if _, ok := view.Need.Device["kvm"]; !ok {
+		t.Fatalf("the view's Need lacks the declared device kvm: %+v", view.Need.Device)
 	}
 }
