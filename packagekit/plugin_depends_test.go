@@ -219,3 +219,23 @@ func TestBuildInfoVariantDependPluginsAreUnionedNotShipped(t *testing.T) {
 		}
 	}
 }
+
+// TestPluginDependsTreatsAnApkSectionAsOSLevel — apk is no longer a charly package
+// format (opencharly/opencharly#1414): an `apk:` distro section is an OS-level section,
+// so with no target OS the call fails by name instead of dropping its packages.
+func TestPluginDependsTreatsAnApkSectionAsOSLevel(t *testing.T) {
+	dir := t.TempDir()
+	writePluginCandy(t, dir, "plugin-apk", `        package:
+            - git
+        distro:
+            apk:
+                package: [openssh-client-default]
+`)
+	_, err := PluginDepends(dir, []string{"plugin-apk"}, "deb", "")
+	if err == nil {
+		t.Fatal("PluginDepends(deb, no OS) = nil; an apk: section is OS-level and must be named")
+	}
+	if !strings.Contains(err.Error(), "apk") {
+		t.Errorf("the error should name the OS-level section; got: %v", err)
+	}
+}

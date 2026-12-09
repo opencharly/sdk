@@ -921,3 +921,20 @@ func TestPackageFormatForNFPM(t *testing.T) {
 		}
 	}
 }
+
+// TestIsPackageFormatClassifiesTheFormatVocabulary proves the classifier over the
+// formats the embedded vocabulary declares: an `apk:` distro section is OS-level now,
+// not a format — Alpine left the vocabulary with opencharly/opencharly#1414 — while
+// the three formats charly builds stay format-level.
+func TestIsPackageFormatClassifiesTheFormatVocabulary(t *testing.T) {
+	for _, f := range []string{"pac", "deb", "rpm"} {
+		if !IsPackageFormat(f) {
+			t.Errorf("IsPackageFormat(%q) = false; %q is a charly package format", f, f)
+		}
+	}
+	for _, f := range []string{"apk", "ipk", ""} {
+		if IsPackageFormat(f) {
+			t.Errorf("IsPackageFormat(%q) = true; no charly vocabulary names it as a format", f)
+		}
+	}
+}
