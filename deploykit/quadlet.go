@@ -99,11 +99,13 @@ type QuadletConfig struct {
 	CharlyBin string
 	// CharlyEnv is the environment the unit's encrypted-mount ExecStartPre runs charly with
 	// (UnitCharlyEnv): the deploy's own resolution of what `charly config mount` reads.
-	CharlyEnv       []string
-	EncryptedMounts bool
-	KeyringBackend  bool
-	PodName         string
-	Sidecar         []ResolvedSidecar
+	CharlyEnv []string
+	// EncryptedDirs are the plaintext directories of the unit's encrypted volumes. The unit mounts
+	// them with `charly config mount` and starts only when each is a mount point.
+	EncryptedDirs  []string
+	KeyringBackend bool
+	PodName        string
+	Sidecar        []ResolvedSidecar
 }
 
 // GenerateQuadlet produces the contents of a quadlet .container file. Pure.
@@ -348,23 +350,29 @@ func emitServiceSection(b *strings.Builder, cfg QuadletConfig) {
 	if q := FormatCPUQuota(cfg.Security.Cpus); q != "" {
 		fmt.Fprintf(b, "CPUQuota=%s\n", q)
 	}
-	if cfg.EncryptedMounts && cfg.CharlyBin != "" {
-		imgArg := cfg.BoxName
-		if cfg.Instance != "" {
-			imgArg = cfg.BoxName + " -i " + cfg.Instance
+	// The boot-time mount may wait on a locked keyring without bound.
+	timeout := "TimeoutStartSec=900\n"
+	if len(cfg.EncryptedDirs) > 0 {
+		if cfg.CharlyBin != "" {
+			imgArg := cfg.BoxName
+			if cfg.Instance != "" {
+				imgArg = cfg.BoxName + " -i " + cfg.Instance
+			}
+			for _, kv := range cfg.CharlyEnv {
+				fmt.Fprintf(b, "Environment=%q\n", kv)
+			}
+			fmt.Fprintf(b, "ExecStartPre=%s config mount %s\n", cfg.CharlyBin, imgArg)
+			if cfg.KeyringBackend {
+				timeout = "TimeoutStartSec=0\n"
+			}
 		}
-		for _, kv := range cfg.CharlyEnv {
-			fmt.Fprintf(b, "Environment=%q\n", kv)
+		// `config mount` succeeding is not the volume being mounted, and the plaintext directory
+		// exists either way: starting on an unmounted one would write plaintext.
+		for _, dir := range cfg.EncryptedDirs {
+			fmt.Fprintf(b, "ExecStartPre=mountpoint -q %q\n", dir)
 		}
-		fmt.Fprintf(b, "ExecStartPre=%s config mount %s\n", cfg.CharlyBin, imgArg)
-		if cfg.KeyringBackend {
-			b.WriteString("TimeoutStartSec=0\n")
-		} else {
-			b.WriteString("TimeoutStartSec=900\n")
-		}
-	} else {
-		b.WriteString("TimeoutStartSec=900\n")
 	}
+	b.WriteString(timeout)
 	if cfg.Tunnel != nil && cfg.Tunnel.Provider == "tailscale" && len(cfg.Tunnel.Ports) > 0 {
 		for _, tp := range cfg.Tunnel.Ports {
 			port := fmt.Sprintf("%d", tp.Port)
@@ -404,7 +412,7 @@ func emitServiceSection(b *strings.Builder, cfg QuadletConfig) {
 
 func emitInstallSection(b *strings.Builder, cfg QuadletConfig) {
 	b.WriteString("\n[Install]\n")
-	if cfg.EncryptedMounts && !cfg.KeyringBackend {
+	if len(cfg.EncryptedDirs) > 0 && !cfg.KeyringBackend {
 		b.WriteString("# Encrypted volumes require 'charly start' (no keyring auto-unlock)\n")
 	} else {
 		b.WriteString("WantedBy=default.target\n")

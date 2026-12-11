@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,25 +31,13 @@ func TestIsEncryptedInitialized(t *testing.T) {
 	}
 }
 
-func TestHasEncryptedBindMounts(t *testing.T) {
-	tests := []struct {
-		name   string
-		mounts []ResolvedBindMount
-		want   bool
-	}{
-		{"nil", nil, false},
-		{"empty", []ResolvedBindMount{}, false},
-		{"plain only", []ResolvedBindMount{{Encrypted: false}}, false},
-		{"encrypted", []ResolvedBindMount{{Encrypted: true}}, true},
-		{"mixed", []ResolvedBindMount{{Encrypted: false}, {Encrypted: true}}, true},
+func TestEncryptedBindDirs(t *testing.T) {
+	mounts := []ResolvedBindMount{{HostPath: "/plain"}, {HostPath: "/enc/a", Encrypted: true}, {HostPath: "/enc/b", Encrypted: true}}
+	if got, want := EncryptedBindDirs(mounts), []string{"/enc/a", "/enc/b"}; !slices.Equal(got, want) {
+		t.Errorf("EncryptedBindDirs = %q, want %q", got, want)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := HasEncryptedBindMounts(tt.mounts)
-			if got != tt.want {
-				t.Errorf("HasEncryptedBindMounts() = %v, want %v", got, tt.want)
-			}
-		})
+	if got := EncryptedBindDirs(mounts[:1]); len(got) != 0 {
+		t.Errorf("EncryptedBindDirs(plain only) = %q, want none", got)
 	}
 }
 

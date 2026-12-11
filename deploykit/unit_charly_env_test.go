@@ -64,13 +64,13 @@ func TestUnitCharlyEnvCarriesWhatConfigMountResolves(t *testing.T) {
 // share it. It fails when the renderer emits no environment for the ExecStartPre.
 func TestQuadletEncryptedMountCarriesCharlyEnv(t *testing.T) {
 	cfg := QuadletConfig{
-		BoxName:         "myapp",
-		ImageRef:        "ghcr.io/test/myapp:latest",
-		Home:            "/home/user/project",
-		BindAddress:     "127.0.0.1",
-		CharlyBin:       "/usr/local/bin/charly",
-		CharlyEnv:       []string{"CHARLY_CONFIG_HOME=/cfg root/charly", "CHARLY_ENCRYPTED_STORAGE_PATH=/data/enc"},
-		EncryptedMounts: true,
+		BoxName:       "myapp",
+		ImageRef:      "ghcr.io/test/myapp:latest",
+		Home:          "/home/user/project",
+		BindAddress:   "127.0.0.1",
+		CharlyBin:     "/usr/local/bin/charly",
+		CharlyEnv:     []string{"CHARLY_CONFIG_HOME=/cfg root/charly", "CHARLY_ENCRYPTED_STORAGE_PATH=/data/enc"},
+		EncryptedDirs: []string{"/run/enc/myapp"},
 	}
 	got := GenerateQuadlet(cfg)
 	svc := strings.Index(got, "[Service]")
@@ -81,7 +81,7 @@ func TestQuadletEncryptedMountCarriesCharlyEnv(t *testing.T) {
 			t.Errorf("the [Service] section must carry %s beside the ExecStartPre:\n%s", line, got)
 		}
 	}
-	cfg.EncryptedMounts = false
+	cfg.EncryptedDirs = nil
 	if got := GenerateQuadlet(cfg); strings.Contains(got, "CHARLY_CONFIG_HOME") {
 		t.Errorf("a unit that runs no charly must carry no charly environment:\n%s", got)
 	}
