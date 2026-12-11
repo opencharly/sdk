@@ -55,7 +55,7 @@ func GeneratePodQuadlet(cfg QuadletConfig) string {
 	}
 
 	b.WriteString("\n[Install]\n")
-	if cfg.EncryptedMounts && !cfg.KeyringBackend {
+	if len(cfg.EncryptedDirs) > 0 && !cfg.KeyringBackend {
 		b.WriteString("# Encrypted volumes require 'charly start' (no keyring auto-unlock)\n")
 	} else {
 		b.WriteString("WantedBy=default.target\n")

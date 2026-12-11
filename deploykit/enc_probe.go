@@ -333,14 +333,16 @@ func EncStatusFromConfig(dc *DeployConfig, boxName, instance string) error {
 	return nil
 }
 
-// HasEncryptedBindMounts returns true if any bind mount is encrypted.
-func HasEncryptedBindMounts(mounts []ResolvedBindMount) bool {
+// EncryptedBindDirs is the plaintext directory of every encrypted bind mount: the directories a
+// unit's QuadletConfig.EncryptedDirs gates its start on.
+func EncryptedBindDirs(mounts []ResolvedBindMount) []string {
+	var dirs []string
 	for _, m := range mounts {
 		if m.Encrypted {
-			return true
+			dirs = append(dirs, m.HostPath)
 		}
 	}
-	return false
+	return dirs
 }
 
 // VerifyBindMounts checks that all bind mounts are ready to use:

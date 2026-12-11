@@ -822,13 +822,19 @@ func TestQuadletWithEncryptedBindMountsKeyring(t *testing.T) {
 		BindMounts: []ResolvedBindMount{
 			{Name: "secrets", HostPath: "/data/enc/charly-myapp-secrets/plain", ContPath: "/home/user/.secrets", Encrypted: true},
 		},
-		CharlyBin:       "/usr/local/bin/charly",
-		EncryptedMounts: true,
-		KeyringBackend:  true,
+		CharlyBin:      "/usr/local/bin/charly",
+		EncryptedDirs:  []string{"/data/enc/charly-myapp-secrets/plain"},
+		KeyringBackend: true,
 	}
 
 	got := GenerateQuadlet(cfg)
 
+	// The unit starts only when the plaintext directory is a mount point, after the mount.
+	mount := strings.Index(got, "ExecStartPre=/usr/local/bin/charly config mount myapp")
+	gate := strings.Index(got, `ExecStartPre=mountpoint -q "/data/enc/charly-myapp-secrets/plain"`)
+	if gate < 0 || gate < mount {
+		t.Errorf("expected the mount-point gate after the mount, got:\n%s", got)
+	}
 	// ExecStartPre mounts encrypted volumes before container starts
 	if !strings.Contains(got, "ExecStartPre=/usr/local/bin/charly config mount myapp") {
 		t.Errorf("expected ExecStartPre for encrypted mounts, got:\n%s", got)
@@ -855,9 +861,9 @@ func TestQuadletWithEncryptedBindMountsNonKeyring(t *testing.T) {
 		BindMounts: []ResolvedBindMount{
 			{Name: "secrets", HostPath: "/data/enc/charly-myapp-secrets/plain", ContPath: "/home/user/.secrets", Encrypted: true},
 		},
-		CharlyBin:       "/usr/local/bin/charly",
-		EncryptedMounts: true,
-		KeyringBackend:  false, // config (non-keyring) backend
+		CharlyBin:      "/usr/local/bin/charly",
+		EncryptedDirs:  []string{"/data/enc/charly-myapp-secrets/plain"},
+		KeyringBackend: false, // config (non-keyring) backend
 	}
 
 	got := GenerateQuadlet(cfg)
