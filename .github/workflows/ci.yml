@@ -5,9 +5,14 @@
 # failure in sdk/buildkit was invisible until someone cross-compiled by hand.
 # The cross-arch matrix below is the gate that catches that class.
 #
-# The golangci-lint set runs in the `lint` job — the org's ONE reusable workflow,
-# called with this module's directory — so every Go repo runs the same linter and
-# the same pin.
+# The golangci-lint set runs in the `lint` job, and gofmt, vet, build and test in the
+# `go` job — each the org's ONE reusable workflow, called with this module's directory —
+# so every Go repo runs the same gates, runner and pins.
+#
+# Every setup-go step states the org's cache decision: `false` on
+# the self-hosted fleet, whose runners keep their Go caches warm and share them across the
+# runners of one VM, so a restore would untar a whole archive over caches other jobs are
+# reading; the github-hosted expression on a runner that starts empty.
 #
 # Adds gates only — it removes and weakens nothing.
 name: ci
@@ -32,23 +37,9 @@ jobs:
       working-directory: "."
 
   go:
-    runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
-
-      - name: gofmt
-        run: test -z "$(gofmt -l .)"
-
-      - name: go vet
-        run: go vet ./...
-
-      - name: go test
-        run: go test ./...
+    uses: opencharly/.github/.github/workflows/plugin-go.yml@main
+    with:
+      working-directory: "."
 
   # The regression gate for opencharly/sdk#262: the module must build for the
   # 32-bit targets too, not just the 64-bit ones CI usually runs on. A type-width
@@ -67,6 +58,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+          cache: false
 
       - name: go build ./... for linux/${{ matrix.goarch }}
         env:
@@ -88,6 +80,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+          cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: go test (native arm64)
         run: go test ./...
