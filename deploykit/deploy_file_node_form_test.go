@@ -130,3 +130,30 @@ web:
 		t.Fatalf("writer counts %d deploy keys, reader read %d — the two disagree", n, len(dc.Deploy))
 	}
 }
+
+// TestLoadDeployFileReadsANameFirstBodyInsideTheWrappedForm: a wrapped `deploy:` entry whose body
+// is the name-first shape (`pod: {…}`) used to decode to an empty flat node — the content was
+// dropped with no error and the saver wrote `group: {}` (plugin-deploy-pod#58). It is read through
+// the same entry reader as the name-first file, and a flat sibling entry still reads as before.
+func TestLoadDeployFileReadsANameFirstBodyInsideTheWrappedForm(t *testing.T) {
+	p := writeTemp(t, `
+deploy:
+  nested:
+    pod:
+      image: "ghcr.io/opencharly/x:1"
+      disposable: true
+  flat:
+    image: "ghcr.io/opencharly/y:1"
+`)
+	dc, err := LoadDeployFile(p)
+	if err != nil {
+		t.Fatalf("LoadDeployFile: %v", err)
+	}
+	nested := dc.Deploy["nested"]
+	if nested.Image != "ghcr.io/opencharly/x:1" || nested.Target != "pod" || nested.Disposable == nil || !*nested.Disposable {
+		t.Fatalf("the wrapped name-first body must be carried through; got %+v", nested)
+	}
+	if flat := dc.Deploy["flat"]; flat.Image != "ghcr.io/opencharly/y:1" {
+		t.Fatalf("the flat wrapped body must still read; got %+v", flat)
+	}
+}

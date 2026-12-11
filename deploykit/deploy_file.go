@@ -548,6 +548,23 @@ func LoadDeployFile(path string) (*DeployConfig, error) {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	if len(dc.Deploy) > 0 {
+		// A wrapped entry whose body is the name-first shape (`pod: {…}`) decodes to an empty
+		// flat node above; it is read again through the one entry reader so no content is dropped.
+		var wrapped struct {
+			Deploy map[string]yaml.Node `yaml:"deploy"`
+		}
+		if err := yaml.Unmarshal(data, &wrapped); err != nil {
+			return nil, fmt.Errorf("parsing %s: %w", path, err)
+		}
+		for name, node := range wrapped.Deploy {
+			dn, ok, err := readNodeFormEntry(node)
+			if err != nil {
+				return nil, fmt.Errorf("parsing %s: entry %q: %w", path, name, err)
+			}
+			if ok {
+				dc.Deploy[name] = dn
+			}
+		}
 		return &dc, nil
 	}
 
@@ -565,18 +582,12 @@ func LoadDeployFile(path string) (*DeployConfig, error) {
 		if reservedDeployKeys[name] {
 			continue
 		}
-		body, kind, ok := nodeFormBody(node)
+		dn, ok, err := readNodeFormEntry(node)
+		if err != nil {
+			return nil, fmt.Errorf("parsing %s: entry %q: %w", path, name, err)
+		}
 		if !ok {
 			continue
-		}
-		var dn DeployNode
-		if derr := body.Decode(&dn); derr != nil {
-			return nil, fmt.Errorf("parsing %s: entry %q: %w", path, name, derr)
-		}
-		// Target is loader-derived in the unified path; a file-level read supplies it from the
-		// edge kind so a non-pod entry cannot be dispatched as pod by ClassifyTarget's default.
-		if dn.Target == "" {
-			dn.Target = kind
 		}
 		deploy[name] = dn
 	}
@@ -586,6 +597,25 @@ func LoadDeployFile(path string) (*DeployConfig, error) {
 	}
 	dc.Deploy = deploy
 	return &dc, nil
+}
+
+// readNodeFormEntry is the ONE reader of a deploy entry whose body sits under its edge kind
+// (`pod: {…}`), for the name-first file and for a wrapped `deploy:` entry alike. ok is false when
+// the value carries no substrate key, i.e. it is not a node-form entry. Target is loader-derived
+// in the unified path; a file-level read supplies it from the edge kind so a non-pod entry cannot
+// be dispatched as pod by ClassifyTarget's default.
+func readNodeFormEntry(node yaml.Node) (dn DeployNode, ok bool, err error) {
+	body, kind, ok := nodeFormBody(node)
+	if !ok {
+		return DeployNode{}, false, nil
+	}
+	if err := body.Decode(&dn); err != nil {
+		return DeployNode{}, false, err
+	}
+	if dn.Target == "" {
+		dn.Target = kind
+	}
+	return dn, true, nil
 }
 
 // nodeFormBody unwraps one name-first entry to its substrate body and the edge kind that carried
