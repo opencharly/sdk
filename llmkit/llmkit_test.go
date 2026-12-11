@@ -552,7 +552,7 @@ func writeReasoningThenContent(rw http.ResponseWriter, field string, reasoning a
 	_, _ = rw.Write([]byte("data: [DONE]\n\n"))
 }
 
-// TestChat_ReadsEveryReasoningField: each field ReasoningFields names — ollama's
+// TestChat_ReadsEveryReasoningField: each field reasoningFields names — ollama's
 // `reasoning`, DeepSeek's `reasoning_content` — reaches Message.Reasoning on an
 // answered turn, so a caller can log why the model answered as it did.
 func TestChat_ReadsEveryReasoningField(t *testing.T) {

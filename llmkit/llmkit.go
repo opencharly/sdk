@@ -18,7 +18,7 @@
 //     whole-generation deadline, so a slow-but-progressing model is never cut
 //     off while a silent provider fails in bounded time;
 //   - the providers' NON-STANDARD reasoning deltas (ollama's `reasoning`,
-//     DeepSeek's `reasoning_content`; ReasoningFields), which the SDK accumulator
+//     DeepSeek's `reasoning_content`; reasoningFields), which the SDK accumulator
 //     drops, read per-chunk from the raw JSON so a caller sees the reasoning and
 //     a reasoning-only 200 is reported as a NAMED empty completion rather than a
 //     bare one;
@@ -273,17 +273,18 @@ func ParseDuration(s string) (time.Duration, bool) {
 
 // ── the wire message model ───────────────────────────────────────────────────
 
-// ReasoningFields names the non-standard delta fields OpenAI-compatible providers
+// reasoningFields names the non-standard delta fields OpenAI-compatible providers
 // stream a reasoning model's thinking in: ollama's `reasoning` and DeepSeek's
-// `reasoning_content`. A provider streams one of them; the client reads each.
-var ReasoningFields = []string{"reasoning", "reasoning_content"}
+// `reasoning_content`. A provider streams one of them; the client reads each. It is a
+// function, not a package variable, so the package holds no mutable state.
+func reasoningFields() []string { return []string{"reasoning", "reasoning_content"} }
 
 // Message is the caller's transcript row. It is deliberately NOT a wire type (the
 // SDK owns the wire): Content is a *string so "no content" (a pure tool-call
 // turn) is distinguishable from "".
 //
 // Reasoning carries the provider's NON-STANDARD reasoning output for the turn
-// (any field ReasoningFields names) when the provider emitted one. It is SURFACED
+// (any field reasoningFields names) when the provider emitted one. It is SURFACED
 // here rather than only used for the empty-completion diagnostic, so a caller (and
 // a test) can observe that the non-standard field was actually read — the client
 // captures it from the raw JSON because the OpenAI schema has no slot for it.
@@ -640,7 +641,7 @@ func Chat(ctx context.Context, cfg Config, msgs []openai.ChatCompletionMessagePa
 	var acc openai.ChatCompletionAccumulator
 	var sawChunk bool
 	// reasoning accumulates the providers' NON-STANDARD reasoning delta fields
-	// (ReasoningFields). The SDK accumulator has no typed slot for them (they are
+	// (reasoningFields). The SDK accumulator has no typed slot for them (they are
 	// not part of OpenAI's schema), so they are read per-delta from the raw JSON.
 	// NOTE: an UNKNOWN field is recorded with Valid()==false even when present, so
 	// presence is tested via a non-empty Raw() — NOT Valid().
@@ -650,7 +651,7 @@ func Chat(ctx context.Context, cfg Config, msgs []openai.ChatCompletionMessagePa
 		sawChunk = true
 		chunk := stream.Current()
 		for _, ch := range chunk.Choices {
-			for _, name := range ReasoningFields {
+			for _, name := range reasoningFields() {
 				f, ok := ch.Delta.JSON.ExtraFields[name]
 				if !ok {
 					continue
