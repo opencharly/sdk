@@ -23,8 +23,8 @@ func TestValidateResolvedVolumes(t *testing.T) {
 		t.Errorf("undeclared placement error = %v, want 'not declared'", err)
 	}
 
-	if err := ValidateResolvedVolumes("app", "app", "", base, []vmshared.DeployVolumeConfig{{Name: "data", Type: "bind"}}); err == nil || !strings.Contains(err.Error(), "requires host") {
-		t.Errorf("bind without host error = %v, want 'requires host'", err)
+	if err := ValidateResolvedVolumes("app", "app", "", base, []vmshared.DeployVolumeConfig{{Name: "data", Type: "bind"}}); err != nil {
+		t.Errorf("a bind without host resolves under the volumes path (DESIGN D-VOL-3), got %v", err)
 	}
 
 	if err := ValidateResolvedVolumes("app", "shared", "", base, nil); err == nil || !strings.Contains(err.Error(), "reserved shared namespace") {

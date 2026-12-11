@@ -182,7 +182,7 @@ func EncryptedPlainDir(storagePath, boxName, name string) string {
 //	encrypted + shared:         <encStoragePath>/charly-shared-<imageBox>-<name>/plain
 //	bind + explicit Host:       <Host>
 //	bind + default:             <volumesPath>/<storageDir>/<name>    (exclusive, per-deploy)
-//	bind + shared:              <volumesPath>/shared/<imageBox>/<name> (validator requires Host)
+//	bind + shared:              <volumesPath>/shared/<imageBox>/<name>
 //
 // The explicit-Host arms are volumeplace.ExplicitHostPath — ONE implementation shared with
 // charly's overlay prep (D-VOL-2); this resolver adds only the deploy-key-derived arms.
