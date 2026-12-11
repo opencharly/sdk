@@ -646,12 +646,13 @@ func Chat(ctx context.Context, cfg Config, msgs []openai.ChatCompletionMessagePa
 	// NOTE: an UNKNOWN field is recorded with Valid()==false even when present, so
 	// presence is tested via a non-empty Raw() — NOT Valid().
 	var reasoningSB strings.Builder
+	fields := reasoningFields()
 	for stream.Next() {
 		watchdog.Reset(idle) // progress
 		sawChunk = true
 		chunk := stream.Current()
 		for _, ch := range chunk.Choices {
-			for _, name := range reasoningFields() {
+			for _, name := range fields {
 				f, ok := ch.Delta.JSON.ExtraFields[name]
 				if !ok {
 					continue
