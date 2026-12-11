@@ -23,13 +23,26 @@ const encryptedStoragePathEnv = "CHARLY_ENCRYPTED_STORAGE_PATH"
 //   - CHARLY_DEPLOY_CONFIG — the deploy document, when the deploy uses one other than the
 //     configuration root's (a check bed's per-bed overlay, carried on ctx's RunEnv);
 //   - CHARLY_ENCRYPTED_STORAGE_PATH — the encrypted volume store, as the deploy resolves it
-//     (encryptedStoragePath, the runtime's EncryptedStoragePath).
-func UnitCharlyEnv(ctx context.Context, encryptedStoragePath string) ([]string, error) {
+//     (encryptedStoragePath, the runtime's EncryptedStoragePath);
+//   - CHARLY_DATA_HOME and CHARLY_RUNTIME_DIR — the roots a `mount:` volume's cipher and plaintext
+//     directories live under (D-VOL-3), which the unit's Volume= line already names;
+//   - CHARLY_PROJECT_DIR — the project directory (projectDir, empty when the deploy has none): a
+//     deployment's `mount:` map is authored there, so without it the mount sees only the per-host
+//     record and mounts no project-declared encrypted volume.
+func UnitCharlyEnv(ctx context.Context, encryptedStoragePath, projectDir string) ([]string, error) {
 	root, err := storekit.Dir(storekit.RootConfig)
 	if err != nil {
 		return nil, fmt.Errorf("resolving the configuration root: %w", err)
 	}
-	env := []string{"CHARLY_CONFIG_HOME=" + root}
+	dataHome, err := storekit.Dir(storekit.RootData)
+	if err != nil {
+		return nil, fmt.Errorf("resolving the data root: %w", err)
+	}
+	runtimeDir, err := storekit.Dir(storekit.RootRuntime)
+	if err != nil {
+		return nil, fmt.Errorf("resolving the runtime root: %w", err)
+	}
+	env := []string{"CHARLY_CONFIG_HOME=" + root, "CHARLY_DATA_HOME=" + dataHome, "CHARLY_RUNTIME_DIR=" + runtimeDir}
 	doc, err := spec.DefaultDeployConfigPath(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("resolving the deploy document: %w", err)
@@ -39,6 +52,9 @@ func UnitCharlyEnv(ctx context.Context, encryptedStoragePath string) ([]string, 
 	}
 	if encryptedStoragePath != "" {
 		env = append(env, encryptedStoragePathEnv+"="+encryptedStoragePath)
+	}
+	if projectDir != "" {
+		env = append(env, spec.ProjectDirEnv+"="+projectDir)
 	}
 	return env, nil
 }

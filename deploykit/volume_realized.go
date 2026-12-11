@@ -87,6 +87,17 @@ func (s VolumeStorage) Path(backing string) (string, error) {
 	}
 }
 
+// DeploymentVolumeIdentity is the D-NEST-4 dotted identity a deployment's implicit volume nodes
+// are realized under: the box's dotted path plus its instance as one further segment. The deploy
+// key's "/" instance separator is a display alias, not a path segment, and a volume name may not
+// carry it (D-VOL-3), so it is joined with the path's own "." here.
+func DeploymentVolumeIdentity(box, instance string) string {
+	if instance == "" {
+		return box
+	}
+	return box + "." + instance
+}
+
 // RealizedVolumeName returns the D-VOL-3 realized name of the volume a deployment mount targets.
 // A mount naming a top-level node uses that node's foreign name; a mount with no name realizes
 // the implicit inner node `<deployment>.<mountKey>` (DESIGN §17.8). deploymentIdentity is the
