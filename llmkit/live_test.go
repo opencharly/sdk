@@ -58,7 +58,7 @@ func endpointUp(t *testing.T) bool {
 
 // liveCfg is a Config pointed at the live endpoint with a bounded idle timeout.
 func liveCfg() Config {
-	c := Default()
+	c := Default().FromEnv()
 	c.BaseURL = liveBaseURL()
 	c.Model = liveModel()
 	c.IdleTimeout = 2 * time.Minute
@@ -165,8 +165,8 @@ func derefOr(p *string, def string) string {
 func solidPNG(t *testing.T, w, h int, c color.RGBA) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			img.Set(x, y, c)
 		}
 	}

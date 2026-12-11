@@ -17,9 +17,11 @@
 //   - the IDLE bound (a per-chunk watchdog that cancels the request) — NOT a
 //     whole-generation deadline, so a slow-but-progressing model is never cut
 //     off while a silent provider fails in bounded time;
-//   - ollama's NON-STANDARD `reasoning` delta, which the SDK accumulator drops,
-//     read per-chunk from the raw JSON so a reasoning-only 200 is reported as a
-//     NAMED empty completion rather than a bare one;
+//   - the providers' NON-STANDARD reasoning deltas (ollama's `reasoning`,
+//     DeepSeek's `reasoning_content`; reasoningFields), which the SDK accumulator
+//     drops, read per-chunk from the raw JSON so a caller sees the reasoning and
+//     a reasoning-only 200 is reported as a NAMED empty completion rather than a
+//     bare one;
 //   - the empty-completion guard (a 200 with neither content nor tool calls is
 //     an ERROR, never a silent empty turn);
 //   - the no-env-bleed guarantee: the client is built from the given options
@@ -271,15 +273,21 @@ func ParseDuration(s string) (time.Duration, bool) {
 
 // ── the wire message model ───────────────────────────────────────────────────
 
+// reasoningFields names the non-standard delta fields OpenAI-compatible providers
+// stream a reasoning model's thinking in: ollama's `reasoning` and DeepSeek's
+// `reasoning_content`. A provider streams one of them; the client reads each. It is a
+// function, not a package variable, so the package holds no mutable state.
+func reasoningFields() []string { return []string{"reasoning", "reasoning_content"} }
+
 // Message is the caller's transcript row. It is deliberately NOT a wire type (the
 // SDK owns the wire): Content is a *string so "no content" (a pure tool-call
 // turn) is distinguishable from "".
 //
-// Reasoning carries ollama's NON-STANDARD `reasoning` output for the turn when the
-// provider emitted one. It is SURFACED here rather than only used for the
-// empty-completion diagnostic, so a caller (and a test) can observe that the
-// non-standard field was actually read — the client captures it from the raw JSON
-// because the OpenAI schema has no slot for it.
+// Reasoning carries the provider's NON-STANDARD reasoning output for the turn
+// (any field reasoningFields names) when the provider emitted one. It is SURFACED
+// here rather than only used for the empty-completion diagnostic, so a caller (and
+// a test) can observe that the non-standard field was actually read — the client
+// captures it from the raw JSON because the OpenAI schema has no slot for it.
 type Message struct {
 	Role       string
 	Content    *string
@@ -632,24 +640,32 @@ func Chat(ctx context.Context, cfg Config, msgs []openai.ChatCompletionMessagePa
 
 	var acc openai.ChatCompletionAccumulator
 	var sawChunk bool
-	// reasoning accumulates ollama's NON-STANDARD `reasoning` delta field. The SDK
-	// accumulator has no typed slot for it (it is not part of OpenAI's schema), so
-	// it is read per-delta from the raw JSON. NOTE: an UNKNOWN field is recorded
-	// with Valid()==false even when present, so presence is tested via a non-empty
-	// Raw() — NOT Valid().
+	// reasoning accumulates the providers' NON-STANDARD reasoning delta fields
+	// (reasoningFields). The SDK accumulator has no typed slot for them (they are
+	// not part of OpenAI's schema), so they are read per-delta from the raw JSON.
+	// NOTE: an UNKNOWN field is recorded with Valid()==false even when present, so
+	// presence is tested via a non-empty Raw() — NOT Valid().
 	var reasoningSB strings.Builder
+	fields := reasoningFields()
 	for stream.Next() {
 		watchdog.Reset(idle) // progress
 		sawChunk = true
 		chunk := stream.Current()
 		for _, ch := range chunk.Choices {
-			if f, ok := ch.Delta.JSON.ExtraFields["reasoning"]; ok {
-				if raw := f.Raw(); raw != "" && raw != "null" {
-					var s string
-					if json.Unmarshal([]byte(raw), &s) == nil {
-						reasoningSB.WriteString(s)
-					}
+			for _, name := range fields {
+				f, ok := ch.Delta.JSON.ExtraFields[name]
+				if !ok {
+					continue
 				}
+				raw := f.Raw()
+				if raw == "" || raw == "null" {
+					continue
+				}
+				var s string
+				if err := json.Unmarshal([]byte(raw), &s); err != nil {
+					return Message{}, fmt.Errorf("LLM: the %q delta is not a JSON string: %w", name, err)
+				}
+				reasoningSB.WriteString(s)
 			}
 		}
 		if !acc.AddChunk(chunk) {
