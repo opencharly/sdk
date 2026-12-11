@@ -9,7 +9,7 @@
 # `go` job — each the org's ONE reusable workflow, called with this module's directory —
 # so every Go repo runs the same gates, runner and pins.
 #
-# Every setup-go step states the org's cache decision (opencharly/.github#324): `false` on
+# Every setup-go step states the org's cache decision: `false` on
 # the self-hosted fleet, whose runners keep their Go caches warm and share them across the
 # runners of one VM, so a restore would untar a whole archive over caches other jobs are
 # reading; the github-hosted expression on a runner that starts empty.
