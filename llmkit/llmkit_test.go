@@ -539,3 +539,52 @@ func TestDefaultEnablesUsage(t *testing.T) {
 		t.Fatal("Default() must request stream_options.include_usage")
 	}
 }
+
+// writeReasoningThenContent streams one reasoning delta under the named field, then
+// one content delta — the shape a reasoning model sends for an answered turn.
+func writeReasoningThenContent(rw http.ResponseWriter, field string, reasoning any, content string) {
+	rw.Header().Set("Content-Type", "text/event-stream")
+	rw.WriteHeader(http.StatusOK)
+	r, _ := json.Marshal(sseChunk(map[string]any{"role": "assistant", field: reasoning}))
+	c, _ := json.Marshal(sseChunk(map[string]any{"content": content}))
+	_, _ = rw.Write([]byte("data: " + string(r) + "\n\n"))
+	_, _ = rw.Write([]byte("data: " + string(c) + "\n\n"))
+	_, _ = rw.Write([]byte("data: [DONE]\n\n"))
+}
+
+// TestChat_ReadsEveryReasoningField: each field ReasoningFields names — ollama's
+// `reasoning`, DeepSeek's `reasoning_content` — reaches Message.Reasoning on an
+// answered turn, so a caller can log why the model answered as it did.
+func TestChat_ReadsEveryReasoningField(t *testing.T) {
+	for _, field := range []string{"reasoning", "reasoning_content"} {
+		t.Run(field, func(t *testing.T) {
+			srv := mock(t, func(rw http.ResponseWriter) { writeReasoningThenContent(rw, field, "weigh the rule first", "PASS") }, nil)
+			cfg := Default()
+			cfg.BaseURL = srv.URL
+			msg, err := Chat(t.Context(), cfg, []openai.ChatCompletionMessageParamUnion{Text("hi")}, nil)
+			if err != nil {
+				t.Fatalf("Chat: %v", err)
+			}
+			if msg.Reasoning != "weigh the rule first" {
+				t.Fatalf("the %q delta must reach Message.Reasoning, got %q", field, msg.Reasoning)
+			}
+			if got := derefOr(msg.Content, ""); got != "PASS" {
+				t.Fatalf("content = %q, want PASS", got)
+			}
+		})
+	}
+}
+
+// TestChat_NonStringReasoningFails: a reasoning delta that is not a JSON string is
+// a provider-shape error the client reports, never a delta it silently skips.
+func TestChat_NonStringReasoningFails(t *testing.T) {
+	srv := mock(t, func(rw http.ResponseWriter) {
+		writeReasoningThenContent(rw, "reasoning_content", map[string]any{"text": "x"}, "PASS")
+	}, nil)
+	cfg := Default()
+	cfg.BaseURL = srv.URL
+	_, err := Chat(t.Context(), cfg, []openai.ChatCompletionMessageParamUnion{Text("hi")}, nil)
+	if err == nil || !strings.Contains(err.Error(), "reasoning_content") {
+		t.Fatalf("a non-string reasoning delta must fail naming its field, got: %v", err)
+	}
+}
