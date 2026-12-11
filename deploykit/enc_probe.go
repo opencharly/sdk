@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/opencharly/sdk/kit"
@@ -81,25 +83,24 @@ func DefaultIsEncryptedMounted(plainDir string) bool {
 }
 
 // EncPlanFor host-prelifts the per-volume gocryptfs execution plan for the given
-// box/instance, filtered to `volume` when non-empty. It loads the deploy config
-// (LoadEncryptedVolume), resolves each volume's cipher/plain dirs
-// (ResolveEncVolumeDir), and probes the initialized/mounted state
+// box/instance, filtered to `volume` when non-empty. It loads the deploy config,
+// lists its encrypted volumes with their cipher/plain dirs (encVolumes), and probes the initialized/mounted state
 // (IsEncryptedInitialized/IsEncryptedMounted). scopeDir is the scope-unit
 // directory component: DeployStorageDir(box,instance) for mount/unmount/passwd, or the
 // bare box name for the ensure path (a pre-existing derivation difference, identical
 // for the common empty-instance case, preserved exactly by this cutover). The result
 // is the self-contained plan candy/plugin-enc executes over OpExecute.
 func EncPlanFor(ctx context.Context, boxName, instance, volume, scopeDir string) ([]spec.EncVolumePlan, error) {
-	mounts, storagePath, err := LoadEncryptedVolume(ctx, boxName, instance)
+	dc, err := loadEncDeployConfig(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return buildEncPlan(mounts, storagePath, DeployStorageDir(boxName, instance), volume, scopeDir), nil
+	return EncPlanForConfig(dc, boxName, instance, volume, scopeDir)
 }
 
 // EncPlanForConfig is EncPlanFor's SEAM-ROUTABLE sibling: identical plan-building logic,
 // but takes an ALREADY-LOADED dc instead of reaching the package-level LoadDeployConfig()
-// itself. EncPlanFor (and the LoadEncryptedVolume it calls) is placement-DEPENDENT — it
+// itself. EncPlanFor is placement-DEPENDENT — it
 // silently degrades to "no encrypted volumes" (not an error) unless DeployStateHost is
 // registered, which only happens in charly-core's own init(); safe today because
 // candy/plugin-pod's command:config is compiled-in-only, but that is a per-BUILD fact, not
@@ -109,34 +110,25 @@ func EncPlanFor(ctx context.Context, boxName, instance, volume, scopeDir string)
 // executor reverse channel -- there is no pod-config-load-deploy host seam) and
 // calls this instead — see candy/plugin-pod/enc_cmd.go.
 func EncPlanForConfig(dc *DeployConfig, boxName, instance, volume, scopeDir string) ([]spec.EncVolumePlan, error) {
-	mounts, storagePath, err := LoadEncryptedVolumeFromConfig(dc, boxName, instance)
+	volumes, err := encVolumes(dc, boxName, instance)
 	if err != nil {
 		return nil, err
 	}
-	return buildEncPlan(mounts, storagePath, DeployStorageDir(boxName, instance), volume, scopeDir), nil
-}
-
-// buildEncPlan is the plan-assembly body shared by EncPlanFor/EncPlanForConfig (R3) — pure,
-// no config-loading, so it carries no placement dependency of its own.
-func buildEncPlan(mounts []vmshared.DeployVolumeConfig, storagePath, storageDir, volume, scopeDir string) []spec.EncVolumePlan {
 	var plan []spec.EncVolumePlan
-	for _, m := range mounts {
-		if volume != "" && m.Name != volume {
+	for _, v := range volumes {
+		if volume != "" && v.name != volume {
 			continue
 		}
-		volDir := ResolveEncVolumeDir(m, storagePath, storageDir)
-		cipherDir := filepath.Join(volDir, "cipher")
-		plainDir := filepath.Join(volDir, "plain")
 		plan = append(plan, spec.EncVolumePlan{
-			Name:        m.Name,
-			CipherDir:   cipherDir,
-			PlainDir:    plainDir,
-			ScopeUnit:   fmt.Sprintf("charly-enc-%s-%s", scopeDir, m.Name),
-			Initialized: IsEncryptedInitialized(cipherDir),
-			Mounted:     IsEncryptedMounted(plainDir),
+			Name:        v.name,
+			CipherDir:   v.cipherDir,
+			PlainDir:    v.plainDir,
+			ScopeUnit:   fmt.Sprintf("charly-enc-%s-%s", scopeDir, v.name),
+			Initialized: IsEncryptedInitialized(v.cipherDir),
+			Mounted:     IsEncryptedMounted(v.plainDir),
 		})
 	}
-	return plan
+	return plan, nil
 }
 
 // FuseConfPath is the fuse.conf location; a package var so tests point it elsewhere.
@@ -159,49 +151,68 @@ func FuseAllowOtherEnabled() bool {
 	return false
 }
 
-// LoadEncryptedVolume loads encrypted volume configs from charly.yml for an image.
-// Returns the deploy volume configs with type=encrypted and the encrypted storage path.
-func LoadEncryptedVolume(ctx context.Context, boxName, instance string) ([]vmshared.DeployVolumeConfig, string, error) {
-	// Propagate LoadDeployConfig errors instead of swallowing them. A
-	// schema error (e.g. one rejecting a pre-2026-05-12 require-image deploy.yml
-	// entry) silently degrades to "no encrypted volumes" if swallowed, which
-	// breaks the encMount short-circuit and
-	// drove the call into resolveEncPassphraseForMount → systemd-ask-
-	// password → indefinite hang waiting for stdin. Surfacing the error
-	// turns that hang into a clean error message with a remediation
-	// hint pointing at `charly migrate`.
+// loadEncDeployConfig loads the per-host deploy config for the encrypted-volume verbs.
+//
+// A load error is returned, never swallowed: swallowing it degrades to "no encrypted volumes",
+// which breaks the mount short-circuit and drives the caller into a passphrase prompt that hangs
+// waiting for stdin.
+func loadEncDeployConfig(ctx context.Context) (*DeployConfig, error) {
 	dc, err := LoadDeployConfig(ctx)
 	if err != nil {
-		return nil, "", fmt.Errorf("loading deploy config for encrypted volumes: %w", err)
+		return nil, fmt.Errorf("loading deploy config for encrypted volumes: %w", err)
 	}
-	return LoadEncryptedVolumeFromConfig(dc, boxName, instance)
+	return dc, nil
 }
 
-// LoadEncryptedVolumeFromConfig is LoadEncryptedVolume's SEAM-ROUTABLE sibling — identical
-// lookup logic given an ALREADY-LOADED dc (nil dc == no per-host overlay, matching
-// LoadDeployConfig's own nil-on-absent contract). See EncPlanForConfig's doc comment for
-// the placement-dependency rationale a caller of this variant is avoiding.
-func LoadEncryptedVolumeFromConfig(dc *DeployConfig, boxName, instance string) ([]vmshared.DeployVolumeConfig, string, error) {
-	rt, err := kit.ResolveRuntime()
-	if err != nil {
-		return nil, "", err
-	}
-	if dc == nil {
-		return nil, rt.EncryptedStoragePath, nil
-	}
+// encVolume is one encrypted volume of a deployment: its name and the two directories gocryptfs
+// binds.
+type encVolume struct{ name, cipherDir, plainDir string }
 
+// encVolumes lists the encrypted volumes of a deployment record: the encrypted entries of its
+// `volume:` list and of its `mount:` map (D-VOL-2). A mount realizes an implicit volume, whose
+// storage is the D-VOL-3 mapping of its realized name. A nil dc is no per-host overlay.
+func encVolumes(dc *DeployConfig, boxName, instance string) ([]encVolume, error) {
+	if dc == nil {
+		return nil, nil
+	}
 	overlay, ok := dc.Deploy[DeployKey(boxName, instance)]
 	if !ok {
-		return nil, rt.EncryptedStoragePath, nil
+		return nil, nil
+	}
+	rt, err := kit.ResolveRuntime()
+	if err != nil {
+		return nil, err
 	}
 
-	var encrypted []vmshared.DeployVolumeConfig
+	var out []encVolume
+	seen := map[string]bool{}
 	for _, dv := range overlay.Volume {
-		if dv.Type == "encrypted" {
-			encrypted = append(encrypted, dv)
+		if dv.Type != VolumeBackingEncrypted {
+			continue
 		}
+		dir := ResolveEncVolumeDir(dv, rt.EncryptedStoragePath, DeployStorageDir(boxName, instance))
+		seen[dv.Name] = true
+		out = append(out, encVolume{dv.Name, filepath.Join(dir, "cipher"), filepath.Join(dir, "plain")})
 	}
-	return encrypted, rt.EncryptedStoragePath, nil
+	for _, key := range slices.Sorted(maps.Keys(overlay.Mount)) {
+		mount := overlay.Mount[key]
+		if mount.Type != VolumeBackingEncrypted {
+			continue
+		}
+		if seen[key] {
+			return nil, fmt.Errorf("deployment %q: %q is both an encrypted `volume:` entry and an encrypted `mount:`; keep the mount", DeployKey(boxName, instance), key)
+		}
+		realName, err := RealizedVolumeName(DeploymentVolumeIdentity(boxName, instance), key, mount)
+		if err != nil {
+			return nil, err
+		}
+		storage, err := VolumeStorageForHost(realName)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, encVolume{key, storage.DataDir, storage.EncryptedPlainDir})
+	}
+	return out, nil
 }
 
 // EncServiceFilename returns the systemd service filename for a legacy crypto companion unit.
@@ -220,7 +231,7 @@ func EncServiceFilename(boxName string) string {
 //
 // It enumerates the on-disk dirs by the deploy's `charly-<storageDir>-` prefix
 // (the same per-deploy prefix removeVolumes filters podman volumes by) rather than
-// via LoadEncryptedVolume, so it works even when the deploy config is already gone
+// from the deploy config, so it works even when the deploy config is already gone
 // (the orphaned-after-a-crash case is exactly when the dir persists). The prefix
 // match is SIBLING-SAFE: a base deploy's prefix is a prefix of its instances'
 // dirs, so the live deploy config is consulted (when readable) to exclude any
@@ -295,50 +306,31 @@ func removeEncryptedVolumesUnder(base, boxName, instance string, dc *DeployConfi
 
 // EncStatus prints the status of encrypted bind mounts for an image.
 func EncStatus(ctx context.Context, boxName, instance string) error {
-	mounts, storagePath, err := LoadEncryptedVolume(ctx, boxName, instance)
+	dc, err := loadEncDeployConfig(ctx)
 	if err != nil {
 		return err
 	}
-	printEncStatus(mounts, storagePath, DeployStorageDir(boxName, instance))
-	return nil
+	return EncStatusFromConfig(dc, boxName, instance)
 }
 
 // EncStatusFromConfig is EncStatus's SEAM-ROUTABLE sibling — identical output given an
 // ALREADY-LOADED dc. See EncPlanForConfig's doc comment for the placement-dependency
 // rationale a caller of this variant is avoiding.
 func EncStatusFromConfig(dc *DeployConfig, boxName, instance string) error {
-	mounts, storagePath, err := LoadEncryptedVolumeFromConfig(dc, boxName, instance)
+	plan, err := EncPlanForConfig(dc, boxName, instance, "", boxName)
 	if err != nil {
 		return err
 	}
-	printEncStatus(mounts, storagePath, DeployStorageDir(boxName, instance))
-	return nil
-}
-
-// printEncStatus is the output body shared by EncStatus/EncStatusFromConfig (R3) — pure,
-// no config-loading, so it carries no placement dependency of its own.
-func printEncStatus(mounts []vmshared.DeployVolumeConfig, storagePath, storageDir string) {
-	if len(mounts) == 0 {
+	if len(plan) == 0 {
 		fmt.Println("No encrypted bind mounts configured")
-		return
+		return nil
 	}
-
+	yesNo := map[bool]string{true: "yes", false: "no"}
 	fmt.Printf("%-20s %-12s %-8s %s\n", "NAME", "INITIALIZED", "MOUNTED", "PATH")
-	for _, m := range mounts {
-		volDir := ResolveEncVolumeDir(m, storagePath, storageDir)
-		cipherDir := filepath.Join(volDir, "cipher")
-		plainDir := filepath.Join(volDir, "plain")
-
-		initialized := "no"
-		if IsEncryptedInitialized(cipherDir) {
-			initialized = "yes"
-		}
-		mounted := "no"
-		if IsEncryptedMounted(plainDir) {
-			mounted = "yes"
-		}
-		fmt.Printf("%-20s %-12s %-8s %s\n", m.Name, initialized, mounted, plainDir)
+	for _, p := range plan {
+		fmt.Printf("%-20s %-12s %-8s %s\n", p.Name, yesNo[p.Initialized], yesNo[p.Mounted], p.PlainDir)
 	}
+	return nil
 }
 
 // HasEncryptedBindMounts returns true if any bind mount is encrypted.

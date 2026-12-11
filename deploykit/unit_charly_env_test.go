@@ -18,19 +18,25 @@ import (
 func TestUnitCharlyEnvCarriesWhatConfigMountResolves(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CONFIG_HOME", root)
+	dataHome, runtimeDir := t.TempDir(), t.TempDir()
+	t.Setenv("CHARLY_DATA_HOME", dataHome)
+	t.Setenv("CHARLY_RUNTIME_DIR", runtimeDir)
 	overlay := filepath.Join(t.TempDir(), "charly.yml")
 	store := "/srv/enc store"
 
 	// A bed: its deploy document is the per-bed overlay on the invocation's RunEnv.
 	ctx := spec.WithRunEnv(context.Background(), spec.RunEnv{spec.DeployConfigEnv: overlay})
-	got, err := UnitCharlyEnv(ctx, store)
+	got, err := UnitCharlyEnv(ctx, store, "/srv/project")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
 		"CHARLY_CONFIG_HOME=" + root,
+		"CHARLY_DATA_HOME=" + dataHome,
+		"CHARLY_RUNTIME_DIR=" + runtimeDir,
 		"CHARLY_DEPLOY_CONFIG=" + overlay,
 		"CHARLY_ENCRYPTED_STORAGE_PATH=" + store,
+		"CHARLY_PROJECT_DIR=/srv/project",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("UnitCharlyEnv = %q, want %q", got, want)
@@ -38,13 +44,16 @@ func TestUnitCharlyEnvCarriesWhatConfigMountResolves(t *testing.T) {
 
 	// A plain deploy: its document is the configuration root's own, which CHARLY_CONFIG_HOME
 	// already names, so no second variable is carried for it.
-	got, err = UnitCharlyEnv(context.Background(), store)
+	got, err = UnitCharlyEnv(context.Background(), store, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, kv := range got {
 		if strings.HasPrefix(kv, spec.DeployConfigEnv+"=") {
 			t.Errorf("a deploy using the configuration root's document must not carry %s: %q", spec.DeployConfigEnv, got)
+		}
+		if strings.HasPrefix(kv, spec.ProjectDirEnv+"=") {
+			t.Errorf("a deploy with no project directory must not carry %s: %q", spec.ProjectDirEnv, got)
 		}
 	}
 }

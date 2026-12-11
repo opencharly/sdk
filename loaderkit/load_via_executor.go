@@ -143,6 +143,18 @@ func LoadUnifiedViaExecutor(ctx context.Context, ex *sdk.Executor, dir string) (
 // pod-config-project-volume / the check venue+gather host helpers) call so no host handler re-loads
 // the tree with a host-resident deploykit projection+merge.
 func ResolveMergedTreeViaExecutor(ctx context.Context, ex *sdk.Executor, dir string) (map[string]spec.DeployNode, error) {
+	merged, err := ResolveMergedDeployConfigViaExecutor(ctx, ex, dir)
+	if err != nil || merged == nil {
+		return nil, err
+	}
+	return merged.Deploy, nil
+}
+
+// ResolveMergedDeployConfigViaExecutor is ResolveMergedTreeViaExecutor's whole-document form, for a
+// caller that hands a *deploykit.DeployConfig on (the encrypted-volume plan reads a deployment's
+// `mount:` map, which the project authors, together with its per-host record). Returns (nil, nil)
+// on an absent/empty project+overlay.
+func ResolveMergedDeployConfigViaExecutor(ctx context.Context, ex *sdk.Executor, dir string) (*deploykit.DeployConfig, error) {
 	if ex == nil {
 		return nil, fmt.Errorf("resolve merged tree via executor: no host reverse channel (command not compiled-in?)")
 	}
@@ -157,5 +169,5 @@ func ResolveMergedTreeViaExecutor(ctx context.Context, ex *sdk.Executor, dir str
 	if merged == nil || merged.Deploy == nil {
 		return nil, nil
 	}
-	return merged.Deploy, nil
+	return merged, nil
 }

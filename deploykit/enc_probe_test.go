@@ -249,11 +249,10 @@ func TestCipherPopulatedPlainEmpty(t *testing.T) {
 	})
 }
 
-// --- LoadEncryptedVolumeFromConfig / EncPlanForConfig / EncStatusFromConfig ---
+// --- encVolumes / EncPlanForConfig / EncStatusFromConfig ---
 //
-// These are the SEAM-ROUTABLE siblings of LoadEncryptedVolume/EncPlanFor/EncStatus: instead
-// of reaching the package-level LoadDeployConfig themselves, they take an ALREADY-LOADED
-// *DeployConfig. Every fixture below sets an explicit Host: on its encrypted volume so the
+// Each takes an ALREADY-LOADED *DeployConfig rather than loading it. Every fixture below sets an
+// explicit Host: on its encrypted volume so the
 // derived CipherDir/PlainDir/ScopeUnit are fully deterministic — independent of whatever
 // engine.encrypted_storage_path a live ~/.config/charly/charly.yml on the test host might
 // carry (only kit.ResolveRuntime()'s ENGINE AUTO-DETECT is exercised for real, which needs
@@ -276,54 +275,54 @@ func encFixtureConfig(instance, encHost, plainHost string) *DeployConfig {
 	}
 }
 
-func TestLoadEncryptedVolumeFromConfig(t *testing.T) {
+func TestEncVolumes(t *testing.T) {
 	t.Run("filters to encrypted-type volumes only, for the matching deploy key", func(t *testing.T) {
 		dc := encFixtureConfig("", "/srv/enc/secrets", "/srv/plain/data")
-		mounts, _, err := LoadEncryptedVolumeFromConfig(dc, "myapp", "")
+		mounts, err := encVolumes(dc, "myapp", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if len(mounts) != 1 || mounts[0].Name != "secrets" || mounts[0].Type != "encrypted" {
-			t.Errorf("LoadEncryptedVolumeFromConfig() mounts = %+v, want exactly the one encrypted volume", mounts)
+		if len(mounts) != 1 || mounts[0].name != "secrets" || mounts[0].cipherDir != "/srv/enc/secrets/cipher" {
+			t.Errorf("encVolumes() mounts = %+v, want exactly the one encrypted volume", mounts)
 		}
 	})
 
 	t.Run("no entry for the deploy key returns an empty (not error) result", func(t *testing.T) {
 		dc := encFixtureConfig("", "/srv/enc/secrets", "/srv/plain/data")
-		mounts, _, err := LoadEncryptedVolumeFromConfig(dc, "other-app", "")
+		mounts, err := encVolumes(dc, "other-app", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if len(mounts) != 0 {
-			t.Errorf("LoadEncryptedVolumeFromConfig(unmatched key) mounts = %+v, want empty", mounts)
+			t.Errorf("encVolumes(unmatched key) mounts = %+v, want empty", mounts)
 		}
 	})
 
 	t.Run("nil dc (no per-host overlay) returns an empty result, no error", func(t *testing.T) {
-		mounts, _, err := LoadEncryptedVolumeFromConfig(nil, "myapp", "")
+		mounts, err := encVolumes(nil, "myapp", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if len(mounts) != 0 {
-			t.Errorf("LoadEncryptedVolumeFromConfig(nil dc) mounts = %+v, want empty", mounts)
+			t.Errorf("encVolumes(nil dc) mounts = %+v, want empty", mounts)
 		}
 	})
 
 	t.Run("instance-qualified deploy key is looked up distinctly from the base key", func(t *testing.T) {
 		dc := encFixtureConfig("prod", "/srv/enc/secrets-prod", "/srv/plain/data-prod")
 		// The base (no-instance) key must NOT see the instance-qualified entry's volumes.
-		baseMounts, _, err := LoadEncryptedVolumeFromConfig(dc, "myapp", "")
+		baseMounts, err := encVolumes(dc, "myapp", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if len(baseMounts) != 0 {
 			t.Errorf("base-key lookup leaked the instance-qualified entry: %+v", baseMounts)
 		}
-		instMounts, _, err := LoadEncryptedVolumeFromConfig(dc, "myapp", "prod")
+		instMounts, err := encVolumes(dc, "myapp", "prod")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if len(instMounts) != 1 || instMounts[0].Host != "/srv/enc/secrets-prod" {
+		if len(instMounts) != 1 || instMounts[0].cipherDir != "/srv/enc/secrets-prod/cipher" {
 			t.Errorf("instance-key lookup = %+v, want the prod-instance encrypted volume", instMounts)
 		}
 	})
