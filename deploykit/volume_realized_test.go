@@ -64,7 +64,7 @@ func TestVolumeStorageFor(t *testing.T) {
 		backing string
 		want    string
 	}{
-		{"", got.EngineVolume},
+		{"", got.DataDir}, // #VolumeFields.type defaults to bind
 		{VolumeBackingNamed, got.EngineVolume},
 		{VolumeBackingBind, got.DataDir},
 		{VolumeBackingEncrypted, got.EncryptedPlainDir},

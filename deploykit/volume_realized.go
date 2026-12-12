@@ -23,6 +23,10 @@ const (
 	VolumeBackingEncrypted = "encrypted"
 )
 
+// DefaultVolumeBacking is the backing an unwritten type takes: #VolumeFields.type's schema default,
+// a directory under the data root (D-VOL-3).
+const DefaultVolumeBacking = VolumeBackingBind
+
 // VolumeStorage is the one D-VOL-3 mapping from a volume node's realized (foreign) name to
 // every backing's storage. No path or name says how the volume is used; the backing, not the
 // name, decides which field a caller consumes.
@@ -73,10 +77,12 @@ func VolumeStorageForHost(realName string) (VolumeStorage, error) {
 }
 
 // Path returns the storage the backing word selects. The empty word is the #VolumeFields.type
-// schema default, "volume".
+// schema default, "bind".
 func (s VolumeStorage) Path(backing string) (string, error) {
 	switch backing {
-	case "", VolumeBackingNamed:
+	case "":
+		return s.Path(DefaultVolumeBacking)
+	case VolumeBackingNamed:
 		return s.EngineVolume, nil
 	case VolumeBackingBind:
 		return s.DataDir, nil

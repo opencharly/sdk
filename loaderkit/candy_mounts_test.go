@@ -1,6 +1,7 @@
 package loaderkit
 
 import (
+	"cuelang.org/go/cue"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -105,7 +106,7 @@ func TestCandyMountsForBox_FromDirectory(t *testing.T) {
 }
 
 // TestCandyMountsForBox_DefaultsLease proves the read applies the #MountPoint default the
-// box-model path applies: a mount that declares no `lease` comes back `shared`.
+// box-model path applies: a mount that declares no `lease` comes back `exclusive`.
 func TestCandyMountsForBox_DefaultsLease(t *testing.T) {
 	root := t.TempDir()
 	writeCandyManifest(t, root, "candy/nolease", `nolease:
@@ -125,8 +126,8 @@ func TestCandyMountsForBox_DefaultsLease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CandyMountsForBox: %v", err)
 	}
-	if len(got) != 1 || got[0].Lease != "shared" {
-		t.Fatalf("mounts = %+v, want one with Lease=shared (the schema default)", got)
+	if len(got) != 1 || got[0].Lease != "exclusive" {
+		t.Fatalf("mounts = %+v, want one with Lease=exclusive (the schema default)", got)
 	}
 }
 
@@ -225,5 +226,39 @@ func TestCandyMountsForBox_UnknownBoxEmpty(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("got %d mounts for a non-box, want 0", len(got))
+	}
+}
+
+// TestCandyMountsForBox_LeaseDefaultIsTheSchemas pins the lease this read applies to an unwritten
+// mount point to #MountPoint.lease's own CUE default, so the two cannot drift.
+func TestCandyMountsForBox_LeaseDefaultIsTheSchemas(t *testing.T) {
+	d, ok := sharedCueSchema().LookupPath(cue.ParsePath("#MountPoint.lease")).Default()
+	if !ok {
+		t.Fatal("#MountPoint.lease has no default in the schema")
+	}
+	want, err := d.String()
+	if err != nil {
+		t.Fatalf("#MountPoint.lease default: %v", err)
+	}
+	root := t.TempDir()
+	writeCandyManifest(t, root, "candy/nolease", `nolease:
+    candy:
+        description: fixture
+        mount:
+            data:
+                path: /data
+        plan:
+            - check: fixture
+              id: fixture
+              context: [build]
+              command: "true"
+`)
+	uf := candyMountsUF(t, root, []string{"nolease"}, map[string]string{"nolease": "candy/nolease"}, nil)
+	got, err := CandyMountsForBox(uf, "probe-box")
+	if err != nil {
+		t.Fatalf("CandyMountsForBox: %v", err)
+	}
+	if len(got) != 1 || got[0].Lease != want {
+		t.Fatalf("mounts = %+v, want Lease=%q (#MountPoint.lease's default)", got, want)
 	}
 }
