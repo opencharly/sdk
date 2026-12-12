@@ -285,7 +285,22 @@ func seederUserNS(engine string, meta *spec.BoxMetadata) []string {
 // get the correct -v source; both kinds run under the runtime's mapping.
 func provisionFromRunnableImage(engine string, imageRef string, meta *spec.BoxMetadata,
 	entry spec.LabelDataEntry, target seedTarget, mode DataProvisionMode) error {
+	return copyFromImagePath(engine, imageRef, meta, entry.Staging, entry.Dest, target.mountSource, mode)
+}
 
+// SeedBoxPath fills a host directory with a box's own content at a guest path (D-VOL-7: a box's
+// content at a declared mount point is the implicit volume's `from:` by default). It is the one
+// copy command ProvisionData also uses: a one-shot container of the box image under the pod's
+// keep-id mapping runs `cp -an <guestPath>/. /seed/`, so the tree is owned by the user the pod
+// runs as and nothing already in the directory is overwritten.
+func SeedBoxPath(engine, imageRef string, meta *spec.BoxMetadata, guestPath, source string) error {
+	return copyFromImagePath(engine, imageRef, meta, guestPath, "", source, DataProvisionMerge)
+}
+
+// copyFromImagePath is the one command that copies a path of a runnable image into a mounted
+// directory. mountSource is the `-v` source (a host path or a volume name), srcPath the image's
+// path whose content is copied, and dest an optional subdirectory of the mount.
+func copyFromImagePath(engine, imageRef string, meta *spec.BoxMetadata, srcPath, dest, mountSource string, mode DataProvisionMode) error {
 	binary := kit.EngineBinary(engine)
 
 	cpFlag := "cp -a"
@@ -293,18 +308,20 @@ func provisionFromRunnableImage(engine string, imageRef string, meta *spec.BoxMe
 		cpFlag = "cp -an" // no-clobber: add new files, preserve existing
 	}
 
-	// In-container destination. entry.Dest subdirs are made explicit via
+	// In-container destination. dest subdirs are made explicit via
 	// mkdir so the cp always targets an existing directory.
 	contDest := "/seed"
-	if entry.Dest != "" {
-		contDest = "/seed/" + entry.Dest
+	if dest != "" {
+		contDest = "/seed/" + dest
 	}
+	// `<srcPath>/.` copies the directory's content: the path always ends in one slash.
+	srcPath = strings.TrimRight(srcPath, "/") + "/"
 
 	// The image's own user runs the copy under the runtime's mapping, so cp -a's preserved
 	// ownership (the image user) IS the runtime user — for a bind and a named volume alike.
 	userns := seederUserNS(engine, meta)
 	args := make([]string, 0, 9+len(userns))
-	args = append(args, binary, "run", "--rm", "-v", target.mountSource+":/seed")
+	args = append(args, binary, "run", "--rm", "-v", mountSource+":/seed")
 	args = append(args, userns...)
 
 	// POSIX `sh`, not bash: this runs inside the USER'S data image, which may be
@@ -312,7 +329,7 @@ func provisionFromRunnableImage(engine string, imageRef string, meta *spec.BoxMe
 	// was fixed for. The command below is pure POSIX (mkdir -p, &&, cp, 2>&1), so
 	// there is nothing to prefer bash for and no probe is warranted.
 	args = append(args, imageRef, "sh", "-c",
-		fmt.Sprintf("mkdir -p %q && %s %s. %q/ 2>&1", contDest, cpFlag, entry.Staging, contDest))
+		fmt.Sprintf("mkdir -p %q && %s %s. %q/ 2>&1", contDest, cpFlag, srcPath, contDest))
 
 	return dataCmdRun(args[0], args[1:]...)
 }
