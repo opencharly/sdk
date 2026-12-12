@@ -29,6 +29,10 @@ const (
 	VolumeLeaseExclusive = "exclusive"
 )
 
+// DefaultVolumeLease is the lease an unwritten mode takes: #MountPoint.lease's schema default, one
+// writer unless the box declares concurrent writers safe (D-VOL-6).
+const DefaultVolumeLease = VolumeLeaseExclusive
+
 // VolumeLeaseConflictError is an exclusive lease refused because another deployment holds it.
 // It names the volume, the requester and the current holder — D-HW-8's "naming both
 // deployments" — and unwraps to lock.ErrLockBusy so a caller can test the contention with
@@ -99,7 +103,7 @@ func AcquireVolumeWriterLease(req VolumeLeaseRequest) (*VolumeWriterLease, error
 	}
 	mode := req.Mode
 	if mode == "" {
-		mode = VolumeLeaseShared // #VolumeFields.lease default
+		mode = DefaultVolumeLease
 	}
 	switch mode {
 	case VolumeLeaseShared:

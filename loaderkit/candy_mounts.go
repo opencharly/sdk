@@ -14,7 +14,7 @@ package loaderkit
 // NOT go through the full ParseCandyManifest scan: that scan desugars the candy's `plan:` and needs
 // the host's registry-derived Threaded snapshot + build vocabulary, which a plugin does not hold, so
 // it fails on an ordinary candy whose plan carries a builtin `command:` step. The authored `mount:`
-// map is plain YAML with no such dependence, and #MountPoint's schema default (`lease: *shared`),
+// map is plain YAML with no such dependence, and #MountPoint's schema default (`lease: *exclusive`),
 // which the CUE decode applies on the box-model path, is applied here explicitly so the two agree.
 
 import (
@@ -72,7 +72,7 @@ func CandyMountsForBox(uf *spec.UnifiedFile, boxName string) ([]spec.ResolvedCan
 			mp := mounts[k]
 			lease := mp.Lease
 			if lease == "" {
-				lease = "shared" // #MountPoint.lease: *"shared" — the schema default the CUE decode applies
+				lease = "exclusive" // #MountPoint.lease: *"exclusive" — the schema default the CUE decode applies
 			}
 			out = append(out, spec.ResolvedCandyMount{
 				Name:     k,
