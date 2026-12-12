@@ -288,16 +288,6 @@ func provisionFromRunnableImage(engine string, imageRef string, meta *spec.BoxMe
 	return copyFromImagePath(engine, imageRef, meta, entry.Staging, entry.Dest, target.mountSource, mode, false)
 }
 
-// SeedBoxPath fills a host directory with a box's own content at a guest path (D-VOL-7: a box's
-// content at a declared mount point is the implicit volume's `from:` by default). It is the one
-// copy command ProvisionData also uses: a one-shot container of the box image under the pod's
-// keep-id mapping runs `cp -an <guestPath>/. /seed/`, so the tree is owned by the user the pod
-// runs as and nothing already in the directory is overwritten. A box with nothing at the guest
-// path leaves the volume empty and returns nil: the volume starts empty (D-VOL-7).
-func SeedBoxPath(engine, imageRef string, meta *spec.BoxMetadata, guestPath, source string) error {
-	return copyFromImagePath(engine, imageRef, meta, guestPath, "", source, DataProvisionMerge, true)
-}
-
 // copyScript is the POSIX script the seeding container runs: $1 is the source path (ending in
 // one slash), $2 the destination directory. An optional copy of a source the image does not carry
 // succeeds without copying.

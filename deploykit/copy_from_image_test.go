@@ -10,34 +10,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// SeedBoxPath fills a host directory from a box's own path: one container of the box image under
-// the pod's keep-id mapping runs a no-clobber copy of the path into the mounted directory.
-func TestSeedBoxPath_CopiesTheGuestPathIntoTheSource(t *testing.T) {
-	fake := &fakeRunner{}
-	orig := dataCmdRun
-	dataCmdRun = fake.run
-	t.Cleanup(func() { dataCmdRun = orig })
-
-	meta := &spec.BoxMetadata{UID: 1000, GID: 1000}
-	if err := SeedBoxPath("podman", "example.invalid/box:1", meta, "/etc/yum.repos.d", "/srv/vault"); err != nil {
-		t.Fatalf("SeedBoxPath: %v", err)
-	}
-	if len(fake.calls) != 1 {
-		t.Fatalf("calls = %d, want one container run", len(fake.calls))
-	}
-	argv := strings.Join(append([]string{fake.calls[0].name}, fake.calls[0].args...), " ")
-	for _, want := range []string{
-		"run --rm -v /srv/vault:/seed",
-		"--userns=keep-id:uid=1000,gid=1000",
-		"example.invalid/box:1 sh -c",
-		`[ -d "$1" ] || exit 0; mkdir -p "$2" && cp -an "$1". "$2"/ 2>&1 sh /etc/yum.repos.d/ /seed`,
-	} {
-		if !strings.Contains(argv, want) {
-			t.Errorf("argv %q lacks %q", argv, want)
-		}
-	}
-}
-
 // A staging entry of the label's data keeps its own command: the shared function takes the entry's
 // staging path and destination subdirectory.
 func TestProvisionFromRunnableImage_StagingEntryKeepsItsCommand(t *testing.T) {
