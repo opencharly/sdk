@@ -128,6 +128,11 @@ func AcquireVolumeWriterLease(req VolumeLeaseRequest) (*VolumeWriterLease, error
 		if !errors.Is(err, lock.ErrLockBusy) {
 			return nil, fmt.Errorf("volume lease %s: %w", lockPath, err)
 		}
+		// The deployment's own holder has it: its running container is the writer, and
+		// configuring that deployment again is no second writer.
+		if heldBy(lockPath, req.Holder) {
+			return &VolumeWriterLease{}, nil
+		}
 		if req.Wait <= 0 {
 			return nil, leaseConflict(req, lockPath, err)
 		}
@@ -153,11 +158,18 @@ func AcquireVolumeWriterLease(req VolumeLeaseRequest) (*VolumeWriterLease, error
 	}}, nil
 }
 
+// heldBy reports whether the lease's record says holder's own running holder has it.
+func heldBy(lockPath, holder string) bool {
+	b, err := os.ReadFile(lockPath + ".holder")
+	return err == nil && string(b) == holder+"\n"+volumeLeaseHeld+"\n"
+}
+
 // leaseConflict builds the refusal, reading the holder the current writer recorded.
 func leaseConflict(req VolumeLeaseRequest, lockPath string, cause error) error {
 	holder := "an unidentified deployment"
 	if b, err := os.ReadFile(lockPath + ".holder"); err == nil {
-		if name := strings.TrimSpace(string(b)); name != "" {
+		first, _, _ := strings.Cut(string(b), "\n")
+		if name := strings.TrimSpace(first); name != "" {
 			holder = name
 		}
 	}
