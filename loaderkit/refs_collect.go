@@ -27,6 +27,8 @@ package loaderkit
 
 import (
 	"fmt"
+
+	"github.com/opencharly/sdk/kit"
 	"os"
 	"path/filepath"
 	"sort"
@@ -581,6 +583,40 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 		}
 	}
 
+	// D-PLUG-4: the plugins a project and its imports declare in `plugin:` are fetched and scanned
+	// without being composed. Each declaration is its own scope, so two releases never conflict.
+	// Namespaces may import each other in a cycle, so each config is walked once.
+	digests := map[repoVer]string{}
+	declared := map[*spec.Config]bool{}
+	var declare func(c *spec.Config, ns string) error
+	declare = func(c *spec.Config, ns string) error {
+		if declared[c] {
+			return nil
+		}
+		declared[c] = true
+		for name, p := range c.Plugin {
+			repo := kit.DeclaredRepoPath(string(p.Repo))
+			key := repoVer{repo, string(p.Release)}
+			if other, ok := digests[key]; ok && other != string(p.Digest) {
+				return fmt.Errorf("plugin %s%s: %s:%s is declared with two digests, %s and %s", ns, name, repo, p.Release, other, p.Digest)
+			}
+			digests[key] = string(p.Digest)
+			ref := fmt.Sprintf("@%s/candy/%s:%s", repo, name, p.Release)
+			if err := addRef(ref, "plugin="+ns+name); err != nil {
+				return err
+			}
+		}
+		for n, sub := range c.Namespaces {
+			if err := declare(sub, ns+n+"."); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := declare(cfg, ""); err != nil {
+		return nil, err
+	}
+
 	// Emit one spec.RemoteDownload per distinct (repo, git-tag). A bare ref pinned at two git tags
 	// yields two downloads (both fetched); the post-fetch arbitration keeps one materialization per
 	// bare ref.
@@ -593,6 +629,7 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 		result = append(result, spec.RemoteDownload{
 			RepoPath:     key.repo,
 			Version:      key.ver,
+			Digest:       digests[key],
 			Refs:         refList,
 			RefReferrers: referrers[key],
 		})
