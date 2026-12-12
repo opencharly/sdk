@@ -3,12 +3,16 @@ package llmkit
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"net"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,8 +24,9 @@ import (
 // guard, the no-env-bleed construction); these tests prove the load-bearing
 // assumptions against a REAL OpenAI-compatible endpoint.
 //
-// They SKIP when no endpoint is reachable so they never red a host without
-// ollama — but they are the tests that must be RUN (and their output pasted) for
+// They SKIP, naming the reason, when the endpoint cannot serve a completion of the
+// live model (liveUnavailable), so they never red a host for a reason no change in
+// the tree causes — but they are the tests that must be RUN (and their output pasted) for
 // the SDK PR's evidence: the validator correctly refused to accept an
 // author-written mock as proof of provider- and transport-specific behavior.
 //
@@ -43,17 +48,45 @@ func liveModel() string {
 	return DefaultModel
 }
 
-func endpointUp(t *testing.T) bool {
+// liveUnavailable asks the endpoint for the one capability these tests use, a chat
+// completion of liveModel() through the package's own client, and returns why it
+// cannot serve one, or "" when it can. No listener, and a refusal that is the
+// endpoint's to make for this caller (a missing or refused credential, 401/403; a
+// model it does not serve, 404; a spent quota, 429), skip the tests visibly with that
+// reason (C9). Any other answer runs them, and they judge it. The probe runs once per
+// test binary.
+func liveUnavailable(t *testing.T) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	liveProbe.Do(func() { liveProbeReason = probeLive() })
+	return liveProbeReason
+}
+
+var (
+	liveProbe       sync.Once
+	liveProbeReason string
+)
+
+func probeLive() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, liveBaseURL()+"/models", nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return false
+	_, err := Chat(ctx, liveCfg(), []openai.ChatCompletionMessageParamUnion{Text("Reply with exactly the word: OK")}, nil)
+	if err == nil {
+		return ""
 	}
-	_ = resp.Body.Close()
-	return true
+	var apiErr *openai.Error
+	if errors.As(err, &apiErr) {
+		switch apiErr.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests:
+			return fmt.Sprintf("%s refuses a completion of %s: %d %s", liveBaseURL(), liveModel(), apiErr.StatusCode, http.StatusText(apiErr.StatusCode))
+		}
+		return ""
+	}
+	var netErr net.Error
+	var opErr *net.OpError
+	if errors.As(err, &opErr) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return fmt.Sprintf("no OpenAI-compatible endpoint at %s: %v", liveBaseURL(), err)
+	}
+	return ""
 }
 
 // liveCfg is a Config pointed at the live endpoint with a bounded idle timeout.
@@ -69,8 +102,8 @@ func liveCfg() Config {
 // using the BUILT-IN DEFAULTS (DefaultBaseURL/DefaultModel) unless the env
 // overrides — so the defaults themselves are exercised.
 func TestLive_TextStreaming(t *testing.T) {
-	if !endpointUp(t) {
-		t.Skip("no OpenAI-compatible endpoint at " + liveBaseURL())
+	if why := liveUnavailable(t); why != "" {
+		t.Skip(why)
 	}
 	cfg := liveCfg()
 	msg, err := Chat(context.Background(), cfg, []openai.ChatCompletionMessageParamUnion{Text("Reply with exactly the word: PONG")}, nil)
@@ -94,8 +127,8 @@ func TestLive_TextStreaming(t *testing.T) {
 // model is configurable (EVAL_LLM_MODEL); the default cloud model emits reasoning
 // on a deliberate prompt, so the assertion is real on the default endpoint.
 func TestLive_ReasoningDeltaShape(t *testing.T) {
-	if !endpointUp(t) {
-		t.Skip("no OpenAI-compatible endpoint at " + liveBaseURL())
+	if why := liveUnavailable(t); why != "" {
+		t.Skip(why)
 	}
 	cfg := liveCfg()
 	// A prompt that elicits step-by-step thinking: the model emits `reasoning`
@@ -117,8 +150,8 @@ func TestLive_ReasoningDeltaShape(t *testing.T) {
 // model describes the color, proving the content-parts shape and the data-URL
 // encoding reach a real vision model.
 func TestLive_VisionContentParts(t *testing.T) {
-	if !endpointUp(t) {
-		t.Skip("no OpenAI-compatible endpoint at " + liveBaseURL())
+	if why := liveUnavailable(t); why != "" {
+		t.Skip(why)
 	}
 	// A REAL solid-red image. A 1x1 pixel is ambiguous to a vision model (it gets
 	// upscaled and reads as pinkish), so the fixture is a 64x64 solid red square —
@@ -140,8 +173,8 @@ func TestLive_VisionContentParts(t *testing.T) {
 // here is exactly that proof (a stray header would be rejected by a real server
 // only if it validated; ollama ignores it, so the assertion is on our Config).
 func TestLive_AuthAbsentOnKeylessEndpoint(t *testing.T) {
-	if !endpointUp(t) {
-		t.Skip("no OpenAI-compatible endpoint at " + liveBaseURL())
+	if why := liveUnavailable(t); why != "" {
+		t.Skip(why)
 	}
 	cfg := liveCfg()
 	if cfg.APIKey != "" {
