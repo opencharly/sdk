@@ -19,6 +19,7 @@ package loaderkit
 
 import (
 	"fmt"
+	"github.com/opencharly/sdk/deploykit"
 	"os"
 	"path/filepath"
 	"sort"
@@ -72,7 +73,7 @@ func CandyMountsForBox(uf *spec.UnifiedFile, boxName string) ([]spec.ResolvedCan
 			mp := mounts[k]
 			lease := mp.Lease
 			if lease == "" {
-				lease = "exclusive" // #MountPoint.lease: *"exclusive" — the schema default the CUE decode applies
+				lease = deploykit.DefaultVolumeLease // #MountPoint.lease's schema default, the one the CUE decode applies
 			}
 			out = append(out, spec.ResolvedCandyMount{
 				Name:     k,
