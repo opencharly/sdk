@@ -252,8 +252,8 @@ func SaveDeployConfig(dc *DeployConfig, marshalNode func(name string, node *Depl
 			perhost.Set(root, nil, "provides")
 		}
 		// Replace the deploy entries: remove every existing deploy key, then add the new ones.
-		// The deploy keys are the top-level keys that are NOT reserved directives and NOT the
-		// local-state sections (cache/ledger/system/sidecar/provides).
+		// The deploy keys are the top-level deploy entries (isDeployEntry): reserved directives,
+		// local-state sections and `volume` nodes stay in place.
 		removeDeployKeys(root)
 		for i, name := range names {
 			root.Content = append(root.Content, kit.ScalarNode(name), bodies[i])
@@ -274,24 +274,36 @@ var reservedDeployKeys = func() map[string]bool {
 	return m
 }()
 
+// isDeployEntry reports whether a top-level key of a per-host config root is a deploy entry: not a
+// reserved directive or local-state section, and a value that carries a substrate kind
+// (nodeFormBody, the test LoadDeployFile reads entries by). A node of any other kind — a `volume`
+// node (DESIGN D-VOL-2, D-DOC-4) — is no deploy entry, so the writer neither counts nor removes it.
+func isDeployEntry(key, value *yaml.Node) bool {
+	if reservedDeployKeys[key.Value] {
+		return false
+	}
+	_, _, ok := nodeFormBody(*value)
+	return ok
+}
+
 // countDeployKeys counts the deploy entries in a per-host config root — the same basis
 // removeDeployKeys uses, so the guard and the writer can never disagree about what a deploy key is.
 func countDeployKeys(m *yaml.Node) int {
 	n := 0
 	for i := 0; i+1 < len(m.Content); i += 2 {
-		if !reservedDeployKeys[m.Content[i].Value] {
+		if isDeployEntry(m.Content[i], m.Content[i+1]) {
 			n++
 		}
 	}
 	return n
 }
 
-// removeDeployKeys removes every top-level key that is a deploy entry (not a reserved
-// directive and not a local-state section), so the new deploy set replaces the old one.
+// removeDeployKeys removes every top-level deploy entry, so the new deploy set replaces the old one;
+// directives, local-state sections and nodes of other kinds stay where they are.
 func removeDeployKeys(m *yaml.Node) {
 	out := m.Content[:0]
 	for i := 0; i+1 < len(m.Content); i += 2 {
-		if !reservedDeployKeys[m.Content[i].Value] {
+		if isDeployEntry(m.Content[i], m.Content[i+1]) {
 			continue // drop this deploy key + its value
 		}
 		out = append(out, m.Content[i], m.Content[i+1])
