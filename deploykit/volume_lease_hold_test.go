@@ -57,8 +57,16 @@ func TestVolumeLeaseStartArgv_HoldsUntilTheContainerEnds(t *testing.T) {
 		if !errors.As(err, &conflict) || conflict.Holder != "app" {
 			t.Fatalf("%s for another deployment: %v, want a refusal naming app", v, err)
 		}
-		if _, err := AcquireVolumeWriterLease(exclusive(root, v, "app")); err != nil {
+		own, err := AcquireVolumeWriterLease(exclusive(root, v, "app"))
+		if err != nil {
 			t.Fatalf("%s for the holder's own deployment: %v, want it granted", v, err)
+		}
+		// The granted lease holds nothing of its own: releasing it leaves the holder's lock.
+		if err := own.Release(); err != nil {
+			t.Fatalf("%s: release of the granted lease: %v", v, err)
+		}
+		if _, err := AcquireVolumeWriterLease(exclusive(root, v, "other")); !errors.Is(err, lock.ErrLockBusy) {
+			t.Fatalf("%s after that release: %v, want the holder still holding", v, err)
 		}
 	}
 
