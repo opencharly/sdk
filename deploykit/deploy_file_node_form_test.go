@@ -131,10 +131,10 @@ web:
 	}
 }
 
-// TestLoadDeployFileReadsANameFirstBodyInsideTheWrappedForm: a wrapped `deploy:` entry whose body
-// is the name-first shape (`pod: {…}`) used to decode to an empty flat node — the content was
-// dropped with no error and the saver wrote `group: {}` (plugin-deploy-pod#58). It is read through
-// the same entry reader as the name-first file, and a flat sibling entry still reads as before.
+// TestLoadDeployFileReadsANameFirstBodyInsideTheWrappedForm verifies that a wrapped `deploy:` entry
+// whose body is the name-first shape (`pod: {…}`) is read through the same entry reader as the
+// name-first file, so its content is kept, and that a flat sibling entry reads as it does in a
+// file with no name-first sibling.
 func TestLoadDeployFileReadsANameFirstBodyInsideTheWrappedForm(t *testing.T) {
 	p := writeTemp(t, `
 deploy:
