@@ -75,16 +75,6 @@ type VolumeLeaseRequest struct {
 // VolumeWriterLease is one acquired lease. Release is idempotent.
 type VolumeWriterLease struct {
 	release func() error
-	path    string
-}
-
-// Path is the lease file of an exclusive writer lease, which the deployment's holder keeps while
-// its container runs; empty for a lease that conflicts with no one.
-func (l *VolumeWriterLease) Path() string {
-	if l == nil {
-		return ""
-	}
-	return l.path
 }
 
 // Release drops the lease. It is safe to call more than once and on a no-op lease.
@@ -141,7 +131,7 @@ func AcquireVolumeWriterLease(req VolumeLeaseRequest) (*VolumeWriterLease, error
 		// The deployment's own holder has it: its running container is the writer, and
 		// configuring that deployment again is no second writer.
 		if heldBy(lockPath, req.Holder) {
-			return &VolumeWriterLease{path: lockPath}, nil
+			return &VolumeWriterLease{}, nil
 		}
 		if req.Wait <= 0 {
 			return nil, leaseConflict(req, lockPath, err)
@@ -158,7 +148,7 @@ func AcquireVolumeWriterLease(req VolumeLeaseRequest) (*VolumeWriterLease, error
 		return nil, fmt.Errorf("volume lease %s: record the holder: %w", lockPath, err)
 	}
 	var once sync.Once
-	return &VolumeWriterLease{path: lockPath, release: func() error {
+	return &VolumeWriterLease{release: func() error {
 		var relErr error
 		once.Do(func() {
 			_ = os.Remove(holderPath)

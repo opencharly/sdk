@@ -15,7 +15,7 @@ func exclusive(root, volume, holder string) VolumeLeaseRequest {
 	return VolumeLeaseRequest{LeaseRoot: root, Volume: volume, Mode: VolumeLeaseExclusive, Writable: true, Holder: holder}
 }
 
-// leasePaths takes and drops each volume's lease, which creates its file and yields its path.
+// leasePaths is each volume's lease file, its directory made as the resolver's own acquire does.
 func leasePaths(t *testing.T, root string, volumes ...string) []string {
 	t.Helper()
 	paths := make([]string, 0, len(volumes))
@@ -24,10 +24,10 @@ func leasePaths(t *testing.T, root string, volumes ...string) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		paths = append(paths, l.Path())
 		if err := l.Release(); err != nil {
 			t.Fatal(err)
 		}
+		paths = append(paths, VolumeLeasePath(root, v))
 	}
 	return paths
 }
@@ -57,9 +57,8 @@ func TestVolumeLeaseStartArgv_HoldsUntilTheContainerEnds(t *testing.T) {
 		if !errors.As(err, &conflict) || conflict.Holder != "app" {
 			t.Fatalf("%s for another deployment: %v, want a refusal naming app", v, err)
 		}
-		own, err := AcquireVolumeWriterLease(exclusive(root, v, "app"))
-		if err != nil || own.Path() == "" {
-			t.Fatalf("%s for the holder's own deployment: lease %v err %v, want it granted", v, own, err)
+		if _, err := AcquireVolumeWriterLease(exclusive(root, v, "app")); err != nil {
+			t.Fatalf("%s for the holder's own deployment: %v, want it granted", v, err)
 		}
 	}
 
@@ -83,7 +82,7 @@ func TestVolumeLeaseStartArgv_RefusedRunsNothing(t *testing.T) {
 	}
 	defer func() { _ = held.Release() }()
 	ran := filepath.Join(root, "ran")
-	argv := VolumeLeaseStartArgv("second", []string{held.Path()}, "true", "charly-second", []string{"touch", ran})
+	argv := VolumeLeaseStartArgv("second", []string{VolumeLeasePath(root, "charly-db")}, "true", "charly-second", []string{"touch", ran})
 	if err := exec.Command(argv[0], argv[1:]...).Run(); err == nil {
 		t.Fatal("a start over a held lease succeeded")
 	}
