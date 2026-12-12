@@ -16,17 +16,22 @@ import (
 // has the lease only while it works.
 const volumeLeaseHeld = "held"
 
+// volumeLeaseWait is the bounded readiness wait, in seconds, for a lease (D-LAW-5): the holder of
+// a container that was just stopped ends on its own shortly after, and a holder that outlasts the
+// deadline is another writer.
+const volumeLeaseWait = "10"
+
 // volumeLeaseRecord writes the holder record beside each lease: $1 is the deployment, $2 the number
 // of lease files that follow. It leaves the remaining arguments in $@.
 const volumeLeaseRecord = `holder="$1"; n="$2"; shift 2; ` +
 	`while [ "$n" -gt 0 ]; do printf '%s\n` + volumeLeaseHeld + `\n' "$holder" > "$1.holder" || exit 1; shift; n=$((n-1)); done; `
 
-// volumeLeaseArgv runs script under a non-blocking lock on every lease file. A busy one fails the
-// command before the script runs.
+// volumeLeaseArgv runs script under a lock on every lease file. One still busy at the deadline
+// fails the command before the script runs.
 func volumeLeaseArgv(holder string, lockPaths []string, script string, args ...string) []string {
-	argv := make([]string, 0, 5*len(lockPaths)+len(args)+8)
+	argv := make([]string, 0, 6*len(lockPaths)+len(args)+8)
 	for _, p := range lockPaths {
-		argv = append(argv, "flock", "-n", p)
+		argv = append(argv, "flock", "-w", volumeLeaseWait, p)
 	}
 	argv = append(argv, "sh", "-c", volumeLeaseRecord+script, "sh", holder, strconv.Itoa(len(lockPaths)))
 	argv = append(argv, lockPaths...)

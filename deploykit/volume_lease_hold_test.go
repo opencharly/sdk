@@ -93,7 +93,7 @@ func TestVolumeLeaseStartArgv_RefusedRunsNothing(t *testing.T) {
 
 func TestLeaseUnits(t *testing.T) {
 	unit := GenerateVolumeLeaseUnit("charly-app", "app", []string{"/state/volume/a.lease"})
-	for _, want := range []string{"StopWhenUnneeded=yes", "Type=notify", "ExecStart=:flock -n /state/volume/a.lease sh -c ", "systemd-notify --ready"} {
+	for _, want := range []string{"StopWhenUnneeded=yes", "Type=notify", "ExecStart=:flock -w 10 /state/volume/a.lease sh -c ", "systemd-notify --ready"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("holder unit lacks %q:\n%s", want, unit)
 		}
