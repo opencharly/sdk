@@ -104,8 +104,11 @@ type QuadletConfig struct {
 	// them with `charly config mount` and starts only when each is a mount point.
 	EncryptedDirs  []string
 	KeyringBackend bool
-	PodName        string
-	Sidecar        []ResolvedSidecar
+	// LeaseLocks are the lease files of the deployment's exclusive writable volumes; with any, the
+	// container unit requires its holder unit (GenerateVolumeLeaseUnit).
+	LeaseLocks []string
+	PodName    string
+	Sidecar    []ResolvedSidecar
 }
 
 // GenerateQuadlet produces the contents of a quadlet .container file. Pure.
@@ -144,6 +147,10 @@ func emitUnitSection(b *strings.Builder, cfg QuadletConfig) {
 	b.WriteString("After=network-online.target\n")
 	if cfg.Tunnel != nil && cfg.Tunnel.Provider == "cloudflare" {
 		fmt.Fprintf(b, "Wants=%s\n", TunnelServiceFilename(cfg.BoxName))
+	}
+	if len(cfg.LeaseLocks) > 0 {
+		holder := VolumeLeaseServiceName(kit.ContainerNameInstance(cfg.BoxName, cfg.Instance))
+		fmt.Fprintf(b, "BindsTo=%s\nAfter=%s\n", holder, holder)
 	}
 }
 

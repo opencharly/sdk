@@ -75,6 +75,16 @@ type VolumeLeaseRequest struct {
 // VolumeWriterLease is one acquired lease. Release is idempotent.
 type VolumeWriterLease struct {
 	release func() error
+	path    string
+}
+
+// Path is the lease file of an exclusive writer lease, which the deployment's holder keeps while
+// its container runs; empty for a lease that conflicts with no one.
+func (l *VolumeWriterLease) Path() string {
+	if l == nil {
+		return ""
+	}
+	return l.path
 }
 
 // Release drops the lease. It is safe to call more than once and on a no-op lease.
@@ -128,6 +138,11 @@ func AcquireVolumeWriterLease(req VolumeLeaseRequest) (*VolumeWriterLease, error
 		if !errors.Is(err, lock.ErrLockBusy) {
 			return nil, fmt.Errorf("volume lease %s: %w", lockPath, err)
 		}
+		// The deployment's own holder has it: its running container is the writer, and
+		// configuring that deployment again is no second writer.
+		if heldBy(lockPath, req.Holder) {
+			return &VolumeWriterLease{path: lockPath}, nil
+		}
 		if req.Wait <= 0 {
 			return nil, leaseConflict(req, lockPath, err)
 		}
@@ -143,7 +158,7 @@ func AcquireVolumeWriterLease(req VolumeLeaseRequest) (*VolumeWriterLease, error
 		return nil, fmt.Errorf("volume lease %s: record the holder: %w", lockPath, err)
 	}
 	var once sync.Once
-	return &VolumeWriterLease{release: func() error {
+	return &VolumeWriterLease{path: lockPath, release: func() error {
 		var relErr error
 		once.Do(func() {
 			_ = os.Remove(holderPath)
@@ -153,11 +168,18 @@ func AcquireVolumeWriterLease(req VolumeLeaseRequest) (*VolumeWriterLease, error
 	}}, nil
 }
 
+// heldBy reports whether the lease's record says holder's own running holder has it.
+func heldBy(lockPath, holder string) bool {
+	b, err := os.ReadFile(lockPath + ".holder")
+	return err == nil && string(b) == holder+"\n"+volumeLeaseHeld+"\n"
+}
+
 // leaseConflict builds the refusal, reading the holder the current writer recorded.
 func leaseConflict(req VolumeLeaseRequest, lockPath string, cause error) error {
 	holder := "an unidentified deployment"
 	if b, err := os.ReadFile(lockPath + ".holder"); err == nil {
-		if name := strings.TrimSpace(string(b)); name != "" {
+		first, _, _ := strings.Cut(string(b), "\n")
+		if name := strings.TrimSpace(first); name != "" {
 			holder = name
 		}
 	}

@@ -1,0 +1,109 @@
+package deploykit
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/opencharly/spec/lock"
+)
+
+func exclusive(root, volume, holder string) VolumeLeaseRequest {
+	return VolumeLeaseRequest{LeaseRoot: root, Volume: volume, Mode: VolumeLeaseExclusive, Writable: true, Holder: holder}
+}
+
+// leasePaths takes and drops each volume's lease, which creates its file and yields its path.
+func leasePaths(t *testing.T, root string, volumes ...string) []string {
+	t.Helper()
+	paths := make([]string, 0, len(volumes))
+	for _, v := range volumes {
+		l, err := AcquireVolumeWriterLease(exclusive(root, v, "seed"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, l.Path())
+		if err := l.Release(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return paths
+}
+
+// The direct-mode launch holds every lease for as long as the wait on the container runs, after
+// the start script has exited, and releases them when it ends. The engine is a stand-in whose
+// `wait` blocks on a fifo, so the test ends the "container" when it chooses.
+func TestVolumeLeaseStartArgv_HoldsUntilTheContainerEnds(t *testing.T) {
+	root := t.TempDir()
+	paths := leasePaths(t, root, "charly-db", "charly-queue")
+	fifo := filepath.Join(root, "container")
+	if out, err := exec.Command("mkfifo", fifo).CombinedOutput(); err != nil {
+		t.Skipf("no mkfifo: %v %s", err, out)
+	}
+	engine := filepath.Join(root, "engine")
+	if err := os.WriteFile(engine, []byte("#!/bin/sh\n[ \"$1\" = wait ] && cat "+fifo+" >/dev/null\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	argv := VolumeLeaseStartArgv("app", paths, engine, "charly-app", []string{engine, "run", "-d"})
+	if out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput(); err != nil {
+		t.Fatalf("start: %v %s", err, out)
+	}
+
+	for _, v := range []string{"charly-db", "charly-queue"} {
+		_, err := AcquireVolumeWriterLease(exclusive(root, v, "other"))
+		var conflict *VolumeLeaseConflictError
+		if !errors.As(err, &conflict) || conflict.Holder != "app" {
+			t.Fatalf("%s for another deployment: %v, want a refusal naming app", v, err)
+		}
+		own, err := AcquireVolumeWriterLease(exclusive(root, v, "app"))
+		if err != nil || own.Path() == "" {
+			t.Fatalf("%s for the holder's own deployment: lease %v err %v, want it granted", v, own, err)
+		}
+	}
+
+	// End the container: the wait returns and the locks go with it.
+	if err := os.WriteFile(fifo, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release, err := lock.AcquireFileLock(paths[0], true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = release()
+}
+
+// A start refused by a held lease runs nothing.
+func TestVolumeLeaseStartArgv_RefusedRunsNothing(t *testing.T) {
+	root := t.TempDir()
+	held, err := AcquireVolumeWriterLease(exclusive(root, "charly-db", "first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Release() }()
+	ran := filepath.Join(root, "ran")
+	argv := VolumeLeaseStartArgv("second", []string{held.Path()}, "true", "charly-second", []string{"touch", ran})
+	if err := exec.Command(argv[0], argv[1:]...).Run(); err == nil {
+		t.Fatal("a start over a held lease succeeded")
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("the refused start ran the container")
+	}
+}
+
+func TestLeaseUnits(t *testing.T) {
+	unit := GenerateVolumeLeaseUnit("charly-app", "app", []string{"/state/volume/a.lease"})
+	for _, want := range []string{"StopWhenUnneeded=yes", "Type=notify", "ExecStart=:flock -n /state/volume/a.lease sh -c ", "systemd-notify --ready"} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("holder unit lacks %q:\n%s", want, unit)
+		}
+	}
+	quadlet := GenerateQuadlet(QuadletConfig{BoxName: "app", ImageRef: "img", LeaseLocks: []string{"/state/volume/a.lease"}})
+	if !strings.Contains(quadlet, "BindsTo=charly-app-lease.service\nAfter=charly-app-lease.service\n") {
+		t.Errorf("container unit does not require its holder:\n%s", quadlet)
+	}
+	if strings.Contains(GenerateQuadlet(QuadletConfig{BoxName: "app", ImageRef: "img"}), "-lease.service") {
+		t.Error("a deployment with no exclusive volume requires a holder")
+	}
+}
