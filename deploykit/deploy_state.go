@@ -530,6 +530,11 @@ func applyDeployState(dc *DeployConfig, boxName, instance string, input SaveDepl
 	if input.Volume != nil {
 		entry.Volume = input.Volume
 	}
+	// mount: the deployment's mount placements (D-VOL-2), written whenever non-nil (like volume);
+	// nil leaves the entry's mount untouched.
+	if input.Mount != nil {
+		entry.Mount = input.Mount
+	}
 	// publish: the authored publication overrides, written whenever non-nil (like volume).
 	if input.Publish != nil {
 		entry.Publish = input.Publish

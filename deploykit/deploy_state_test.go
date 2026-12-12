@@ -679,3 +679,23 @@ other:
 		t.Fatalf("the unrelated deploy entry was lost:\n%s", got)
 	}
 }
+
+// TestApplyDeployState_MountPersists proves the state patch carries a deployment's mount
+// placements onto the per-host entry, and that a patch with no mount leaves the entry's mount
+// untouched. Fails without the input.Mount write.
+func TestApplyDeployState_MountPersists(t *testing.T) {
+	dc := &DeployConfig{Deploy: map[string]DeployNode{"probe": {Mount: map[string]spec.Mount{"old": {Type: "bind"}}}}}
+	if !applyDeployState(dc, "probe", "", SaveDeployStateInput{ResolvedImage: "probe-overlay:abc"}) {
+		t.Fatal("applyDeployState reported nothing to persist")
+	}
+	if got := dc.Deploy["probe"].Mount; len(got) != 1 || got["old"].Type != "bind" {
+		t.Fatalf("a patch with no mount changed the entry's mount: %+v", got)
+	}
+	want := map[string]spec.Mount{"vault": {Type: "bind", Host: "/srv/vault"}}
+	if !applyDeployState(dc, "probe", "", SaveDeployStateInput{Mount: want}) {
+		t.Fatal("applyDeployState reported nothing to persist")
+	}
+	if got := dc.Deploy["probe"].Mount; len(got) != 1 || got["vault"] != want["vault"] {
+		t.Fatalf("Mount = %+v, want %+v", got, want)
+	}
+}
