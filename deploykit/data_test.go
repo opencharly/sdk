@@ -157,8 +157,8 @@ func TestProvisionDataBindOnly_InitialEmpty(t *testing.T) {
 	if !runCall.containsSubstring("--userns=keep-id:uid=1000,gid=1000") {
 		t.Errorf("expected --userns=keep-id:uid=1000,gid=1000 for bind mount, got args=%v", runCall.args)
 	}
-	if !runCall.containsSubstring("cp -a /data/workspace/.") {
-		t.Errorf("expected cp -a /data/workspace/. in bash script, got args=%v", runCall.args)
+	if !runCall.containsSubstring(`cp -a "$1". "$2"/`) || !runCall.containsArg("/data/workspace/") || !runCall.containsArg("/seed") {
+		t.Errorf("expected the copy script over source /data/workspace/ and destination /seed, got args=%v", runCall.args)
 	}
 }
 
@@ -586,11 +586,11 @@ func TestProvisionDataEntryDestSubdir(t *testing.T) {
 	if runCall == nil {
 		t.Fatal("expected podman run")
 	}
-	if !runCall.containsSubstring("mkdir -p \"/seed/course\"") {
-		t.Errorf("expected mkdir -p \"/seed/course\" in bash script, got args=%v", runCall.args)
+	if !runCall.containsSubstring(`mkdir -p "$2"`) || !runCall.containsSubstring("/seed/course") {
+		t.Errorf("expected the script to create its destination /seed/course, got args=%v", runCall.args)
 	}
-	if !runCall.containsSubstring("cp -a /data/workspace/course/.") {
-		t.Errorf("expected cp -a /data/workspace/course/. in bash script, got args=%v", runCall.args)
+	if !runCall.containsSubstring(`cp -a "$1". "$2"/`) || !runCall.containsArg("/data/workspace/course/") || !runCall.containsArg("/seed/course") {
+		t.Errorf("expected the copy script over source /data/workspace/course/ and destination /seed/course, got args=%v", runCall.args)
 	}
 
 	// Confirm the host subdirectory was created.
