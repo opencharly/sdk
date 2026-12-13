@@ -3,20 +3,23 @@ package kit
 // sshconfig.go — the managed ssh-config fragment for VM aliases (moved from charly core so the
 // externalized candy/plugin-deploy-vm, which runs co-located on the host, publishes the stanza
 // itself). `charly vm create` / the vm deploy lifecycle writes one Host stanza per VM into a managed
-// file at ~/.config/charly/ssh_config, fenced by the shared `# opencharly:begin`/`# opencharly:end`
-// markers (profile.go). The user's ~/.ssh/config gains a single managed `Include` line pointing at
-// the fragment. After this, `ssh charly-<vmname>` works from any terminal, and an SSHExecutor built
+// `ssh_config` in the configuration root (D-STORE-1), fenced by the shared
+// `# opencharly:begin`/`# opencharly:end` markers (profile.go). The user's ~/.ssh/config gains one
+// managed block holding an `Include` line per configuration root that has an alias. After this, `ssh charly-<vmname>` works from any terminal, and an SSHExecutor built
 // with just `Host: "charly-"+vmName` lets ssh-config supply User/Port/Key. Idempotent.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/storeroot"
 )
 
 // VmSshStanza captures the fields to render one ssh-config Host stanza for a VM.
@@ -29,9 +32,14 @@ type VmSshStanza struct {
 	KnownHostsFile string // absolute per-VM known_hosts path
 }
 
-// SshFragmentPath returns ~/.config/charly/ssh_config for the user's home dir.
-func SshFragmentPath(home string) string {
-	return filepath.Join(home, ".config", "charly", "ssh_config")
+// SshFragmentPath returns the managed ssh_config in the configuration root: the root
+// `spec/storeroot` resolves, with its charly and XDG overrides.
+func SshFragmentPath() (string, error) {
+	root, err := storeroot.Dir(storeroot.RootConfig)
+	if err != nil {
+		return "", fmt.Errorf("ssh config fragment: %w", err)
+	}
+	return filepath.Join(root, "ssh_config"), nil
 }
 
 // SshConfigPath returns ~/.ssh/config for the user's home dir.
@@ -39,52 +47,82 @@ func SshConfigPath(home string) string {
 	return filepath.Join(home, ".ssh", "config")
 }
 
-// EnsureSshConfigInclude inserts the managed `Include ~/.config/charly/ssh_config` directive at the
-// TOP of the user's ~/.ssh/config (creating it if needed) — the Include MUST be outside any Host
-// block (ssh_config(5) lexical scoping), so it is PREPENDED. Idempotent.
+// EnsureSshConfigInclude puts this configuration root's `Include` line in the managed block at the
+// TOP of the user's ~/.ssh/config (creating it if needed) — an Include MUST be outside any Host
+// block (ssh_config(5) lexical scoping), so the block is PREPENDED. Every other root's line stays.
+// Idempotent.
 func EnsureSshConfigInclude(home string) error {
+	return editSshConfigIncludes(home, func(line string, lines []string) []string {
+		if slices.Contains(lines, line) {
+			return lines
+		}
+		return append([]string{line}, lines...)
+	})
+}
+
+// RemoveSshConfigInclude drops this configuration root's `Include` line from ~/.ssh/config, and the
+// managed block with it once no root has a line. Idempotent.
+func RemoveSshConfigInclude(home string) error {
+	return editSshConfigIncludes(home, func(line string, lines []string) []string {
+		return slices.DeleteFunc(lines, func(l string) bool { return l == line })
+	})
+}
+
+// editSshConfigIncludes applies edit to the managed block's lines under the ssh config's lock: roots
+// write the one file concurrently.
+func editSshConfigIncludes(home string, edit func(line string, lines []string) []string) (err error) {
+	frag, err := SshFragmentPath()
+	if err != nil {
+		return err
+	}
 	cfgPath := SshConfigPath(home)
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
 		return err
 	}
-	body := fmt.Sprintf("Include %s", SshFragmentPath(home))
-	var existing string
-	if data, err := os.ReadFile(cfgPath); err == nil {
-		existing = string(data)
+	release, err := AcquireFileLock(cfgPath+".lock", true)
+	if err != nil {
+		return err
 	}
-	updated := ReplaceOrPrependManagedBlock(existing, body, "")
+	defer func() { err = errors.Join(err, release()) }()
+
+	data, err := os.ReadFile(cfgPath)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	existing := string(data)
+	var lines []string
+	if body := strings.TrimSpace(ManagedBody(existing)); body != "" {
+		lines = strings.Split(body, "\n")
+	}
+	lines = edit("Include "+frag, lines)
+
+	updated := StripManagedBlock(existing, "")
+	if len(lines) > 0 {
+		updated = ReplaceOrPrependManagedBlock(existing, strings.Join(lines, "\n"), "")
+	} else if strings.TrimSpace(updated) == "" {
+		if existing == "" {
+			return nil
+		}
+		return os.Remove(cfgPath)
+	}
+	if updated == existing {
+		return nil
+	}
 	return os.WriteFile(cfgPath, []byte(updated), 0o600)
 }
 
-// RemoveSshConfigInclude removes the managed Include line from ~/.ssh/config. Idempotent.
-func RemoveSshConfigInclude(home string) error {
-	cfgPath := SshConfigPath(home)
-	data, err := os.ReadFile(cfgPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	stripped := StripManagedBlock(string(data), "")
-	if strings.TrimSpace(stripped) == "" {
-		return os.Remove(cfgPath)
-	}
-	if stripped == string(data) {
-		return nil
-	}
-	return os.WriteFile(cfgPath, []byte(stripped), 0o600)
-}
-
 // WriteVmSshStanza adds (or replaces) a Host stanza in the managed fragment. Idempotent.
-func WriteVmSshStanza(home string, s VmSshStanza) error {
+func WriteVmSshStanza(s VmSshStanza) error {
 	if s.Alias == "" {
 		return fmt.Errorf("ssh stanza: empty alias")
 	}
 	if s.Hostname == "" || s.IdentityFile == "" {
 		return fmt.Errorf("ssh stanza %q: hostname and identity_file required", s.Alias)
 	}
-	frag := SshFragmentPath(home)
+	frag, err := SshFragmentPath()
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(frag), 0o700); err != nil {
 		return err
 	}
@@ -99,8 +137,11 @@ func WriteVmSshStanza(home string, s VmSshStanza) error {
 
 // RemoveVmSshStanza drops the named alias and returns the remaining count (0 → the caller also
 // removes the Include). Idempotent.
-func RemoveVmSshStanza(home string, alias string) (remaining int, err error) {
-	frag := SshFragmentPath(home)
+func RemoveVmSshStanza(alias string) (remaining int, err error) {
+	frag, err := SshFragmentPath()
+	if err != nil {
+		return 0, err
+	}
 	if _, err := os.Stat(frag); os.IsNotExist(err) {
 		return 0, nil
 	}
@@ -121,8 +162,11 @@ func RemoveVmSshStanza(home string, alias string) (remaining int, err error) {
 }
 
 // ListVmSshAliases returns the alias names in the managed fragment, sorted.
-func ListVmSshAliases(home string) ([]string, error) { //nolint:unparam // error kept for API stability
-	frag := SshFragmentPath(home)
+func ListVmSshAliases() ([]string, error) {
+	frag, err := SshFragmentPath()
+	if err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(frag); os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -138,8 +182,8 @@ func ListVmSshAliases(home string) ([]string, error) { //nolint:unparam // error
 // VmSshAlias returns the canonical alias for a VM deployment name ("charly-" namespaced).
 // The pure naming leaf now lives in package spec (a peer of VmDomainIdentity — the always-floor-
 // legal wire/vocabulary home, #55 K4); kit re-exports it so the host-coupled ssh-config-fragment
-// writers here (renderStanza/VmSshStanza/SshFragmentPath, which STAY in kit — they write
-// ~/.config/charly/ssh_config) reference `kit.VmSshAlias` unchanged.
+// writers here (renderStanza/VmSshStanza/SshFragmentPath, which STAY in kit — they write the
+// managed ssh_config) reference `kit.VmSshAlias` unchanged.
 var VmSshAlias = spec.VmSshAlias
 
 func renderStanza(s VmSshStanza) string {
