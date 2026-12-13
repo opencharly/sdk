@@ -588,7 +588,7 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 	declared := map[*spec.Config]bool{}
 	var declare func(c *spec.Config, ns string) error
 	declare = func(c *spec.Config, ns string) error {
-		if declared[c] {
+		if c == nil || declared[c] {
 			return nil
 		}
 		declared[c] = true

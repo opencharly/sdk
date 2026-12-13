@@ -101,3 +101,14 @@ func TestDeclaredPluginsOnACyclicImportAreCollectedOnce(t *testing.T) {
 		t.Fatalf("downloads = %+v", got)
 	}
 }
+
+// TestNoConfigDeclaresNoPlugin — a caller without a project config, and an unresolved namespace,
+// collect no declaration.
+func TestNoConfigDeclaresNoPlugin(t *testing.T) {
+	for _, cfg := range []*spec.Config{nil, {Namespaces: map[string]*spec.Config{"gone": nil}}} {
+		got, err := CollectRemoteRefs(cfg, nil, spec.RefsCollectSeams{})
+		if err != nil || len(got) != 0 {
+			t.Fatalf("got %+v, err %v", got, err)
+		}
+	}
+}
