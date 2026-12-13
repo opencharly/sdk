@@ -27,14 +27,13 @@ package loaderkit
 
 import (
 	"fmt"
-
-	"github.com/opencharly/sdk/kit"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/cache"
 	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/proc"
