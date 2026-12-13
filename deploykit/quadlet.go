@@ -109,6 +109,9 @@ type QuadletConfig struct {
 	LeaseLocks []string
 	PodName    string
 	Sidecar    []ResolvedSidecar
+	// StopTimeout is how many seconds a stop waits for the box's services (StopTimeoutSeconds);
+	// zero leaves the engine's own.
+	StopTimeout int
 }
 
 // GenerateQuadlet produces the contents of a quadlet .container file. Pure.
@@ -265,6 +268,9 @@ func emitContainerSection(b *strings.Builder, cfg QuadletConfig, name string) {
 		b.WriteString("Exec=sleep infinity\n")
 	}
 	emitInitRuntime(b, cfg)
+	if cfg.StopTimeout > 0 {
+		fmt.Fprintf(b, "StopTimeout=%d\n", cfg.StopTimeout)
+	}
 }
 
 // emitInitRuntime renders the init's declared container-runtime mode into the
@@ -345,6 +351,8 @@ func emitContainerSecurity(b *strings.Builder, cfg QuadletConfig) {
 func emitServiceSection(b *strings.Builder, cfg QuadletConfig) {
 	b.WriteString("\n[Service]\n")
 	b.WriteString("Restart=always\n")
+	// Written always: a host's DefaultTimeoutStopSec can be shorter than any clean stop.
+	fmt.Fprintf(b, "TimeoutStopSec=%d\n", max(cfg.StopTimeout, engineStopSeconds)+stopTeardownSeconds)
 	if v := NormalizeCgroupSize(cfg.Security.MemoryMax); v != "" {
 		fmt.Fprintf(b, "MemoryMax=%s\n", v)
 	}
