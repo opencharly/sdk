@@ -66,6 +66,8 @@ func TestVmDiskDir_PerVM(t *testing.T) {
 func TestVmDiskRoot_ConfigSetting(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
+	// An exported CHARLY_CONFIG_HOME would win over the settings file this test writes.
+	t.Setenv("CHARLY_CONFIG_HOME", "")
 	t.Setenv(VmImageDirEnv, "")
 	if err := os.MkdirAll(filepath.Join(home, "charly"), 0o755); err != nil {
 		t.Fatal(err)
