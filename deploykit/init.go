@@ -48,7 +48,8 @@ func InitRenderPostAssemblyTemplate(def *spec.ResolvedInit) (string, error) {
 
 // RelayContext is the template context for relay_template rendering.
 type RelayContext struct {
-	Port      int
+	Port      spec.Port
+	Transport string
 	CandyName string
 	Index     int
 }
@@ -80,13 +81,19 @@ func InitRenderStageFragmentCopy(def *spec.ResolvedInit, boxName, fileName strin
 	return buildkit.RenderTemplate("stage-fragment-copy", def.StageFragmentCopy, ctx)
 }
 
+// relayFragmentName names one relayed port's init fragment. The writer and the Containerfile's
+// COPY line both take it from here.
+func relayFragmentName(index int, relay spec.RelayPort) string {
+	return fmt.Sprintf("%02d-relay-%d-%s.conf", index, relay.Port, relay.Transport)
+}
+
 // InitRenderRelayTemplate renders the relay_template for a port relay.
 // Relocated from charly (P8).
-func InitRenderRelayTemplate(def *spec.ResolvedInit, port int, candyName string, index int) (string, error) {
+func InitRenderRelayTemplate(def *spec.ResolvedInit, relay spec.RelayPort, candyName string, index int) (string, error) {
 	if def.RelayTemplate == "" {
 		return "", fmt.Errorf("init system has no relay_template")
 	}
-	ctx := RelayContext{Port: port, CandyName: candyName, Index: index}
+	ctx := RelayContext{Port: relay.Port, Transport: relay.Transport, CandyName: candyName, Index: index}
 	result, err := buildkit.RenderTemplate("relay", def.RelayTemplate, ctx)
 	if err != nil {
 		return "", err
@@ -275,11 +282,11 @@ func (g *Generator) EmitInitFragmentStages(b *strings.Builder, boxName string, i
 			}
 			// Relay fragments
 			if InitHasRelayTemplate(def) && len(layer.RelayPorts()) > 0 {
-				for _, port := range layer.RelayPorts() {
-					confName := fmt.Sprintf("%02d-relay-%d.conf", i+1, port)
+				for _, relay := range layer.RelayPorts() {
+					confName := relayFragmentName(i+1, relay)
 					copyLine, err := InitRenderStageFragmentCopy(def, boxName, confName)
 					if err != nil {
-						return nil, fmt.Errorf("rendering relay copy for %s/%s port %d: %w", initName, candyName, port, err)
+						return nil, fmt.Errorf("rendering relay copy for %s/%s port %d/%s: %w", initName, candyName, relay.Port, relay.Transport, err)
 					}
 					b.WriteString(copyLine + "\n")
 				}
@@ -397,12 +404,12 @@ func (g *Generator) GenerateInitFragments(boxName, initName string, def *spec.Re
 		// Port relay fragments (unchanged — use candy position in filename to
 		// match Containerfile's stage_fragment_copy naming).
 		if InitHasRelayTemplate(def) && len(layer.RelayPorts()) > 0 {
-			for _, port := range layer.RelayPorts() {
-				content, err := InitRenderRelayTemplate(def, port, candyName, idx)
+			for _, relay := range layer.RelayPorts() {
+				content, err := InitRenderRelayTemplate(def, relay, candyName, idx)
 				if err != nil {
-					return fmt.Errorf("rendering relay for %s/%s port %d: %w", initName, candyName, port, err)
+					return fmt.Errorf("rendering relay for %s/%s port %d/%s: %w", initName, candyName, relay.Port, relay.Transport, err)
 				}
-				confName := fmt.Sprintf("%02d-relay-%d.conf", idx, port)
+				confName := relayFragmentName(idx, relay)
 				fragFile := filepath.Join(fragDir, confName)
 				if err := kit.AtomicWriteFile(fragFile, []byte(content), 0644); err != nil {
 					return err

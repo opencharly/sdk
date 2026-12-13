@@ -28,7 +28,7 @@ type fakeCandyReader struct {
 	caps         *spec.CandyCapability
 	requiresCaps []string
 	hasInit      map[string]bool
-	relayPorts   []int
+	relayPorts   []spec.RelayPort
 }
 
 func (f *fakeCandyReader) GetName() string                     { return f.name }
@@ -36,6 +36,6 @@ func (f *fakeCandyReader) GetStatus() string                   { return f.status
 func (f *fakeCandyReader) Capabilities() *spec.CandyCapability { return f.caps }
 func (f *fakeCandyReader) RequiresCapabilities() []string      { return f.requiresCaps }
 func (f *fakeCandyReader) HasInit(initName string) bool        { return f.hasInit[initName] }
-func (f *fakeCandyReader) RelayPorts() []int                   { return f.relayPorts }
+func (f *fakeCandyReader) RelayPorts() []spec.RelayPort        { return f.relayPorts }
 
 var _ spec.CandyReader = (*fakeCandyReader)(nil)

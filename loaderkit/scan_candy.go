@@ -1,6 +1,7 @@
 package loaderkit
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path"
@@ -519,18 +520,21 @@ func derivePackageSections(m *spec.CandyModel, ly *spec.CandyYAML) {
 	}
 }
 
-// loopbackPorts lists the ports of the provided endpoints whose server listens on the guest
-// loopback only, which the realized deployment relays to the guest interface (D-CAP-9), sorted.
-func loopbackPorts(p *spec.Provide) []int {
+// loopbackPorts lists the port and transport of each provided endpoint whose server listens on
+// the guest loopback only, which the realized deployment relays to the guest interface (D-CAP-9),
+// sorted by port then transport.
+func loopbackPorts(p *spec.Provide) []spec.RelayPort {
 	if p == nil {
 		return nil
 	}
-	var ports []int
+	var ports []spec.RelayPort
 	for _, e := range p.Endpoint {
 		if e.Listen == "loopback" {
-			ports = append(ports, int(e.Port))
+			ports = append(ports, spec.RelayPort{Port: e.Port, Transport: cmp.Or(e.Transport, "tcp")})
 		}
 	}
-	slices.Sort(ports)
+	slices.SortFunc(ports, func(x, y spec.RelayPort) int {
+		return cmp.Or(cmp.Compare(x.Port, y.Port), cmp.Compare(x.Transport, y.Transport))
+	})
 	return ports
 }

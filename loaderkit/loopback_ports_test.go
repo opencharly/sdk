@@ -21,8 +21,10 @@ func TestLoopbackPortsAreTheRelayedOnes(t *testing.T) {
 		"web":   {Port: 9000, Listen: "loopback"},
 		"api":   {Port: 8000, Listen: "loopback"},
 		"other": {Port: 7000},
+		"dns":   {Port: 8000, Transport: "udp", Listen: "loopback"},
 	}}})
-	if want := []int{8000, 9000}; !slices.Equal(v.PortRelayPorts, want) {
+	want := []spec.RelayPort{{Port: 8000, Transport: "tcp"}, {Port: 8000, Transport: "udp"}, {Port: 9000, Transport: "tcp"}}
+	if !slices.Equal(v.PortRelayPorts, want) {
 		t.Fatalf("relayed ports = %v, want %v", v.PortRelayPorts, want)
 	}
 }

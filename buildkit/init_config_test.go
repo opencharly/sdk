@@ -237,7 +237,7 @@ func TestInitConfigResolveInitSystem(t *testing.T) {
 		relayDef := &ResolvedInit{RelayTemplate: "relay.tmpl"}
 		ic := &InitConfig{Init: map[string]*ResolvedInit{"relay-init": relayDef}}
 		layers := map[string]spec.CandyReader{
-			"a": &fakeCandyReader{relayPorts: []int{8080}},
+			"a": &fakeCandyReader{relayPorts: []spec.RelayPort{{Port: 8080, Transport: "tcp"}}},
 		}
 		name, def := ic.ResolveInitSystem(layers, []string{"a"}, "")
 		if name != "relay-init" || def != relayDef {
@@ -330,7 +330,7 @@ func TestInitConfigActiveInit(t *testing.T) {
 		relayDef := &ResolvedInit{RelayTemplate: "relay.tmpl"}
 		ic := &InitConfig{Init: map[string]*ResolvedInit{"relay-init": relayDef}}
 		layers := map[string]spec.CandyReader{
-			"a": &fakeCandyReader{relayPorts: []int{9000}},
+			"a": &fakeCandyReader{relayPorts: []spec.RelayPort{{Port: 9000, Transport: "tcp"}}},
 		}
 		got := ic.ActiveInit(layers, []string{"a"})
 		if len(got) != 1 || got["relay-init"] != relayDef {

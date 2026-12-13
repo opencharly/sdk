@@ -93,7 +93,7 @@ func TestGenerateInitFragments(t *testing.T) {
 func TestGenerateRelayInitFragments(t *testing.T) {
 	tmpDir := t.TempDir()
 
-	relayTmpl := "[program:relay-{{.Port}}]\ncommand=/usr/local/bin/relay-wrapper {{.Port}}\nautostart=true\nautorestart=true\npriority=1\nstartsecs=0\nstdout_logfile=/dev/fd/1\nstdout_logfile_maxbytes=0\nredirect_stderr=true\n"
+	relayTmpl := "[program:relay-{{.Port}}-{{.Transport}}]\ncommand=/usr/local/bin/relay-wrapper {{.Port}} {{.Transport}}\nautostart=true\nautorestart=true\npriority=1\nstartsecs=0\nstdout_logfile=/dev/fd/1\nstdout_logfile_maxbytes=0\nredirect_stderr=true\n"
 
 	g := &Generator{
 		BuildDir: tmpDir,
@@ -101,7 +101,7 @@ func TestGenerateRelayInitFragments(t *testing.T) {
 			"socat": NewSpecCandyModel(spec.CandyModel{Name: "socat"}, spec.CandyView{}),
 			"chrome": NewSpecCandyModel(spec.CandyModel{
 				Name:           "chrome",
-				PortRelayPorts: []int{9222},
+				PortRelayPorts: []spec.RelayPort{{Port: 9222, Transport: "tcp"}},
 				Service:        rawbody.Encode([]spec.ServiceEntry{{Name: "chrome", Exec: "chrome"}}, "service"),
 			}, spec.CandyView{}),
 		},
@@ -124,7 +124,7 @@ func TestGenerateRelayInitFragments(t *testing.T) {
 	}
 
 	// Candy ordering: socat=1, chrome=2. chrome has both a service: entry
-	// and a port_relay, producing 02-chrome.conf + 02-relay-9222.conf.
+	// and a port_relay, producing 02-chrome.conf + 02-relay-9222-tcp.conf.
 	data, err := os.ReadFile(tmpDir + "/test-image/supervisor/02-chrome.conf")
 	if err != nil {
 		t.Fatalf("reading chrome supervisor config: %v", err)
@@ -133,16 +133,16 @@ func TestGenerateRelayInitFragments(t *testing.T) {
 		t.Error("chrome fragment should contain [program:chrome]")
 	}
 
-	data, err = os.ReadFile(tmpDir + "/test-image/supervisor/02-relay-9222.conf")
+	data, err = os.ReadFile(tmpDir + "/test-image/supervisor/02-relay-9222-tcp.conf")
 	if err != nil {
 		t.Fatalf("reading relay supervisor config: %v", err)
 	}
 	content := string(data)
-	if !strings.Contains(content, "[program:relay-9222]") {
-		t.Error("relay fragment should contain [program:relay-9222]")
+	if !strings.Contains(content, "[program:relay-9222-tcp]") {
+		t.Error("relay fragment should contain [program:relay-9222-tcp]")
 	}
-	if !strings.Contains(content, "relay-wrapper 9222") {
-		t.Error("relay fragment should contain relay-wrapper 9222 command")
+	if !strings.Contains(content, "relay-wrapper 9222 tcp") {
+		t.Error("relay fragment should contain relay-wrapper 9222 tcp command")
 	}
 	if !strings.Contains(content, "autostart=true") {
 		t.Error("relay fragment should have autostart=true")

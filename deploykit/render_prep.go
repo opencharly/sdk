@@ -272,7 +272,7 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 	}
 
 	// Port relay: collected from candies.
-	var portRelay []int
+	var portRelay []spec.RelayPort
 	for _, candyName := range candyOrder {
 		layer := g.Candies[candyName]
 		portRelay = append(portRelay, layer.RelayPorts()...)
