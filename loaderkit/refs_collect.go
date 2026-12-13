@@ -33,7 +33,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/cache"
 	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/proc"
@@ -594,7 +593,7 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 		}
 		declared[c] = true
 		for name, p := range c.Plugin {
-			repo := kit.DeclaredRepoPath(string(p.Repo))
+			repo, _ := spec.NormalizeRepoSpec(string(p.Repo))
 			key := repoVer{repo, string(p.Release)}
 			if other, ok := digests[key]; ok && other != string(p.Digest) {
 				return fmt.Errorf("plugin %s%s: %s:%s is declared with two digests, %s and %s", ns, name, repo, p.Release, other, p.Digest)
