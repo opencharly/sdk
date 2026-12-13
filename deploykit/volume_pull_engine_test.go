@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
@@ -88,8 +87,7 @@ func TestCommitScript_NoClobber(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	script := strings.ReplaceAll(strings.ReplaceAll(commitScript, "/seed", seed), "/from", from)
-	if out, err := exec.Command("sh", "-c", script).CombinedOutput(); err != nil {
+	if out, err := exec.Command("sh", "-c", commitScript, "sh", from, seed).CombinedOutput(); err != nil {
 		t.Fatalf("commit script: %v\n%s", err, out)
 	}
 	for path, want := range map[string]string{"a b/new file": "n", "kept": "mine"} {

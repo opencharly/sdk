@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/sdk/vmshared"
@@ -100,6 +101,11 @@ type QuadletConfig struct {
 	// CharlyEnv is the environment the unit's encrypted-mount ExecStartPre runs charly with
 	// (UnitCharlyEnv): the deploy's own resolution of what `charly config mount` reads.
 	CharlyEnv []string
+	// MountFill says the deployment has a fill plan (MountFillPlanPath): the unit runs it with
+	// `charly config fill` once the container is up, and is not active until it returns.
+	// MountFillTimeout is what its foreground rows may take, added to the start timeout.
+	MountFill        bool
+	MountFillTimeout time.Duration
 	// EncryptedDirs are the plaintext directories of the unit's encrypted volumes. The unit mounts
 	// them with `charly config mount` and starts only when each is a mount point.
 	EncryptedDirs  []string
@@ -366,16 +372,18 @@ func emitServiceSection(b *strings.Builder, cfg QuadletConfig) {
 		fmt.Fprintf(b, "CPUQuota=%s\n", q)
 	}
 	// The boot-time mount may wait on a locked keyring without bound.
-	timeout := "TimeoutStartSec=900\n"
+	timeout := fmt.Sprintf("TimeoutStartSec=%d\n", 900+int(cfg.MountFillTimeout.Seconds()))
+	imgArg := cfg.BoxName
+	if cfg.Instance != "" {
+		imgArg = cfg.BoxName + " -i " + cfg.Instance
+	}
+	if cfg.CharlyBin != "" && (len(cfg.EncryptedDirs) > 0 || cfg.MountFill) {
+		for _, kv := range cfg.CharlyEnv {
+			fmt.Fprintf(b, "Environment=%q\n", kv)
+		}
+	}
 	if len(cfg.EncryptedDirs) > 0 {
 		if cfg.CharlyBin != "" {
-			imgArg := cfg.BoxName
-			if cfg.Instance != "" {
-				imgArg = cfg.BoxName + " -i " + cfg.Instance
-			}
-			for _, kv := range cfg.CharlyEnv {
-				fmt.Fprintf(b, "Environment=%q\n", kv)
-			}
 			fmt.Fprintf(b, "ExecStartPre=%s config mount %s\n", cfg.CharlyBin, imgArg)
 			if cfg.KeyringBackend {
 				timeout = "TimeoutStartSec=0\n"
@@ -388,6 +396,10 @@ func emitServiceSection(b *strings.Builder, cfg QuadletConfig) {
 		}
 	}
 	b.WriteString(timeout)
+	// The fill comes before the tunnel, so a deployment is not exposed half filled.
+	if cfg.MountFill && cfg.CharlyBin != "" {
+		fmt.Fprintf(b, "ExecStartPost=%s config fill %s\n", cfg.CharlyBin, imgArg)
+	}
 	if cfg.Tunnel != nil && cfg.Tunnel.Provider == "tailscale" && len(cfg.Tunnel.Ports) > 0 {
 		for _, tp := range cfg.Tunnel.Ports {
 			port := fmt.Sprintf("%d", tp.Port)

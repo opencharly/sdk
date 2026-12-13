@@ -21,6 +21,8 @@ func TestUnitCharlyEnvCarriesWhatConfigMountResolves(t *testing.T) {
 	dataHome, runtimeDir := t.TempDir(), t.TempDir()
 	t.Setenv("CHARLY_DATA_HOME", dataHome)
 	t.Setenv("CHARLY_RUNTIME_DIR", runtimeDir)
+	stateHome := t.TempDir()
+	t.Setenv("CHARLY_STATE_HOME", stateHome)
 	overlay := filepath.Join(t.TempDir(), "charly.yml")
 	store := "/srv/enc store"
 
@@ -34,6 +36,7 @@ func TestUnitCharlyEnvCarriesWhatConfigMountResolves(t *testing.T) {
 		"CHARLY_CONFIG_HOME=" + root,
 		"CHARLY_DATA_HOME=" + dataHome,
 		"CHARLY_RUNTIME_DIR=" + runtimeDir,
+		"CHARLY_STATE_HOME=" + stateHome,
 		"CHARLY_DEPLOY_CONFIG=" + overlay,
 		"CHARLY_ENCRYPTED_STORAGE_PATH=" + store,
 		"CHARLY_PROJECT_DIR=/srv/project",

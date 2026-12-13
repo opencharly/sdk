@@ -58,12 +58,12 @@ func (s engineVolumeStore) Holds(_ context.Context, rel string) (bool, error) {
 	return len(bytes.TrimSpace(out)) > 0, nil
 }
 
-// commitScript copies the staging tree (/from) into the volume (/seed), never replacing a file.
-// Each file is copied under a temporary name and then renamed, so a stopped commit leaves no
-// partial file under a name that counts as present.
-const commitScript = `cd /from &&
-find . -type d -exec sh -c 'for d; do mkdir -p "/seed/$d" || exit 1; done' sh {} + &&
-find . ! -type d -exec sh -c 'for f; do [ -e "/seed/$f" ] || { cp -a "$f" "/seed/$f.charly-pull" && mv -f "/seed/$f.charly-pull" "/seed/$f"; } || exit 1; done' sh {} +`
+// commitScript copies the staged tree ($1) into the volume ($2), never replacing a file. Each file
+// is copied under a temporary name and then renamed, so a stopped commit leaves no partial file
+// under a name that counts as present.
+const commitScript = `cd "$1" &&
+find . -type d -exec sh -c 'to=$1; shift; for d; do mkdir -p "$to/$d" || exit 1; done' sh "$2" {} + &&
+find . ! -type d -exec sh -c 'to=$1; shift; for f; do [ -e "$to/$f" ] || { cp -a "$f" "$to/$f.charly-pull" && mv -f "$to/$f.charly-pull" "$to/$f"; } || exit 1; done' sh "$2" {} +`
 
 // Commit moves the staged files into the volume and leaves the staging directory empty.
 func (s engineVolumeStore) Commit(context.Context) error {
@@ -72,7 +72,7 @@ func (s engineVolumeStore) Commit(context.Context) error {
 		return err
 	}
 	if err := dataCmdRun(kit.EngineBinary(s.volume.Engine),
-		s.run([]string{"-v", s.staging + ":/from:ro,z"}, commitScript)...); err != nil {
+		s.run([]string{"-v", s.staging + ":/from:ro,z"}, commitScript, "/from", "/seed")...); err != nil {
 		return err
 	}
 	var errs []error
