@@ -15,13 +15,16 @@ Build-mode Containerfile generation is the `WriteCandySteps` → `EmitTasks` pat
 ## Reading a candy's fields on the deploy config path
 
 The build (box-model) path builds a `spec.CandyReader` per candy and reaches its fields through the
-reader's accessors (e.g. `CandyModel.Mounts()`); the deploy CONFIG path holds only a
-`*spec.UnifiedFile`, whose `uf.Candy` entries are directory REFERENCES
-(`{"from":"candy/<name>","__manifest":"charly.yml"}`), not decoded bodies. On the config path, read
-the authored manifest field directly — `loaderkit.CandyMountsForBox` does this for `mount:`. Do NOT
-go through `ParseCandyManifest`/`ProjectCandiesScanned` there: that scan desugars the candy `plan:`
-and needs the host's registry-derived `spec.Threaded` snapshot, which a plugin does not hold, so it
-fails on an ordinary candy whose plan carries a builtin step.
+reader's accessors (e.g. `CandyModel.Mounts()`). The deploy CONFIG path holds a `*spec.UnifiedFile`,
+which carries only the project's own candies: a candy a box composes by a remote reference
+(`@github.com/<owner>/<repo>/candy/<name>:<tag>`) has no entry in `uf.Candy`. Read a candy's fields
+there from the host's resolved-project envelope instead — `InvokeProvider("build", "project",
+sdk.OpResolve)` with a `spec.ResolvedProjectRequest` returns a `spec.ResolvedProject` whose `Candies`
+hold every composed candy, local or remote, keyed by its reference, and whose `Boxes` give each box's
+candies and its `base`/`from`; `plugin-deploy-pod`'s `boxMountPoints` reads mount points this way. Do
+NOT go through `ParseCandyManifest`/`ProjectCandiesScanned` there: that scan desugars the candy
+`plan:` and needs the host's registry-derived `spec.Threaded` snapshot, which a plugin does not hold,
+so it fails on an ordinary candy whose plan carries a builtin step.
 
 ## Quick Reference
 
