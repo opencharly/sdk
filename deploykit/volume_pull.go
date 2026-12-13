@@ -16,7 +16,6 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -160,11 +159,26 @@ func DecodePull(p spec.Pull) (spec.PullAlt, PullArm, error) {
 	return alt, arm, nil
 }
 
+// PullStore is a volume that is not a host directory: the rows write into a staging directory,
+// VolumeRoot, and the store moves what they write into the volume.
+type PullStore interface {
+	// Prepare readies the staging directory; it is called once, under the volume node lock.
+	Prepare() error
+	// Holds reports whether the volume holds rel, a path relative to it.
+	Holds(ctx context.Context, rel string) (bool, error)
+	// Commit moves the staged files into the volume, never replacing one. It is called under the
+	// volume node lock, after each synchronous row and once after the background rows.
+	Commit(ctx context.Context) error
+}
+
 // PullEnv is the host/venue seam the executor drives. The zero value for a seam means "not
 // wired": an entry that needs it fails loudly rather than silently skipping its fill.
 type PullEnv struct {
-	// VolumeRoot is the host directory the volume's content is mounted at.
+	// VolumeRoot is the host directory the rows write: the volume's content, or with a Store its
+	// staging directory.
 	VolumeRoot string
+	// Store is nil when VolumeRoot is the volume itself.
+	Store PullStore
 	// MountPath is the mount point's guest path, used to evaluate a guard's `creates:` path.
 	MountPath string
 	// LockRoot is the state root the volume node lock lives under.
@@ -279,16 +293,13 @@ func RunVolumePull(ctx context.Context, req VolumePullRequest) (*VolumePullRun, 
 		return nil, fmt.Errorf("volume pull %q: volume node lock: %w", req.VolumeName, err)
 	}
 
-	var remaining int32 = 1 // the synchronous pass
-	var releaseOnce sync.Once
-	finish := func() {
-		if atomic.AddInt32(&remaining, -1) != 0 {
-			return
-		}
-		releaseOnce.Do(func() { _ = release() })
-	}
 	run := &VolumePullRun{done: make(chan struct{})}
 	exec := &pullExecutor{env: req.Env}
+	if req.Env.Store != nil {
+		if err := req.Env.Store.Prepare(); err != nil {
+			return nil, errors.Join(fmt.Errorf("volume pull %q: %w", req.VolumeName, err), release())
+		}
+	}
 
 	var background []decoded
 	var syncErr error
@@ -301,34 +312,70 @@ func RunVolumePull(ctx context.Context, req VolumePullRequest) (*VolumePullRun, 
 			syncErr = err
 			break
 		}
+		if err := exec.commit(ctx); err != nil {
+			syncErr = fmt.Errorf("volume pull %q: %w", req.VolumeName, err)
+			break
+		}
 	}
-	if syncErr != nil {
-		// The volume is not ready, so the deferred rows do not start; release the lock now.
-		finish()
+	// ready releases the lock and reports the run complete.
+	ready := func() {
+		_ = release()
 		close(run.done)
+	}
+	if syncErr != nil || len(background) == 0 {
+		// After a failure the volume is not ready, so the deferred rows do not start.
+		ready()
 		return run, syncErr
 	}
 
 	var wg sync.WaitGroup
 	for _, e := range background {
-		atomic.AddInt32(&remaining, 1)
 		wg.Add(1)
 		go func(e decoded) {
 			defer wg.Done()
-			defer finish()
 			run.record(exec.runEntry(ctx, e.alt, e.arm))
 		}(e)
 	}
-	finish() // the synchronous pass
-	if len(background) == 0 {
-		close(run.done)
-	} else {
-		go func() {
-			wg.Wait()
-			close(run.done)
-		}()
-	}
+	go func() {
+		defer ready()
+		wg.Wait()
+		run.record(exec.commit(ctx))
+	}()
 	return run, nil
+}
+
+// commit moves what the rows wrote into the volume.
+func (e *pullExecutor) commit(ctx context.Context) error {
+	if e.env.Store == nil {
+		return nil
+	}
+	return e.env.Store.Commit(ctx)
+}
+
+// inVolume names dest, a path under VolumeRoot, as the reader knows it: the host path, or with a
+// Store the path inside the volume.
+func (e *pullExecutor) inVolume(dest string) string {
+	if e.env.Store == nil {
+		return dest
+	}
+	rel, err := filepath.Rel(e.env.VolumeRoot, dest)
+	if err != nil {
+		return dest
+	}
+	return filepath.ToSlash(rel)
+}
+
+// holds reports whether the volume holds the file a row would write at dest, a path under
+// VolumeRoot.
+func (e *pullExecutor) holds(ctx context.Context, dest string) (bool, error) {
+	if e.env.Store == nil {
+		return fileExists(dest)
+	}
+	rel, err := filepath.Rel(e.env.VolumeRoot, dest)
+	if err != nil {
+		return false, err
+	}
+	return e.env.Store.Holds(ctx, filepath.ToSlash(rel))
 }
 
 // pullExecutor holds the normalized seam.
@@ -377,10 +424,10 @@ func (e *pullExecutor) pullURL(ctx context.Context, alt spec.PullAlt) error {
 	if err != nil {
 		return fmt.Errorf("pull url %q: %w", rawURL, err)
 	}
-	if exists, err := fileExists(dest); err != nil {
+	if exists, err := e.holds(ctx, dest); err != nil {
 		return err
 	} else if exists {
-		e.env.Logf("pull url %s: %s is already present, skipped", rawURL, dest)
+		e.env.Logf("pull url %s: %s is already present, skipped", rawURL, e.inVolume(dest))
 		return nil
 	}
 	body, err := e.env.Fetch(ctx, rawURL, secret)
@@ -453,7 +500,7 @@ func (e *pullExecutor) pullCommand(ctx context.Context, alt spec.PullAlt) error 
 		if err != nil {
 			return err
 		}
-		if exists, err := fileExists(guest); err != nil {
+		if exists, err := e.holds(cmdCtx, guest); err != nil {
 			return err
 		} else if exists {
 			e.env.Logf("pull command %q: guard creates %s holds, skipped", alt.Command.Command, creates)
