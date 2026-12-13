@@ -29,10 +29,11 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// LoadDeployConfigViaExecutor loads <dir>/charly.yml through the unified loader PLUGIN-SIDE (over
-// the reverse channel when out-of-process) and projects it to a *deploykit.DeployConfig — the
-// cycle-free, placement-invariant overlay/project read. dir is the config directory (the per-host
-// overlay dir for a deploy read; a project dir for a project read). An ABSENT or EMPTY overlay
+// LoadDeployConfigViaExecutor loads the per-host deploy overlay <dir>/charly.yml through the unified
+// loader PLUGIN-SIDE (over the reverse channel when out-of-process) and projects it to a
+// *deploykit.DeployConfig — the cycle-free, placement-invariant overlay read. It returns the
+// document's OWN deployments: what `import:` mounts belongs to the imported repositories, and a
+// caller saves this map back to the file (D-DOC-3). An ABSENT or EMPTY overlay
 // returns a NON-NIL &deploykit.DeployConfig{} — matching deploykit.LoadDeployConfig's contract
 // (deploy_file.go line 112: a present-but-empty config returns &DeployConfig{} so callers that
 // range/index dc.Deploy without a nil guard keep working after an overlay's last entry is
@@ -55,7 +56,9 @@ func LoadDeployConfigViaExecutor(ctx context.Context, ex *sdk.Executor, dir stri
 		// reap" instead of the expected "no orphaned ephemerals"); restored.
 		return &deploykit.DeployConfig{}, nil
 	}
-	dc := deploykit.ProjectDeployConfig(uf)
+	own := *uf
+	own.Namespaces = nil
+	dc := deploykit.ProjectDeployConfig(&own)
 	if dc == nil {
 		return &deploykit.DeployConfig{}, nil
 	}
