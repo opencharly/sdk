@@ -1,6 +1,7 @@
 package deploykit
 
 import (
+	"bufio"
 	"errors"
 	"os"
 	"os/exec"
@@ -97,6 +98,47 @@ func TestVolumeLeaseStartArgv_RefusedRunsNothing(t *testing.T) {
 	if _, err := os.Stat(ran); err == nil {
 		t.Fatal("the refused start ran the container")
 	}
+}
+
+func TestVolumeLeaseRunArgv_HoldsUntilTheRunReturns(t *testing.T) {
+	root := t.TempDir()
+	paths := leasePaths(t, root, "charly-db")
+	// The run stands for an attached container: it reports that it started, then waits for input.
+	argv := VolumeLeaseRunArgv("app (shell)", paths, []string{"sh", "-c", "echo running; read -r _; exit 7"})
+	cmd := exec.Command(argv[0], argv[1:]...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || line != "running\n" {
+		t.Fatalf("run output %q, %v", line, err)
+	}
+	for _, holder := range []string{"app", "other"} {
+		_, err := AcquireVolumeWriterLease(exclusive(root, "charly-db", holder))
+		var conflict *VolumeLeaseConflictError
+		if !errors.As(err, &conflict) || conflict.Holder != "app (shell)" {
+			t.Fatalf("%s while the shell runs: %v, want a refusal naming app (shell)", holder, err)
+		}
+	}
+	if err := stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var exit *exec.ExitError
+	if err := cmd.Wait(); !errors.As(err, &exit) || exit.ExitCode() != 7 {
+		t.Fatalf("run exit: %v, want the run's own 7", err)
+	}
+	next, err := AcquireVolumeWriterLease(exclusive(root, "charly-db", "app"))
+	if err != nil {
+		t.Fatalf("after the run returned: %v, want the lease free", err)
+	}
+	_ = next.Release()
 }
 
 func TestLeaseUnits(t *testing.T) {

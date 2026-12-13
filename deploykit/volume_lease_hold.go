@@ -46,6 +46,12 @@ func VolumeLeaseStartArgv(holder string, lockPaths []string, engine, container s
 	return volumeLeaseArgv(holder, lockPaths, script, append([]string{engine, container}, run...)...)
 }
 
+// VolumeLeaseRunArgv is a foreground run of a container that writes exclusive volumes: run is the
+// engine's attached run argv, and the leases are held until it returns.
+func VolumeLeaseRunArgv(holder string, lockPaths []string, run []string) []string {
+	return volumeLeaseArgv(holder, lockPaths, `exec "$@"`, run...)
+}
+
 // VolumeLeaseServiceName is the holder unit of a container unit.
 func VolumeLeaseServiceName(container string) string { return container + "-lease.service" }
 
