@@ -147,6 +147,7 @@ Exec=supervisord -n -c /etc/supervisord.conf
 
 [Service]
 Restart=always
+TimeoutStopSec=40
 TimeoutStartSec=900
 
 [Install]
