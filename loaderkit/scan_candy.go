@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/opencharly/sdk/deploykit"
@@ -358,8 +359,9 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 	}
 	m.Capability = ly.Capability
 	m.RequiresCapability = ly.RequiresCapability
-	m.PortRelayPorts = ly.PortRelay
-	v.PortRelayPorts = ly.PortRelay
+	relay := loopbackPorts(ly.Provide)
+	m.PortRelayPorts = relay
+	v.PortRelayPorts = relay
 	m.Secret = ly.SecretYAML
 	m.EnvRequire = ly.EnvRequire
 	m.EnvAccept = ly.EnvAccept
@@ -515,4 +517,20 @@ func derivePackageSections(m *spec.CandyModel, ly *spec.CandyYAML) {
 			m.TagSections[tagKey] = cfg
 		}
 	}
+}
+
+// loopbackPorts lists the ports of the provided endpoints whose server listens on the guest
+// loopback only, which the realized deployment relays to the guest interface (D-CAP-9), sorted.
+func loopbackPorts(p *spec.Provide) []int {
+	if p == nil {
+		return nil
+	}
+	var ports []int
+	for _, e := range p.Endpoint {
+		if e.Listen == "loopback" {
+			ports = append(ports, int(e.Port))
+		}
+	}
+	slices.Sort(ports)
+	return ports
 }
