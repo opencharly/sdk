@@ -2,7 +2,6 @@ package kit
 
 import (
 	"context"
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -108,16 +107,10 @@ func (b *blockingExecutor) Kind() string { return "fake" }
 // (the actual mechanism under test), not in test-only plumbing.
 type commandVerbResolver struct{ exec Executor }
 
-func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool) {
+func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
 	cmd, _ := op.Input.(map[string]any)["command"].(string)
-	stdout, _, exit, err := c.exec.RunCapture(ctx, cmd)
-	if err != nil {
-		return spec.CheckResult{Status: StatusFail, Message: err.Error()}, true
-	}
-	if exit != 0 {
-		return spec.CheckResult{Status: StatusFail, Message: fmt.Sprintf("exit=%d", exit)}, true
-	}
-	return spec.CheckResult{Status: StatusPass, Message: stdout}, true
+	stdout, stderr, exit, err := c.exec.RunCapture(ctx, cmd)
+	return spec.CheckOutput{ExitStatus: exit, Stdout: stdout, Stderr: stderr}, true, err
 }
 
 // TestRunner_PerProbeNeverHang: relocated from charly's poll_probe_neverhang_test.go (#55

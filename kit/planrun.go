@@ -46,9 +46,10 @@ type StepGrader interface {
 // sets DeadlineExceeded (an engine-internal retry signal kit's OWN dispatch loop, below, stamps
 // AFTER the verb call returns) — so the interface boundary needs only the wire-portable base.
 type VerbResolver interface {
-	// RunVerb resolves op's verb word and runs it, returning (result, true). (_, false) means
-	// no such verb is registered — the walk reports the step as an unknown-verb skip.
-	RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool)
+	// RunVerb resolves the step's verb word and runs it once, returning what it observed; the
+	// walk judges it. (_, false, nil) means no such verb is registered, and an error that the
+	// verb could not be called.
+	RunVerb(ctx context.Context, step *spec.Step) (spec.CheckOutput, bool, error)
 }
 
 // PlanContext is the host-driver surface the plan walk consumes. The core *Runner implements
@@ -232,11 +233,15 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		// A run step acts on its venue (D-VERB-5); a check's verb observes.
 		if expanded.Run != "" {
 			dr.CheckResult = runAct(ctx, pc.Exec(), &expanded)
-		} else if vr, ok := pc.Verbs().RunVerb(ctx, &expanded); ok {
-			dr.CheckResult = vr
 		} else {
-			dr.Status = StatusSkip
-			dr.Message = fmt.Sprintf("unknown verb %q", kind)
+			switch out, ok, err := pc.Verbs().RunVerb(ctx, &expanded); {
+			case err != nil:
+				dr.Status, dr.Message = StatusFail, err.Error()
+			case !ok:
+				dr.Status, dr.Message = StatusSkip, fmt.Sprintf("unknown verb %q", kind)
+			default:
+				dr.CheckResult = Judge(&expanded, out)
+			}
 		}
 		// If THIS attempt's per-attempt deadline fired, the probe ran too long — an
 		// AUTHORITATIVE "too slow" failure, flagged so the killed-probe retry does not futilely
@@ -406,11 +411,8 @@ func runAct(ctx context.Context, exec Executor, step *spec.Step) spec.CheckResul
 		script = fmt.Sprintf("[ \"$(id -un)\" = %s ] && exec sh -c %s; exec sudo -n -u %s sh -c %s", user, quoted, user, quoted)
 	}
 	stdout, stderr, exit, err := exec.RunCapture(ctx, script)
-	switch {
-	case err != nil:
+	if err != nil {
 		return spec.CheckResult{Status: StatusFail, Message: "run: " + err.Error()}
-	case exit != 0:
-		return spec.CheckResult{Status: StatusFail, Message: fmt.Sprintf("run: exit=%d: %s", exit, strings.TrimSpace(stderr))}
 	}
-	return spec.CheckResult{Status: StatusPass, Message: strings.TrimSpace(stdout)}
+	return Judge(step, spec.CheckOutput{ExitStatus: exit, Stdout: stdout, Stderr: stderr})
 }

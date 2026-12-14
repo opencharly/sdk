@@ -29,7 +29,7 @@ type recordingResolver struct {
 	delay   time.Duration
 }
 
-func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckResult, bool) {
+func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
 	kind := VerbOf(op)
 	f.mu.Lock()
 	f.started = append(f.started, kind)
@@ -45,9 +45,9 @@ func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Step) (spec.Chec
 	f.ended = append(f.ended, kind)
 	f.mu.Unlock()
 	if f.fail[kind] {
-		return spec.CheckResult{Status: StatusFail, Message: "forced fail " + kind}, true
+		return spec.CheckOutput{ExitStatus: 1, Stderr: "forced fail " + kind}, true, nil
 	}
-	return spec.CheckResult{Status: StatusPass, Message: "ok " + kind}, true
+	return spec.CheckOutput{Stdout: "ok " + kind}, true, nil
 }
 
 // newRecordingPC builds an independent fake PlanContext with its own resolver.

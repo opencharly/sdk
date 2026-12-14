@@ -16,9 +16,9 @@ import (
 // recordingVerbs records every step the walk dispatches, in order.
 type recordingVerbs struct{ ops []spec.Step }
 
-func (r *recordingVerbs) RunVerb(_ context.Context, op *spec.Step) (spec.CheckResult, bool) {
+func (r *recordingVerbs) RunVerb(_ context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
 	r.ops = append(r.ops, *op)
-	return spec.CheckResult{Status: StatusPass}, true
+	return spec.CheckOutput{}, true, nil
 }
 
 func commandStep(text, command string) spec.Step {

@@ -17,9 +17,9 @@ func TestSnapshotCheckEnvNilRunner(t *testing.T) {
 
 func TestVerbResolverNilExecutor(t *testing.T) {
 	r := &VerbResolver{}
-	_, ok := r.RunVerb(context.Background(), &spec.Step{Check: "c", Verb: "check"})
-	if !ok {
-		t.Fatal("a nil executor must still return a handled result")
+	_, ok, err := r.RunVerb(context.Background(), &spec.Step{Check: "c", Verb: "check"})
+	if !ok || err == nil {
+		t.Fatalf("a nil executor = (%v, %v), want a handled call that fails", ok, err)
 	}
 }
 

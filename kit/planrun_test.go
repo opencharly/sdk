@@ -18,18 +18,18 @@ import (
 // verb keeps working, and the verb returns whatever it computed — the shape that made a
 // deadline-killed step report PASS (opencharly/sdk#454).
 type fakeVerbResolver struct {
-	result   spec.CheckResult
+	result   spec.CheckOutput
 	known    bool
 	lastVerb string
 	lastOp   *spec.Step
 	delay    time.Duration
 }
 
-func (f *fakeVerbResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckResult, bool) {
+func (f *fakeVerbResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
 	f.lastVerb = VerbOf(op)
 	f.lastOp = op
 	time.Sleep(f.delay)
-	return f.result, f.known
+	return f.result, f.known, nil
 }
 
 // fakeVenue answers every command with "acted", after delay.
@@ -207,7 +207,7 @@ func TestRunOne_HostVarStillFailsUnchanged(t *testing.T) {
 }
 
 func TestRunOne_DispatchPass(t *testing.T) {
-	vr := &fakeVerbResolver{result: spec.CheckResult{Status: StatusPass, Message: "ok"}, known: true}
+	vr := &fakeVerbResolver{result: spec.CheckOutput{Stdout: "ok"}, known: true}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 	r := RunOne(context.Background(), pc, pluginOp())
 	if r.Status != StatusPass {
@@ -222,7 +222,7 @@ func TestRunOne_DispatchPass(t *testing.T) {
 }
 
 func TestRunOne_ActDispatch(t *testing.T) {
-	vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 	r := RunOne(context.Background(), pc, runOp())
 	if r.Status != StatusPass || r.Message != "acted" {
@@ -248,7 +248,7 @@ func TestRunOne_NeverHangKillFailsTheStep(t *testing.T) {
 		neverHang: 30 * time.Millisecond,
 		verbs: &fakeVerbResolver{
 			known:  true,
-			result: spec.CheckResult{Status: StatusPass, Message: "ok"},
+			result: spec.CheckOutput{Stdout: "ok"},
 			delay:  300 * time.Millisecond, // overruns the ceiling above
 		},
 	}
@@ -276,7 +276,7 @@ func TestRunOne_InsideTheCeilingStillPasses(t *testing.T) {
 		neverHang: 2 * time.Second,
 		verbs: &fakeVerbResolver{
 			known:  true,
-			result: spec.CheckResult{Status: StatusPass, Message: "ok"},
+			result: spec.CheckOutput{Stdout: "ok"},
 			delay:  5 * time.Millisecond,
 		},
 	}
@@ -299,7 +299,7 @@ func TestRunOne_ActNeverHangKillFailsTheStep(t *testing.T) {
 		neverHang: 30 * time.Millisecond,
 		verbs: &fakeVerbResolver{
 			known:  true,
-			result: spec.CheckResult{Status: StatusPass},
+			result: spec.CheckOutput{},
 			delay:  300 * time.Millisecond,
 		},
 	}
@@ -322,7 +322,7 @@ func TestRunOne_ActInsideTheCeilingStillPasses(t *testing.T) {
 		neverHang: 2 * time.Second,
 		verbs: &fakeVerbResolver{
 			known:  true,
-			result: spec.CheckResult{Status: StatusPass},
+			result: spec.CheckOutput{},
 			delay:  5 * time.Millisecond,
 		},
 	}
@@ -342,7 +342,7 @@ func TestRunPlan_NeverHangKillFailsTheStep(t *testing.T) {
 		neverHang: 30 * time.Millisecond,
 		verbs: &fakeVerbResolver{
 			known:  true,
-			result: spec.CheckResult{Status: StatusPass, Message: "ok"},
+			result: spec.CheckOutput{Stdout: "ok"},
 			delay:  300 * time.Millisecond,
 		},
 	}
@@ -368,7 +368,7 @@ func (g *stubGrader) Grade(_ context.Context, req GraderRequest) CheckResult {
 }
 
 func TestRunPlan_VerifyOnlySkipsMutating(t *testing.T) {
-	vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, verifyOnly: true, verbs: vr}
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
 		Origin: "candy:x",
@@ -417,7 +417,7 @@ func TestRunPlan_BedActionsExecuteOnlyTheBedsOwnRunSteps(t *testing.T) {
 		{"plain check live", false, []spec.Status{StatusSkip, StatusSkip, StatusSkip, StatusPass}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+			vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 			pc := &fakePlanContext{env: map[string]string{}, verifyOnly: true, bedActions: tc.bedActions, verbs: vr}
 			out := RunPlan(context.Background(), pc, set(), false)
 			if len(out) != len(tc.want) {

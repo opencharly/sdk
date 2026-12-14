@@ -8,6 +8,8 @@ package checkkit
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/sdk/kit"
@@ -25,23 +27,23 @@ type VerbResolver struct {
 
 func (r *VerbResolver) SetRunner(kr *kit.Runner) { r.kr = kr }
 
-func (r *VerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool) {
+func (r *VerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
 	word := kit.VerbOf(op)
 	if word == "" {
-		return spec.CheckResult{}, false
+		return spec.CheckOutput{}, false, nil
 	}
 	return r.dispatch(ctx, word, op)
 }
 
 // dispatch is the verb dispatch: the nil-executor guard, the step/env marshal, the
 // InvokeProvider call, and the result decode.
-func (r *VerbResolver) dispatch(ctx context.Context, verb string, op *spec.Step) (spec.CheckResult, bool) {
+func (r *VerbResolver) dispatch(ctx context.Context, verb string, op *spec.Step) (spec.CheckOutput, bool, error) {
 	if r.Ex == nil {
-		return spec.CheckResult{Status: spec.StatusFail, Message: "checkkit: no host executor (the dial is unavailable)"}, true
+		return spec.CheckOutput{}, true, errors.New("checkkit: no host executor (the dial is unavailable)")
 	}
 	params, err := json.Marshal(op)
 	if err != nil {
-		return spec.CheckResult{Status: spec.StatusFail, Message: "verb " + verb + ": marshal op: " + err.Error()}, true
+		return spec.CheckOutput{}, true, fmt.Errorf("verb %s: marshal op: %w", verb, err)
 	}
 	env := r.Env
 	if r.kr != nil {
@@ -49,7 +51,7 @@ func (r *VerbResolver) dispatch(ctx context.Context, verb string, op *spec.Step)
 	}
 	envJSON, err := json.Marshal(env)
 	if err != nil {
-		return spec.CheckResult{Status: spec.StatusFail, Message: "verb " + verb + ": marshal env: " + err.Error()}, true
+		return spec.CheckOutput{}, true, fmt.Errorf("verb %s: marshal env: %w", verb, err)
 	}
 	opts := sdk.InvokeProviderOpts{}
 	if r.kr != nil {
@@ -61,15 +63,15 @@ func (r *VerbResolver) dispatch(ctx context.Context, verb string, op *spec.Step)
 	}
 	resultJSON, err := r.Ex.InvokeProvider(ctx, "verb", verb, sdk.OpRun, params, envJSON, opts)
 	if err != nil {
-		return spec.CheckResult{Status: spec.StatusFail, Message: "verb " + verb + ": " + err.Error()}, true
+		return spec.CheckOutput{}, true, fmt.Errorf("verb %s: %w", verb, err)
 	}
-	var res spec.CheckResult
+	var res spec.CheckOutput
 	if len(resultJSON) > 0 {
 		if uerr := json.Unmarshal(resultJSON, &res); uerr != nil {
-			return spec.CheckResult{Status: spec.StatusFail, Message: "verb " + verb + ": decode result: " + uerr.Error()}, true
+			return spec.CheckOutput{}, true, fmt.Errorf("verb %s: decode result: %w", verb, uerr)
 		}
 	}
-	return res, true
+	return res, true, nil
 }
 
 // SnapshotCheckEnv builds the wire CheckEnv snapshot from the runner's state.

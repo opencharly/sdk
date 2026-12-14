@@ -31,7 +31,7 @@ func TestRunOne_EmptyOpFails(t *testing.T) {
 // from charly's TestRunner_VariableExpansion.
 func TestRunOne_VariableExpansion(t *testing.T) {
 	t.Run("expanded", func(t *testing.T) {
-		vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+		vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 		pc := &fakePlanContext{env: map[string]string{"HOST_PORT:6379": "16379"}, verbs: vr}
 		op := &spec.Step{Verb: "command", Input: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
 		r := RunOne(context.Background(), pc, op)
@@ -44,7 +44,7 @@ func TestRunOne_VariableExpansion(t *testing.T) {
 	})
 
 	t.Run("unresolved → skip", func(t *testing.T) {
-		vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+		vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 		pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 		op := &spec.Step{Verb: "command", Input: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
 		r := RunOne(context.Background(), pc, op)
@@ -60,7 +60,7 @@ func TestRunOne_VariableExpansion(t *testing.T) {
 // check_members_test.go TestRunOne_UnresolvedHostVarFails (the command itself is never
 // executed — the var-resolution gate returns before any dispatch).
 func TestRunOne_UnresolvedHostVarFails(t *testing.T) {
-	vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 
 	hostOp := &spec.Step{Verb: "command", Input: map[string]any{"command": "curl -fsS http://${HOST:absent:80}/"}}
@@ -80,7 +80,7 @@ func TestRunOne_UnresolvedHostVarFails(t *testing.T) {
 // TestPlanUnify_SkipDeterministicRunSkipsInstall — regression for #16 (feature-run re-ran
 // run: steps against a live pod where /ctx no longer exists).
 func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
-	vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, skipRun: true, verbs: vr}
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
 		Origin: "candy:x",
@@ -116,7 +116,7 @@ func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 // assert the stamping directly via the resolver's captured Op rather than round-tripping
 // through a stub external provider + a scan-error sentinel message.
 func TestRunPlan_StampsStepOrigin(t *testing.T) {
-	vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 	const wantOrigin = "candy:github.com/owner/repo/candy/example-apps"
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
