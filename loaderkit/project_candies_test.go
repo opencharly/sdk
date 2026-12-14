@@ -81,6 +81,43 @@ func TestProjectCandiesScanned_RootWinsNamespaceCollision(t *testing.T) {
 	}
 }
 
+// TestProjectCandiesScanned_NamesImportedCandiesByNamespace pins D-REF-1 and D-REF-6: a candy of an
+// imported project is found under `<namespace>.<name>`, and its require of a sibling stays in that
+// namespace even when the root declares a candy of the sibling's bare name. A candy nothing names by
+// its namespace is not keyed a second time.
+func TestProjectCandiesScanned_NamesImportedCandiesByNamespace(t *testing.T) {
+	candy := func(description string, require ...string) json.RawMessage {
+		il := &spec.InlineCandy{CandyYAML: spec.CandyYAML{Description: description}}
+		il.Require = append(il.Require, require...)
+		return spec.EncodeInlineCandy(il)
+	}
+	root := &spec.UnifiedFile{
+		RootDir: "/root",
+		Candy:   map[string]json.RawMessage{"group": candy("root group"), "app": candy("app", "virt.stack")},
+		Namespaces: map[string]*spec.UnifiedFile{"virt": {
+			RootDir: "/ns",
+			Candy:   map[string]json.RawMessage{"stack": candy("stack", "group"), "group": candy("ns group"), "skill": candy("skill")},
+		}},
+	}
+	got, err := ProjectCandiesScanned(root, "/root", nil)
+	if err != nil {
+		t.Fatalf("ProjectCandiesScanned: %v", err)
+	}
+	stack, ok := got["virt.stack"]
+	if !ok {
+		t.Fatal("virt.stack is not a candy of the scan")
+	}
+	if len(stack.Refs.Require) != 1 || stack.Refs.Require[0].Bare() != "virt.group" {
+		t.Errorf("virt.stack requires %v, want virt.group", stack.Refs.Require)
+	}
+	if got["virt.group"].View.Description != "ns group" {
+		t.Errorf("virt.group is %q, want the namespace's", got["virt.group"].View.Description)
+	}
+	if _, twice := got["virt.skill"]; twice {
+		t.Error("virt.skill is keyed though nothing names it")
+	}
+}
+
 // TestNamespaceAncestors_IsPathScopedNotGlobal pins the ONE guard's semantics (namespace_walk.go):
 // a node already on the CURRENT path is refused, but the SAME node reached again on a LATER path —
 // a diamond import, or one repo mounted at `arch` + `cachyos.arch` — is admitted once leave() has

@@ -1,6 +1,7 @@
 package loaderkit
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -36,7 +37,13 @@ import (
 // `fatal error: stack overflow` (measured: a project carrying a resolved pod target, whose leg
 // runs this scan).
 func ProjectCandiesScanned(uf *spec.UnifiedFile, rootDir string, parseDoc func(path string) (*spec.CandyYAML, error)) (map[string]spec.ScannedCandy, error) {
-	return projectCandiesScanned(uf, rootDir, rootDir, parseDoc, NamespaceAncestors{})
+	named := map[string]spec.ScannedCandy{}
+	out, err := projectCandiesScanned(uf, rootDir, rootDir, parseDoc, NamespaceAncestors{}, named)
+	if err != nil {
+		return nil, err
+	}
+	addReferencedNames(out, named, uf)
+	return out, nil
 }
 
 // projectCandiesScanned carries TWO roots, and they answer different questions:
@@ -52,7 +59,7 @@ func ProjectCandiesScanned(uf *spec.UnifiedFile, rootDir string, parseDoc func(p
 // emitted COPY source became candy/<name>/ — a directory the importing project does not have
 // (opencharly/.github#263). Comparing against projectRoot marks the candy Remote, which is
 // what makes the build stage it under .build/_candy/ like an @github ref.
-func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, parseDoc func(path string) (*spec.CandyYAML, error), ancestors NamespaceAncestors) (map[string]spec.ScannedCandy, error) {
+func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, parseDoc func(path string) (*spec.CandyYAML, error), ancestors NamespaceAncestors, named map[string]spec.ScannedCandy) (map[string]spec.ScannedCandy, error) {
 	out := map[string]spec.ScannedCandy{}
 	leave, ok := ancestors.Enter(uf)
 	if !ok {
@@ -119,7 +126,8 @@ func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, pa
 		if ns == nil {
 			continue
 		}
-		nsCandies, err := projectCandiesScanned(ns, ns.RootDir, projectRoot, parseDoc, ancestors)
+		nsNamed := map[string]spec.ScannedCandy{}
+		nsCandies, err := projectCandiesScanned(ns, ns.RootDir, projectRoot, parseDoc, ancestors, nsNamed)
 		if err != nil {
 			return nil, fmt.Errorf("namespace %q candies: %w", alias, err)
 		}
@@ -127,7 +135,95 @@ func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, pa
 			if _, exists := out[name]; !exists {
 				out[name] = c
 			}
+			named[alias+"."+name] = namespacedCandy(alias, c, nsCandies)
+		}
+		for name, c := range nsNamed {
+			named[alias+"."+name] = namespacedCandy(alias, c, nsNamed)
 		}
 	}
 	return out, nil
+}
+
+// namespacedCandy is the candy c of the namespace alias under its namespaced name (D-REF-1). Its
+// requires of candies that namespace holds stay in the namespace (D-REF-6): each takes the same
+// prefix, so a root candy of the same bare name cannot replace a sibling.
+func namespacedCandy(alias string, c spec.ScannedCandy, nsCandies map[string]spec.ScannedCandy) spec.ScannedCandy {
+	c.Refs.Require = append([]spec.CandyRefEntry(nil), c.Refs.Require...)
+	for i, r := range c.Refs.Require {
+		if _, sibling := nsCandies[r.Bare()]; sibling {
+			c.Refs.Require[i].Resolved = alias + "." + r.Bare()
+		}
+	}
+	return c
+}
+
+// addReferencedNames adds to out each namespaced candy something in the load names, with what it
+// requires. A namespaced name is a second key of an imported candy, so only the named ones join
+// the candy set: a set keyed twice would validate and list every imported candy twice.
+func addReferencedNames(out, named map[string]spec.ScannedCandy, uf *spec.UnifiedFile) {
+	queue := referencedStrings(uf, NamespaceAncestors{})
+	for _, c := range out {
+		queue = appendRefNames(queue, c.Refs)
+	}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		c, ok := named[name]
+		if _, done := out[name]; !ok || done {
+			continue
+		}
+		out[name] = c
+		queue = appendRefNames(queue, c.Refs)
+	}
+}
+
+func appendRefNames(names []string, refs spec.CandyRefs) []string {
+	for _, list := range [][]spec.CandyRefEntry{refs.Require, refs.IncludedCandy, refs.BakePlugin} {
+		for _, r := range list {
+			names = append(names, r.Bare())
+		}
+	}
+	return names
+}
+
+// referencedStrings lists every string a box or a deployment of uf and its namespaces writes; a
+// namespaced candy name among them is a reference to that candy.
+func referencedStrings(uf *spec.UnifiedFile, ancestors NamespaceAncestors) []string {
+	leave, ok := ancestors.Enter(uf)
+	if !ok {
+		return nil
+	}
+	defer leave()
+	var out []string
+	var walk func(any)
+	walk = func(v any) {
+		switch t := v.(type) {
+		case string:
+			out = append(out, t)
+		case []any:
+			for _, e := range t {
+				walk(e)
+			}
+		case map[string]any:
+			for _, e := range t {
+				walk(e)
+			}
+		}
+	}
+	for _, doc := range []any{uf.Box, uf.Deploy, uf.PluginKinds} {
+		raw, err := json.Marshal(doc)
+		if err != nil {
+			continue
+		}
+		var v any
+		if json.Unmarshal(raw, &v) == nil {
+			walk(v)
+		}
+	}
+	for _, ns := range uf.Namespaces {
+		if ns != nil {
+			out = append(out, referencedStrings(ns, ancestors)...)
+		}
+	}
+	return out
 }

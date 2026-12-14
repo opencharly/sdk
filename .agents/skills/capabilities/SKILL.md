@@ -69,6 +69,12 @@ writes back what was read, so `LoadDeployConfigViaExecutor` drops the namespaces
 (D-DOC-3: the local document never merges a project into itself). A control for such a reader loads
 a document that has an `import:`, saves it, and reads the saved file's top-level keys.
 
+## An imported candy's namespaced name is added only where it is written
+
+`ProjectCandiesScanned` keys an imported candy `<namespace>.<name>` only when a box, a deployment or
+a candy writes that name: a set keyed twice validates and lists every imported candy twice. A change
+to the fold is validated on a project that imports skill-only candies (`charly box validate`).
+
 ## `TestCapabilityLabelCompleteness` — the guardrail
 
 `sdk/deploykit/capabilities_test.go:TestCapabilityLabelCompleteness` runs on every `go test ./...` invocation. It uses `reflect.TypeOf(spec.BoxMetadata{})` to enumerate every exported field and fails if any field is missing from `CapabilityLabelMap`:
