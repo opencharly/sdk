@@ -42,6 +42,7 @@ func ProjectResolvedBox(b *buildkit.ResolvedBox) spec.ResolvedBoxView {
 		BuildFormats:          b.BuildFormats,
 		Tags:                  b.Tags,
 		Candy:                 b.Candy,
+		Need:                  b.Need,
 		User:                  b.User,
 		UID:                   int64(b.UID),
 		GID:                   int64(b.GID),
