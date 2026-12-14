@@ -62,6 +62,13 @@ key exercises a shape no loader emits: it passes while the product derives nothi
 binds every fixture that claims what the metadata carries: produce it through the shipped path,
 and let the failing-before prove the instrument.
 
+## A read that feeds a save returns the document's own entries
+
+`ProjectDeployConfig` lists the deployments of every imported namespace too, as `ns.name`. A save
+writes back what was read, so `LoadDeployConfigViaExecutor` drops the namespaces before it projects
+(D-DOC-3: the local document never merges a project into itself). A control for such a reader loads
+a document that has an `import:`, saves it, and reads the saved file's top-level keys.
+
 ## `TestCapabilityLabelCompleteness` — the guardrail
 
 `sdk/deploykit/capabilities_test.go:TestCapabilityLabelCompleteness` runs on every `go test ./...` invocation. It uses `reflect.TypeOf(spec.BoxMetadata{})` to enumerate every exported field and fails if any field is missing from `CapabilityLabelMap`:
