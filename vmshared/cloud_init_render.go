@@ -6,7 +6,7 @@ import (
 
 	"github.com/opencharly/spec/hostenv"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // CloudInitRuntimeParams — SPIKE (value-type relocation, #55 cluster 4):

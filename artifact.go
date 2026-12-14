@@ -45,7 +45,7 @@ import (
 // then invokes this as the post-run validation pipeline. RunArtifactValidators
 // is the bare validation core for the rare caller that has already landed the
 // file host-side itself.
-func RunArtifactValidators(op *spec.Op) error {
+func RunArtifactValidators(op *spec.Step) error {
 	artifact := inputString(op, "artifact")
 	if n := inputInt(op, "artifact_min_bytes"); n > 0 {
 		info, err := os.Stat(artifact)
@@ -97,7 +97,7 @@ func RunArtifactValidators(op *spec.Op) error {
 // declares (artifact_min_bytes / artifact_min_dimensions / artifact_not_uniform
 // / artifact_min_cast_events / artifact_contains_text) and its result is
 // returned. A pull failure returns a descriptive error naming BOTH paths.
-func LandArtifact(ctx context.Context, ex *Executor, venuePath, artifact string, op *spec.Op) error {
+func LandArtifact(ctx context.Context, ex *Executor, venuePath, artifact string, op *spec.Step) error {
 	if ex != nil && venuePath != "" {
 		data, err := ex.GetFile(ctx, venuePath, false)
 		if err != nil {
@@ -118,7 +118,7 @@ func LandArtifact(ctx context.Context, ex *Executor, venuePath, artifact string,
 // inputString / inputInt / inputBool read typed values from the desugared
 // plugin input map. Numbers tolerate the int/float64 split a JSON round-trip
 // introduces (the Op crosses the plugin boundary as JSON).
-func inputString(op *spec.Op, key string) string {
+func inputString(op *spec.Step, key string) string {
 	if op.PluginInput == nil {
 		return ""
 	}
@@ -126,7 +126,7 @@ func inputString(op *spec.Op, key string) string {
 	return s
 }
 
-func inputInt(op *spec.Op, key string) int {
+func inputInt(op *spec.Step, key string) int {
 	if op.PluginInput == nil {
 		return 0
 	}
@@ -144,7 +144,7 @@ func inputInt(op *spec.Op, key string) int {
 	return 0
 }
 
-func inputBool(op *spec.Op, key string) bool {
+func inputBool(op *spec.Step, key string) bool {
 	if op.PluginInput == nil {
 		return false
 	}

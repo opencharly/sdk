@@ -25,8 +25,8 @@ func stageBedFixture(rootPlan []spec.Step, members ...spec.Member) spec.DeployNo
 // a bed whose root or any member mixes staged and unstaged steps is rejected at
 // load (the walk then never has to disambiguate — task 5 stages dominate).
 func TestValidateBedStages_AllOrNothing(t *testing.T) {
-	staged := func(s string) spec.Step { return spec.Step{Run: s, Op: spec.Op{Stage: "s1", Plugin: "p"}} }
-	unstaged := func(s string) spec.Step { return spec.Step{Run: s, Op: spec.Op{Plugin: "p"}} }
+	staged := func(s string) spec.Step { return spec.Step{Run: s, Op: spec.Step{Stage: "s1", Plugin: "p"}} }
+	unstaged := func(s string) spec.Step { return spec.Step{Run: s, Op: spec.Step{Plugin: "p"}} }
 
 	ok := func(name string) {
 		t.Helper()
@@ -80,8 +80,8 @@ func TestValidateBedStages_AllOrNothing(t *testing.T) {
 // the real load-time entrypoint: a mixed bed fails ValidateCheckBeds (the same
 // gate every command that resolves a bed runs through).
 func TestValidateCheckBeds_StageAllOrNothingHooksIn(t *testing.T) {
-	staged := spec.Step{Run: "a", Op: spec.Op{Stage: "s1", Plugin: "p"}}
-	unstaged := spec.Step{Run: "b", Op: spec.Op{Plugin: "p"}}
+	staged := spec.Step{Run: "a", Op: spec.Step{Stage: "s1", Plugin: "p"}}
+	unstaged := spec.Step{Run: "b", Op: spec.Step{Plugin: "p"}}
 	disp := true
 	uf := &spec.UnifiedFile{Deploy: map[string]spec.DeployNode{
 		"bed": {Target: "pod", Disposable: &disp, Plan: []spec.Step{staged, unstaged}},

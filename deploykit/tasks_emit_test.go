@@ -164,7 +164,7 @@ func TestStageInlineContent_Idempotent(t *testing.T) {
 
 func TestEmitMkdirBatch_Coalesces(t *testing.T) {
 	var b strings.Builder
-	tasks := []spec.Op{
+	tasks := []spec.Step{
 		{Mkdir: "/a", RunAs: "root"},
 		{Mkdir: "/b", RunAs: "root"},
 		{Mkdir: "/c", RunAs: "root"},
@@ -182,7 +182,7 @@ func TestEmitMkdirBatch_Coalesces(t *testing.T) {
 
 func TestEmitMkdirBatch_PerModeChmod(t *testing.T) {
 	var b strings.Builder
-	tasks := []spec.Op{
+	tasks := []spec.Step{
 		{Mkdir: "/a", Mode: "0700"},
 		{Mkdir: "/b"}, // default — no chmod
 		{Mkdir: "/c", Mode: "0700"},
@@ -200,7 +200,7 @@ func TestEmitMkdirBatch_PerModeChmod(t *testing.T) {
 func TestEmitCopy_WithChown(t *testing.T) {
 	var b strings.Builder
 	EmitCopy(&b,
-		spec.Op{Copy: "wrapper", To: "/home/user/.local/bin/wrapper", Mode: "0755", RunAs: "${USER}"},
+		spec.Step{Copy: "wrapper", To: "/home/user/.local/bin/wrapper", Mode: "0755", RunAs: "${USER}"},
 		"my-layer", testResolvedBox(),
 	)
 	out := b.String()
@@ -221,7 +221,7 @@ func TestEmitCopy_WithChown(t *testing.T) {
 func TestEmitCopy_RootNoChown(t *testing.T) {
 	var b strings.Builder
 	EmitCopy(&b,
-		spec.Op{Copy: "traefik.yml", To: "/etc/traefik/traefik.yml", Mode: "0644", RunAs: "root"},
+		spec.Step{Copy: "traefik.yml", To: "/etc/traefik/traefik.yml", Mode: "0644", RunAs: "root"},
 		"traefik", testResolvedBox(),
 	)
 	out := b.String()
@@ -233,7 +233,7 @@ func TestEmitCopy_RootNoChown(t *testing.T) {
 func TestEmitWrite_UsesStagedPath(t *testing.T) {
 	var b strings.Builder
 	EmitWrite(&b,
-		spec.Op{Write: "/etc/foo.conf", Content: "body", Mode: "0644", RunAs: "root"},
+		spec.Step{Write: "/etc/foo.conf", Content: "body", Mode: "0644", RunAs: "root"},
 		".build/img/_inline/lyr/abc123",
 		testResolvedBox(),
 	)
@@ -249,7 +249,7 @@ func TestEmitWrite_UsesStagedPath(t *testing.T) {
 
 func TestEmitLinkBatch(t *testing.T) {
 	var b strings.Builder
-	tasks := []spec.Op{
+	tasks := []spec.Step{
 		{Link: "/usr/local/bin/node", Target: "/usr/bin/node-24"},
 		{Link: "/usr/local/bin/npm", Target: "/usr/bin/npm-24"},
 	}
@@ -268,7 +268,7 @@ func TestEmitLinkBatch(t *testing.T) {
 
 func TestEmitSetcapBatch_StripAndSet(t *testing.T) {
 	var b strings.Builder
-	tasks := []spec.Op{
+	tasks := []spec.Step{
 		{Setcap: "/usr/bin/sway"}, // strip
 		{Setcap: "/usr/bin/newuidmap", Caps: "cap_setuid=ep"},
 	}
@@ -288,7 +288,7 @@ func TestEmitSetcapBatch_StripAndSet(t *testing.T) {
 func TestEmitDownload_TarGz(t *testing.T) {
 	var b strings.Builder
 	err := EmitDownload(&b,
-		spec.Op{
+		spec.Step{
 			Download:       "https://example.com/app.tar.gz",
 			Extract:        "tar.gz",
 			To:             "/usr/local/bin",
@@ -335,7 +335,7 @@ func TestEmitDownload_TarGz(t *testing.T) {
 func TestEmitDownload_Sh(t *testing.T) {
 	var b strings.Builder
 	err := EmitDownload(&b,
-		spec.Op{Download: "https://sh.install", Extract: "sh", Env: map[string]string{"UV_INSTALL_DIR": "/usr/local/bin"}},
+		spec.Step{Download: "https://sh.install", Extract: "sh", Env: map[string]string{"UV_INSTALL_DIR": "/usr/local/bin"}},
 		testResolvedBox(),
 	)
 	if err != nil {
@@ -368,7 +368,7 @@ func TestEmitDownload_CacheModifier(t *testing.T) {
 	// owned per the task user. Root task → shared mount; user task → owned.
 	var b strings.Builder
 	if err := EmitDownload(&b,
-		spec.Op{Download: "https://x/app.zip", Extract: "zip", To: "/opt/app", RunAs: "root",
+		spec.Step{Download: "https://x/app.zip", Extract: "zip", To: "/opt/app", RunAs: "root",
 			Cache: []string{"/var/cache/app-build"}},
 		testResolvedBox()); err != nil {
 		t.Fatalf("EmitDownload: %v", err)
@@ -387,7 +387,7 @@ func TestEmitDownload_CacheModifier(t *testing.T) {
 // root-stage download can never poison every non-root stage's downloads), root
 // stages keep the shared form.
 func TestEmitDownload_DownloadsCacheOwnership(t *testing.T) {
-	op := spec.Op{Download: "https://example.com/x.tar.gz", Extract: "none", To: "/usr/local/bin/x"}
+	op := spec.Step{Download: "https://example.com/x.tar.gz", Extract: "none", To: "/usr/local/bin/x"}
 
 	var nonRoot strings.Builder
 	img := &buildkit.ResolvedBox{ResolvedBox: spec.ResolvedBox{User: "user", UID: 1000, GID: 1000, Home: "/home/user"}}
@@ -420,7 +420,7 @@ func TestEmitDownload_DownloadsCacheOwnership(t *testing.T) {
 func TestEmitDownload_NoneCreatesParentDir(t *testing.T) {
 	var b strings.Builder
 	err := EmitDownload(&b,
-		spec.Op{Download: "https://example.com/uv", Extract: "none", To: "/usr/local/bin/uv"},
+		spec.Step{Download: "https://example.com/uv", Extract: "none", To: "/usr/local/bin/uv"},
 		testResolvedBox(),
 	)
 	if err != nil {
@@ -435,24 +435,24 @@ func TestEmitDownload_NoneCreatesParentDir(t *testing.T) {
 func TestTaskCacheMounts_OwnershipByUser(t *testing.T) {
 	img := testResolvedBox() // UID/GID 1000 in the test fixture
 	// root task → shared (sharing=locked), no uid in id
-	root := TaskCacheMounts(spec.Op{RunAs: "root", Cache: []string{"/var/cache/x"}}, img)
+	root := TaskCacheMounts(spec.Step{RunAs: "root", Cache: []string{"/var/cache/x"}}, img)
 	if len(root) != 1 || !strings.Contains(root[0], "sharing=locked") || strings.Contains(root[0], "uid=") {
 		t.Errorf("root cache mount should be shared (no uid): %v", root)
 	}
 	// user task → owned (uid/gid), id carries -uid<N>
-	user := TaskCacheMounts(spec.Op{RunAs: "${USER}", Cache: []string{"/var/cache/x"}}, img)
+	user := TaskCacheMounts(spec.Step{RunAs: "${USER}", Cache: []string{"/var/cache/x"}}, img)
 	if len(user) != 1 || !strings.Contains(user[0], "uid=") || !strings.Contains(user[0], "-uid") {
 		t.Errorf("non-root cache mount should be uid-owned: %v", user)
 	}
 	// no cache: → no mounts
-	if got := TaskCacheMounts(spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "x"}}, img); got != nil {
+	if got := TaskCacheMounts(spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "x"}}, img); got != nil {
 		t.Errorf("no cache: should yield nil, got %v", got)
 	}
 }
 
 func TestEmitDownload_UnknownExtract(t *testing.T) {
 	var b strings.Builder
-	err := EmitDownload(&b, spec.Op{Download: "http://x", Extract: "rar"}, testResolvedBox())
+	err := EmitDownload(&b, spec.Step{Download: "http://x", Extract: "rar"}, testResolvedBox())
 	if err == nil {
 		t.Fatal("expected error for unknown extract")
 	}
@@ -461,7 +461,7 @@ func TestEmitDownload_UnknownExtract(t *testing.T) {
 func TestEmitCmd_RootCacheMounts(t *testing.T) {
 	var b strings.Builder
 	EmitCmd(&b,
-		spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "echo hello"}, RunAs: "root"},
+		spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "echo hello"}, RunAs: "root"},
 		"my-layer", testResolvedBox(), true,
 	)
 	out := b.String()
@@ -482,7 +482,7 @@ func TestEmitCmd_RootCacheMounts(t *testing.T) {
 func TestEmitCmd_UserNpmCache(t *testing.T) {
 	var b strings.Builder
 	EmitCmd(&b,
-		spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "xdg-settings default-browser foo"}, RunAs: "${USER}"},
+		spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "xdg-settings default-browser foo"}, RunAs: "${USER}"},
 		"my-layer", testResolvedBox(), false,
 	)
 	out := b.String()
@@ -531,7 +531,7 @@ func TestEmitTasks_UserCoalescing(t *testing.T) {
 	dir := t.TempDir()
 	g := NewRenderGenerator()
 	g.BuildDir = dir
-	ops := []spec.Op{
+	ops := []spec.Step{
 		{Mkdir: "/a", RunAs: "root"},
 		{Mkdir: "/b", RunAs: "root"},
 		{Mkdir: "/c", RunAs: "root"}, // all root → single USER 0 header, one RUN
@@ -556,7 +556,7 @@ func TestEmitTasks_CommandEmitsRun(t *testing.T) {
 	dir := t.TempDir()
 	g := NewRenderGenerator()
 	g.BuildDir = dir
-	ops := []spec.Op{
+	ops := []spec.Step{
 		{Plugin: "command", PluginInput: map[string]any{"command": "echo rpmfusion-enable"}, RunAs: "root"},
 	}
 	layer := testCandy("lyr", spec.CandyModel{}, spec.CandyView{})
@@ -574,7 +574,7 @@ func TestEmitTasks_UserSwitches(t *testing.T) {
 	dir := t.TempDir()
 	g := NewRenderGenerator()
 	g.BuildDir = dir
-	ops := []spec.Op{
+	ops := []spec.Step{
 		{Mkdir: "/a", RunAs: "root"},
 		{Mkdir: "/b", RunAs: "${USER}"},
 		{Mkdir: "/c", RunAs: "${USER}"}, // coalesces with previous
@@ -600,7 +600,7 @@ func TestEmitTasks_OrderPreserved(t *testing.T) {
 	dir := t.TempDir()
 	g := NewRenderGenerator()
 	g.BuildDir = dir
-	ops := []spec.Op{
+	ops := []spec.Step{
 		{Mkdir: "/a", RunAs: "root"},
 		{Copy: "f", To: "/a/f", RunAs: "root"},
 		{Mkdir: "/b", RunAs: "root"},
@@ -626,7 +626,7 @@ func TestEmitTasks_ParentDirAutoInsert(t *testing.T) {
 	dir := t.TempDir()
 	g := NewRenderGenerator()
 	g.BuildDir = dir
-	ops := []spec.Op{
+	ops := []spec.Step{
 		{Copy: "traefik.yml", To: "/etc/traefik/traefik.yml", RunAs: "root"},
 	}
 	layer := testCandy("lyr", spec.CandyModel{}, spec.CandyView{})
@@ -649,7 +649,7 @@ func TestEmitTasks_ParentDirSuppressedWhenDeclared(t *testing.T) {
 	dir := t.TempDir()
 	g := NewRenderGenerator()
 	g.BuildDir = dir
-	ops := []spec.Op{
+	ops := []spec.Step{
 		{Mkdir: "/etc/foo", RunAs: "root"},
 		{Copy: "bar", To: "/etc/foo/bar", RunAs: "root"},
 	}
@@ -668,7 +668,7 @@ func TestEmitTasks_WriteStagesContent(t *testing.T) {
 	dir := t.TempDir()
 	g := NewRenderGenerator()
 	g.BuildDir = dir
-	ops := []spec.Op{
+	ops := []spec.Step{
 		{Write: "/etc/foo.conf", Content: "hello world\n", RunAs: "root"},
 	}
 	layer := testCandy("lyr", spec.CandyModel{}, spec.CandyView{})
@@ -701,11 +701,11 @@ func TestEmitTasks_PluginVerb_DispatchesToSeam_Verbatim(t *testing.T) {
 	g := NewRenderGenerator()
 	g.BuildDir = dir
 	var gotOp string
-	g.EmitPluginOp = func(op *spec.Op, _ *spec.ResolvedBox) (string, bool, error) {
+	g.EmitPluginOp = func(op *spec.Step, _ *spec.ResolvedBox) (string, bool, error) {
 		gotOp = op.Plugin
 		return "RUN echo stub-fragment", false, nil // ActScript=false → spliced verbatim
 	}
-	ops := []spec.Op{{Plugin: "unix-group", PluginInput: map[string]any{"group": "docker"}, RunAs: "root"}}
+	ops := []spec.Step{{Plugin: "unix-group", PluginInput: map[string]any{"group": "docker"}, RunAs: "root"}}
 	layer := testCandy("lyr", spec.CandyModel{}, spec.CandyView{})
 	var b strings.Builder
 	if _, err := g.EmitTasks(&b, layer, testResolvedBox(), ops, dir, ".build/test-img"); err != nil {
@@ -723,10 +723,10 @@ func TestEmitTasks_PluginVerb_ActScriptWrappedInRun(t *testing.T) {
 	dir := t.TempDir()
 	g := NewRenderGenerator()
 	g.BuildDir = dir
-	g.EmitPluginOp = func(_ *spec.Op, _ *spec.ResolvedBox) (string, bool, error) {
+	g.EmitPluginOp = func(_ *spec.Step, _ *spec.ResolvedBox) (string, bool, error) {
 		return "groupadd -f docker", true, nil // ActScript=true → EmitCmd-wrapped into a RUN
 	}
-	ops := []spec.Op{{Plugin: "unix-group", PluginInput: map[string]any{"group": "docker"}, RunAs: "root"}}
+	ops := []spec.Step{{Plugin: "unix-group", PluginInput: map[string]any{"group": "docker"}, RunAs: "root"}}
 	layer := testCandy("lyr", spec.CandyModel{}, spec.CandyView{})
 	var b strings.Builder
 	if _, err := g.EmitTasks(&b, layer, testResolvedBox(), ops, dir, ".build/test-img"); err != nil {
@@ -762,7 +762,7 @@ func assertShellParses(t *testing.T, label, script string) {
 // the second proves the emission is byte-identical to the unguarded form when the field is absent
 // — so the test cannot pass by wrapping everything unconditionally.
 func TestEmitDownload_UnlessExists(t *testing.T) {
-	base := spec.Op{
+	base := spec.Step{
 		Download: "https://example.invalid/tool-1.0.tar.gz",
 		Extract:  "tar.gz",
 		To:       "/usr",
@@ -883,7 +883,7 @@ func TestEmitCmd_UnlessExists(t *testing.T) {
 	for _, sh := range shapes {
 		t.Run(sh.name, func(t *testing.T) {
 			var guarded strings.Builder
-			EmitCmd(&guarded, spec.Op{Command: sh.command, UnlessExists: "/usr/bin/tool"},
+			EmitCmd(&guarded, spec.Step{Command: sh.command, UnlessExists: "/usr/bin/tool"},
 				"layer0", img, true)
 			got := guarded.String()
 			for _, want := range []string{"if [ -e ", "/usr/bin/tool", "skipping run:", "; fi"} {
@@ -900,7 +900,7 @@ func TestEmitCmd_UnlessExists(t *testing.T) {
 	// The whole authored command must sit INSIDE the guard — a multi-line command is skipped as
 	// one unit, not line by line.
 	var multi strings.Builder
-	EmitCmd(&multi, spec.Op{Command: "make install\nldconfig\n", UnlessExists: "/usr/bin/tool"},
+	EmitCmd(&multi, spec.Step{Command: "make install\nldconfig\n", UnlessExists: "/usr/bin/tool"},
 		"layer0", img, true)
 	got := multi.String()
 	if i, j := strings.Index(got, "if [ -e "), strings.LastIndex(got, "; fi"); i < 0 ||
@@ -911,7 +911,7 @@ func TestEmitCmd_UnlessExists(t *testing.T) {
 	// An absent guard must leave the emission untouched, so the test cannot pass by wrapping
 	// everything — and the unguarded body must still parse.
 	var plain strings.Builder
-	EmitCmd(&plain, spec.Op{Command: "make install\nldconfig\n"}, "layer0", img, true)
+	EmitCmd(&plain, spec.Step{Command: "make install\nldconfig\n"}, "layer0", img, true)
 	if strings.Contains(plain.String(), "if [ -e ") {
 		t.Errorf("an unguarded run: step grew a guard:\n%s", plain.String())
 	}

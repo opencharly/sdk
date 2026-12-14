@@ -103,7 +103,7 @@ func TestExpandAnyVars_Nested(t *testing.T) {
 // #55 K3 Cone 4): full-Op in-place expansion across all string-bearing fields.
 // PluginInput walks via ExpandAnyVars; Command is a plain #Op modifier field.
 func TestExpandOpVars(t *testing.T) {
-	c := spec.Op{
+	c := spec.Step{
 		Plugin: "file",
 		PluginInput: map[string]any{
 			"file":  "${HOME}/.redis",

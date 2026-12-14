@@ -2,7 +2,7 @@ package kit
 
 // render.go — the PURE op→shell render helpers, moved here (Part 2) so the ONE copy
 // serves BOTH charly's in-proc deploy targets (package main re-exports via kit_aliases.go)
-// AND an OUT-OF-PROCESS deploy/step plugin's WalkPlans. They operate on spec.Op + plain
+// AND an OUT-OF-PROCESS deploy/step plugin's WalkPlans. They operate on spec.Step + plain
 // values only (no executor, no os.*, no provider registry) — the act-`plugin:` verb case
 // (which needs the in-proc ProvisionActor registry) stays in package main / routes through
 // RunHostStep, so these functions are fully self-contained and importable by a leaf module.
@@ -130,7 +130,7 @@ func renderTaskCommandBody(command, ctxPath string, candyVars, opEnv map[string]
 // main / RunHostStep render those). Returns (cmd, handled): handled=false means the op is a
 // copy or an act-`plugin:` verb the caller must route elsewhere; handled=true with an empty
 // cmd never occurs (every handled verb yields a body).
-func RenderOpCommand(op *spec.Op, ctxPath string, candyVars map[string]string) (string, bool) {
+func RenderOpCommand(op *spec.Step, ctxPath string, candyVars map[string]string) (string, bool) {
 	if op == nil {
 		return "", false
 	}
@@ -230,7 +230,7 @@ func substituteCandyVars(v string, candyVars map[string]string) string {
 	return v
 }
 
-func RenderDownloadScript(op *spec.Op, candyVars map[string]string) string {
+func RenderDownloadScript(op *spec.Step, candyVars map[string]string) string {
 	// The author's strings are substituted with the candy's own vars BEFORE they are quoted, because
 	// the two halves of this function quote differently: the URL goes through ShDoubleQuote (so a
 	// ${VAR} in it expands in the shell) while destinations go through ShQuoteArg, which SINGLE-quotes

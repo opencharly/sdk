@@ -56,7 +56,7 @@ func probeWasKilled(r CheckResult) bool {
 //
 // Context: RunWithEventually honours ctx.Deadline / ctx.Done — a canceled context
 // short-circuits the loop with the last attempt's result.
-func RunWithEventually(ctx context.Context, check *spec.Op, handler func() CheckResult) CheckResult {
+func RunWithEventually(ctx context.Context, check *spec.Step, handler func() CheckResult) CheckResult {
 	if check == nil || check.Eventually == "" {
 		result := handler()
 		// A probe KILLED before completing produced NO real result — re-attempt it a

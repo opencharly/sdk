@@ -12,7 +12,7 @@ package workflowkit
 import (
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // planNode parses a plan into the yaml.Node shape the lowering walks: the SEQUENCE a

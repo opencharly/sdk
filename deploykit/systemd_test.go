@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/proc/reexectest"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // The unit and timer golden tests both live in this file and share this `-update` switch:

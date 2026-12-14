@@ -50,11 +50,11 @@ type StepGrader interface {
 type VerbResolver interface {
 	// RunVerb resolves op's verb word and runs it, returning (result, true). (_, false)
 	// means no such verb is registered — the walk reports the op as an unknown-verb skip.
-	RunVerb(ctx context.Context, op *spec.Op) (spec.CheckResult, bool)
+	RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool)
 	// RunProvisionAct runs a do:act state-provision verb's act (create/configure) and
 	// returns (result, true). (_, false) means the verb has no act path — the walk falls
 	// through to the assert dispatch (the handler IS the act for action verbs).
-	RunProvisionAct(ctx context.Context, op *spec.Op, verb string) (spec.CheckResult, bool)
+	RunProvisionAct(ctx context.Context, op *spec.Step, verb string) (spec.CheckResult, bool)
 }
 
 // PlanContext is the host-driver surface the plan walk consumes. The core *Runner implements
@@ -81,10 +81,10 @@ type PlanContext interface {
 	// ContextSkipReason returns a non-empty skip message when the op's effective execution
 	// context is not active in the current mode (box→build, live→runtime); "" means the op
 	// runs. Wraps the core VerbCatalog grammar so ExecContext never crosses this seam.
-	ContextSkipReason(op *spec.Op) string
+	ContextSkipReason(op *spec.Step) string
 	// EffectiveDo resolves the op's do-mode (the keyword-stamped intentDo, else the verb's
 	// VerbCatalog default, else DoAssert). Wraps the core grammar.
-	EffectiveDo(op *spec.Op) spec.DoMode
+	EffectiveDo(op *spec.Step) spec.DoMode
 	// EffectiveEnv builds the variable-expansion env for the current step (the resolver base
 	// overlaid with cross-deployment ${HOST:…} addresses + the scenario captures).
 	EffectiveEnv() map[string]string
@@ -93,14 +93,14 @@ type PlanContext interface {
 	// (UnresolvedUnknown). Only the host knows its own variable vocabulary, so only the host can
 	// answer this; the walk uses the answer to tell a legitimate skip from a dead assertion
 	// (opencharly/charly#865).
-	ClassifyUnresolved(op *spec.Op, name string) UnresolvedClass
+	ClassifyUnresolved(op *spec.Step, name string) UnresolvedClass
 	// ProbeNeverHang is the per-probe-attempt never-hang ceiling for op.
-	ProbeNeverHang(op *spec.Op) time.Duration
+	ProbeNeverHang(op *spec.Step) time.Duration
 	// SwapVenue retargets the host executor/resolver to op's per-step venue for the duration
 	// of one dispatch, returning a restore func (nil when no swap) and a non-empty failReason
 	// when the venue could not be resolved (the op is reported FAIL). The core impl mutates
 	// the *Runner it wraps, so EffectiveEnv + the verb dispatch see the swapped venue.
-	SwapVenue(op *spec.Op) (restore func(), failReason string)
+	SwapVenue(op *spec.Step) (restore func(), failReason string)
 	// Scenario is the per-run capture/var context; SetScenario installs a fresh one for a
 	// RunPlan walk (restored by the caller).
 	Scenario() *ScenarioContext
@@ -143,7 +143,7 @@ type flatStep struct {
 //
 // An empty stamp means the caller did not come through the walk, so the step kind is unknown:
 // the walk then does not change that caller's verdict.
-func assertOnlyOp(op *spec.Op) bool {
+func assertOnlyOp(op *spec.Step) bool {
 	return op.IntentDo == string(spec.DoAssert)
 }
 
@@ -152,7 +152,7 @@ func assertOnlyOp(op *spec.Op) bool {
 // delivered as a skip: a check that cannot run is not a check that passed (opencharly/charly#865).
 // A mutating step is exempt — its scope may legitimately supply the name elsewhere, which is the
 // skip the walk has always taken.
-func unresolvedOnAssertOnlyStep(pc PlanContext, op *spec.Op, missing []string) []string {
+func unresolvedOnAssertOnlyStep(pc PlanContext, op *spec.Step, missing []string) []string {
 	if !assertOnlyOp(op) {
 		return nil
 	}
@@ -171,7 +171,7 @@ func unresolvedOnAssertOnlyStep(pc PlanContext, op *spec.Op, missing []string) [
 //
 // RunOne supplies no candy variables; the plan walk runs each step through runOne with the
 // `var:` map of the description the step came from.
-func RunOne(ctx context.Context, pc PlanContext, c *spec.Op) CheckResult {
+func RunOne(ctx context.Context, pc PlanContext, c *spec.Step) CheckResult {
 	return runOne(ctx, pc, c, nil)
 }
 
@@ -183,7 +183,7 @@ func RunOne(ctx context.Context, pc PlanContext, c *spec.Op) CheckResult {
 // stated once, in stepenv.go.
 //
 //nolint:gocyclo // verb dispatch router with venue-swap and eventually: retry wrapper; branching is essential to the execution model
-func runOne(ctx context.Context, pc PlanContext, c *spec.Op, candyVars map[string]string) CheckResult {
+func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[string]string) CheckResult {
 	start := time.Now()
 	kind, err := c.Kind()
 	result := CheckResult{CheckResult: spec.CheckResult{Op: c, Verb: kind}}

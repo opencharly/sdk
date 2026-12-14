@@ -15,24 +15,24 @@ import (
 // substitution leaves the name unresolved (a skip) and the environment carries nothing.
 
 // recordingVerbs records every op the walk dispatches, in order.
-type recordingVerbs struct{ ops []spec.Op }
+type recordingVerbs struct{ ops []spec.Step }
 
-func (r *recordingVerbs) RunVerb(_ context.Context, op *spec.Op) (spec.CheckResult, bool) {
+func (r *recordingVerbs) RunVerb(_ context.Context, op *spec.Step) (spec.CheckResult, bool) {
 	r.ops = append(r.ops, *op)
 	return spec.CheckResult{Status: StatusPass}, true
 }
 
-func (r *recordingVerbs) RunProvisionAct(context.Context, *spec.Op, string) (spec.CheckResult, bool) {
+func (r *recordingVerbs) RunProvisionAct(context.Context, *spec.Step, string) (spec.CheckResult, bool) {
 	return spec.CheckResult{}, false
 }
 
 func commandStep(text, command string) spec.Step {
-	return spec.Step{Check: text, Op: spec.Op{Plugin: "command", PluginInput: map[string]any{"command": command}}}
+	return spec.Step{Check: text, Op: spec.Step{Plugin: "command", PluginInput: map[string]any{"command": command}}}
 }
 
 // walkCandyVars walks two candies that declare the same name with different values, and a
 // deploy step whose description declares nothing.
-func walkCandyVars(t *testing.T, pc *fakePlanContext) ([]StepResult, []spec.Op) {
+func walkCandyVars(t *testing.T, pc *fakePlanContext) ([]StepResult, []spec.Step) {
 	t.Helper()
 	rec := &recordingVerbs{}
 	pc.verbs = rec

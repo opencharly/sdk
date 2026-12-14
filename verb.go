@@ -25,9 +25,9 @@ var ResultJSON = ops.ResultJSON
 // in the desugared plugin INPUT map (op.PluginInput), so the lookup is map-first:
 // a key present in the input with a non-zero value is present. The handful of
 // genuinely SHARED #Op fields a method contract may still name (target, caps)
-// fall back to reflection over spec.Op's yaml tags. An unknown name is treated
+// fall back to reflection over spec.Step's yaml tags. An unknown name is treated
 // as absent. Asserted by TestOpModifierZeroMatchesFields.
-func OpModifierZero(op *spec.Op, name string) bool {
+func OpModifierZero(op *spec.Step, name string) bool {
 	if op == nil {
 		return true
 	}
@@ -55,7 +55,7 @@ func OpModifierZero(op *spec.Op, name string) bool {
 // generic OpModifierZero — so a plugin keeps ONLY its requiredModifiers map (genuinely per-verb
 // data) and drops both its copy-pasted modifierZero func and the CheckRequiredModifiers wrapper
 // call (R3). It is CheckRequiredModifiers bound to OpModifierZero.
-func RequireModifiers(method string, op *spec.Op, required map[string][]string) error {
+func RequireModifiers(method string, op *spec.Step, required map[string][]string) error {
 	return CheckRequiredModifiers(method, op, required, OpModifierZero)
 }
 
@@ -64,7 +64,7 @@ func RequireModifiers(method string, op *spec.Op, required map[string][]string) 
 // name to its required modifier field names, and isZero reports whether a named modifier is
 // absent (zero) on op. RequireModifiers binds isZero to the generic OpModifierZero; this lower
 // form stays for a verb whose zero-semantics genuinely differ from plain reflection (R3).
-func CheckRequiredModifiers(method string, op *spec.Op, required map[string][]string, isZero func(op *spec.Op, name string) bool) error {
+func CheckRequiredModifiers(method string, op *spec.Step, required map[string][]string, isZero func(op *spec.Step, name string) bool) error {
 	var missing []string
 	for _, f := range required[method] {
 		if isZero(op, f) {

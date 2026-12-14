@@ -26,7 +26,7 @@ import (
 
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/refs"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // concMarshalNode is a minimal faithful marshalNode: the node-form body `<disc>: <fields>`.

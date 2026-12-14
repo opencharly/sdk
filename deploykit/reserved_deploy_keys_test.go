@@ -3,7 +3,7 @@ package deploykit
 import (
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // The per-host writer's reserved keys are the contract's document directives (spec.DocDirectives),

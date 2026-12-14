@@ -56,7 +56,7 @@ func TestEmitTasks_ConfigVerbRendersSubstitutedContent(t *testing.T) {
 	dir := t.TempDir()
 	g := NewRenderGenerator()
 	g.BuildDir = dir
-	ops := []spec.Op{
+	ops := []spec.Step{
 		{Config: "/etc/crabbox.yaml", Content: "provider: ${CBX_CFG_PROVIDER}\nnoHostname: true\n", Mode: "0600", RunAs: "root"},
 	}
 	layer := testCandy("lyr", spec.CandyModel{Vars: map[string]string{"CBX_CFG_PROVIDER": "local-container"}}, spec.CandyView{})
@@ -90,7 +90,7 @@ func TestEmitTasks_ConfigVerbValidateGatesBytes(t *testing.T) {
 		}
 		return nil
 	}
-	ops := []spec.Op{
+	ops := []spec.Step{
 		{Config: "/etc/crabbox.yaml", Content: "x: y\n", Validate: "crabbox-yaml", RunAs: "user"},
 	}
 	layer := testCandy("lyr", spec.CandyModel{}, spec.CandyView{})
@@ -113,7 +113,7 @@ func TestEmitTasks_ConfigVerbNoValidateSkipsEgress(t *testing.T) {
 		called = true
 		return nil
 	}
-	ops := []spec.Op{
+	ops := []spec.Step{
 		{Config: "/etc/x.yml", Content: "a: b\n", RunAs: "user"},
 	}
 	layer := testCandy("lyr", spec.CandyModel{}, spec.CandyView{})

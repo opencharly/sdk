@@ -7,7 +7,7 @@ import (
 )
 
 // hostrefs.go — P12a follow-up: CloseHostCleanups, CollectHostRefs, and
-// SplitHostKey relocated from charly/check_members.go. Pure over spec.Op
+// SplitHostKey relocated from charly/check_members.go. Pure over spec.Step
 // (StringFields/PluginInput) + the already-kit-native TestVarRefs/
 // CollectAnyStrings/HostVar — zero core state. charly core's callers
 // (resolveHostVarsForChecks, resolveHostVars, check_cmd.go, check_runner_live.go)
@@ -27,7 +27,7 @@ func CloseHostCleanups(cleanups []func()) {
 // CollectHostRefs returns the distinct ${HOST:<member>} variable keys referenced
 // across every string field of every check (keys in the "NAME:arg" form used
 // by ExpandTestVars).
-func CollectHostRefs(checks []spec.Op) []string {
+func CollectHostRefs(checks []spec.Step) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(s string) {

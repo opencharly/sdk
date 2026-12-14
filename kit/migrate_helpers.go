@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // FileExists / DirExists relocated to sdk/spec (FLOOR-SLIM axis-A, see

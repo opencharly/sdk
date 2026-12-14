@@ -12,21 +12,21 @@ import (
 func TestRenderOpCommand_Verbs(t *testing.T) {
 	cases := []struct {
 		name       string
-		op         *spec.Op
+		op         *spec.Step
 		wantHandle bool
 		wantSubstr string
 	}{
-		{"write", &spec.Op{Write: "/etc/marker", Mode: "0644", Content: "hi\n"}, true, `umask 0077 && install -d -m0755 "/etc" && cat > "/etc/marker" <<'CHARLY_WRITE' && chmod 0644 "/etc/marker"`},
-		{"mkdir", &spec.Op{Mkdir: "/opt/x"}, true, "install -d -m0755"},
-		{"link", &spec.Op{Link: "/usr/local/bin/foo", Target: "/opt/foo"}, true, "ln -sfn"},
-		{"command", &spec.Op{Command: "echo hi"}, true, "echo hi"},
-		{"plugin:command", &spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "echo two"}}, true, "echo two"},
-		{"download none", &spec.Op{Download: "https://x/bin", To: "/usr/local/bin/b", Extract: "none"}, true, "curl -fL"},
+		{"write", &spec.Step{Write: "/etc/marker", Mode: "0644", Content: "hi\n"}, true, `umask 0077 && install -d -m0755 "/etc" && cat > "/etc/marker" <<'CHARLY_WRITE' && chmod 0644 "/etc/marker"`},
+		{"mkdir", &spec.Step{Mkdir: "/opt/x"}, true, "install -d -m0755"},
+		{"link", &spec.Step{Link: "/usr/local/bin/foo", Target: "/opt/foo"}, true, "ln -sfn"},
+		{"command", &spec.Step{Command: "echo hi"}, true, "echo hi"},
+		{"plugin:command", &spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "echo two"}}, true, "echo two"},
+		{"download none", &spec.Step{Download: "https://x/bin", To: "/usr/local/bin/b", Extract: "none"}, true, "curl -fL"},
 		// copy is staged via PutFile, never rendered → handled=false.
-		{"copy not rendered", &spec.Op{Copy: "file"}, false, ""},
+		{"copy not rendered", &spec.Step{Copy: "file"}, false, ""},
 		// an act-`plugin:` verb (a builtin ProvisionActor) renders via the in-proc registry,
 		// not here → handled=false.
-		{"act plugin not rendered", &spec.Op{Plugin: "file", PluginInput: map[string]any{"file": "/x"}}, false, ""},
+		{"act plugin not rendered", &spec.Step{Plugin: "file", PluginInput: map[string]any{"file": "/x"}}, false, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -49,7 +49,7 @@ func TestRenderOpCommand_Verbs(t *testing.T) {
 // stay part of the render, and the `&&` chain keeps a failed body write from being
 // silent.
 func TestRenderOpCommand_WriteIsPortable(t *testing.T) {
-	op := &spec.Op{Write: "/etc/conf.d/marker", Content: "a=1\nb=2\n"}
+	op := &spec.Step{Write: "/etc/conf.d/marker", Content: "a=1\nb=2\n"}
 	cmd, handled := RenderOpCommand(op, "", nil)
 	if !handled {
 		t.Fatal("write op not handled")
@@ -104,7 +104,7 @@ func TestReplaceOrAppendManagedBlock(t *testing.T) {
 // with `install: cannot create directory` on that empty path. A declared `to:` must still
 // create its dir.
 func TestRenderDownloadScript_EmptyToNoInstallD(t *testing.T) {
-	sh := RenderDownloadScript(&spec.Op{Download: "https://example/get-tool.sh", Extract: "sh"}, nil)
+	sh := RenderDownloadScript(&spec.Step{Download: "https://example/get-tool.sh", Extract: "sh"}, nil)
 	if strings.Contains(sh, "install -d") {
 		t.Fatalf("extract=sh with empty to must not emit install -d; got:\n%s", sh)
 	}
@@ -112,7 +112,7 @@ func TestRenderDownloadScript_EmptyToNoInstallD(t *testing.T) {
 		t.Fatalf("extract=sh must run the staged script; got:\n%s", sh)
 	}
 
-	withTo := RenderDownloadScript(&spec.Op{Download: "https://example/t.tgz", To: "/opt/x", Extract: "tar.gz"}, nil)
+	withTo := RenderDownloadScript(&spec.Step{Download: "https://example/t.tgz", To: "/opt/x", Extract: "tar.gz"}, nil)
 	if !strings.Contains(withTo, "install -d -m0755 /opt/x") {
 		t.Fatalf("a declared to must still create its dir; got:\n%s", withTo)
 	}
@@ -128,7 +128,7 @@ func TestRenderDownloadScript_SubstitutesCandyVarsInDestination(t *testing.T) {
 	vars := map[string]string{"FC_TARBALL": "/var/cache/charly/fc.tgz", "FC_PREFIX": "/opt/firecracker"}
 
 	// extract: none — a fetched file at a named destination.
-	fetched := RenderDownloadScript(&spec.Op{
+	fetched := RenderDownloadScript(&spec.Step{
 		Download: "https://example/fc.tgz",
 		To:       "${FC_TARBALL}",
 		Extract:  "none",
@@ -147,7 +147,7 @@ func TestRenderDownloadScript_SubstitutesCandyVarsInDestination(t *testing.T) {
 	}
 
 	// An archive into a named directory, with the URL carrying a var of its own.
-	archive := RenderDownloadScript(&spec.Op{
+	archive := RenderDownloadScript(&spec.Step{
 		Download: "https://example/${FC_VERSION}/x.tgz",
 		To:       "${FC_PREFIX}",
 		Extract:  "tar.gz",
@@ -164,7 +164,7 @@ func TestRenderDownloadScript_SubstitutesCandyVarsInDestination(t *testing.T) {
 	// An INCLUDE FILTER entry carrying a var: the third field the substitution covers, and the one a
 	// reader is least likely to think of — a filter that keeps its unexpanded name selects nothing, so
 	// the archive extracts empty while every command in the script still "succeeds".
-	filtered := RenderDownloadScript(&spec.Op{
+	filtered := RenderDownloadScript(&spec.Step{
 		Download:       "https://example/x.tgz",
 		To:             "${FC_PREFIX}",
 		Extract:        "tar.gz",

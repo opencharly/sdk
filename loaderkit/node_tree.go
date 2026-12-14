@@ -21,7 +21,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // discValue reconstructs the yaml.Node the entity's body decodes to — the SAME reconstruction

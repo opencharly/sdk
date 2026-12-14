@@ -40,7 +40,7 @@ import (
 
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // UnifiedFileName is the one entity filename (the project rulebook's "one filename charly.yml").

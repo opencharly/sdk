@@ -26,7 +26,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // degradedExecutorThreaded mirrors the Threaded an executor loader leg delivers when the

@@ -12,7 +12,7 @@ import (
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // parse_candy_manifest.go — the candy-MANIFEST parse MECHANISM (K-wave 2 cone R1, A2 unit 2),

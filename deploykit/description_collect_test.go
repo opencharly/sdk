@@ -20,7 +20,7 @@ func TestCollectDescriptions_BakesPluginFileCheck(t *testing.T) {
 	layers := map[string]spec.CandyReader{
 		"redis": NewSpecCandyModel(
 			spec.CandyModel{Plan: []spec.Step{
-				{Check: "the redis binary exists", Op: spec.Op{
+				{Check: "the redis binary exists", Op: spec.Step{
 					ID:          "redis-binary",
 					Plugin:      "file",
 					PluginInput: map[string]any{"file": "/usr/bin/redis-server", "exists": true},
@@ -59,7 +59,7 @@ func TestCollectDescriptions_BakesPluginFileCheck(t *testing.T) {
 func TestBakeableSteps_StampsIntentDo(t *testing.T) {
 	baked := BakeableSteps([]spec.Step{
 		// a plugin: file CHECK step (VerbsSet = ["plugin"]) → intent_do "assert"
-		{Check: "the binary exists", Op: spec.Op{Plugin: "file", PluginInput: map[string]any{"file": "/usr/bin/x", "exists": true}}},
+		{Check: "the binary exists", Op: spec.Step{Plugin: "file", PluginInput: map[string]any{"file": "/usr/bin/x", "exists": true}}},
 		// a verb-less AGENT-CHECK step → no Op verb, IntentDo stays empty (matches the pre-cutover bake)
 		{AgentCheck: "the dashboard looks populated"},
 	})

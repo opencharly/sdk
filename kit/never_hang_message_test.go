@@ -51,7 +51,7 @@ func TestAnnotateNeverHangKill_LeavesTheBoundOutOfUnrelatedText(t *testing.T) {
 	// itself is the formatter. Guard the wiring by asserting the trigger condition is
 	// what ProbeNeverHang bounds, i.e. an authored timeout raises the reported bound.
 	r := &Runner{probeTimeout: 90 * time.Second}
-	slow := r.ProbeNeverHang(&spec.Op{Timeout: "10m"})
+	slow := r.ProbeNeverHang(&spec.Step{Timeout: "10m"})
 	if slow <= 90*time.Second {
 		t.Errorf("an authored timeout: must raise the bound above the floor, got %s", slow)
 	}

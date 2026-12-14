@@ -22,7 +22,7 @@ func hostRefStep(args ...string) *spec.DeployNode {
 	for _, arg := range args {
 		n.Plan = append(n.Plan, spec.Step{
 			Check: "reaches the sibling",
-			Op:    spec.Op{Command: "curl http://${HOST:" + arg + "}:8080/"},
+			Op:    spec.Step{Command: "curl http://${HOST:" + arg + "}:8080/"},
 		})
 	}
 	return n

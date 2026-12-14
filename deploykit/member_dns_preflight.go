@@ -96,7 +96,7 @@ func memberDNSRefs(node *spec.DeployNode) map[string][]string {
 		if member == nil || !deploy.IsContainerVenue(member) {
 			continue
 		}
-		ops := make([]spec.Op, 0, len(member.Plan))
+		ops := make([]spec.Step, 0, len(member.Plan))
 		for _, st := range member.Plan {
 			ops = append(ops, st.Op)
 		}

@@ -95,5 +95,5 @@ func TestRunWithEventually_RetriesKilledProbe(t *testing.T) {
 func runWithEventuallyNoSleep(t *testing.T, h func() CheckResult) CheckResult {
 	t.Helper()
 	// No `eventually:` → single-shot path (the one carrying the infra-kill retry).
-	return RunWithEventually(context.Background(), &spec.Op{}, h)
+	return RunWithEventually(context.Background(), &spec.Step{}, h)
 }

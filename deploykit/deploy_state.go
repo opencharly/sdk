@@ -11,7 +11,7 @@ import (
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/deploy"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // WalkPreOrder invokes fn on this node, then recurses into every

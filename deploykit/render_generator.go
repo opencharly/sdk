@@ -85,8 +85,8 @@ type Generator struct {
 	// emits it via EmitCmd; any other provider returns (fragment, false, nil) so
 	// emitTasks writes it verbatim. The Provider registry + OpEmit dispatch (and its
 	// error strings) STAY CORE; charly's toDeploykit() wires this closure. Op =
-	// vmshared.Op = spec.Op.
-	EmitPluginOp func(op *spec.Op, img *spec.ResolvedBox) (out string, isScript bool, err error)
+	// vmshared.Step = spec.Step.
+	EmitPluginOp func(op *spec.Step, img *spec.ResolvedBox) (out string, isScript bool, err error)
 
 	// CollectBoxEndpoints returns a box's endpoints by name. The host wires this seam to
 	// deploykit.CollectBoxEndpoints(cfg, layers, boxName) (endpoints_collect.go); the seam

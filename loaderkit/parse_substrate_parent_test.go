@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // A CORE resource kind (spec.ResourceKinds — the deployable kinds whose #Node arm nests a

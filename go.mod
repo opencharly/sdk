@@ -1,9 +1,9 @@
 module github.com/opencharly/sdk
 
-go 1.26.8
+go 1.27.5
 
 require (
-	cuelang.org/go v0.16.1
+	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.15.0
 	github.com/containerd/containerd/v2 v2.4.1
 	github.com/expr-lang/expr v1.17.8
@@ -85,6 +85,7 @@ require (
 	go.digitalxero.dev/go-msix v0.3.1 // indirect
 	go.mozilla.org/pkcs7 v0.9.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.56.0 // indirect
 	golang.org/x/exp v0.0.0-20260603202125-055de637280b // indirect
 	golang.org/x/net v0.58.0 // indirect

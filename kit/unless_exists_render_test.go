@@ -30,7 +30,7 @@ func TestHostRenderHonoursUnlessExists(t *testing.T) {
 	// --- a guarded download renders a command carrying the gate, and it PARSES ---
 	exec1 := newFakeExec()
 	step := spec.InstallStepView{
-		Op: &spec.Op{Download: "https://example/get-tool.sh", Extract: "sh", UnlessExists: "/usr/bin/helm"},
+		Op: &spec.Step{Download: "https://example/get-tool.sh", Extract: "sh", UnlessExists: "/usr/bin/helm"},
 	}
 	if _, err := walkOp(context.Background(), exec1, step); err != nil {
 		t.Fatalf("walkOp: %v", err)
@@ -49,7 +49,7 @@ func TestHostRenderHonoursUnlessExists(t *testing.T) {
 
 	// --- a guarded run: command uses the Block form (multi-line safe) ---
 	exec2 := newFakeExec()
-	step2 := spec.InstallStepView{Op: &spec.Op{Command: "echo hi", UnlessExists: "/opt/x"}}
+	step2 := spec.InstallStepView{Op: &spec.Step{Command: "echo hi", UnlessExists: "/opt/x"}}
 	if _, err := walkOp(context.Background(), exec2, step2); err != nil {
 		t.Fatalf("walkOp: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestHostRenderHonoursUnlessExists(t *testing.T) {
 
 	// --- no guard → no gate emitted (regression guard) ---
 	exec3 := newFakeExec()
-	step3 := spec.InstallStepView{Op: &spec.Op{Command: "echo plain"}}
+	step3 := spec.InstallStepView{Op: &spec.Step{Command: "echo plain"}}
 	if _, err := walkOp(context.Background(), exec3, step3); err != nil {
 		t.Fatalf("walkOp: %v", err)
 	}

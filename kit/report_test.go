@@ -175,10 +175,10 @@ func TestFormatStepResultsJUnit(t *testing.T) {
 	}
 }
 
-// TestStepResultCarriesOp confirms the moved CheckResult keeps the *spec.Op back-reference
+// TestStepResultCarriesOp confirms the moved CheckResult keeps the *spec.Step back-reference
 // (a plugin reporting results needs to reach the Op that produced them).
 func TestStepResultCarriesOp(t *testing.T) {
-	op := &spec.Op{}
+	op := &spec.Step{}
 	sr := StepResult{Result: spec.CheckResult{Op: op, Status: StatusPass}}
 	if sr.Result.Op != op {
 		t.Error("CheckResult.Op back-reference lost")

@@ -122,10 +122,10 @@ func TestWriteCandySteps_NoPackagesStillRenders(t *testing.T) {
 // pluginCandy returns a generator whose one candy carries a single `plugin:` op,
 // with EmitPluginOp driven by the caller — the seam that decides whether the
 // task-emit leg succeeds or fails.
-func pluginCandy(emit func(op *spec.Op, img *spec.ResolvedBox) (string, bool, error)) *Generator {
+func pluginCandy(emit func(op *spec.Step, img *spec.ResolvedBox) (string, bool, error)) *Generator {
 	g := &Generator{Candies: map[string]CandyModel{
 		"task-candy": newTestCandy("task-candy", spec.CandyModel{
-			RunOps: []spec.Op{{Plugin: "no-such-verb", RunAs: "root"}},
+			RunOps: []spec.Step{{Plugin: "no-such-verb", RunAs: "root"}},
 		}),
 	}}
 	g.EmitPluginOp = emit
@@ -142,7 +142,7 @@ func pluginCandy(emit func(op *spec.Op, img *spec.ResolvedBox) (string, bool, er
 // the family was complete: reverting the hard error to the comment left the
 // whole suite green.
 func TestWriteCandySteps_EmitTasksFailureIsLoud(t *testing.T) {
-	g := pluginCandy(func(op *spec.Op, _ *spec.ResolvedBox) (string, bool, error) {
+	g := pluginCandy(func(op *spec.Step, _ *spec.ResolvedBox) (string, bool, error) {
 		return "", false, fmt.Errorf("verb %q: no provider registered", op.Plugin)
 	})
 	var b strings.Builder
@@ -170,7 +170,7 @@ func TestWriteCandySteps_EmitTasksFailureIsLoud(t *testing.T) {
 // op errors" would satisfy it just as well — and that would break every image
 // that uses a plugin verb, which is most of them.
 func TestWriteCandySteps_SucceedingPluginOpStillRenders(t *testing.T) {
-	g := pluginCandy(func(*spec.Op, *spec.ResolvedBox) (string, bool, error) {
+	g := pluginCandy(func(*spec.Step, *spec.ResolvedBox) (string, bool, error) {
 		return "RUN echo ok", false, nil // ActScript=false → spliced verbatim
 	})
 	var b strings.Builder

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // nested_desugar_test.go — the nested plan: desugar. A `kind: pipeline` body carries

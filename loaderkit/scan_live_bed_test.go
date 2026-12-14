@@ -7,26 +7,11 @@ import (
 	"testing"
 
 	"github.com/opencharly/sdk/deploykit"
-	"github.com/opencharly/sdk/internal/spectest"
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/refs"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
-
-// spec.OpInContext is a package-level DI hook FinalizeScannedCandies → CompleteCandyRunOps calls for
-// every scanned candy (spec/spec/injection_seams.go). In PRODUCTION charly core's own init() wires it
-// (charly/charly/layers.go: spec.OpInContext = opInContext), safe there because charly always shares
-// that process with the scan. This sdk-only test binary links no charly core, so the hook stays nil
-// unless wired here — and the REAL layer-supervisord materialization the init-depends bed fetches
-// carries a `run:` step, so the nil hook panics on the FIRST live run of a candy with one (the two
-// pre-existing live beds' layer-direnv candies carry no run step, which is why they never reached it).
-// The port itself lives ONCE, in sdk/internal/spectest — deploykit's compiler tests need the same
-// classifier for their own sdk-only test binary, so it is one shared sdk-internal helper rather
-// than a per-package copy (R3).
-func init() {
-	spectest.Install()
-}
 
 // scan_live_bed_test.go — the LIVE MECHANISM BED for the per-box scope fix (charly#735).
 //

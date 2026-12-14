@@ -24,14 +24,14 @@ func (g *Generator) candyHasImplicitBuild(_ CandyModel, _ *buildkit.ResolvedBox)
 // seam — dispatched through g.EmitPluginOp (the Provider registry stays core).
 //
 //nolint:gocyclo // task verb dispatcher in one loop managing shared runningUser/declaredDirs/index state
-func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildkit.ResolvedBox, ops []vmshared.Op, buildDir, contextRelPrefix string) (string, error) {
+func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildkit.ResolvedBox, ops []vmshared.Step, buildDir, contextRelPrefix string) (string, error) {
 	initialUser := "0" // candy-boundary starting USER (root); every caller starts at root
 	if len(ops) == 0 && !g.candyHasImplicitBuild(layer, img) {
 		return initialUser, nil
 	}
 
 	// Clone ops and append implicit build if needed.
-	tasks := make([]vmshared.Op, 0, len(ops)+1)
+	tasks := make([]vmshared.Step, 0, len(ops)+1)
 	tasks = append(tasks, ops...)
 	hasExplicitBuild := false
 	for _, t := range ops {
@@ -41,7 +41,7 @@ func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildki
 		}
 	}
 	if !hasExplicitBuild && g.candyHasImplicitBuild(layer, img) {
-		tasks = append(tasks, vmshared.Op{Build: "all", RunAs: "${USER}"})
+		tasks = append(tasks, vmshared.Step{Build: "all", RunAs: "${USER}"})
 	}
 
 	// Track known mkdirs to suppress parent-dir auto-insertion for author-declared paths.
@@ -82,7 +82,7 @@ func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildki
 
 		switch verb {
 		case "mkdir":
-			batch := []vmshared.Op{t}
+			batch := []vmshared.Step{t}
 			for i+1 < len(tasks) && TaskCoalescesWith(t, tasks[i+1], verb) {
 				batch = append(batch, tasks[i+1])
 				i++
@@ -92,7 +92,7 @@ func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildki
 		case "copy":
 			parent := ParentDirForDest(TaskSubstPath(t.To, img))
 			if parent != "" && !declaredDirs[parent] && parent != img.Home && parent != "/" {
-				EmitMkdirBatch(b, []vmshared.Op{{Mkdir: parent, RunAs: t.RunAs}}, img)
+				EmitMkdirBatch(b, []vmshared.Step{{Mkdir: parent, RunAs: t.RunAs}}, img)
 				declaredDirs[parent] = true
 			}
 			EmitCopy(b, t, layer.GetName(), img)
@@ -100,7 +100,7 @@ func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildki
 		case "write":
 			parent := ParentDirForDest(TaskSubstPath(t.Write, img))
 			if parent != "" && !declaredDirs[parent] && parent != img.Home && parent != "/" {
-				EmitMkdirBatch(b, []vmshared.Op{{Mkdir: parent, RunAs: t.RunAs}}, img)
+				EmitMkdirBatch(b, []vmshared.Step{{Mkdir: parent, RunAs: t.RunAs}}, img)
 				declaredDirs[parent] = true
 			}
 			srcPath, err := StageInlineContent(buildDir, contextRelPrefix, layer.GetName(), t.Content)
@@ -118,7 +118,7 @@ func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildki
 			// the rendered bytes are validated against BEFORE they are staged.
 			parent := ParentDirForDest(TaskSubstPath(t.Config, img))
 			if parent != "" && !declaredDirs[parent] && parent != img.Home && parent != "/" {
-				EmitMkdirBatch(b, []vmshared.Op{{Mkdir: parent, RunAs: t.RunAs}}, img)
+				EmitMkdirBatch(b, []vmshared.Step{{Mkdir: parent, RunAs: t.RunAs}}, img)
 				declaredDirs[parent] = true
 			}
 			content, subErr := SubstituteContent(t.Content, layer.Vars(), img)
@@ -141,7 +141,7 @@ func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildki
 			EmitWrite(b, emitOp, srcPath, img)
 
 		case "link":
-			batch := []vmshared.Op{t}
+			batch := []vmshared.Step{t}
 			for i+1 < len(tasks) && TaskCoalescesWith(t, tasks[i+1], verb) {
 				batch = append(batch, tasks[i+1])
 				i++
@@ -149,7 +149,7 @@ func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildki
 			EmitLinkBatch(b, batch, img)
 
 		case "setcap":
-			batch := []vmshared.Op{t}
+			batch := []vmshared.Step{t}
 			for i+1 < len(tasks) && TaskCoalescesWith(t, tasks[i+1], verb) {
 				batch = append(batch, tasks[i+1])
 				i++
@@ -170,7 +170,7 @@ func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildki
 			// and emit via the SAME EmitCmd the literal command verb uses.
 			if t.Plugin == "command" {
 				cmdStr, _ := t.PluginInput["command"].(string)
-				EmitCmd(b, vmshared.Op{Command: cmdStr, RunAs: t.RunAs, Cache: t.Cache, Env: t.Env},
+				EmitCmd(b, vmshared.Step{Command: cmdStr, RunAs: t.RunAs, Cache: t.Cache, Env: t.Env},
 					layer.GetName(), img, runningUser == "0" || runningUser == "root")
 				break
 			}
@@ -182,7 +182,7 @@ func (g *Generator) EmitTasks(b *strings.Builder, layer CandyModel, img *buildki
 				return runningUser, perr
 			}
 			if isScript {
-				EmitCmd(b, vmshared.Op{Command: out, RunAs: t.RunAs}, layer.GetName(), img, runningUser == "0" || runningUser == "root")
+				EmitCmd(b, vmshared.Step{Command: out, RunAs: t.RunAs}, layer.GetName(), img, runningUser == "0" || runningUser == "root")
 			} else {
 				b.WriteString(out)
 				if !strings.HasSuffix(out, "\n") {

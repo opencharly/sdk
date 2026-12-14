@@ -105,11 +105,7 @@ func CompleteCandyRunOps(m *spec.CandyModel, v *spec.CandyView) {
 		if err != nil || kw != kit.KwRun {
 			continue
 		}
-		op := step.Op
-		if spec.OpInContext(&op, spec.CtxRuntime) && !spec.OpInContext(&op, spec.CtxBuild) && !spec.OpInContext(&op, spec.CtxDeploy) {
-			continue
-		}
-		m.RunOps = append(m.RunOps, op)
+		m.RunOps = append(m.RunOps, *step)
 	}
 	hasAnyInit := false
 	for _, triggers := range v.InitSystems {

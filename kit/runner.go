@@ -44,12 +44,12 @@ const runnerProbeNeverHangFallback = 90 * time.Second
 type PlanGrammar interface {
 	// EffectiveDo resolves op's do-mode (the keyword-stamped intentDo wins, else the verb's
 	// VerbCatalog default, else DoAssert).
-	EffectiveDo(op *spec.Op) spec.DoMode
+	EffectiveDo(op *spec.Step) spec.DoMode
 	// InContext reports whether op is legal in the run's active context: runtime=true → the
 	// live (runtime) context, runtime=false → the box (build) context.
-	InContext(op *spec.Op, runtime bool) bool
+	InContext(op *spec.Step, runtime bool) bool
 	// ContextsLabel is op's effective-contexts list pre-formatted for the context-skip message.
-	ContextsLabel(op *spec.Op) string
+	ContextsLabel(op *spec.Step) string
 }
 
 // VenueResolver retargets a per-step venue (the `on:` modifier / venue swap) to a host executor,
@@ -162,7 +162,7 @@ type Runner struct {
 	// other mode or scope?" — only the host knows its own variable vocabulary, so the SDK cannot
 	// derive it. nil means every unresolved name is treated as UnresolvedConditional, i.e. the
 	// pre-opencharly/charly#865 behaviour: the SDK never changes a host's verdicts behind its back.
-	classifyUnresolved func(op *spec.Op, name string) UnresolvedClass
+	classifyUnresolved func(op *spec.Step, name string) UnresolvedClass
 
 	httpClient   *http.Client
 	dialTimeout  time.Duration
@@ -237,7 +237,7 @@ func (r *Runner) Verbs() VerbResolver { return r.verbs }
 func (r *Runner) Grader() StepGrader  { return r.grader }
 
 // EffectiveDo resolves op's do-mode via the injected grammar (DoAssert when no grammar is wired).
-func (r *Runner) EffectiveDo(op *spec.Op) spec.DoMode {
+func (r *Runner) EffectiveDo(op *spec.Step) spec.DoMode {
 	if r.grammar == nil {
 		return spec.DoAssert
 	}
@@ -248,7 +248,7 @@ func (r *Runner) EffectiveDo(op *spec.Op) spec.DoMode {
 // active in the run's mode (box→build, live→runtime); "" means the op runs. The mode-composition
 // and the message formatting are kit-side; only the VerbCatalog context predicate crosses the
 // grammar seam (a nil grammar — a bare-Op test — never skips on context).
-func (r *Runner) ContextSkipReason(op *spec.Op) string {
+func (r *Runner) ContextSkipReason(op *spec.Step) string {
 	if r.grammar == nil {
 		return ""
 	}
@@ -291,13 +291,13 @@ func (r *Runner) StepEnv() map[string]string { return r.stepEnv }
 // guesses. Without one, every unresolved name is UnresolvedConditional, which is exactly the
 // behaviour that existed before opencharly/charly#865: a host that has not opted in keeps its
 // verdicts, so adopting the classifier is a deliberate cutover rather than a silent change.
-func (r *Runner) SetUnresolvedClassifier(f func(op *spec.Op, name string) UnresolvedClass) {
+func (r *Runner) SetUnresolvedClassifier(f func(op *spec.Step, name string) UnresolvedClass) {
 	r.classifyUnresolved = f
 }
 
 // ClassifyUnresolved implements PlanContext. See SetUnresolvedClassifier for why the answer comes
 // from the host and what the unset default means.
-func (r *Runner) ClassifyUnresolved(op *spec.Op, name string) UnresolvedClass {
+func (r *Runner) ClassifyUnresolved(op *spec.Step, name string) UnresolvedClass {
 	if r.classifyUnresolved == nil {
 		return UnresolvedConditional
 	}
@@ -308,7 +308,7 @@ func (r *Runner) ClassifyUnresolved(op *spec.Op, name string) UnresolvedClass {
 // semantic timeout (the http client, dial timeout, a verb's own timeout:, and the eventually:
 // retry all operate INSIDE it) — it is the kill-switch for a probe that wedges in its data phase.
 // A longer author-declared timeout: is honored over the floor so a slow probe is never cut short.
-func (r *Runner) ProbeNeverHang(op *spec.Op) time.Duration {
+func (r *Runner) ProbeNeverHang(op *spec.Step) time.Duration {
 	floor := r.probeTimeout
 	if floor <= 0 {
 		floor = runnerProbeNeverHangFallback
@@ -326,7 +326,7 @@ func (r *Runner) ProbeNeverHang(op *spec.Op) time.Duration {
 // cannot be resolved. It mutates the Runner in place so EffectiveEnv + the verb dispatch (which
 // read exec/env/box) see the swapped venue — the same self-swap guard the classical inline path
 // used (venue set, differs from the active target, and a TargetResolver is wired).
-func (r *Runner) SwapVenue(op *spec.Op) (func(), string) {
+func (r *Runner) SwapVenue(op *spec.Step) (func(), string) {
 	if op.Venue == "" || op.Venue == r.box || r.targetResolver == nil {
 		return nil, ""
 	}
@@ -387,7 +387,7 @@ func (r *Runner) CandyScanErr() error          { return r.candyScanErr }
 // Run executes the supplied checks sequentially and returns per-check results. It does not
 // short-circuit on failure — the report shows every check's outcome. The per-check walk lives in
 // RunOne; Runner is its driver (it implements PlanContext).
-func (r *Runner) Run(ctx context.Context, checks []spec.Op) []CheckResult {
+func (r *Runner) Run(ctx context.Context, checks []spec.Step) []CheckResult {
 	results := make([]CheckResult, 0, len(checks))
 	for i := range checks {
 		results = append(results, RunOne(ctx, r, &checks[i]))

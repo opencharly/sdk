@@ -142,7 +142,7 @@ func EmitVarsEnv(b *strings.Builder, vars map[string]string) {
 
 // EmitMkdirBatch emits a single RUN mkdir -p for a batch of adjacent same-user
 // mkdir tasks, splitting per-mode chmod at the tail when modes differ.
-func EmitMkdirBatch(b *strings.Builder, tasks []vmshared.Op, img *buildkit.ResolvedBox) {
+func EmitMkdirBatch(b *strings.Builder, tasks []vmshared.Step, img *buildkit.ResolvedBox) {
 	if len(tasks) == 0 {
 		return
 	}
@@ -169,7 +169,7 @@ func EmitMkdirBatch(b *strings.Builder, tasks []vmshared.Op, img *buildkit.Resol
 }
 
 // EmitCopy emits a COPY --from=<layer-stage> for an existing file in the candy dir.
-func EmitCopy(b *strings.Builder, t vmshared.Op, layerStage string, img *buildkit.ResolvedBox) {
+func EmitCopy(b *strings.Builder, t vmshared.Step, layerStage string, img *buildkit.ResolvedBox) {
 	src := t.Copy
 	dest := TaskSubstPath(t.To, img)
 	mode := t.Mode
@@ -185,7 +185,7 @@ func EmitCopy(b *strings.Builder, t vmshared.Op, layerStage string, img *buildki
 }
 
 // EmitWrite emits a COPY from the staged inline-content dir to the destination.
-func EmitWrite(b *strings.Builder, t vmshared.Op, srcPath string, img *buildkit.ResolvedBox) {
+func EmitWrite(b *strings.Builder, t vmshared.Step, srcPath string, img *buildkit.ResolvedBox) {
 	dest := TaskSubstPath(t.Write, img)
 	mode := t.Mode
 	if mode == "" {
@@ -201,7 +201,7 @@ func EmitWrite(b *strings.Builder, t vmshared.Op, srcPath string, img *buildkit.
 
 // EmitLinkBatch emits a single RUN with chained ln -sf for a batch of adjacent
 // same-user link tasks.
-func EmitLinkBatch(b *strings.Builder, tasks []vmshared.Op, img *buildkit.ResolvedBox) {
+func EmitLinkBatch(b *strings.Builder, tasks []vmshared.Step, img *buildkit.ResolvedBox) {
 	if len(tasks) == 0 {
 		return
 	}
@@ -216,7 +216,7 @@ func EmitLinkBatch(b *strings.Builder, tasks []vmshared.Op, img *buildkit.Resolv
 
 // EmitSetcapBatch emits a single RUN setcap … for a batch of adjacent setcap tasks
 // (strip via -r for empty caps, set otherwise), chained with &&.
-func EmitSetcapBatch(b *strings.Builder, tasks []vmshared.Op, img *buildkit.ResolvedBox) {
+func EmitSetcapBatch(b *strings.Builder, tasks []vmshared.Step, img *buildkit.ResolvedBox) {
 	if len(tasks) == 0 {
 		return
 	}
@@ -235,7 +235,7 @@ func EmitSetcapBatch(b *strings.Builder, tasks []vmshared.Op, img *buildkit.Reso
 // TaskCacheMounts renders a task's candy-declared `cache:` paths as BuildKit
 // cache-mount flags. Ownership follows the task's stage user (root → shared,
 // non-root → uid/gid-owned).
-func TaskCacheMounts(t vmshared.Op, img *buildkit.ResolvedBox) []string {
+func TaskCacheMounts(t vmshared.Step, img *buildkit.ResolvedBox) []string {
 	if len(t.Cache) == 0 {
 		return nil
 	}
@@ -292,7 +292,7 @@ const (
 
 // EmitDownload emits one RUN per download task: fetch to a content-addressed
 // downloads cache, then extract. Honors candy-declared `cache:` mounts.
-func EmitDownload(b *strings.Builder, t vmshared.Op, img *buildkit.ResolvedBox) error {
+func EmitDownload(b *strings.Builder, t vmshared.Step, img *buildkit.ResolvedBox) error {
 	url := t.Download
 	dest := TaskSubstPath(t.To, img)
 	extract := strings.TrimSpace(t.Extract)
@@ -407,7 +407,7 @@ func BuildStepShellHeredoc() string {
 // cache for non-root). Shell is bash-if-present, POSIX sh otherwise (see
 // BuildStepShellHeredoc), via a single-quoted heredoc so authors'
 // $(cmd) / ${VAR} stay intact for bash; BUILD_ARCH is injected as a shell var.
-func EmitCmd(b *strings.Builder, t vmshared.Op, layerStage string, img *buildkit.ResolvedBox, userIsRoot bool) {
+func EmitCmd(b *strings.Builder, t vmshared.Step, layerStage string, img *buildkit.ResolvedBox, userIsRoot bool) {
 	var mounts []string
 	mounts = append(mounts, fmt.Sprintf("--mount=type=bind,from=%s,source=/,target=/ctx", layerStage))
 
@@ -454,7 +454,7 @@ func EmitCmd(b *strings.Builder, t vmshared.Op, layerStage string, img *buildkit
 }
 
 // Build-mode Containerfile emit helpers, relocated verbatim from charly/tasks.go
-// (P8). Op = vmshared.Op; ResolvedBox = buildkit.ResolvedBox. Behaviour is
+// (P8). Op = vmshared.Step; ResolvedBox = buildkit.ResolvedBox. Behaviour is
 // charly keeps thin var-alias shims (var buildArchExports = deploykit.BuildArchExports, …) so the
 // other build/check/deploy callers stay unchanged until they relocate.
 
@@ -484,7 +484,7 @@ func ParentDirForDest(dest string) string {
 
 // TaskCoalescesWith returns true if next can be batched with current under the
 // adjacent-coalescing rule: same verb, same user, both verbs support batching.
-func TaskCoalescesWith(current, next vmshared.Op, currentVerb string) bool {
+func TaskCoalescesWith(current, next vmshared.Step, currentVerb string) bool {
 	nextVerb, err := next.Kind()
 	if err != nil || nextVerb != currentVerb {
 		return false

@@ -49,7 +49,7 @@ import (
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // LoadHostCleanSectionViaExecutor reads the per-host document's `clean:` section — the LOCAL,

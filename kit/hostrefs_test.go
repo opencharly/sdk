@@ -31,7 +31,7 @@ func TestSplitHostKey(t *testing.T) {
 // TestCollectHostRefs scans every check string field for ${HOST:…} refs and
 // returns exactly those (not other parameterized vars like ${HOST_PORT}).
 func TestCollectHostRefs(t *testing.T) {
-	checks := []spec.Op{
+	checks := []spec.Step{
 		{Plugin: "cdp", PluginInput: map[string]any{"method": "open", "url": "http://${HOST:web}:8080"}},
 		{Plugin: "command", PluginInput: map[string]any{"command": "curl http://${HOST:web:8080}/health"}},
 		// addr/http are plugin verbs now — their refs live in plugin_input (CollectHostRefs

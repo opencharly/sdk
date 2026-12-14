@@ -29,7 +29,7 @@ type recordingResolver struct {
 	delay   time.Duration
 }
 
-func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Op) (spec.CheckResult, bool) {
+func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckResult, bool) {
 	kind, _ := op.Kind()
 	f.mu.Lock()
 	f.started = append(f.started, kind)
@@ -49,7 +49,7 @@ func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Op) (spec.CheckR
 	}
 	return spec.CheckResult{Status: StatusPass, Message: "ok " + kind}, true
 }
-func (f *recordingResolver) RunProvisionAct(_ context.Context, _ *spec.Op, verb string) (spec.CheckResult, bool) {
+func (f *recordingResolver) RunProvisionAct(_ context.Context, _ *spec.Step, verb string) (spec.CheckResult, bool) {
 	return spec.CheckResult{Status: StatusPass, Message: "acted " + verb}, true
 }
 
@@ -61,7 +61,7 @@ func newRecordingPC(r *recordingResolver) *fakePlanContext {
 // stagedStep builds a run: step whose Op carries the plugin VERB discriminator
 // (Kind() resolves) plus the stage modifier under test.
 func stagedStep(text, stage string) spec.Step {
-	return spec.Step{Run: text, Op: spec.Op{Stage: stage, Plugin: "p"}}
+	return spec.Step{Run: text, Op: spec.Step{Stage: stage, Plugin: "p"}}
 }
 
 // TestRunPlanStaged_StageGroupsFirstSeenOrder — stages execute in FIRST-SEEN

@@ -27,7 +27,7 @@ func oldShapeJSON(t *testing.T, cr CheckResult) map[string]any {
 	// "old wire shape" — never hand-typed as a literal string, which would drift from the
 	// real former type undetected.
 	type oldCheckResult struct {
-		Op           *spec.Op
+		Op           *spec.Step
 		Verb         string
 		Status       Status
 		Message      string
@@ -113,7 +113,7 @@ func deepEqualJSON(t *testing.T, a, b map[string]any) bool {
 func TestCheckResult_WireParity_Populated(t *testing.T) {
 	cr := CheckResult{
 		CheckResult: spec.CheckResult{
-			Op:            &spec.Op{ID: "probe-1"},
+			Op:            &spec.Step{ID: "probe-1"},
 			Verb:          "file",
 			Status:        StatusFail,
 			Message:       "exit=1, want 0",

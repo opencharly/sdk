@@ -19,7 +19,7 @@ func TestFillBoxPlans_DiamondRecordsAllPaths(t *testing.T) {
 		"app": spec.EncodeBox(spec.BoxConfig{
 			Candy:       []string{"redis"},
 			Description: "the app box",
-			Plan: []spec.Step{{Check: "the app answers", Op: spec.Op{
+			Plan: []spec.Step{{Check: "the app answers", Op: spec.Step{
 				Plugin: "port", PluginInput: map[string]any{"port": 6379},
 			}}},
 		}),
@@ -32,7 +32,7 @@ func TestFillBoxPlans_DiamondRecordsAllPaths(t *testing.T) {
 	}
 	layers := map[string]CandyModel{
 		"redis": NewSpecCandyModel(
-			spec.CandyModel{Plan: []spec.Step{{Check: "redis listens", Op: spec.Op{
+			spec.CandyModel{Plan: []spec.Step{{Check: "redis listens", Op: spec.Step{
 				Plugin: "port", PluginInput: map[string]any{"port": 6379},
 			}}}},
 			spec.CandyView{Name: "redis", Description: "redis server"},

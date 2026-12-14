@@ -27,7 +27,7 @@ func Preview(s string) string {
 // "pass" with a non-empty body (out, else stderr, else a synthetic "<verb> <method>: exit=N").
 // `verb` prefixes every message ("cdp: screenshot: exit=…"); the caller passes whether THIS method
 // produces an artifact (e.g. method == "screenshot").
-func VerbVerdict(verb, method, out string, runErr error, op *spec.Op, artifact bool) (*pb.InvokeReply, error) {
+func VerbVerdict(verb, method, out string, runErr error, op *spec.Step, artifact bool) (*pb.InvokeReply, error) {
 	exit := 0
 	stderr := ""
 	if runErr != nil {

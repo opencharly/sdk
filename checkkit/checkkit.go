@@ -17,10 +17,10 @@ import (
 )
 
 // PlanGrammar implements kit.PlanGrammar — the do-mode/context grammar, ported
-// from the core hostPlanGrammar (pure over spec.Op + the VerbCatalog).
+// from the core hostPlanGrammar (pure over spec.Step + the VerbCatalog).
 type PlanGrammar struct{}
 
-func (PlanGrammar) EffectiveDo(op *spec.Op) spec.DoMode {
+func (PlanGrammar) EffectiveDo(op *spec.Step) spec.DoMode {
 	switch spec.DoMode(op.IntentDo) {
 	case spec.DoAct, spec.DoAssert, spec.DoInstruct:
 		return spec.DoMode(op.IntentDo)
@@ -34,7 +34,7 @@ func (PlanGrammar) EffectiveDo(op *spec.Op) spec.DoMode {
 	return spec.DoAssert
 }
 
-func (PlanGrammar) InContext(op *spec.Op, runtime bool) bool {
+func (PlanGrammar) InContext(op *spec.Step, runtime bool) bool {
 	wantCtx := spec.CtxBuild
 	if runtime {
 		wantCtx = spec.CtxRuntime
@@ -42,11 +42,11 @@ func (PlanGrammar) InContext(op *spec.Op, runtime bool) bool {
 	return slices.Contains(effectiveContexts(op), wantCtx)
 }
 
-func (PlanGrammar) ContextsLabel(op *spec.Op) string {
+func (PlanGrammar) ContextsLabel(op *spec.Step) string {
 	return fmt.Sprintf("%v", effectiveContexts(op))
 }
 
-func effectiveContexts(op *spec.Op) []spec.ExecContext {
+func effectiveContexts(op *spec.Step) []spec.ExecContext {
 	if len(op.Context) > 0 {
 		out := make([]spec.ExecContext, 0, len(op.Context))
 		for _, s := range op.Context {
@@ -73,7 +73,7 @@ type VerbResolver struct {
 
 func (r *VerbResolver) SetRunner(kr *kit.Runner) { r.kr = kr }
 
-func (r *VerbResolver) RunVerb(ctx context.Context, op *spec.Op) (spec.CheckResult, bool) {
+func (r *VerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool) {
 	word, err := op.Kind()
 	if err != nil {
 		return spec.CheckResult{}, false
@@ -83,14 +83,14 @@ func (r *VerbResolver) RunVerb(ctx context.Context, op *spec.Op) (spec.CheckResu
 
 // RunProvisionAct runs a do:act state-provision verb's act leg (the kit.VerbResolver
 // seam): the same single-dial dispatch, with the act run mode.
-func (r *VerbResolver) RunProvisionAct(ctx context.Context, op *spec.Op, verb string) (spec.CheckResult, bool) {
+func (r *VerbResolver) RunProvisionAct(ctx context.Context, op *spec.Step, verb string) (spec.CheckResult, bool) {
 	return r.dispatch(ctx, verb, op, sdk.OpRun)
 }
 
 // dispatch is the ONE single-dial verb dispatch (R3): the nil-executor guard, the
 // op/env marshal, the InvokeProvider call, and the result decode — shared by RunVerb
 // and RunProvisionAct so the dispatch body exists exactly once.
-func (r *VerbResolver) dispatch(ctx context.Context, verb string, op *spec.Op, runMode string) (spec.CheckResult, bool) {
+func (r *VerbResolver) dispatch(ctx context.Context, verb string, op *spec.Step, runMode string) (spec.CheckResult, bool) {
 	if r.Ex == nil {
 		return spec.CheckResult{Status: spec.StatusFail, Message: "checkkit: no host executor (the dial is unavailable)"}, true
 	}

@@ -42,7 +42,6 @@ type (
 	DataYAML                 = spec.DataYAML
 	DebootstrapRepo          = spec.DebootstrapRepo
 	DeployExpose             = spec.DeployExpose
-	DeployProbes             = spec.DeployProbes
 	DeployResources          = spec.DeployResources
 	DeployStorage            = spec.DeployStorage
 	DistroDef                = spec.ResolvedDistro
@@ -118,10 +117,8 @@ type (
 	LibvirtVsock             = spec.LibvirtVsock
 	LibvirtWatchdog          = spec.LibvirtWatchdog
 	Matcher                  = spec.Matcher
-	MatcherList              = spec.MatcherList
 	MCPServerYAML            = spec.MCPServerYAML
 	MergeConfig              = spec.MergeConfig
-	Op                       = spec.Op
 	PackageItem              = spec.PackageItem
 	PacstrapRepo             = spec.PacstrapRepo
 	PhaseSet                 = spec.PhaseSet

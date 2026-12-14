@@ -12,7 +12,7 @@ import (
 	"os"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // LoadPackaging reads the `packaging:` section from a charly.yml on disk.

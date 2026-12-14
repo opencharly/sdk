@@ -23,39 +23,39 @@ func TestOpModifierZeroMatchesFields(t *testing.T) {
 		"action", "dest", "path", "tool", "uri",
 	}
 	for _, name := range inputNames {
-		var zero spec.Op
+		var zero spec.Step
 		if !OpModifierZero(&zero, name) {
 			t.Errorf("OpModifierZero(zeroOp, %q) = false, want true", name)
 		}
-		empty := spec.Op{PluginInput: map[string]any{}}
+		empty := spec.Step{PluginInput: map[string]any{}}
 		if !OpModifierZero(&empty, name) {
 			t.Errorf("OpModifierZero(emptyInput, %q) = false, want true", name)
 		}
-		zeroVal := spec.Op{PluginInput: map[string]any{name: ""}}
+		zeroVal := spec.Step{PluginInput: map[string]any{name: ""}}
 		if !OpModifierZero(&zeroVal, name) {
 			t.Errorf("OpModifierZero(zero-valued input %q) = false, want true", name)
 		}
-		set := spec.Op{PluginInput: map[string]any{name: "v"}}
+		set := spec.Step{PluginInput: map[string]any{name: "v"}}
 		if OpModifierZero(&set, name) {
 			t.Errorf("OpModifierZero(input with %q set) = true, want false", name)
 		}
 	}
 	// Numeric + bool input values (JSON round-trip shapes).
 	for _, v := range []any{7, int64(7), float64(7), true} {
-		op := spec.Op{PluginInput: map[string]any{"x": v}}
+		op := spec.Step{PluginInput: map[string]any{"x": v}}
 		if OpModifierZero(&op, "x") {
 			t.Errorf("OpModifierZero(input x=%v %T) = true, want false", v, v)
 		}
 	}
 	// Shared #Op fields still resolve by yaml tag.
 	for _, name := range []string{"target", "caps"} {
-		var zero spec.Op
+		var zero spec.Step
 		if !OpModifierZero(&zero, name) {
 			t.Errorf("OpModifierZero(zeroOp, %q) = false, want true", name)
 		}
-		op := spec.Op{}
+		op := spec.Step{}
 		if !setFieldByYamlTag(&op, name) {
-			t.Errorf("no spec.Op field carries yaml tag %q", name)
+			t.Errorf("no spec.Step field carries yaml tag %q", name)
 			continue
 		}
 		if OpModifierZero(&op, name) {
@@ -64,7 +64,7 @@ func TestOpModifierZeroMatchesFields(t *testing.T) {
 	}
 }
 
-func setFieldByYamlTag(op *spec.Op, name string) bool {
+func setFieldByYamlTag(op *spec.Step, name string) bool {
 	v := reflect.ValueOf(op).Elem()
 	t := v.Type()
 	for i := 0; i < t.NumField(); i++ {

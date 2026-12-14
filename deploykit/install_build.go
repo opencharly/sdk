@@ -818,12 +818,7 @@ func CompileOpSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel, img
 		if err != nil || kw != KwRun {
 			continue
 		}
-		op := &step.Op
-		// A run: step scoped runtime-only (and NOT build/deploy) is handled by
-		// the check Runner live; everything else is the install timeline.
-		if spec.OpInContext(op, spec.CtxRuntime) && !spec.OpInContext(op, spec.CtxBuild) && !spec.OpInContext(op, spec.CtxDeploy) {
-			continue
-		}
+		op := step
 		s, err := constructOpStep(ctx, ex, op, layer, img)
 		if err != nil {
 			return nil, err

@@ -53,15 +53,8 @@ func stampStepIntentDo(s *spec.Step) {
 func BakeableSteps(plan []spec.Step) []spec.Step {
 	var out []spec.Step
 	for _, s := range plan {
-		bake := false
-		switch {
-		case s.Check != "" || s.AgentCheck != "":
-			bake = true
-		case s.Run != "" && spec.OpInContext(&s.Op, spec.CtxRuntime):
-			bake = true
-		}
-		if !bake {
-			continue
+		if s.Check == "" && s.HarnessCheck == "" {
+			continue // D-CANDY-9: a label step is a check
 		}
 		// DELIBERATE collect-time stamp: write the keyword-derived do-mode onto the baked COPY so
 		// the ai.opencharly.description label carries intent_do. A validate-time side effect would

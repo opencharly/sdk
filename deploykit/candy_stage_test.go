@@ -124,7 +124,7 @@ func TestEmitScratchStage_NeverStagesTheBuildRoot(t *testing.T) {
 			"inline-probe": NewSpecCandyModel(spec.CandyModel{
 				Name:      "inline-probe",
 				SourceDir: root,
-				RunOps:    []vmshared.Op{{Copy: "etc/probe.conf", To: "/etc/probe.conf"}},
+				RunOps:    []vmshared.Step{{Copy: "etc/probe.conf", To: "/etc/probe.conf"}},
 			}, spec.CandyView{}),
 			"idle": NewSpecCandyModel(spec.CandyModel{
 				Name:      "idle",
@@ -133,7 +133,7 @@ func TestEmitScratchStage_NeverStagesTheBuildRoot(t *testing.T) {
 			"pixi": NewSpecCandyModel(spec.CandyModel{
 				Name:      "pixi",
 				SourceDir: filepath.Join(root, "candy", "pixi"),
-				RunOps:    []vmshared.Op{{Copy: "etc/x", To: "/etc/x"}},
+				RunOps:    []vmshared.Step{{Copy: "etc/x", To: "/etc/x"}},
 			}, spec.CandyView{}),
 		},
 	}
@@ -169,7 +169,7 @@ func TestEmitScratchStage_CommandOnlyCandyIsStaged(t *testing.T) {
 			"nodejs": NewSpecCandyModel(spec.CandyModel{
 				Name:      "nodejs",
 				SourceDir: filepath.Join(root, "candy", "nodejs"),
-				RunOps:    []vmshared.Op{{Command: "pacman -S --noconfirm --needed nodejs"}},
+				RunOps:    []vmshared.Step{{Command: "pacman -S --noconfirm --needed nodejs"}},
 			}, spec.CandyView{}),
 			// A `plugin: command` step carries the command in PluginInput, NOT in Command —
 			// it still renders through EmitCmd (deploykit/tasks_render.go's `plugin` case)
@@ -179,7 +179,7 @@ func TestEmitScratchStage_CommandOnlyCandyIsStaged(t *testing.T) {
 			"yay": NewSpecCandyModel(spec.CandyModel{
 				Name:      "yay",
 				SourceDir: filepath.Join(root, "candy", "yay"),
-				RunOps: []vmshared.Op{{
+				RunOps: []vmshared.Step{{
 					Plugin:      "command",
 					PluginInput: map[string]any{"command": "install yay from its release tarball"},
 				}},

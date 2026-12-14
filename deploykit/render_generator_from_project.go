@@ -185,7 +185,7 @@ func NewRenderGeneratorFromProject(ctx context.Context, ex *sdk.Executor, rp *sp
 	// external — dispatches through the SAME Invoke(OpEmit) envelope. The FULL op rides op.Params
 	// (a state-provision act reads SHARED #Op modifiers — mode/content — beyond plugin_input);
 	// the BuildEnv distros ride op.Env.
-	dg.EmitPluginOp = func(op *spec.Op, img *spec.ResolvedBox) (string, bool, error) {
+	dg.EmitPluginOp = func(op *spec.Step, img *spec.ResolvedBox) (string, bool, error) {
 		params, err := json.Marshal(op)
 		if err != nil {
 			return "", false, fmt.Errorf("run: plugin verb %q build-emit: marshal op: %w", op.Plugin, err)

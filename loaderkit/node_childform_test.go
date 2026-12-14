@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // parseDocNodes parses a node-form YAML doc to its parsed nodes via the production parse.

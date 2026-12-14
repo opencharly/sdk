@@ -115,7 +115,7 @@ func IsRuntimeOnlyVar(key string) bool {
 // ExpandOpVars rewrites every ${...} reference on an Op in place using the supplied
 // environment map. Returns the combined (sorted) list of unresolved refs encountered across
 // all string fields.
-func ExpandOpVars(c *spec.Op, env map[string]string) []string {
+func ExpandOpVars(c *spec.Step, env map[string]string) []string {
 	seen := map[string]bool{}
 	var missing []string
 	record := func(unresolved []string) {

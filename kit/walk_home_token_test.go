@@ -34,7 +34,7 @@ func TestWalkPlans_ResolvesHomeTokenForCopy(t *testing.T) {
 			CandyName: "c",
 			CandyDir:  candyDir,
 			To:        spec.HomeToken + "/probe/copied.txt",
-			Op:        &spec.Op{Copy: "marker.txt", Mode: "0644"},
+			Op:        &spec.Step{Copy: "marker.txt", Mode: "0644"},
 		}},
 	}}
 	if _, err := WalkPlans(context.Background(), exec, plans, WalkOpts{}); err != nil {
@@ -62,7 +62,7 @@ func TestWalkPlans_ExplicitHomeOptWins(t *testing.T) {
 	plans := []spec.InstallPlanView{{
 		Steps: []spec.InstallStepView{{
 			Kind: "Op", Scope: spec.ScopeUser, CandyName: "c", CandyDir: candyDir,
-			To: spec.HomeToken + "/m", Op: &spec.Op{Copy: "m"},
+			To: spec.HomeToken + "/m", Op: &spec.Step{Copy: "m"},
 		}},
 	}}
 	if _, err := WalkPlans(context.Background(), exec, plans, WalkOpts{Home: "/srv/app"}); err != nil {

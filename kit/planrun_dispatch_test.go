@@ -20,7 +20,7 @@ import (
 // op.Kind()'s error, before any dispatch — relocated from charly's TestRunner_EmptyCheck.
 func TestRunOne_EmptyOpFails(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{}}
-	r := RunOne(context.Background(), pc, &spec.Op{})
+	r := RunOne(context.Background(), pc, &spec.Step{})
 	if r.Status != StatusFail || !strings.Contains(r.Message, "no verb") {
 		t.Fatalf("empty op → %v %q, want StatusFail mentioning 'no verb'", r.Status, r.Message)
 	}
@@ -33,7 +33,7 @@ func TestRunOne_VariableExpansion(t *testing.T) {
 	t.Run("expanded", func(t *testing.T) {
 		vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
 		pc := &fakePlanContext{env: map[string]string{"HOST_PORT:6379": "16379"}, verbs: vr}
-		op := &spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
+		op := &spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
 		r := RunOne(context.Background(), pc, op)
 		if r.Status != StatusPass {
 			t.Fatalf("expected pass, got %+v", r)
@@ -46,7 +46,7 @@ func TestRunOne_VariableExpansion(t *testing.T) {
 	t.Run("unresolved → skip", func(t *testing.T) {
 		vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
 		pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
-		op := &spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
+		op := &spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
 		r := RunOne(context.Background(), pc, op)
 		if r.Status != StatusSkip || !strings.Contains(r.Message, "unresolved") {
 			t.Fatalf("expected skip with unresolved, got %+v", r)
@@ -63,11 +63,11 @@ func TestRunOne_UnresolvedHostVarFails(t *testing.T) {
 	vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 
-	hostOp := &spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "curl -fsS http://${HOST:absent:80}/"}}
+	hostOp := &spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "curl -fsS http://${HOST:absent:80}/"}}
 	if r := RunOne(context.Background(), pc, hostOp); r.Status != StatusFail {
 		t.Errorf("unresolved ${HOST:…} → status %v (%q), want StatusFail", r.Status, r.Message)
 	}
-	otherOp := &spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "echo ${SOME_UNSET_VAR}"}}
+	otherOp := &spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "echo ${SOME_UNSET_VAR}"}}
 	if r := RunOne(context.Background(), pc, otherOp); r.Status != StatusSkip {
 		t.Errorf("unresolved non-host var → status %v (%q), want StatusSkip", r.Status, r.Message)
 	}
@@ -85,9 +85,9 @@ func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
 		Origin: "candy:x",
 		Plan: []spec.Step{
-			{Run: "pip install /ctx/pkg", Op: spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "false"}}}, // would FAIL if executed
-			{Check: "the marker resolves", Op: spec.Op{Plugin: "matching", PluginInput: map[string]any{"matching": "m", "contains": map[string]any{"contains": "m"}}}},
-			{AgentRun: "an agent drives the UI", Op: spec.Op{}}, // agent step, NOT a deterministic install
+			{Run: "pip install /ctx/pkg", Op: spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "false"}}}, // would FAIL if executed
+			{Check: "the marker resolves", Op: spec.Step{Plugin: "matching", PluginInput: map[string]any{"matching": "m", "contains": map[string]any{"contains": "m"}}}},
+			{AgentRun: "an agent drives the UI", Op: spec.Step{}}, // agent step, NOT a deterministic install
 		},
 	}}}
 	res := RunPlan(context.Background(), pc, set, false)
@@ -123,7 +123,7 @@ func TestRunPlan_StampsStepOrigin(t *testing.T) {
 		Origin:      wantOrigin,
 		Description: "example apps install",
 		Plan: []spec.Step{{
-			Op: spec.Op{ID: "example-install-app", Plugin: "example", PluginInput: map[string]any{"method": "install", "file": "./tests/data/app.bin"}, Context: []string{"runtime"}},
+			Op: spec.Step{ID: "example-install-app", Plugin: "example", PluginInput: map[string]any{"method": "install", "file": "./tests/data/app.bin"}, Context: []string{"runtime"}},
 		}},
 	}}}
 	res := RunPlan(context.Background(), pc, set, false)

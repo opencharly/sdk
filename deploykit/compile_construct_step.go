@@ -32,7 +32,7 @@ const constructStepSeamKind = "construct-step"
 // which runs the SAME registry-consult logic -- a nil reply.Step means "not special, build the
 // generic OpStep" (the host already ran that decision; the caller does the
 // construction to avoid a redundant round-trip content-wise, not to re-decide).
-func constructOpStep(ctx context.Context, ex *sdk.Executor, op *spec.Op, layer CandyModel, img *ResolvedBox) (InstallStep, error) {
+func constructOpStep(ctx context.Context, ex *sdk.Executor, op *spec.Step, layer CandyModel, img *ResolvedBox) (InstallStep, error) {
 	verb, err := op.Kind()
 	if err != nil {
 		return nil, nil
@@ -98,7 +98,7 @@ func constructOpStep(ctx context.Context, ex *sdk.Executor, op *spec.Op, layer C
 // Snapshot layer.Vars() so the host/local renderer can emit `export K=V` (build-time
 // gets these via Containerfile ENV). Tokenize a home-relative `to:` so each EmitTarget
 // resolves it against the real destination home at emit.
-func buildGenericOpStep(op *spec.Op, layer CandyModel, img *ResolvedBox) InstallStep {
+func buildGenericOpStep(op *spec.Step, layer CandyModel, img *ResolvedBox) InstallStep {
 	userDir, _ := ResolveUserSpec(op.RunAs, img)
 	var candyVars map[string]string
 	if len(layer.Vars()) > 0 {

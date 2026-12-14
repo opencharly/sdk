@@ -10,7 +10,7 @@ import (
 )
 
 // fakeVerbResolver returns a canned result for every verb, recording the last op it saw
-// (both the resolved verb word and the full *spec.Op, e.g. for asserting Origin-stamping or
+// (both the resolved verb word and the full *spec.Step, e.g. for asserting Origin-stamping or
 // post-expansion PluginInput values).
 //
 // delay makes the verb take that long BEFORE it returns its canned result. It models the
@@ -22,17 +22,17 @@ type fakeVerbResolver struct {
 	known    bool
 	actKnown bool
 	lastVerb string
-	lastOp   *spec.Op
+	lastOp   *spec.Step
 	delay    time.Duration
 }
 
-func (f *fakeVerbResolver) RunVerb(_ context.Context, op *spec.Op) (spec.CheckResult, bool) {
+func (f *fakeVerbResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckResult, bool) {
 	f.lastVerb, _ = op.Kind()
 	f.lastOp = op
 	time.Sleep(f.delay)
 	return f.result, f.known
 }
-func (f *fakeVerbResolver) RunProvisionAct(_ context.Context, _ *spec.Op, verb string) (spec.CheckResult, bool) {
+func (f *fakeVerbResolver) RunProvisionAct(_ context.Context, _ *spec.Step, verb string) (spec.CheckResult, bool) {
 	time.Sleep(f.delay)
 	return spec.CheckResult{Status: StatusPass, Message: "acted " + verb}, f.actKnown
 }
@@ -52,13 +52,13 @@ type fakePlanContext struct {
 	scenario   *ScenarioContext
 	// classify is the host's answer to ClassifyUnresolved; nil ⇒ UnresolvedConditional, the
 	// behaviour every test had before charly#865.
-	classify func(op *spec.Op, name string) UnresolvedClass
+	classify func(op *spec.Step, name string) UnresolvedClass
 	// neverHang is the per-attempt ceiling this context hands out; zero ⇒ the one-second
 	// default. A test that needs the ceiling to FIRE sets it short and lets its verb overrun.
 	neverHang time.Duration
 }
 
-func (c *fakePlanContext) ClassifyUnresolved(op *spec.Op, name string) UnresolvedClass {
+func (c *fakePlanContext) ClassifyUnresolved(op *spec.Step, name string) UnresolvedClass {
 	if c.classify == nil {
 		return UnresolvedConditional
 	}
@@ -70,22 +70,22 @@ func (c *fakePlanContext) Mode() RunMode                     { return c.mode }
 func (c *fakePlanContext) VerifyOnly() bool                  { return c.verifyOnly }
 func (c *fakePlanContext) BedActions() bool                  { return c.bedActions }
 func (c *fakePlanContext) SkipDeterministicRun() bool        { return c.skipRun }
-func (c *fakePlanContext) ContextSkipReason(*spec.Op) string { return c.ctxSkip }
-func (c *fakePlanContext) EffectiveDo(*spec.Op) spec.DoMode  { return c.do }
+func (c *fakePlanContext) ContextSkipReason(*spec.Step) string { return c.ctxSkip }
+func (c *fakePlanContext) EffectiveDo(*spec.Step) spec.DoMode  { return c.do }
 func (c *fakePlanContext) EffectiveEnv() map[string]string   { return c.env }
-func (c *fakePlanContext) ProbeNeverHang(*spec.Op) time.Duration {
+func (c *fakePlanContext) ProbeNeverHang(*spec.Step) time.Duration {
 	if c.neverHang > 0 {
 		return c.neverHang
 	}
 	return time.Second
 }
-func (c *fakePlanContext) SwapVenue(*spec.Op) (func(), string) { return nil, "" }
+func (c *fakePlanContext) SwapVenue(*spec.Step) (func(), string) { return nil, "" }
 func (c *fakePlanContext) Scenario() *ScenarioContext          { return c.scenario }
 func (c *fakePlanContext) SetScenario(sc *ScenarioContext)     { c.scenario = sc }
 func (c *fakePlanContext) Verbs() VerbResolver                 { return c.verbs }
 func (c *fakePlanContext) Grader() StepGrader                  { return c.grader }
 
-func pluginOp() *spec.Op { return &spec.Op{Plugin: "http", PluginInput: map[string]any{"http": "x"}} }
+func pluginOp() *spec.Step { return &spec.Step{Plugin: "http", PluginInput: map[string]any{"http": "x"}} }
 
 func TestRunOne_SkipTrue(t *testing.T) {
 	pc := &fakePlanContext{verbs: &fakeVerbResolver{}}
@@ -121,7 +121,7 @@ func TestRunOne_UnknownVerbSkips(t *testing.T) {
 
 // deadVarOp builds an op whose `http` field references ${name}, with name absent from the env —
 // i.e. expansion cannot resolve it.
-func deadVarOp(name, intentDo string) *spec.Op {
+func deadVarOp(name, intentDo string) *spec.Step {
 	op := pluginOp()
 	op.IntentDo = intentDo
 	op.PluginInput = map[string]any{"http": "http://${" + name + "}/x"}
@@ -137,7 +137,7 @@ func TestRunOne_DeadAssertionFailsNotSkips(t *testing.T) {
 	pc := &fakePlanContext{
 		env:      map[string]string{},
 		verbs:    &fakeVerbResolver{},
-		classify: func(*spec.Op, string) UnresolvedClass { return UnresolvedUnknown },
+		classify: func(*spec.Step, string) UnresolvedClass { return UnresolvedUnknown },
 	}
 	r := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", string(spec.DoAssert)))
 	if r.Status != StatusFail {
@@ -163,7 +163,7 @@ func TestRunOne_NoClassifierIsBehaviourPreserving(t *testing.T) {
 		t.Errorf("the skip must still name the unresolved variable; got %q", r.Message)
 	}
 	// The same op WITH a classifier that says the name can never resolve is the NEW behaviour.
-	pc.classify = func(*spec.Op, string) UnresolvedClass { return UnresolvedUnknown }
+	pc.classify = func(*spec.Step, string) UnresolvedClass { return UnresolvedUnknown }
 	if r2 := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", string(spec.DoAssert))); r2.Status != StatusFail {
 		t.Fatalf("opt-in must change the verdict → %v %q, want StatusFail", r2.Status, r2.Message)
 	}
@@ -177,7 +177,7 @@ func TestRunOne_ConditionalUnresolvedStillSkips(t *testing.T) {
 	pc := &fakePlanContext{
 		env:      map[string]string{},
 		verbs:    &fakeVerbResolver{},
-		classify: func(*spec.Op, string) UnresolvedClass { return UnresolvedConditional },
+		classify: func(*spec.Step, string) UnresolvedClass { return UnresolvedConditional },
 	}
 	if r := RunOne(context.Background(), pc, deadVarOp("DEPLOY_ONLY", string(spec.DoAssert))); r.Status != StatusSkip {
 		t.Fatalf("a var the host can supply elsewhere → %v %q, want StatusSkip", r.Status, r.Message)
@@ -191,7 +191,7 @@ func TestRunOne_UnknownUnresolvedOnMutatingStepStillSkips(t *testing.T) {
 	pc := &fakePlanContext{
 		env:      map[string]string{},
 		verbs:    &fakeVerbResolver{},
-		classify: func(*spec.Op, string) UnresolvedClass { return UnresolvedUnknown },
+		classify: func(*spec.Step, string) UnresolvedClass { return UnresolvedUnknown },
 	}
 	if r := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", string(spec.DoAct))); r.Status != StatusSkip {
 		t.Fatalf("a mutating step → %v %q, want StatusSkip", r.Status, r.Message)
@@ -204,7 +204,7 @@ func TestRunOne_HostVarStillFailsUnchanged(t *testing.T) {
 	pc := &fakePlanContext{
 		env:      map[string]string{},
 		verbs:    &fakeVerbResolver{},
-		classify: func(*spec.Op, string) UnresolvedClass { return UnresolvedConditional },
+		classify: func(*spec.Step, string) UnresolvedClass { return UnresolvedConditional },
 	}
 	r := RunOne(context.Background(), pc, deadVarOp(HostVar+":peer", string(spec.DoAssert)))
 	if r.Status != StatusFail || !strings.Contains(r.Message, "peer unreachable") {

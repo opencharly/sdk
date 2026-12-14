@@ -66,14 +66,14 @@ func TestProbeNeverHang_HonorsAuthorTimeout(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := r.ProbeNeverHang(&spec.Op{Timeout: tc.timeout})
+			got := r.ProbeNeverHang(&spec.Step{Timeout: tc.timeout})
 			if got != tc.want {
 				t.Errorf("ProbeNeverHang(timeout=%q) = %s, want %s", tc.timeout, got, tc.want)
 			}
 		})
 	}
 	// A zero-value RunnerConfig falls back to the kit-internal defensive const.
-	if got := NewRunner(RunnerConfig{}).ProbeNeverHang(&spec.Op{}); got != runnerProbeNeverHangFallback {
+	if got := NewRunner(RunnerConfig{}).ProbeNeverHang(&spec.Step{}); got != runnerProbeNeverHangFallback {
 		t.Errorf("zero-value ProbeTimeout: got %s, want the kit fallback %s", got, runnerProbeNeverHangFallback)
 	}
 }
@@ -108,7 +108,7 @@ func (b *blockingExecutor) Kind() string { return "fake" }
 // (the actual mechanism under test), not in test-only plumbing.
 type commandVerbResolver struct{ exec Executor }
 
-func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Op) (spec.CheckResult, bool) {
+func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool) {
 	cmd, _ := op.PluginInput["command"].(string)
 	stdout, _, exit, err := c.exec.RunCapture(ctx, cmd)
 	if err != nil {
@@ -119,7 +119,7 @@ func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Op) (spec.Ch
 	}
 	return spec.CheckResult{Status: StatusPass, Message: stdout}, true
 }
-func (c *commandVerbResolver) RunProvisionAct(context.Context, *spec.Op, string) (spec.CheckResult, bool) {
+func (c *commandVerbResolver) RunProvisionAct(context.Context, *spec.Step, string) (spec.CheckResult, bool) {
 	return spec.CheckResult{}, false
 }
 
@@ -137,7 +137,7 @@ func TestRunner_PerProbeNeverHang(t *testing.T) {
 		Verbs: &commandVerbResolver{exec: be},
 	})
 
-	checks := []spec.Op{
+	checks := []spec.Step{
 		{Plugin: "command", PluginInput: map[string]any{"command": "WEDGEPROBE check"}}, // wedges → must be cancelled at ProbeTimeout
 		{Plugin: "command", PluginInput: map[string]any{"command": "echo healthy"}},     // must still run after the wedge
 	}

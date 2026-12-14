@@ -18,7 +18,7 @@ package loaderkit
 
 import (
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // DocParser is the default charly node-form parse as a spec.DocParser value.

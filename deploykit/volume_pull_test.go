@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func sha256Hex(b []byte) string {

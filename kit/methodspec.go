@@ -27,7 +27,7 @@ type MethodSpec struct {
 	// Required names the plugin-input fields that must be set for this method.
 	Required []string
 	// PosArgs builds the positional args inserted after the image name, before -i.
-	PosArgs func(c *spec.Op) []string
+	PosArgs func(c *spec.Step) []string
 	// Artifact marks a state-dependent capture method (screenshot) whose produced
 	// file is validated.
 	Artifact bool
@@ -49,19 +49,19 @@ type MethodSpec struct {
 // kit.Pos* call sites compile unchanged.
 var InputStr = spec.InputStr
 
-func PosText(c *spec.Op) []string     { return []string{InputStr(c, "text")} }
-func PosTarget(c *spec.Op) []string   { return []string{c.Target} }
-func PosArtifact(c *spec.Op) []string { return []string{InputStr(c, "artifact")} }
+func PosText(c *spec.Step) []string     { return []string{InputStr(c, "text")} }
+func PosTarget(c *spec.Step) []string   { return []string{c.Target} }
+func PosArtifact(c *spec.Step) []string { return []string{InputStr(c, "artifact")} }
 
 // PosKeyNameSplit splits the input `key` on whitespace (libvirt send-key: "ctrl alt F2" → 3 slots).
-func PosKeyNameSplit(c *spec.Op) []string {
+func PosKeyNameSplit(c *spec.Step) []string {
 	return strings.Fields(InputStr(c, "key"))
 }
 
 // PosCommandFields splits the input `command` into argv slots, prefixed with `--` so kong
 // does not treat embedded -flags as its own (libvirt:guest/exec). For shell metachars use
 // `command: "sh -c '<full>'"`.
-func PosCommandFields(c *spec.Op) []string {
+func PosCommandFields(c *spec.Step) []string {
 	fields := strings.Fields(InputStr(c, "command"))
 	if len(fields) == 0 {
 		return nil
@@ -73,7 +73,7 @@ func PosCommandFields(c *spec.Op) []string {
 }
 
 // PosLibvirtQmp emits a QMP method name + optional JSON args (input text = method, input = JSON).
-func PosLibvirtQmp(c *spec.Op) []string {
+func PosLibvirtQmp(c *spec.Step) []string {
 	args := []string{InputStr(c, "text")}
 	if in := InputStr(c, "input"); in != "" {
 		args = append(args, in)

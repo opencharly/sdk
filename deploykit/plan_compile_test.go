@@ -30,24 +30,9 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/opencharly/sdk"
-	"github.com/opencharly/sdk/internal/spectest"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
-
-// spec.OpInContext is a package-level DI hook CompileOpSteps calls (spec/spec/injection_seams.go):
-// in production charly core's own init() wires it (charly/layers.go: spec.OpInContext =
-// opInContext), safe there because charly always shares that process with the compile call. This
-// package's own test binary links no charly core, so the hook stays nil unless wired here.
-//
-// The port itself lives ONCE, in sdk/internal/spectest: deploykit and loaderkit's live bed both
-// need it, so it is a shared sdk-internal helper rather than a per-package copy (R3 — one
-// canonical implementation per behaviour, and no "a second copy is fine" threshold).
-// candy/plugin-fleet's deploy_test_helpers_test.go keeps its own copy because it is OUT-OF-MODULE
-// and cannot import sdk/internal.
-func init() {
-	spectest.Install()
-}
 
 // testCandy (the literal-fixture spec.CandyReader constructor) and testResolvedBox (a hand-built
 // fedora/rpm ResolvedBox) are already package-level test helpers — graph_shim_relocated_test.go
@@ -106,10 +91,10 @@ func testExecutorInvoke(invokeProvider func(*pb.InvokeProviderRequest) (*pb.Invo
 // would surface as a wrong step count.
 func TestCompileOpSteps_FiltersToRunStepsOnly(t *testing.T) {
 	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Check: "probe", Op: spec.Op{Command: "true"}},
+		{Check: "probe", Op: spec.Step{Command: "true"}},
 		{AgentCheck: "looks right"},
 		{Include: "other:kind"},
-		{Run: "make the dir", Op: spec.Op{Mkdir: "/opt/x"}},
+		{Run: "make the dir", Op: spec.Step{Mkdir: "/opt/x"}},
 	}}, spec.CandyView{})
 
 	ctx, ex := testExecutor(nil) // must never dial HostBuild — mkdir is a non-plugin verb
@@ -142,8 +127,8 @@ func TestCompileOpSteps_FiltersToRunStepsOnly(t *testing.T) {
 // lower, proving the skip is op-scoped.
 func TestCompileOpSteps_SkipsExplicitBuildMarker(t *testing.T) {
 	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "run the auto-detected builders", Op: spec.Op{Build: "all", RunAs: "${USER}"}},
-		{Run: "install dir", Op: spec.Op{Mkdir: "/should/appear"}},
+		{Run: "run the auto-detected builders", Op: spec.Step{Build: "all", RunAs: "${USER}"}},
+		{Run: "install dir", Op: spec.Step{Mkdir: "/should/appear"}},
 	}}, spec.CandyView{})
 
 	ctx, ex := testExecutor(nil)
@@ -168,8 +153,8 @@ func TestCompileOpSteps_SkipsExplicitBuildMarker(t *testing.T) {
 // blanket effect of one op appearing.
 func TestCompileOpSteps_SkipsRuntimeOnlyOps(t *testing.T) {
 	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "runtime probe", Op: spec.Op{Mkdir: "/should/not/appear", Context: []string{"runtime"}}},
-		{Run: "install dir", Op: spec.Op{Mkdir: "/should/appear", Context: []string{"build", "deploy"}}},
+		{Run: "runtime probe", Op: spec.Step{Mkdir: "/should/not/appear", Context: []string{"runtime"}}},
+		{Run: "install dir", Op: spec.Step{Mkdir: "/should/appear", Context: []string{"build", "deploy"}}},
 	}}, spec.CandyView{})
 
 	ctx, ex := testExecutor(nil)
@@ -196,9 +181,9 @@ func TestCompileOpSteps_SkipsRuntimeOnlyOps(t *testing.T) {
 // errors loudly on any HostBuild — so a passing run proves purity, not merely a plausible result.
 func TestCompileOpSteps_NonPluginVerbNeverDialsHostBuild(t *testing.T) {
 	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "mkdir", Op: spec.Op{Mkdir: "/a"}},
-		{Run: "download", Op: spec.Op{Download: "https://example/x", To: "/b"}},
-		{Run: "setcap", Op: spec.Op{Setcap: "/usr/bin/x"}},
+		{Run: "mkdir", Op: spec.Step{Mkdir: "/a"}},
+		{Run: "download", Op: spec.Step{Download: "https://example/x", To: "/b"}},
+		{Run: "setcap", Op: spec.Step{Setcap: "/usr/bin/x"}},
 	}}, spec.CandyView{})
 
 	ctx, ex := testExecutor(nil)
@@ -223,7 +208,7 @@ func TestCompileOpSteps_NonPluginVerbNeverDialsHostBuild(t *testing.T) {
 func TestCompileOpSteps_PluginVerbFallsBackOnEmptyReply(t *testing.T) {
 	var calls int
 	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "run a script", Op: spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "echo hi"}}},
+		{Run: "run a script", Op: spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "echo hi"}}},
 	}}, spec.CandyView{})
 
 	ctx, ex := testExecutor(func(in *pb.HostBuildRequest) (*pb.HostBuildReply, error) {
@@ -263,7 +248,7 @@ func TestCompileOpSteps_PluginVerbFallsBackOnEmptyReply(t *testing.T) {
 // returned VERBATIM — CompileOpSteps must never re-derive or discard fields from the reply.
 func TestCompileOpSteps_PluginVerbLowersToTypedStepFromReply(t *testing.T) {
 	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "install redis", Op: spec.Op{Plugin: "package", PluginInput: map[string]any{"package": "redis"}}},
+		{Run: "install redis", Op: spec.Step{Plugin: "package", PluginInput: map[string]any{"package": "redis"}}},
 	}}, spec.CandyView{})
 
 	want := &spec.SystemPackagesStep{Format: "rpm", Phase: spec.PhaseInstall, Packages: []string{"redis"}}
@@ -303,7 +288,7 @@ func TestCompileOpSteps_PluginVerbLowersToTypedStepFromReply(t *testing.T) {
 // CompileOpSteps error rather than being swallowed or silently treated as "no typed step."
 func TestCompileOpSteps_HostBuildErrorPropagates(t *testing.T) {
 	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "run a script", Op: spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "echo hi"}}},
+		{Run: "run a script", Op: spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "echo hi"}}},
 	}}, spec.CandyView{})
 
 	ctx, ex := testExecutor(func(*pb.HostBuildRequest) (*pb.HostBuildReply, error) {

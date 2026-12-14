@@ -129,7 +129,7 @@ func TestNestedExecutorRunCapture_ClassifiesContainerInfra(t *testing.T) {
 // retried (unchanged — a separate infra INTERRUPTION where re-running is correct).
 func TestRunWithEventually_DoesNotRetryContainerInfra(t *testing.T) {
 	calls := 0
-	got := RunWithEventually(context.Background(), &spec.Op{}, func() CheckResult {
+	got := RunWithEventually(context.Background(), &spec.Step{}, func() CheckResult {
 		calls++
 		return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Message: "execution error: " + ContainerInfraErrMarker +
 			` ["creating temporary passwd file" (…)]: podman exit=127`}}

@@ -17,7 +17,7 @@ import (
 
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // loadNodeForm is the test's reader for the per-host node-form overlay: it decodes the shape

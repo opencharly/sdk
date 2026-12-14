@@ -46,7 +46,7 @@ func kitStatusWire(s kit.Status) string {
 }
 
 func (s *checkVerbServer) Invoke(ctx context.Context, req *pb.InvokeRequest) (*pb.InvokeReply, error) {
-	var op spec.Op
+	var op spec.Step
 	if len(req.GetParamsJson()) > 0 {
 		if err := json.Unmarshal(req.GetParamsJson(), &op); err != nil {
 			return ResultJSON("fail", "check verb: decode op: "+err.Error())

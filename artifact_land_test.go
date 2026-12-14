@@ -46,7 +46,7 @@ func TestLandArtifact_VenuePull(t *testing.T) {
 	hostPath := filepath.Join(hostDir, "nested", "capture.png") // nested dir must be created
 
 	ex := NewInProcExecutor(&fakeExecutorClient{venueDir: venueDir})
-	op := &spec.Op{PluginInput: map[string]any{
+	op := &spec.Step{PluginInput: map[string]any{
 		"artifact":             hostPath,
 		"artifact_min_bytes":   100,
 		"artifact_not_uniform": true,
@@ -80,7 +80,7 @@ func TestLandArtifact_HostSideNoPull(t *testing.T) {
 	writeMixedPNG(t, hostPath, 640, 480,
 		color.RGBA{0, 0, 0, 255}, color.RGBA{0, 255, 0, 255}, 320, 240)
 
-	opOk := &spec.Op{PluginInput: map[string]any{
+	opOk := &spec.Step{PluginInput: map[string]any{
 		"artifact":             hostPath,
 		"artifact_min_bytes":   50,
 		"artifact_not_uniform": true,
@@ -97,7 +97,7 @@ func TestLandArtifact_HostSideNoPull(t *testing.T) {
 
 	t.Run("nil-executor-missing-artifact-is-validator-error", func(t *testing.T) {
 		missing := filepath.Join(dir, "never-written.png")
-		opMin := &spec.Op{PluginInput: map[string]any{
+		opMin := &spec.Step{PluginInput: map[string]any{
 			"artifact":           missing,
 			"artifact_min_bytes": 10,
 		}}
@@ -130,7 +130,7 @@ func TestLandArtifact_ErrorPropagation(t *testing.T) {
 		hostPath := filepath.Join(hostDir, "out.png")
 
 		ex := NewInProcExecutor(&fakeExecutorClient{venueDir: venueDir})
-		op := &spec.Op{PluginInput: map[string]any{
+		op := &spec.Step{PluginInput: map[string]any{
 			"artifact":           hostPath,
 			"artifact_min_bytes": 1,
 		}}
@@ -158,7 +158,7 @@ func TestLandArtifact_ErrorPropagation(t *testing.T) {
 		hostPath := filepath.Join(hostDir, "tiny.png")
 
 		ex := NewInProcExecutor(&fakeExecutorClient{venueDir: venueDir})
-		op := &spec.Op{PluginInput: map[string]any{
+		op := &spec.Step{PluginInput: map[string]any{
 			"artifact":           hostPath,
 			"artifact_min_bytes": 100, // 4-byte venue file can never pass
 		}}

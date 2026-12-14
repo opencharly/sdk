@@ -31,8 +31,8 @@ func testCandy(name string, m spec.CandyModel, v spec.CandyView) spec.CandyReade
 
 // cmdOp builds a minimal `command` plugin-verb Op for tests that need a non-empty
 // Plan step — mirrors charly/check_helpers_test.go's cmdOp.
-func cmdOp() spec.Op {
-	return spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "true"}}
+func cmdOp() spec.Step {
+	return spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "true"}}
 }
 
 func TestResolveCandyOrder(t *testing.T) {

@@ -34,7 +34,7 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 			Base:        "base",
 			Candy:       []string{"redis"},
 			Description: "the app box",
-			Plan: []spec.Step{{Check: "the app answers", Op: spec.Op{
+			Plan: []spec.Step{{Check: "the app answers", Op: spec.Step{
 				Plugin: "port", PluginInput: map[string]any{"port": 6379},
 			}}},
 			Alias:    []spec.BoxAlias{{Name: "app", Command: "/usr/bin/app"}},
@@ -53,7 +53,7 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 				// A data candy on the BASE box, so the data entries must be reached through the
 				// base-chain walk, not just the leaf's own candies.
 				Data: rawData([]spec.CandyData{{Src: "etc/sshd", Volume: "sshconf", Dest: "keys"}}),
-				Plan: []spec.Step{{Check: "sshd listens", Op: spec.Op{
+				Plan: []spec.Step{{Check: "sshd listens", Op: spec.Step{
 					Plugin: "port", PluginInput: map[string]any{"port": 2222},
 				}}},
 			},
@@ -64,7 +64,7 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 				Endpoint: map[string]spec.Endpoint{"redis": {Port: 6379, Transport: "tcp"}},
 				Security: &spec.Security{CapAdd: []string{"IPC_LOCK"}},
 				Shell:    &spec.Shell{Init: "export REDIS=1"},
-				Plan: []spec.Step{{Check: "the redis binary exists", Op: spec.Op{
+				Plan: []spec.Step{{Check: "the redis binary exists", Op: spec.Step{
 					Plugin: "file", PluginInput: map[string]any{"file": "/usr/bin/redis-server", "exists": true},
 				}}},
 			},

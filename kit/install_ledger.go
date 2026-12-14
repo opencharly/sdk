@@ -29,7 +29,7 @@ import (
 	"time"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // LedgerPaths describes where the ledger lives. The ledger is the `ledger:`
