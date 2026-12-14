@@ -196,3 +196,42 @@ func TestNoConfigDeclaresNoPlugin(t *testing.T) {
 		}
 	}
 }
+
+// recordingDownloader serves every download from one tree and records the repositories asked for.
+type recordingDownloader struct {
+	dir   string
+	asked *[]string
+}
+
+func (d recordingDownloader) Download(repoPath, _ string) (string, error) {
+	*d.asked = append(*d.asked, repoPath)
+	return d.dir, nil
+}
+
+// TestThePluginDocumentIsFetchedByTheHostQualifiedRepository — a `plugin:` entry writes a GitHub
+// repository as `owner/name` (D-REF-3); its own document is fetched by the host-qualified path,
+// the one a download turns into a URL.
+func TestThePluginDocumentIsFetchedByTheHostQualifiedRepository(t *testing.T) {
+	t.Setenv("CHARLY_REPO_CACHE", t.TempDir())
+	tree := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tree, "charly.yml"), []byte("repo: opencharly/plugin-x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	seams := spec.RefsCollectSeams{
+		Downloader:   recordingDownloader{dir: tree, asked: &asked},
+		MigrateCache: func(string) error { return nil },
+	}
+	cfg := &spec.Config{Plugin: map[string]spec.PluginRef{"x": declaration("v2026.001.0000", "")}}
+	if _, err := CollectRemoteRefs(cfg, nil, seams); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) == 0 {
+		t.Fatal("the plugin's document was never fetched")
+	}
+	for _, repo := range asked {
+		if repo != "github.com/opencharly/plugin-x" {
+			t.Errorf("fetched %q; want github.com/opencharly/plugin-x", repo)
+		}
+	}
+}
