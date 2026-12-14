@@ -33,18 +33,27 @@ import (
 // the two similarly-shaped-but-different scans while both exist side by side during the cutover.
 // parseDoc is the injected per-document parse seam (charly's parseCandyYAML — registry-coupled, so
 // it stays host-side; see the CandyScanner interface doc in sdk/spec/loader_seam.go).
-func ScanCandyManifest(path, name, manifestName string, parseDoc func(path string) (*spec.CandyYAML, error)) (spec.CandyModel, spec.CandyView, spec.CandyRefs, error) {
+func ScanCandyManifest(path, name, manifestName string, parseDoc func(path string) (*spec.CandyYAML, []spec.WordUse, error)) (spec.CandyModel, spec.CandyView, spec.CandyRefs, error) {
+	sc, err := scanCandyDir(path, name, manifestName, parseDoc)
+	return sc.Model, sc.View, sc.Refs, err
+}
+
+// scanCandyDir is ScanCandyManifest's scan in the form the candy scans carry: with the manifest it
+// read and the plugin words that manifest writes.
+func scanCandyDir(path, name, manifestName string, parseDoc func(path string) (*spec.CandyYAML, []spec.WordUse, error)) (spec.ScannedCandy, error) {
 	yamlPath := filepath.Join(path, manifestName)
+	var sc spec.ScannedCandy
 	var ly *spec.CandyYAML
 	if kit.FileExists(yamlPath) {
-		parsed, err := parseDoc(yamlPath)
+		parsed, words, err := parseDoc(yamlPath)
 		if err != nil {
-			return spec.CandyModel{}, spec.CandyView{}, spec.CandyRefs{}, fmt.Errorf("parsing %s: %w", manifestName, err)
+			return spec.ScannedCandy{}, fmt.Errorf("parsing %s: %w", manifestName, err)
 		}
 		ly = parsed
+		sc.Manifest, sc.Words = yamlPath, words
 	}
-	m, v, refs := scanFromParsed(name, path, ly)
-	return m, v, refs, nil
+	sc.Model, sc.View, sc.Refs = scanFromParsed(name, path, ly)
+	return sc, nil
 }
 
 // ScanInlineCandy builds the two resolved envelope views + the rich pre-qualification refs for a
@@ -66,7 +75,7 @@ func ScanInlineCandy(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyMode
 // its plain-name sibling deps (QualifyRemoteSiblingDeps) so the dependency graph + validator can
 // resolve a remote candy's transitive deps against siblings pulled from the same repo, without
 // per-call-site repo-path plumbing.
-func ScanRemoteCandy(repoDir, repoPath string, wantRefs map[string]bool, parseDoc func(path string) (*spec.CandyYAML, error)) (map[string]spec.ScannedCandy, error) {
+func ScanRemoteCandy(repoDir, repoPath string, wantRefs map[string]bool, parseDoc func(path string) (*spec.CandyYAML, []spec.WordUse, error)) (map[string]spec.ScannedCandy, error) {
 	out := make(map[string]spec.ScannedCandy, len(wantRefs))
 
 	for bareRef := range wantRefs {
@@ -111,19 +120,19 @@ func ScanRemoteCandy(repoDir, repoPath string, wantRefs map[string]bool, parseDo
 			return nil, fmt.Errorf("remote candy %s not found at %s", bareRef, candyDir)
 		}
 
-		m, v, refs, err := ScanCandyManifest(candyDir, name, spec.UnifiedFileName, parseDoc)
+		sc, err := scanCandyDir(candyDir, name, spec.UnifiedFileName, parseDoc)
 		if err != nil {
 			return nil, fmt.Errorf("scanning remote candy %s: %w", bareRef, err)
 		}
-		v.Remote = true
-		v.RepoPath = repoPath
+		sc.View.Remote = true
+		sc.View.RepoPath = repoPath
 		// Compute sub-path prefix for sibling dep resolution (e.g. "candy/")
 		if idx := strings.LastIndex(subPath, "/"); idx != -1 {
-			v.SubPathPrefix = subPath[:idx+1]
+			sc.View.SubPathPrefix = subPath[:idx+1]
 		}
-		QualifyRemoteSiblingDeps(v.RepoPath, v.SubPathPrefix, &refs)
+		QualifyRemoteSiblingDeps(sc.View.RepoPath, sc.View.SubPathPrefix, &sc.Refs)
 
-		out[bareRef] = spec.ScannedCandy{Model: m, View: v, Refs: refs}
+		out[bareRef] = sc
 	}
 
 	return out, nil
@@ -139,7 +148,7 @@ func ScanRemoteCandy(repoDir, repoPath string, wantRefs map[string]bool, parseDo
 //
 // Returns an error when the repo has no candy/ dir (a root-level standalone candy repo
 // — the caller falls through to the normal single-candy path).
-func scanRepoCandyDir(repoDir, repoPath string, parseDoc func(path string) (*spec.CandyYAML, error)) (map[string]spec.ScannedCandy, error) {
+func scanRepoCandyDir(repoDir, repoPath string, parseDoc func(path string) (*spec.CandyYAML, []spec.WordUse, error)) (map[string]spec.ScannedCandy, error) {
 	candyRoot := filepath.Join(repoDir, "candy")
 	entries, err := os.ReadDir(candyRoot)
 	if err != nil {
@@ -156,18 +165,17 @@ func scanRepoCandyDir(repoDir, repoPath string, parseDoc func(path string) (*spe
 		if _, err := os.Stat(manifest); os.IsNotExist(err) {
 			continue
 		}
-		m, v, refs, err := ScanCandyManifest(candyDir, name, spec.UnifiedFileName, parseDoc)
+		sc, err := scanCandyDir(candyDir, name, spec.UnifiedFileName, parseDoc)
 		if err != nil {
 			// A subdirectory that is not a candy (e.g. a nested box/) is skipped —
 			// only a directory carrying a charly.yml manifest is a candy.
 			continue
 		}
-		v.Remote = true
-		v.RepoPath = repoPath
-		v.SubPathPrefix = "candy/"
-		QualifyRemoteSiblingDeps(v.RepoPath, v.SubPathPrefix, &refs)
-		bareRef := repoPath + "/candy/" + name
-		out[bareRef] = spec.ScannedCandy{Model: m, View: v, Refs: refs}
+		sc.View.Remote = true
+		sc.View.RepoPath = repoPath
+		sc.View.SubPathPrefix = "candy/"
+		QualifyRemoteSiblingDeps(sc.View.RepoPath, sc.View.SubPathPrefix, &sc.Refs)
+		out[repoPath+"/candy/"+name] = sc
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no candies found in %s", candyRoot)

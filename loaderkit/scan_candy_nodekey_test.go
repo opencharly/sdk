@@ -28,7 +28,7 @@ func TestScanRepoCandyDir_NodeKeyNameOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	parseDoc := func(path string) (*spec.CandyYAML, error) {
+	parseDoc := func(path string) (*spec.CandyYAML, []spec.WordUse, error) {
 		return ParseCandyManifest(path, spec.Threaded{Kinds: map[string]bool{"candy": true}}, spec.CandyVocab{})
 	}
 

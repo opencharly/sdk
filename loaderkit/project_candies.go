@@ -36,7 +36,7 @@ import (
 // or the pre-opencharly/spec#202 self-mount of a same-repo subdirectory import — died with
 // `fatal error: stack overflow` (measured: a project carrying a resolved pod target, whose leg
 // runs this scan).
-func ProjectCandiesScanned(uf *spec.UnifiedFile, rootDir string, parseDoc func(path string) (*spec.CandyYAML, error)) (map[string]spec.ScannedCandy, error) {
+func ProjectCandiesScanned(uf *spec.UnifiedFile, rootDir string, parseDoc func(path string) (*spec.CandyYAML, []spec.WordUse, error)) (map[string]spec.ScannedCandy, error) {
 	named := map[string]spec.ScannedCandy{}
 	out, err := projectCandiesScanned(uf, rootDir, rootDir, parseDoc, NamespaceAncestors{}, named)
 	if err != nil {
@@ -59,7 +59,7 @@ func ProjectCandiesScanned(uf *spec.UnifiedFile, rootDir string, parseDoc func(p
 // emitted COPY source became candy/<name>/ — a directory the importing project does not have
 // (opencharly/.github#263). Comparing against projectRoot marks the candy Remote, which is
 // what makes the build stage it under .build/_candy/ like an @github ref.
-func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, parseDoc func(path string) (*spec.CandyYAML, error), ancestors NamespaceAncestors, named map[string]spec.ScannedCandy) (map[string]spec.ScannedCandy, error) {
+func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, parseDoc func(path string) (*spec.CandyYAML, []spec.WordUse, error), ancestors NamespaceAncestors, named map[string]spec.ScannedCandy) (map[string]spec.ScannedCandy, error) {
 	out := map[string]spec.ScannedCandy{}
 	leave, ok := ancestors.Enter(uf)
 	if !ok {
@@ -81,7 +81,7 @@ func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, pa
 			if manifest == "" {
 				manifest = spec.UnifiedFileName
 			}
-			m, v, refs, err := ScanCandyManifest(p, name, manifest, parseDoc)
+			sc, err := scanCandyDir(p, name, manifest, parseDoc)
 			if err != nil {
 				return nil, fmt.Errorf("candy %q from %q: %w", name, il.From, err)
 			}
@@ -101,11 +101,11 @@ func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, pa
 				if absCandy, err := filepath.Abs(p); err == nil {
 					if rel, err := filepath.Rel(absRoot, absCandy); err == nil &&
 						(rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
-						v.Remote = true
+						sc.View.Remote = true
 					}
 				}
 			}
-			out[name] = spec.ScannedCandy{Model: m, View: v, Refs: refs}
+			out[name] = sc
 			continue
 		}
 		// Inline candy — synthesize. Always LOCAL (declared directly in this charly.yml), so no

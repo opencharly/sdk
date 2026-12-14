@@ -97,13 +97,14 @@ func ParseDoc(doc *yaml.Node, t spec.Threaded) (directives map[string]*yaml.Node
 	directives = map[string]*yaml.Node{}
 	// A single document's top-level node names are GLOBALLY UNIQUE.
 	seen := map[string]string{}
+	words := &wordUses{}
 	for i := 0; i+1 < len(doc.Content); i += 2 {
 		key, val := doc.Content[i], doc.Content[i+1]
 		if docDirectiveSet[key.Value] {
 			directives[key.Value] = val
 			continue
 		}
-		pn, e := parseNode(key.Value, val, false, t)
+		pn, e := parseNode(key.Value, val, false, t, words)
 		if e != nil {
 			return nil, spec.ParsedProject{}, e
 		}
@@ -113,6 +114,7 @@ func ParseDoc(doc *yaml.Node, t spec.Threaded) (directives map[string]*yaml.Node
 		seen[pn.Name] = pn.Disc
 		pp.Nodes = append(pp.Nodes, pn)
 	}
+	pp.Words = words.inDocumentOrder()
 	return directives, pp, nil
 }
 
@@ -142,7 +144,7 @@ func unclassifiedKeys(pairs []nodeChildPair) string {
 
 // parseNode builds a spec.ParsedNode from a node mapping (the value under `name:`). asChild is
 // true when the node is a member of another node (vs top-level).
-func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded) (spec.ParsedNode, error) {
+func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded, words *wordUses) (spec.ParsedNode, error) {
 	if m.Kind == yaml.DocumentNode && len(m.Content) == 1 {
 		m = m.Content[0]
 	}
@@ -159,6 +161,7 @@ func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded) (spec.P
 				return spec.ParsedNode{}, fmt.Errorf("node %q: two kind discriminators (%q and %q) — an entity has exactly one, and a member child must not be NAMED like a kind word", name, disc, key.Value)
 			}
 			disc, discValue = key.Value, val
+			words.add("kind", key)
 			continue
 		}
 		memberPairs = append(memberPairs, nodeChildPair{key, val})
@@ -176,7 +179,7 @@ func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded) (spec.P
 	// plugin/plugin_input) BEFORE the body is serialized (and before any consumer — including
 	// the raw-value CUE gates — sees it).
 	if discValue != nil && discValue.Kind == yaml.MappingNode {
-		if err := desugarEntityPlan(name, discValue, t); err != nil {
+		if err := desugarEntityPlan(name, discValue, t, words); err != nil {
 			return spec.ParsedNode{}, err
 		}
 	}
@@ -244,7 +247,7 @@ func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded) (spec.P
 			if deployDeclared[c.k.Value] {
 				continue // a declared #Deploy field is DATA — never look inside its value
 			}
-			child, err := parseNode(c.k.Value, c.v, true, t)
+			child, err := parseNode(c.k.Value, c.v, true, t, words)
 			if err != nil {
 				return spec.ParsedNode{}, err
 			}
@@ -259,7 +262,7 @@ func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded) (spec.P
 			if !memberDisc(k.Value, t) || declared[k.Value] {
 				continue // opaque data (never look inside v) — or a declared field → data
 			}
-			child, err := parseNode(k.Value, v, true, t)
+			child, err := parseNode(k.Value, v, true, t, words)
 			if err != nil {
 				return spec.ParsedNode{}, err
 			}
@@ -273,7 +276,7 @@ func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded) (spec.P
 		if !allowMembers {
 			return spec.ParsedNode{}, fmt.Errorf("node %q (kind %q): child %q is not allowed — only deployable kinds (pod/vm/kubernetes/local/group) or an external structural plugin kind nest sub-entity members; an old-shape data/step child must be migrated (run: charly migrate)", name, disc, c.k.Value)
 		}
-		child, err := parseNode(c.k.Value, c.v, true, t)
+		child, err := parseNode(c.k.Value, c.v, true, t, words)
 		if err != nil {
 			return spec.ParsedNode{}, err
 		}
@@ -348,13 +351,13 @@ func entityBodyJSON(name string, discValue *yaml.Node) (json.RawMessage, error) 
 // sugar into the internal plugin/plugin_input pair with byte-identical semantics; the
 // CUE defs (the closed #Step/#Instrument bodies + each plugin's own input schema) gate
 // everything else, so the parse stays kind-blind.
-func desugarEntityPlan(entity string, body *yaml.Node, t spec.Threaded) error {
+func desugarEntityPlan(entity string, body *yaml.Node, t spec.Threaded, words *wordUses) error {
 	if plan := kit.MappingChild(body, "plan"); plan != nil {
 		if plan.Kind != yaml.SequenceNode {
 			return fmt.Errorf("node %q: plan must be a step LIST (got yaml kind %v); run: charly migrate", entity, plan.Kind)
 		}
 		for i, st := range plan.Content {
-			if err := desugarStep(entity, "plan", i, st, t); err != nil {
+			if err := desugarStep(entity, "plan", i, st, t, words); err != nil {
 				return err
 			}
 		}
@@ -366,7 +369,7 @@ func desugarEntityPlan(entity string, body *yaml.Node, t spec.Threaded) error {
 			return fmt.Errorf("node %q: instrument must be a capture entry LIST (got yaml kind %v)", entity, inst.Kind)
 		}
 		for i, entry := range inst.Content {
-			if err := desugarInstrumentEntry(entity, i, entry, t); err != nil {
+			if err := desugarInstrumentEntry(entity, i, entry, t, words); err != nil {
 				return err
 			}
 		}
@@ -382,7 +385,7 @@ func desugarEntityPlan(entity string, body *yaml.Node, t spec.Threaded) error {
 		if k == "plan" || k == "instrument" || classifyKind(k, true, t) {
 			continue
 		}
-		if err := desugarNestedPlans(entity, k, body.Content[i+1], t); err != nil {
+		if err := desugarNestedPlans(entity, k, body.Content[i+1], t, words); err != nil {
 			return err
 		}
 	}
@@ -396,11 +399,11 @@ func desugarEntityPlan(entity string, body *yaml.Node, t spec.Threaded) error {
 // as the top-level plan: does. A member-kind key stops the walk (see classifyKind/memberDisc)
 // — the loader does not desugar inside a resource member, so neither does this. `path` is the
 // dotted path from the entity body, used only for the error context.
-func desugarNestedPlans(entity, path string, n *yaml.Node, t spec.Threaded) error {
+func desugarNestedPlans(entity, path string, n *yaml.Node, t spec.Threaded, words *wordUses) error {
 	switch n.Kind {
 	case yaml.SequenceNode:
 		for i, c := range n.Content {
-			if err := desugarNestedPlans(entity, fmt.Sprintf("%s[%d]", path, i), c, t); err != nil {
+			if err := desugarNestedPlans(entity, fmt.Sprintf("%s[%d]", path, i), c, t, words); err != nil {
 				return err
 			}
 		}
@@ -414,13 +417,13 @@ func desugarNestedPlans(entity, path string, n *yaml.Node, t spec.Threaded) erro
 			// (#StageStep) — the same #Step grammar, so it takes the same desugar (sdk#662).
 			if (k == "plan" || k == "step") && v.Kind == yaml.SequenceNode && len(v.Content) > 0 && v.Content[0].Kind == yaml.MappingNode {
 				for j, st := range v.Content {
-					if err := desugarStep(entity, k, j, st, t); err != nil {
+					if err := desugarStep(entity, k, j, st, t, words); err != nil {
 						return fmt.Errorf("%s.%s: %w", path, k, err)
 					}
 				}
 				continue
 			}
-			if err := desugarNestedPlans(entity, path+"."+k, v, t); err != nil {
+			if err := desugarNestedPlans(entity, path+"."+k, v, t, words); err != nil {
 				return err
 			}
 		}
@@ -431,7 +434,7 @@ func desugarNestedPlans(entity, path string, n *yaml.Node, t spec.Threaded) erro
 // desugarStep rewrites one step's `<word>: <input>` plugin-verb sugar into the internal
 // plugin/plugin_input pair. `listKey` names the enclosing step list (`plan`, `step`, or the
 // exported seam's `steps`) for error context only. Faithful port of core's desugarStep.
-func desugarStep(entity, listKey string, idx int, st *yaml.Node, t spec.Threaded) error {
+func desugarStep(entity, listKey string, idx int, st *yaml.Node, t spec.Threaded, words *wordUses) error {
 	if st.Kind != yaml.MappingNode {
 		return fmt.Errorf("node %q: %s[%d] must be a mapping step", entity, listKey, idx)
 	}
@@ -458,7 +461,7 @@ func desugarStep(entity, listKey string, idx int, st *yaml.Node, t spec.Threaded
 	if len(sugarKeys) > 1 {
 		return fmt.Errorf("node %q: %s[%d] carries multiple non-#Op keys (%s) — a step takes at most ONE plugin-verb sugar key", entity, listKey, idx, sugarKeyNames(st, sugarKeys))
 	}
-	return desugarVerbKey(entity, path, st, sugarKeys[0], t)
+	return desugarVerbKey(entity, path, st, sugarKeys[0], t, words)
 }
 
 // DesugarSteps rewrites every element of a YAML step-sequence node in place, converting the
@@ -495,7 +498,7 @@ func DesugarSteps(entity string, doc *yaml.Node, t spec.Threaded) error {
 		if isWireFormStep(st) {
 			continue
 		}
-		if err := desugarStep(entity, "steps", i, st, t); err != nil {
+		if err := desugarStep(entity, "steps", i, st, t, nil); err != nil {
 			return err
 		}
 	}
@@ -520,7 +523,7 @@ func isWireFormStep(st *yaml.Node) bool {
 // verb-position key (rewritten into plugin/plugin_input exactly like a step verb) and
 // its `pipeline:` word list. Authoring plugin:/plugin_input: directly in a capture
 // entry is a hard load error, exactly as in a step.
-func desugarInstrumentEntry(entity string, idx int, entry *yaml.Node, t spec.Threaded) error {
+func desugarInstrumentEntry(entity string, idx int, entry *yaml.Node, t spec.Threaded, words *wordUses) error {
 	if entry.Kind != yaml.MappingNode {
 		return fmt.Errorf("node %q: instrument[%d] must be a mapping capture entry", entity, idx)
 	}
@@ -533,7 +536,7 @@ func desugarInstrumentEntry(entity string, idx int, entry *yaml.Node, t spec.Thr
 		return fmt.Errorf("node %q: %s carries multiple non-#Op keys (%s) — a capture entry takes at most ONE verb-position sugar key", entity, path, sugarKeyNames(entry, sugarKeys))
 	}
 	if len(sugarKeys) == 1 {
-		if err := desugarVerbKey(entity, path, entry, sugarKeys[0], t); err != nil {
+		if err := desugarVerbKey(entity, path, entry, sugarKeys[0], t, words); err != nil {
 			return err
 		}
 	}
@@ -542,7 +545,7 @@ func desugarInstrumentEntry(entity string, idx int, entry *yaml.Node, t spec.Thr
 			return fmt.Errorf("node %q: %s.pipeline must be a word LIST (got yaml kind %v)", entity, path, pl.Kind)
 		}
 		for j, w := range pl.Content {
-			if err := desugarPipelineWord(entity, fmt.Sprintf("%s.pipeline[%d]", path, j), w, t); err != nil {
+			if err := desugarPipelineWord(entity, fmt.Sprintf("%s.pipeline[%d]", path, j), w, t, words); err != nil {
 				return err
 			}
 		}
@@ -554,7 +557,7 @@ func desugarInstrumentEntry(entity string, idx int, entry *yaml.Node, t spec.Thr
 // `transcode: {to: mp4}` — into the internal plugin/plugin_input pair (the evidence
 // phase dispatches the word blindly through the registry). Exactly ONE verb key per
 // word; the internal pair is a hard load error here too.
-func desugarPipelineWord(entity, path string, w *yaml.Node, t spec.Threaded) error {
+func desugarPipelineWord(entity, path string, w *yaml.Node, t spec.Threaded, words *wordUses) error {
 	if w.Kind != yaml.MappingNode {
 		return fmt.Errorf("node %q: %s must be a one-verb-key word map", entity, path)
 	}
@@ -565,7 +568,7 @@ func desugarPipelineWord(entity, path string, w *yaml.Node, t spec.Threaded) err
 	if len(sugarKeys) != 1 {
 		return fmt.Errorf("node %q: %s must carry exactly ONE verb key (got %d)", entity, path, len(sugarKeys))
 	}
-	return desugarVerbKey(entity, path, w, sugarKeys[0], t)
+	return desugarVerbKey(entity, path, w, sugarKeys[0], t, words)
 }
 
 // sugarKeyIndexes returns the positions of a sugar-bearing mapping's verb-position keys —
@@ -605,8 +608,9 @@ func sugarKeyNames(m *yaml.Node, idx []int) string {
 // plugin/plugin_input pair, byte-identical for plan steps, capture entries and pipeline
 // words. plugin_input mirrors #Op's declared shape: an opaque map (the plugin's own
 // served CUE schema validates it); scalar shorthand wraps the verb's declared primary.
-func desugarVerbKey(entity, path string, m *yaml.Node, i int, t spec.Threaded) error {
+func desugarVerbKey(entity, path string, m *yaml.Node, i int, t spec.Threaded, words *wordUses) error {
 	wordNode, valNode := m.Content[i], m.Content[i+1]
+	words.add("verb", wordNode)
 	word := wordNode.Value
 	var input *yaml.Node
 	switch valNode.Kind {
