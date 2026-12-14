@@ -30,19 +30,12 @@ func (r *VerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckRe
 	if word == "" {
 		return spec.CheckResult{}, false
 	}
-	return r.dispatch(ctx, word, op, sdk.OpRun)
+	return r.dispatch(ctx, word, op)
 }
 
-// RunProvisionAct runs a do:act state-provision verb's act leg (the kit.VerbResolver
-// seam): the same single-dial dispatch, with the act run mode.
-func (r *VerbResolver) RunProvisionAct(ctx context.Context, op *spec.Step, verb string) (spec.CheckResult, bool) {
-	return r.dispatch(ctx, verb, op, sdk.OpRun)
-}
-
-// dispatch is the ONE single-dial verb dispatch (R3): the nil-executor guard, the
-// op/env marshal, the InvokeProvider call, and the result decode — shared by RunVerb
-// and RunProvisionAct so the dispatch body exists exactly once.
-func (r *VerbResolver) dispatch(ctx context.Context, verb string, op *spec.Step, runMode string) (spec.CheckResult, bool) {
+// dispatch is the verb dispatch: the nil-executor guard, the step/env marshal, the
+// InvokeProvider call, and the result decode.
+func (r *VerbResolver) dispatch(ctx context.Context, verb string, op *spec.Step) (spec.CheckResult, bool) {
 	if r.Ex == nil {
 		return spec.CheckResult{Status: spec.StatusFail, Message: "checkkit: no host executor (the dial is unavailable)"}, true
 	}
@@ -66,7 +59,7 @@ func (r *VerbResolver) dispatch(ctx context.Context, verb string, op *spec.Step,
 			}
 		}
 	}
-	resultJSON, err := r.Ex.InvokeProvider(ctx, "verb", verb, runMode, params, envJSON, opts)
+	resultJSON, err := r.Ex.InvokeProvider(ctx, "verb", verb, sdk.OpRun, params, envJSON, opts)
 	if err != nil {
 		return spec.CheckResult{Status: spec.StatusFail, Message: "verb " + verb + ": " + err.Error()}, true
 	}

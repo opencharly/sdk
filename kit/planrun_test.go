@@ -20,7 +20,6 @@ import (
 type fakeVerbResolver struct {
 	result   spec.CheckResult
 	known    bool
-	actKnown bool
 	lastVerb string
 	lastOp   *spec.Step
 	delay    time.Duration
@@ -32,9 +31,24 @@ func (f *fakeVerbResolver) RunVerb(_ context.Context, op *spec.Step) (spec.Check
 	time.Sleep(f.delay)
 	return f.result, f.known
 }
-func (f *fakeVerbResolver) RunProvisionAct(_ context.Context, _ *spec.Step, verb string) (spec.CheckResult, bool) {
-	time.Sleep(f.delay)
-	return spec.CheckResult{Status: StatusPass, Message: "acted " + verb}, f.actKnown
+
+// fakeVenue answers every command with "acted", after delay.
+type fakeVenue struct{ delay time.Duration }
+
+func (v fakeVenue) RunCapture(context.Context, string) (string, string, int, error) {
+	time.Sleep(v.delay)
+	return "acted", "", 0, nil
+}
+
+func (fakeVenue) Kind() string { return "container" }
+
+// Exec is the fake's venue, as slow as its verb resolver.
+func (c *fakePlanContext) Exec() Executor {
+	v := fakeVenue{}
+	if r, ok := c.verbs.(*fakeVerbResolver); ok {
+		v.delay = r.delay
+	}
+	return v
 }
 
 // fakePlanContext is a minimal PlanContext for exercising the walk without a host Runner.
@@ -81,12 +95,8 @@ func (c *fakePlanContext) Grader() StepGrader                    { return c.grad
 
 func pluginOp() *spec.Step { return &spec.Step{Verb: "http", Input: map[string]any{"http": "x"}} }
 
-// runOp is a run step of the same shape: it acts.
-func runOp() *spec.Step {
-	op := pluginOp()
-	op.Run = "act"
-	return op
-}
+// runOp is a run step: it acts on its venue.
+func runOp() *spec.Step { return &spec.Step{Run: "act", Command: "true"} }
 
 func TestRunOne_UnknownVerbSkips(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: false}}
@@ -104,7 +114,11 @@ func deadVarOp(name string, do spec.DoMode) *spec.Step {
 	} else {
 		op.Check = "assert"
 	}
-	op.Input = map[string]any{"http": "http://${" + name + "}/x"}
+	if op.Run != "" {
+		op.Command = "curl http://${" + name + "}/x"
+	} else {
+		op.Input = map[string]any{"http": "http://${" + name + "}/x"}
+	}
 	return op
 }
 
@@ -208,11 +222,11 @@ func TestRunOne_DispatchPass(t *testing.T) {
 }
 
 func TestRunOne_ActDispatch(t *testing.T) {
-	vr := &fakeVerbResolver{actKnown: true, known: true, result: spec.CheckResult{Status: StatusPass}}
+	vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 	r := RunOne(context.Background(), pc, runOp())
-	if r.Status != StatusPass || r.Message != "acted http" {
-		t.Fatalf("do:act → %v %q, want the provision-act result", r.Status, r.Message)
+	if r.Status != StatusPass || r.Message != "acted" {
+		t.Fatalf("do:act → %v %q, want the venue's result", r.Status, r.Message)
 	}
 }
 
@@ -276,7 +290,7 @@ func TestRunOne_InsideTheCeilingStillPasses(t *testing.T) {
 }
 
 // TestRunOne_ActNeverHangKillFailsTheStep covers the SIBLING surface of the same
-// mechanism: the do:act branch used to RETURN its result before the deadline check
+// mechanism: the act branch used to RETURN its result before the deadline check
 // ran, so a provision act killed by its own ceiling reported whatever it returned and
 // carried no kill annotation at all. One mechanism, one verdict.
 func TestRunOne_ActNeverHangKillFailsTheStep(t *testing.T) {
@@ -284,10 +298,9 @@ func TestRunOne_ActNeverHangKillFailsTheStep(t *testing.T) {
 		env:       map[string]string{},
 		neverHang: 30 * time.Millisecond,
 		verbs: &fakeVerbResolver{
-			actKnown: true,
-			known:    true,
-			result:   spec.CheckResult{Status: StatusPass},
-			delay:    300 * time.Millisecond,
+			known:  true,
+			result: spec.CheckResult{Status: StatusPass},
+			delay:  300 * time.Millisecond,
 		},
 	}
 	r := RunOne(context.Background(), pc, runOp())
@@ -302,20 +315,19 @@ func TestRunOne_ActNeverHangKillFailsTheStep(t *testing.T) {
 	}
 }
 
-// TestRunOne_ActInsideTheCeilingStillPasses is the do:act control arm.
+// TestRunOne_ActInsideTheCeilingStillPasses is the act control arm.
 func TestRunOne_ActInsideTheCeilingStillPasses(t *testing.T) {
 	pc := &fakePlanContext{
 		env:       map[string]string{},
 		neverHang: 2 * time.Second,
 		verbs: &fakeVerbResolver{
-			actKnown: true,
-			known:    true,
-			result:   spec.CheckResult{Status: StatusPass},
-			delay:    5 * time.Millisecond,
+			known:  true,
+			result: spec.CheckResult{Status: StatusPass},
+			delay:  5 * time.Millisecond,
 		},
 	}
 	r := RunOne(context.Background(), pc, runOp())
-	if r.Status != StatusPass || r.Message != "acted http" {
+	if r.Status != StatusPass || r.Message != "acted" {
 		t.Fatalf("a provision act that finished inside its ceiling → %v %q, want the act's own pass", r.Status, r.Message)
 	}
 }
@@ -361,7 +373,7 @@ func TestRunPlan_VerifyOnlySkipsMutating(t *testing.T) {
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
 		Origin: "candy:x",
 		Step: []spec.Step{
-			{Run: "install it", Verb: "http", Input: map[string]any{"http": "x"}},  // mutating → skipped
+			{Run: "install it", Command: "true"},                                   // mutating → skipped
 			{Check: "verify it", Verb: "http", Input: map[string]any{"http": "x"}}, // verify → runs
 		},
 	}}}
@@ -385,13 +397,13 @@ func TestRunPlan_BedActionsExecuteOnlyTheBedsOwnRunSteps(t *testing.T) {
 	set := func() *LabelDescriptionSet {
 		return &LabelDescriptionSet{
 			Candy: []LabeledDescription{{Origin: "candy:x", Step: []spec.Step{
-				{Run: "install it", Verb: "http", Input: map[string]any{"http": "x"}},
+				{Run: "install it", Command: "true"},
 			}}},
 			Box: []LabeledDescription{{Origin: "box:y", Step: []spec.Step{
-				{Run: "configure it", Verb: "http", Input: map[string]any{"http": "x"}},
+				{Run: "configure it", Command: "true"},
 			}}},
 			Deploy: []LabeledDescription{{Origin: "pod:bed", Step: []spec.Step{
-				{Run: "resize the stream", Verb: "http", Input: map[string]any{"http": "x"}},
+				{Run: "resize the stream", Command: "true"},
 				{Check: "the stream followed", Verb: "http", Input: map[string]any{"http": "x"}},
 			}}},
 		}

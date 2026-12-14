@@ -119,9 +119,6 @@ func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.
 	}
 	return spec.CheckResult{Status: StatusPass, Message: stdout}, true
 }
-func (c *commandVerbResolver) RunProvisionAct(context.Context, *spec.Step, string) (spec.CheckResult, bool) {
-	return spec.CheckResult{}, false
-}
 
 // TestRunner_PerProbeNeverHang: relocated from charly's poll_probe_neverhang_test.go (#55
 // decoupling cone, Batch D) — the load-robustness regression guard: a single wedged probe

@@ -23,17 +23,6 @@ func TestVerbResolverNilExecutor(t *testing.T) {
 	}
 }
 
-func TestRunProvisionAct_NilExecutorMapsToFail(t *testing.T) {
-	r := &VerbResolver{}
-	res, ok := r.RunProvisionAct(context.Background(), &spec.Step{Check: "c", Verb: "check"}, "check")
-	if !ok {
-		t.Fatal("a nil executor must still return a handled result")
-	}
-	if res.Status != spec.StatusFail {
-		t.Errorf("status = %v, want fail (the nil-executor guard)", res.Status)
-	}
-}
-
 // TestSnapshotCheckEnvCarriesCandyDirs is the regression guard for candy-relative file
 // anchoring on the plugin→host wire leg: SnapshotCheckEnv MUST carry the runner's CandyDirs,
 // or the host sees an empty map and a step that names a file relative to its authoring candy

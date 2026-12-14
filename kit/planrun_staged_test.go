@@ -49,9 +49,6 @@ func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Step) (spec.Chec
 	}
 	return spec.CheckResult{Status: StatusPass, Message: "ok " + kind}, true
 }
-func (f *recordingResolver) RunProvisionAct(_ context.Context, _ *spec.Step, verb string) (spec.CheckResult, bool) {
-	return spec.CheckResult{Status: StatusPass, Message: "acted " + verb}, true
-}
 
 // newRecordingPC builds an independent fake PlanContext with its own resolver.
 func newRecordingPC(r *recordingResolver) *fakePlanContext {

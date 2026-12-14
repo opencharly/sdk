@@ -21,10 +21,6 @@ func (r *recordingVerbs) RunVerb(_ context.Context, op *spec.Step) (spec.CheckRe
 	return spec.CheckResult{Status: StatusPass}, true
 }
 
-func (r *recordingVerbs) RunProvisionAct(context.Context, *spec.Step, string) (spec.CheckResult, bool) {
-	return spec.CheckResult{}, false
-}
-
 func commandStep(text, command string) spec.Step {
 	return spec.Step{Check: text, Phase: "deployment", Verb: "command", Input: map[string]any{"command": command}}
 }

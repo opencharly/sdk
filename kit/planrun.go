@@ -49,10 +49,6 @@ type VerbResolver interface {
 	// RunVerb resolves op's verb word and runs it, returning (result, true). (_, false) means
 	// no such verb is registered — the walk reports the step as an unknown-verb skip.
 	RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool)
-	// RunProvisionAct runs a do:act state-provision verb's act (create/configure) and
-	// returns (result, true). (_, false) means the verb has no act path — the walk falls
-	// through to the assert dispatch (the handler IS the act for action verbs).
-	RunProvisionAct(ctx context.Context, op *spec.Step, verb string) (spec.CheckResult, bool)
 }
 
 // PlanContext is the host-driver surface the plan walk consumes. The core *Runner implements
@@ -96,6 +92,8 @@ type PlanContext interface {
 	SetScenario(sc *ScenarioContext)
 	// Verbs is the verb-dispatch seam; Grader is the agent-step grader (nil when unbound).
 	Verbs() VerbResolver
+	// Exec is the venue a run step acts on.
+	Exec() Executor
 	Grader() StepGrader
 }
 
@@ -231,22 +229,14 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		ctx, cancel := context.WithTimeout(ctx, neverHang)
 		defer cancel()
 		var dr CheckResult
-		// A run step acts: its command or render is the action. A check's verb observes. The
-		// act's result goes through the same never-hang verdict as every other verb.
-		acted := false
-		if spec.StepDoMode(&expanded) == spec.DoAct {
-			if act, ok := pc.Verbs().RunProvisionAct(ctx, &expanded, kind); ok {
-				dr.CheckResult = act
-				acted = true
-			}
-		}
-		if !acted {
-			if vr, ok := pc.Verbs().RunVerb(ctx, &expanded); ok {
-				dr.CheckResult = vr
-			} else {
-				dr.Status = StatusSkip
-				dr.Message = fmt.Sprintf("unknown verb %q", kind)
-			}
+		// A run step acts on its venue (D-VERB-5); a check's verb observes.
+		if expanded.Run != "" {
+			dr.CheckResult = runAct(ctx, pc.Exec(), &expanded)
+		} else if vr, ok := pc.Verbs().RunVerb(ctx, &expanded); ok {
+			dr.CheckResult = vr
+		} else {
+			dr.Status = StatusSkip
+			dr.Message = fmt.Sprintf("unknown verb %q", kind)
 		}
 		// If THIS attempt's per-attempt deadline fired, the probe ran too long — an
 		// AUTHORITATIVE "too slow" failure, flagged so the killed-probe retry does not futilely
@@ -403,4 +393,24 @@ func withCandyVars(candyVars, host map[string]string) map[string]string {
 	maps.Copy(merged, candyVars)
 	maps.Copy(merged, host)
 	return merged
+}
+
+// runAct runs a run step's command on its venue, as its run_as user, under its guard.
+func runAct(ctx context.Context, exec Executor, step *spec.Step) spec.CheckResult {
+	if step.Command == "" || step.Background {
+		return spec.CheckResult{Status: StatusFail, Message: "run step renders or backgrounds, which this walk does not apply yet"}
+	}
+	script := RenderRunCommand(step, "", nil)
+	if step.RunAs != "" {
+		user, quoted := ShQuoteArg(step.RunAs), ShQuoteArg(script)
+		script = fmt.Sprintf("[ \"$(id -un)\" = %s ] && exec sh -c %s; exec sudo -n -u %s sh -c %s", user, quoted, user, quoted)
+	}
+	stdout, stderr, exit, err := exec.RunCapture(ctx, script)
+	switch {
+	case err != nil:
+		return spec.CheckResult{Status: StatusFail, Message: "run: " + err.Error()}
+	case exit != 0:
+		return spec.CheckResult{Status: StatusFail, Message: fmt.Sprintf("run: exit=%d: %s", exit, strings.TrimSpace(stderr))}
+	}
+	return spec.CheckResult{Status: StatusPass, Message: strings.TrimSpace(stdout)}
 }
