@@ -48,9 +48,9 @@ func TestRunOne_StepEnvReachesTheStepAsData(t *testing.T) {
 	if vr.lastOp == nil {
 		t.Fatal("the verb received no op")
 	}
-	got, ok := vr.lastOp.Env["EVIL"]
+	got, ok := vr.lastEnv["EVIL"]
 	if !ok {
-		t.Fatalf("the exported value did not reach the step's env: %v", vr.lastOp.Env)
+		t.Fatalf("the exported value did not reach the step's env: %v", vr.lastEnv)
 	}
 	if got != evil {
 		t.Fatalf("the exported value was rewritten: got %q, want %q", got, evil)
@@ -63,36 +63,8 @@ func TestRunOne_StepEnvReachesTheStepAsData(t *testing.T) {
 func TestRunOne_StepEnvReachesALowercaseName(t *testing.T) {
 	pc, vr := stepEnvVerb(t, map[string]string{"lower": "v"})
 	RunOne(context.Background(), pc, pluginOp())
-	if got := vr.lastOp.Env["lower"]; got != "v" {
-		t.Fatalf("the lowercase name did not reach the step's env: %v", vr.lastOp.Env)
-	}
-}
-
-// TestRunOne_StepEnvDoesNotMutateThePlanOp: the walk copies the Op STRUCT but SHARES its
-// Env map, so merging in place would leak one run's values into the next run of the same
-// plan. The plan's own op must come out untouched.
-func TestRunOne_StepEnvDoesNotMutateThePlanOp(t *testing.T) {
-	pc, _ := stepEnvVerb(t, map[string]string{"X": "1"})
-	op := pluginOp()
-	op.Env = map[string]string{"Y": "2"}
-	RunOne(context.Background(), pc, op)
-	if _, ok := op.Env["X"]; ok {
-		t.Fatalf("the plan's own op was mutated in place: %v", op.Env)
-	}
-	if len(op.Env) != 1 {
-		t.Fatalf("the plan's own env changed shape: %v", op.Env)
-	}
-}
-
-// TestRunOne_StepEnvDoesNotOverrideTheStepOwnEnv: the step's own `env:` is the author
-// speaking last about their own step; the host's value is a default.
-func TestRunOne_StepEnvDoesNotOverrideTheStepOwnEnv(t *testing.T) {
-	pc, vr := stepEnvVerb(t, map[string]string{"X": "host"})
-	op := pluginOp()
-	op.Env = map[string]string{"X": "step"}
-	RunOne(context.Background(), pc, op)
-	if got := vr.lastOp.Env["X"]; got != "step" {
-		t.Fatalf("the host's value overrode the step's own env: got %q, want %q", got, "step")
+	if got := vr.lastEnv["lower"]; got != "v" {
+		t.Fatalf("the lowercase name did not reach the step's env: %v", vr.lastEnv)
 	}
 }
 
@@ -103,8 +75,8 @@ func TestRunOne_StepEnvDoesNotOverrideTheStepOwnEnv(t *testing.T) {
 func TestRunOne_StepEnvRejectsANonIdentifierNameAndSaysSo(t *testing.T) {
 	pc, vr := stepEnvVerb(t, map[string]string{"HOST_PORT:6379": "16379"})
 	r := RunOne(context.Background(), pc, pluginOp())
-	if _, ok := vr.lastOp.Env["HOST_PORT:6379"]; ok {
-		t.Fatalf("a name the shell cannot export was exported: %v", vr.lastOp.Env)
+	if _, ok := vr.lastEnv["HOST_PORT:6379"]; ok {
+		t.Fatalf("a name the shell cannot export was exported: %v", vr.lastEnv)
 	}
 	if !strings.Contains(r.Message, "HOST_PORT:6379") {
 		t.Fatalf("the rejected name was not disclosed: %q", r.Message)
@@ -115,56 +87,23 @@ func TestRunOne_StepEnvRejectsANonIdentifierNameAndSaysSo(t *testing.T) {
 }
 
 // TestRunOne_NoStepEnvExporterExportsNothing: a host that does not implement the optional
-// seam keeps exactly the behaviour it had before the channel existed.
+// seam exports no values of its own.
 func TestRunOne_NoStepEnvExporterExportsNothing(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}}
-	op := pluginOp()
-	op.Env = map[string]string{"Y": "2"}
-	RunOne(context.Background(), pc, op)
-	if len(op.Env) != 1 {
-		t.Fatalf("a host without the seam got a changed env: %v", op.Env)
+	vr := pc.verbs.(*fakeVerbResolver)
+	RunOne(context.Background(), pc, pluginOp())
+	if len(vr.lastEnv) != 0 {
+		t.Fatalf("a host without the seam got an environment: %v", vr.lastEnv)
 	}
 }
 
-// TestMergeStepEnv: the merge's own contract.
-func TestMergeStepEnv(t *testing.T) {
-	t.Run("no export leaves the map alone", func(t *testing.T) {
-		in := map[string]string{"A": "1"}
-		got, rejected := MergeStepEnv(in, nil)
-		if len(got) != 1 || got["A"] != "1" {
-			t.Fatalf("merge = %v, want the step's own map", got)
-		}
-		if len(rejected) != 0 {
-			t.Fatalf("rejected = %v, want none", rejected)
-		}
-	})
-	t.Run("the step's own env wins", func(t *testing.T) {
-		got, _ := MergeStepEnv(map[string]string{"A": "step"}, map[string]string{"A": "host", "B": "host"})
-		if got["A"] != "step" {
-			t.Fatalf("A = %q, want the step's own %q", got["A"], "step")
-		}
-		if got["B"] != "host" {
-			t.Fatalf("B = %q, want the host's %q", got["B"], "host")
-		}
-	})
-	t.Run("the map is copied, not mutated", func(t *testing.T) {
-		in := map[string]string{"A": "1"}
-		got, _ := MergeStepEnv(in, map[string]string{"B": "2"})
-		got["A"] = "mutated"
-		if in["A"] != "1" {
-			t.Fatalf("the caller's map was mutated: %v", in)
-		}
-	})
-	t.Run("a name the shell cannot export is rejected, and named", func(t *testing.T) {
-		got, rejected := MergeStepEnv(nil, map[string]string{"HOST_PORT:6379": "1", "ok_name": "2", "1bad": "3"})
-		if _, ok := got["HOST_PORT:6379"]; ok {
-			t.Fatalf("a rejected name was exported: %v", got)
-		}
-		if got["ok_name"] != "2" {
-			t.Fatalf("a valid name was not exported: %v", got)
-		}
-		if len(rejected) != 2 || rejected[0] != "1bad" || rejected[1] != "HOST_PORT:6379" {
-			t.Fatalf("rejected = %v, want the two invalid names, sorted", rejected)
-		}
-	})
+// TestExportableEnv: a name the shell cannot export is left out and named.
+func TestExportableEnv(t *testing.T) {
+	got, rejected := ExportableEnv(map[string]string{"HOST_PORT:6379": "1", "ok_name": "2", "1bad": "3"})
+	if len(got) != 1 || got["ok_name"] != "2" {
+		t.Fatalf("exportable = %v, want only ok_name", got)
+	}
+	if len(rejected) != 2 || rejected[0] != "1bad" || rejected[1] != "HOST_PORT:6379" {
+		t.Fatalf("rejected = %v, want the two invalid names, sorted", rejected)
+	}
 }

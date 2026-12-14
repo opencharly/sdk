@@ -27,12 +27,10 @@ func TestValidatePlanSteps_Diagnostics(t *testing.T) {
 		t.Fatalf("clean: errs = %v, want none", errs)
 	}
 
-	// An agent-check step that carries an Op verb is illegal (agent steps must not). Setting
-	// AgentCheck makes StepKind()==agent-check; setting the Op Plugin verb makes Kind() succeed.
-	bad := spec.Step{AgentCheck: "the thing works"}
-	bad.Plugin = "command"
+	// A step with two intents is refused.
+	bad := spec.Step{Check: "it works", Run: "make it work"}
 	if errs := ValidatePlanSteps("desc", []spec.Step{bad}, "candy:x"); len(errs) != 1 ||
-		!strings.Contains(errs[0], "agent steps must not carry an Op verb") {
-		t.Fatalf("agent-step-with-verb: errs = %v, want the 'agent steps must not carry an Op verb' diagnostic", errs)
+		!strings.Contains(errs[0], "multiple keywords") {
+		t.Fatalf("two intents: errs = %v, want the multiple-keywords diagnostic", errs)
 	}
 }

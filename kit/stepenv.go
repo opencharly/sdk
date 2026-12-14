@@ -14,12 +14,11 @@ import (
 // value EXECUTES). The environment is the other channel: a value delivered as an environment
 // variable is DATA, because the shell never re-parses the result of an expansion. A host
 // that resolves values a step should SEE (not interpolate) hands them to the walk through
-// the seam below, and the walk puts them in the step's env — which the command verb applies
+// the seam below, and the walk hands them to the verb as its environment — which the command verb applies
 // as a shell-QUOTED export, so the value arrives as one word no matter what it contains.
 //
 // Precedence: in both channels the host's values beat the step's candy `var:`
-// (LabeledDescription.Vars, runOne), and in the environment the step's own `env:` beats
-// both. The host's map holds the resolved deployment and the operator's own --var, and the
+// (LabeledDescription.Vars, runOne). The host's map holds the resolved deployment and the operator's own --var, and the
 // walk cannot tell one from the other, so the candy's declaration is the default under both.
 
 // StepEnvExporter is the OPTIONAL seam a host implements to hand the plan walk the values a
@@ -41,41 +40,21 @@ type StepEnvExporter interface {
 // the check engine's own vocabulary (`HOST_PORT:6379`-style keys) is not the shell's.
 var stepEnvNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// MergeStepEnv merges the host's exported values into the step's own env map and returns
-// the MERGED COPY plus the names it could not export.
-//
-//   - The step's own `env:` WINS on a name collision: it is the author speaking last about
-//     their own step, and the host's value is a default.
-//   - The map is COPIED, never mutated in place. The walk's `expanded := *c` copies the Op
-//     struct but SHARES the Env map, so mutating it would leak one run's values into the
-//     next run of the same plan.
-//   - A name that is not a valid shell identifier is NOT exported, and it is RETURNED, so
-//     the caller can DISCLOSE it. A value that vanishes silently reads exactly like a host
-//     that never supplied it, which is the failure mode this channel exists to remove.
-//
-// With nothing to export the step's own map is returned as-is: there is no merge to do, and
-// the walk must not allocate a copy of every step's env for no reason.
-func MergeStepEnv(stepEnv, exported map[string]string) (map[string]string, []string) {
-	if len(exported) == 0 {
-		return stepEnv, nil
-	}
-	merged := make(map[string]string, len(stepEnv)+len(exported))
-	for k, v := range stepEnv {
-		merged[k] = v
-	}
+// ExportableEnv returns the values a shell can export, and the names it cannot, sorted, so the
+// caller can disclose them: a value that vanishes silently reads exactly like a host that
+// never supplied it.
+func ExportableEnv(exported map[string]string) (map[string]string, []string) {
+	out := make(map[string]string, len(exported))
 	var rejected []string
 	for k, v := range exported {
 		if !stepEnvNamePattern.MatchString(k) {
 			rejected = append(rejected, k)
 			continue
 		}
-		if _, ok := merged[k]; ok {
-			continue // the step's own env wins — the author spoke last about this step
-		}
-		merged[k] = v
+		out[k] = v
 	}
 	sort.Strings(rejected)
-	return merged, rejected
+	return out, rejected
 }
 
 // StepEnvRejectionNote renders the names the data channel could not export, so a value the

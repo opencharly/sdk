@@ -212,7 +212,7 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 	if ex, ok := pc.(StepEnvExporter); ok {
 		hostStepEnv = ex.StepEnv()
 	}
-	stepEnv, stepEnvRejected := MergeStepEnv(nil, withCandyVars(candyVars, hostStepEnv))
+	stepEnv, stepEnvRejected := ExportableEnv(withCandyVars(candyVars, hostStepEnv))
 	if len(missing) > 0 {
 		// An unresolved cross-deployment var (${HOST:…}) means the peer this probe targets is
 		// UNREACHABLE — the probe's premise failed, so it FAILS (a SKIP there would be a fake

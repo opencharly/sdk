@@ -108,8 +108,8 @@ func (b *blockingExecutor) Kind() string { return "fake" }
 // (the actual mechanism under test), not in test-only plumbing.
 type commandVerbResolver struct{ exec Executor }
 
-func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool) {
-	cmd, _ := op.PluginInput["command"].(string)
+func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step, _ map[string]string) (spec.CheckResult, bool) {
+	cmd, _ := op.Input.(map[string]any)["command"].(string)
 	stdout, _, exit, err := c.exec.RunCapture(ctx, cmd)
 	if err != nil {
 		return spec.CheckResult{Status: StatusFail, Message: err.Error()}, true
@@ -119,7 +119,7 @@ func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.
 	}
 	return spec.CheckResult{Status: StatusPass, Message: stdout}, true
 }
-func (c *commandVerbResolver) RunProvisionAct(context.Context, *spec.Step, string) (spec.CheckResult, bool) {
+func (c *commandVerbResolver) RunProvisionAct(context.Context, *spec.Step, string, map[string]string) (spec.CheckResult, bool) {
 	return spec.CheckResult{}, false
 }
 
@@ -138,8 +138,8 @@ func TestRunner_PerProbeNeverHang(t *testing.T) {
 	})
 
 	checks := []spec.Step{
-		{Plugin: "command", PluginInput: map[string]any{"command": "WEDGEPROBE check"}}, // wedges → must be cancelled at ProbeTimeout
-		{Plugin: "command", PluginInput: map[string]any{"command": "echo healthy"}},     // must still run after the wedge
+		{Verb: "command", Input: map[string]any{"command": "WEDGEPROBE check"}}, // wedges → must be cancelled at ProbeTimeout
+		{Verb: "command", Input: map[string]any{"command": "echo healthy"}},     // must still run after the wedge
 	}
 
 	done := make(chan []CheckResult, 1)

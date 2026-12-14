@@ -62,11 +62,14 @@ func (e *fakeExec) RunHostStep(_ context.Context, step spec.InstallStepView, opt
 // env.d managed-block finalizer.
 func TestWalkPlans_PerKindDispatch(t *testing.T) {
 	exec := newFakeExec()
+	text := "hi\n"
 	rev := []spec.ReverseOp{{Kind: spec.ReverseOpRmFileSystem, Targets: []string{"/x"}}}
 	plan := spec.InstallPlanView{
 		Steps: []spec.InstallStepView{
-			// Plugin-renderable: Op write → PutFile at the authored dest, root by scope.
-			{Kind: "Op", Scope: spec.ScopeSystem, CandyName: "c", Op: &spec.Step{Write: "/etc/m", Content: "hi\n", Mode: "0644"}, ReverseOps: rev},
+			// Plugin-renderable: a file: content entry → PutFile at its destination, root by scope.
+			{Kind: "File", Scope: spec.ScopeSystem, CandyName: "c", Dest: "/etc/m", FileEntry: &spec.File{Content: &text, Mode: "0644"}, ReverseOps: rev},
+			// Plugin-renderable: a run step's command.
+			{Kind: "Run", Scope: spec.ScopeSystem, CandyName: "c", Step: &spec.Step{Run: "say", Command: "echo ran"}, ReverseOps: rev},
 			// Plugin-renderable: ShellHook → env.d PutFile + triggers the managed-block finalizer.
 			{Kind: "ShellHook", Scope: spec.ScopeUserProfile, CandyName: "c", EnvFile: "/home/u/.config/charly/env.d/c.env", EnvVars: map[string]string{"FOO": "bar"}, ReverseOps: rev},
 			// Plugin-renderable: ServiceCustom → PutFile unit + systemctl enable.
@@ -76,8 +79,7 @@ func TestWalkPlans_PerKindDispatch(t *testing.T) {
 			// Host-engine kinds → RunHostStep.
 			{Kind: "Builder", CandyName: "c"},
 			{Kind: "SystemPackages", Format: "pac", Packages: []string{"ripgrep"}},
-			{Kind: "Op", CandyName: "c", Op: &spec.Step{Plugin: "file", PluginInput: map[string]any{"file": "/etc/y"}}}, // act-verb Op
-			{Kind: "ExternalPlugin", CandyName: "c", Op: &spec.Step{Plugin: "examplestep"}},
+			{Kind: "ExternalPlugin", CandyName: "c", Step: &spec.Step{Verb: "examplestep"}},
 		},
 	}
 
@@ -109,7 +111,7 @@ func TestWalkPlans_PerKindDispatch(t *testing.T) {
 		t.Errorf("RepoChange: repo file not placed root-owned")
 	}
 	// Host-engine kinds routed to RunHostStep (and ONLY those).
-	wantHost := map[string]bool{"Builder": true, "SystemPackages": true, "Op": true, "ExternalPlugin": true}
+	wantHost := map[string]bool{"Builder": true, "SystemPackages": true, "ExternalPlugin": true}
 	hostSeen := map[string]bool{}
 	for _, k := range exec.hostKinds {
 		hostSeen[k] = true

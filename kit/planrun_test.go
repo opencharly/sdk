@@ -22,30 +22,29 @@ type fakeVerbResolver struct {
 	known    bool
 	actKnown bool
 	lastVerb string
+	lastEnv  map[string]string
 	lastOp   *spec.Step
 	delay    time.Duration
 }
 
-func (f *fakeVerbResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckResult, bool) {
-	f.lastVerb, _ = op.Kind()
+func (f *fakeVerbResolver) RunVerb(_ context.Context, op *spec.Step, env map[string]string) (spec.CheckResult, bool) {
+	f.lastEnv = env
+	f.lastVerb = VerbOf(op)
 	f.lastOp = op
 	time.Sleep(f.delay)
 	return f.result, f.known
 }
-func (f *fakeVerbResolver) RunProvisionAct(_ context.Context, _ *spec.Step, verb string) (spec.CheckResult, bool) {
+func (f *fakeVerbResolver) RunProvisionAct(_ context.Context, _ *spec.Step, verb string, _ map[string]string) (spec.CheckResult, bool) {
 	time.Sleep(f.delay)
 	return spec.CheckResult{Status: StatusPass, Message: "acted " + verb}, f.actKnown
 }
 
 // fakePlanContext is a minimal PlanContext for exercising the walk without a host Runner.
 type fakePlanContext struct {
-	distros    []string
 	mode       RunMode
 	verifyOnly bool
 	bedActions bool
 	skipRun    bool
-	ctxSkip    string
-	do         spec.DoMode
 	env        map[string]string
 	verbs      VerbResolver
 	grader     StepGrader
@@ -65,14 +64,11 @@ func (c *fakePlanContext) ClassifyUnresolved(op *spec.Step, name string) Unresol
 	return c.classify(op, name)
 }
 
-func (c *fakePlanContext) Distros() []string                 { return c.distros }
-func (c *fakePlanContext) Mode() RunMode                     { return c.mode }
-func (c *fakePlanContext) VerifyOnly() bool                  { return c.verifyOnly }
-func (c *fakePlanContext) BedActions() bool                  { return c.bedActions }
-func (c *fakePlanContext) SkipDeterministicRun() bool        { return c.skipRun }
-func (c *fakePlanContext) ContextSkipReason(*spec.Step) string { return c.ctxSkip }
-func (c *fakePlanContext) EffectiveDo(*spec.Step) spec.DoMode  { return c.do }
-func (c *fakePlanContext) EffectiveEnv() map[string]string   { return c.env }
+func (c *fakePlanContext) Mode() RunMode                   { return c.mode }
+func (c *fakePlanContext) VerifyOnly() bool                { return c.verifyOnly }
+func (c *fakePlanContext) BedActions() bool                { return c.bedActions }
+func (c *fakePlanContext) SkipDeterministicRun() bool      { return c.skipRun }
+func (c *fakePlanContext) EffectiveEnv() map[string]string { return c.env }
 func (c *fakePlanContext) ProbeNeverHang(*spec.Step) time.Duration {
 	if c.neverHang > 0 {
 		return c.neverHang
@@ -80,36 +76,18 @@ func (c *fakePlanContext) ProbeNeverHang(*spec.Step) time.Duration {
 	return time.Second
 }
 func (c *fakePlanContext) SwapVenue(*spec.Step) (func(), string) { return nil, "" }
-func (c *fakePlanContext) Scenario() *ScenarioContext          { return c.scenario }
-func (c *fakePlanContext) SetScenario(sc *ScenarioContext)     { c.scenario = sc }
-func (c *fakePlanContext) Verbs() VerbResolver                 { return c.verbs }
-func (c *fakePlanContext) Grader() StepGrader                  { return c.grader }
+func (c *fakePlanContext) Scenario() *ScenarioContext            { return c.scenario }
+func (c *fakePlanContext) SetScenario(sc *ScenarioContext)       { c.scenario = sc }
+func (c *fakePlanContext) Verbs() VerbResolver                   { return c.verbs }
+func (c *fakePlanContext) Grader() StepGrader                    { return c.grader }
 
-func pluginOp() *spec.Step { return &spec.Step{Plugin: "http", PluginInput: map[string]any{"http": "x"}} }
+func pluginOp() *spec.Step { return &spec.Step{Verb: "http", Input: map[string]any{"http": "x"}} }
 
-func TestRunOne_SkipTrue(t *testing.T) {
-	pc := &fakePlanContext{verbs: &fakeVerbResolver{}}
+// runOp is a run step of the same shape: it acts.
+func runOp() *spec.Step {
 	op := pluginOp()
-	op.Skip = true
-	if r := RunOne(context.Background(), pc, op); r.Status != StatusSkip || r.Message != "skip: true" {
-		t.Fatalf("skip:true → %v %q, want StatusSkip 'skip: true'", r.Status, r.Message)
-	}
-}
-
-func TestRunOne_ExcludeDistros(t *testing.T) {
-	pc := &fakePlanContext{distros: []string{"fedora:43", "fedora"}, verbs: &fakeVerbResolver{}}
-	op := pluginOp()
-	op.ExcludeDistros = []string{"fedora"}
-	if r := RunOne(context.Background(), pc, op); r.Status != StatusSkip {
-		t.Fatalf("exclude_distros hit → %v, want StatusSkip", r.Status)
-	}
-}
-
-func TestRunOne_ContextSkip(t *testing.T) {
-	pc := &fakePlanContext{ctxSkip: "context [build] not active in live mode", verbs: &fakeVerbResolver{}}
-	if r := RunOne(context.Background(), pc, pluginOp()); r.Status != StatusSkip || r.Message == "" {
-		t.Fatalf("context skip → %v %q, want StatusSkip with reason", r.Status, r.Message)
-	}
+	op.Run = "act"
+	return op
 }
 
 func TestRunOne_UnknownVerbSkips(t *testing.T) {
@@ -121,10 +99,14 @@ func TestRunOne_UnknownVerbSkips(t *testing.T) {
 
 // deadVarOp builds an op whose `http` field references ${name}, with name absent from the env —
 // i.e. expansion cannot resolve it.
-func deadVarOp(name, intentDo string) *spec.Step {
+func deadVarOp(name string, do spec.DoMode) *spec.Step {
 	op := pluginOp()
-	op.IntentDo = intentDo
-	op.PluginInput = map[string]any{"http": "http://${" + name + "}/x"}
+	if do == spec.DoAct {
+		op = runOp()
+	} else {
+		op.Check = "assert"
+	}
+	op.Input = map[string]any{"http": "http://${" + name + "}/x"}
 	return op
 }
 
@@ -139,7 +121,7 @@ func TestRunOne_DeadAssertionFailsNotSkips(t *testing.T) {
 		verbs:    &fakeVerbResolver{},
 		classify: func(*spec.Step, string) UnresolvedClass { return UnresolvedUnknown },
 	}
-	r := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", string(spec.DoAssert)))
+	r := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", spec.DoAssert))
 	if r.Status != StatusFail {
 		t.Fatalf("a dead assertion on an assert-only step → %v %q, want StatusFail", r.Status, r.Message)
 	}
@@ -155,7 +137,7 @@ func TestRunOne_DeadAssertionFailsNotSkips(t *testing.T) {
 // the org can demonstrate it, because a bed runs through a runner that has not opted in.
 func TestRunOne_NoClassifierIsBehaviourPreserving(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{}} // no classifier
-	r := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", string(spec.DoAssert)))
+	r := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", spec.DoAssert))
 	if r.Status != StatusSkip {
 		t.Fatalf("with no classifier installed the verdict must be unchanged → %v %q, want StatusSkip", r.Status, r.Message)
 	}
@@ -164,7 +146,7 @@ func TestRunOne_NoClassifierIsBehaviourPreserving(t *testing.T) {
 	}
 	// The same op WITH a classifier that says the name can never resolve is the NEW behaviour.
 	pc.classify = func(*spec.Step, string) UnresolvedClass { return UnresolvedUnknown }
-	if r2 := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", string(spec.DoAssert))); r2.Status != StatusFail {
+	if r2 := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", spec.DoAssert)); r2.Status != StatusFail {
 		t.Fatalf("opt-in must change the verdict → %v %q, want StatusFail", r2.Status, r2.Message)
 	}
 }
@@ -179,7 +161,7 @@ func TestRunOne_ConditionalUnresolvedStillSkips(t *testing.T) {
 		verbs:    &fakeVerbResolver{},
 		classify: func(*spec.Step, string) UnresolvedClass { return UnresolvedConditional },
 	}
-	if r := RunOne(context.Background(), pc, deadVarOp("DEPLOY_ONLY", string(spec.DoAssert))); r.Status != StatusSkip {
+	if r := RunOne(context.Background(), pc, deadVarOp("DEPLOY_ONLY", spec.DoAssert)); r.Status != StatusSkip {
 		t.Fatalf("a var the host can supply elsewhere → %v %q, want StatusSkip", r.Status, r.Message)
 	}
 }
@@ -193,7 +175,7 @@ func TestRunOne_UnknownUnresolvedOnMutatingStepStillSkips(t *testing.T) {
 		verbs:    &fakeVerbResolver{},
 		classify: func(*spec.Step, string) UnresolvedClass { return UnresolvedUnknown },
 	}
-	if r := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", string(spec.DoAct))); r.Status != StatusSkip {
+	if r := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", spec.DoAct)); r.Status != StatusSkip {
 		t.Fatalf("a mutating step → %v %q, want StatusSkip", r.Status, r.Message)
 	}
 }
@@ -206,7 +188,7 @@ func TestRunOne_HostVarStillFailsUnchanged(t *testing.T) {
 		verbs:    &fakeVerbResolver{},
 		classify: func(*spec.Step, string) UnresolvedClass { return UnresolvedConditional },
 	}
-	r := RunOne(context.Background(), pc, deadVarOp(HostVar+":peer", string(spec.DoAssert)))
+	r := RunOne(context.Background(), pc, deadVarOp(HostVar+":peer", spec.DoAssert))
 	if r.Status != StatusFail || !strings.Contains(r.Message, "peer unreachable") {
 		t.Fatalf("an unresolved ${HOST:…} → %v %q, want StatusFail naming the unreachable peer", r.Status, r.Message)
 	}
@@ -219,19 +201,19 @@ func TestRunOne_DispatchPass(t *testing.T) {
 	if r.Status != StatusPass {
 		t.Fatalf("dispatch → %v, want StatusPass", r.Status)
 	}
-	if vr.lastVerb != "plugin" {
-		t.Fatalf("resolver saw verb %q, want plugin", vr.lastVerb)
+	if vr.lastVerb != "http" {
+		t.Fatalf("resolver saw verb %q, want http", vr.lastVerb)
 	}
-	if r.Verb != "plugin" || r.Op == nil {
-		t.Fatalf("result not stamped with Op+Verb: %+v", r)
+	if r.Verb != "http" || r.Step == nil {
+		t.Fatalf("result not stamped with Step+Verb: %+v", r)
 	}
 }
 
 func TestRunOne_ActDispatch(t *testing.T) {
 	vr := &fakeVerbResolver{actKnown: true, known: true, result: spec.CheckResult{Status: StatusPass}}
-	pc := &fakePlanContext{env: map[string]string{}, do: spec.DoAct, verbs: vr}
-	r := RunOne(context.Background(), pc, pluginOp())
-	if r.Status != StatusPass || r.Message != "acted plugin" {
+	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
+	r := RunOne(context.Background(), pc, runOp())
+	if r.Status != StatusPass || r.Message != "acted http" {
 		t.Fatalf("do:act → %v %q, want the provision-act result", r.Status, r.Message)
 	}
 }
@@ -302,7 +284,6 @@ func TestRunOne_InsideTheCeilingStillPasses(t *testing.T) {
 func TestRunOne_ActNeverHangKillFailsTheStep(t *testing.T) {
 	pc := &fakePlanContext{
 		env:       map[string]string{},
-		do:        spec.DoAct,
 		neverHang: 30 * time.Millisecond,
 		verbs: &fakeVerbResolver{
 			actKnown: true,
@@ -311,7 +292,7 @@ func TestRunOne_ActNeverHangKillFailsTheStep(t *testing.T) {
 			delay:    300 * time.Millisecond,
 		},
 	}
-	r := RunOne(context.Background(), pc, pluginOp())
+	r := RunOne(context.Background(), pc, runOp())
 	if r.Status != StatusFail {
 		t.Fatalf("a provision act killed by its own ceiling → %v %q, want StatusFail", r.Status, r.Message)
 	}
@@ -327,7 +308,6 @@ func TestRunOne_ActNeverHangKillFailsTheStep(t *testing.T) {
 func TestRunOne_ActInsideTheCeilingStillPasses(t *testing.T) {
 	pc := &fakePlanContext{
 		env:       map[string]string{},
-		do:        spec.DoAct,
 		neverHang: 2 * time.Second,
 		verbs: &fakeVerbResolver{
 			actKnown: true,
@@ -336,8 +316,8 @@ func TestRunOne_ActInsideTheCeilingStillPasses(t *testing.T) {
 			delay:    5 * time.Millisecond,
 		},
 	}
-	r := RunOne(context.Background(), pc, pluginOp())
-	if r.Status != StatusPass || r.Message != "acted plugin" {
+	r := RunOne(context.Background(), pc, runOp())
+	if r.Status != StatusPass || r.Message != "acted http" {
 		t.Fatalf("a provision act that finished inside its ceiling → %v %q, want the act's own pass", r.Status, r.Message)
 	}
 }
@@ -358,7 +338,7 @@ func TestRunPlan_NeverHangKillFailsTheStep(t *testing.T) {
 	}
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
 		Origin: "candy:x",
-		Plan:   []spec.Step{{Check: "verify it", Op: *pluginOp()}},
+		Step:   []spec.Step{{Check: "verify it", Verb: "http", Input: map[string]any{"http": "x"}}},
 	}}}
 	out := RunPlan(context.Background(), pc, set, false)
 	if len(out) != 1 {
@@ -382,9 +362,9 @@ func TestRunPlan_VerifyOnlySkipsMutating(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verifyOnly: true, verbs: vr}
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
 		Origin: "candy:x",
-		Plan: []spec.Step{
-			{Run: "install it", Op: *pluginOp()},  // mutating → skipped
-			{Check: "verify it", Op: *pluginOp()}, // verify → runs
+		Step: []spec.Step{
+			{Run: "install it", Verb: "http", Input: map[string]any{"http": "x"}},  // mutating → skipped
+			{Check: "verify it", Verb: "http", Input: map[string]any{"http": "x"}}, // verify → runs
 		},
 	}}}
 	out := RunPlan(context.Background(), pc, set, false)
@@ -406,15 +386,15 @@ func TestRunPlan_VerifyOnlySkipsMutating(t *testing.T) {
 func TestRunPlan_BedActionsExecuteOnlyTheBedsOwnRunSteps(t *testing.T) {
 	set := func() *LabelDescriptionSet {
 		return &LabelDescriptionSet{
-			Candy: []LabeledDescription{{Origin: "candy:x", Plan: []spec.Step{
-				{Run: "install it", Op: *pluginOp()},
+			Candy: []LabeledDescription{{Origin: "candy:x", Step: []spec.Step{
+				{Run: "install it", Verb: "http", Input: map[string]any{"http": "x"}},
 			}}},
-			Box: []LabeledDescription{{Origin: "box:y", Plan: []spec.Step{
-				{Run: "configure it", Op: *pluginOp()},
+			Box: []LabeledDescription{{Origin: "box:y", Step: []spec.Step{
+				{Run: "configure it", Verb: "http", Input: map[string]any{"http": "x"}},
 			}}},
-			Deploy: []LabeledDescription{{Origin: "pod:bed", Plan: []spec.Step{
-				{Run: "resize the stream", Op: *pluginOp()},
-				{Check: "the stream followed", Op: *pluginOp()},
+			Deploy: []LabeledDescription{{Origin: "pod:bed", Step: []spec.Step{
+				{Run: "resize the stream", Verb: "http", Input: map[string]any{"http": "x"}},
+				{Check: "the stream followed", Verb: "http", Input: map[string]any{"http": "x"}},
 			}}},
 		}
 	}
@@ -442,28 +422,28 @@ func TestRunPlan_BedActionsExecuteOnlyTheBedsOwnRunSteps(t *testing.T) {
 	}
 }
 
-func TestRunPlan_AgentStepGraded(t *testing.T) {
+func TestRunPlan_HarnessStepGraded(t *testing.T) {
 	g := &stubGrader{}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{}, grader: g}
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
 		Origin:      "candy:x",
 		Description: "the goal",
-		Plan:        []spec.Step{{AgentCheck: "assess it"}},
+		Step:        []spec.Step{{HarnessCheck: "assess it"}},
 	}}}
 	out := RunPlan(context.Background(), pc, set, false)
 	if len(out) != 1 || out[0].Result.Status != StatusPass || out[0].Result.Message != "graded" {
-		t.Fatalf("agent step → %+v, want graded pass", out)
+		t.Fatalf("harness step → %+v, want graded pass", out)
 	}
 	if g.got.Description != "the goal" || !g.got.ReadOnly {
-		t.Errorf("grader request = %+v, want desc 'the goal' + ReadOnly (agent-check)", g.got)
+		t.Errorf("grader request = %+v, want desc 'the goal' + ReadOnly (harness_check)", g.got)
 	}
 }
 
-func TestRunPlan_AgentStepNoGrader_StrictFails(t *testing.T) {
+func TestRunPlan_HarnessStepNoGrader_StrictFails(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{}}
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
 		Origin: "candy:x",
-		Plan:   []spec.Step{{AgentCheck: "assess it"}},
+		Step:   []spec.Step{{HarnessCheck: "assess it"}},
 	}}}
 	strict := RunPlan(context.Background(), pc, set, true)
 	if strict[0].Result.Status != StatusFail {

@@ -115,22 +115,21 @@ func LandArtifact(ctx context.Context, ex *Executor, venuePath, artifact string,
 	return RunArtifactValidators(op)
 }
 
-// inputString / inputInt / inputBool read typed values from the desugared
-// plugin input map. Numbers tolerate the int/float64 split a JSON round-trip
-// introduces (the Op crosses the plugin boundary as JSON).
+// inputString / inputInt / inputBool read typed values from a check verb's input map.
+// Numbers tolerate the int/float64 split a JSON round-trip introduces (the step crosses the
+// plugin boundary as JSON).
+func inputValue(op *spec.Step, key string) any {
+	fields, _ := op.Input.(map[string]any)
+	return fields[key]
+}
+
 func inputString(op *spec.Step, key string) string {
-	if op.PluginInput == nil {
-		return ""
-	}
-	s, _ := op.PluginInput[key].(string)
+	s, _ := inputValue(op, key).(string)
 	return s
 }
 
 func inputInt(op *spec.Step, key string) int {
-	if op.PluginInput == nil {
-		return 0
-	}
-	switch v := op.PluginInput[key].(type) {
+	switch v := inputValue(op, key).(type) {
 	case int:
 		return v
 	case int64:
@@ -145,10 +144,7 @@ func inputInt(op *spec.Step, key string) int {
 }
 
 func inputBool(op *spec.Step, key string) bool {
-	if op.PluginInput == nil {
-		return false
-	}
-	b, _ := op.PluginInput[key].(bool)
+	b, _ := inputValue(op, key).(bool)
 	return b
 }
 

@@ -29,12 +29,12 @@ func TestWalkPlans_ResolvesHomeTokenForCopy(t *testing.T) {
 	exec := newFakeExec() // its RunCapture answers the $HOME probe with /home/u
 	plans := []spec.InstallPlanView{{
 		Steps: []spec.InstallStepView{{
-			Kind:      "Op",
+			Kind:      "File",
 			Scope:     spec.ScopeUser,
 			CandyName: "c",
 			CandyDir:  candyDir,
-			To:        spec.HomeToken + "/probe/copied.txt",
-			Op:        &spec.Step{Copy: "marker.txt", Mode: "0644"},
+			Dest:      spec.HomeToken + "/probe/copied.txt",
+			FileEntry: &spec.File{Copy: "marker.txt", Mode: "0644"},
 		}},
 	}}
 	if _, err := WalkPlans(context.Background(), exec, plans, WalkOpts{}); err != nil {
@@ -61,8 +61,8 @@ func TestWalkPlans_ExplicitHomeOptWins(t *testing.T) {
 	exec := newFakeExec()
 	plans := []spec.InstallPlanView{{
 		Steps: []spec.InstallStepView{{
-			Kind: "Op", Scope: spec.ScopeUser, CandyName: "c", CandyDir: candyDir,
-			To: spec.HomeToken + "/m", Op: &spec.Step{Copy: "m"},
+			Kind: "File", Scope: spec.ScopeUser, CandyName: "c", CandyDir: candyDir,
+			Dest: spec.HomeToken + "/m", FileEntry: &spec.File{Copy: "m"},
 		}},
 	}}
 	if _, err := WalkPlans(context.Background(), exec, plans, WalkOpts{Home: "/srv/app"}); err != nil {
@@ -78,7 +78,6 @@ func TestWalkPlans_ExplicitHomeOptWins(t *testing.T) {
 func TestStepCarriesHomeToken(t *testing.T) {
 	tok := spec.HomeToken
 	carrying := map[string]spec.InstallStepView{
-		"To":          {To: tok + "/x"},
 		"Dest":        {Dest: tok + "/x"},
 		"ExtractDest": {ExtractDest: tok + "/x"},
 		"UnitPath":    {UnitPath: tok + "/x"},
@@ -100,7 +99,7 @@ func TestStepCarriesHomeToken(t *testing.T) {
 		}
 	}
 	// A step with no token must not trigger a probe.
-	plain := spec.InstallStepView{To: "/etc/x", UnitText: "[Unit]"}
+	plain := spec.InstallStepView{Dest: "/etc/x", UnitText: "[Unit]"}
 	if stepCarriesHomeToken(&plain) {
 		t.Error("a token-free step must not report as carrying one")
 	}
@@ -109,9 +108,9 @@ func TestStepCarriesHomeToken(t *testing.T) {
 // TestResolveStepHomeNoopOnEmptyHome — an unresolvable home must leave the view untouched
 // rather than substituting an empty string and producing a bare "/probe/..." path.
 func TestResolveStepHomeNoopOnEmptyHome(t *testing.T) {
-	s := spec.InstallStepView{To: spec.HomeToken + "/probe"}
+	s := spec.InstallStepView{Dest: spec.HomeToken + "/probe"}
 	resolveStepHome(&s, "")
-	if s.To != spec.HomeToken+"/probe" {
-		t.Errorf("empty home must be a no-op, got %q", s.To)
+	if s.Dest != spec.HomeToken+"/probe" {
+		t.Errorf("empty home must be a no-op, got %q", s.Dest)
 	}
 }

@@ -20,35 +20,15 @@ import (
 // spec/ops; re-exported here so candy call sites compile UNCHANGED.
 var ResultJSON = ops.ResultJSON
 
-// OpModifierZero reports whether the modifier named `name` is absent (zero) on
-// the step. Since the schema-compaction cutover a verb's per-method fields live
-// in the desugared plugin INPUT map (op.PluginInput), so the lookup is map-first:
-// a key present in the input with a non-zero value is present. The handful of
-// genuinely SHARED #Op fields a method contract may still name (target, caps)
-// fall back to reflection over spec.Step's yaml tags. An unknown name is treated
-// as absent. Asserted by TestOpModifierZeroMatchesFields.
+// OpModifierZero reports whether the modifier named `name` is absent (zero) on the step. A
+// verb's fields live in its input map; an unknown name is absent.
 func OpModifierZero(op *spec.Step, name string) bool {
 	if op == nil {
 		return true
 	}
-	if op.PluginInput != nil {
-		if v, ok := op.PluginInput[name]; ok {
-			rv := reflect.ValueOf(v)
-			return !rv.IsValid() || rv.IsZero()
-		}
-	}
-	v := reflect.ValueOf(*op)
-	t := v.Type()
-	for i := 0; i < t.NumField(); i++ {
-		key := t.Field(i).Tag.Get("yaml")
-		if idx := strings.IndexByte(key, ','); idx >= 0 {
-			key = key[:idx]
-		}
-		if key == name {
-			return v.Field(i).IsZero()
-		}
-	}
-	return true
+	fields, _ := op.Input.(map[string]any)
+	rv := reflect.ValueOf(fields[name])
+	return !rv.IsValid() || rv.IsZero()
 }
 
 // RequireModifiers verifies every modifier a method requires is present on op, using the

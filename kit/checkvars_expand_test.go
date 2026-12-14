@@ -101,11 +101,11 @@ func TestExpandAnyVars_Nested(t *testing.T) {
 
 // TestExpandOpVars (relocated from charly/checkspec_test.go's TestCheck_ExpandVars,
 // #55 K3 Cone 4): full-Op in-place expansion across all string-bearing fields.
-// PluginInput walks via ExpandAnyVars; Command is a plain #Op modifier field.
+// Input walks via ExpandAnyVars; Command is a run step's own field.
 func TestExpandOpVars(t *testing.T) {
 	c := spec.Step{
-		Plugin: "file",
-		PluginInput: map[string]any{
+		Verb: "file",
+		Input: map[string]any{
 			"file":  "${HOME}/.redis",
 			"owner": "${MISSING}",
 		},
@@ -117,13 +117,13 @@ func TestExpandOpVars(t *testing.T) {
 	}
 	missing := ExpandOpVars(&c, env)
 
-	if got := c.PluginInput["file"]; got != "/home/user/.redis" {
+	if got := c.Input.(map[string]any)["file"]; got != "/home/user/.redis" {
 		t.Errorf("plugin_input.file = %q", got)
 	}
 	if c.Command != "redis-cli -p 16379" {
 		t.Errorf("Command = %q", c.Command)
 	}
-	if got := c.PluginInput["owner"]; got != "${MISSING}" {
+	if got := c.Input.(map[string]any)["owner"]; got != "${MISSING}" {
 		t.Errorf("plugin_input.owner should remain unresolved: %q", got)
 	}
 	wantMissing := []string{"MISSING"}
