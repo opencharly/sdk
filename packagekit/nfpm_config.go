@@ -115,16 +115,19 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (info *nfp
 			Conflicts:  conflicts,
 			Contents:   contents,
 		},
-		Name:        name,
-		Arch:        arch,
-		Version:     opts.Version,
-		Release:     opts.Release,
-		Description: pkg.Description,
-		Maintainer:  pkg.Maintainer,
-		Homepage:    pkg.Homepage,
-		License:     pkg.License,
-		Section:     pkg.Section,
-		Priority:    pkg.Priority,
+		Name:    name,
+		Arch:    arch,
+		Version: opts.Version,
+		// The version as written: nfpm's default schema parses it as semver and drops
+		// the leading zeros a CalVer's time of day carries.
+		VersionSchema: "none",
+		Release:       opts.Release,
+		Description:   pkg.Description,
+		Maintainer:    pkg.Maintainer,
+		Homepage:      pkg.Homepage,
+		License:       pkg.License,
+		Section:       pkg.Section,
+		Priority:      pkg.Priority,
 	}
 
 	// Per-format arch + signing.
