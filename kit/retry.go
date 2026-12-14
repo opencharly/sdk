@@ -39,7 +39,7 @@ func probeWasKilled(r CheckResult) bool {
 // Semantics:
 //
 //   - until:    how long to keep trying; attempt: how many times. Either alone bounds the loop.
-//   - interval: the wait between attempts, 1s when unset and never longer than until.
+//   - interval: the wait between attempts, 2s when unset and never longer than until.
 //   - PASS semantics: the FIRST attempt that returns StatusPass wins; its
 //     stdout/captures/message are what propagate.
 //   - FAIL semantics: the LAST attempt before deadline is returned, ensuring authors see the
@@ -101,7 +101,7 @@ func RunWithRetry(ctx context.Context, check *spec.Step, handler func() CheckRes
 		}
 		deadlineD = d
 	}
-	interval := time.Second
+	interval := 2 * time.Second // #Retry.interval's default
 	if check.Retry.Interval != "" {
 		d, err := time.ParseDuration(string(check.Retry.Interval))
 		if err != nil {
