@@ -32,7 +32,7 @@ ripgrep:
 		t.Fatal(err)
 	}
 
-	parseDoc := func(path string) (*spec.CandyYAML, error) {
+	parseDoc := func(path string) (*spec.CandyYAML, []spec.WordUse, error) {
 		return ParseCandyManifest(path, spec.Threaded{Kinds: map[string]bool{"candy": true}}, spec.CandyVocab{})
 	}
 
@@ -75,7 +75,7 @@ func TestScanRemoteCandy_SubPathNameUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	parseDoc := func(path string) (*spec.CandyYAML, error) {
+	parseDoc := func(path string) (*spec.CandyYAML, []spec.WordUse, error) {
 		return ParseCandyManifest(path, spec.Threaded{Kinds: map[string]bool{"candy": true}}, spec.CandyVocab{})
 	}
 
@@ -106,7 +106,7 @@ ripgrep:
 		t.Fatal(err)
 	}
 
-	parseDoc := func(path string) (*spec.CandyYAML, error) {
+	parseDoc := func(path string) (*spec.CandyYAML, []spec.WordUse, error) {
 		return ParseCandyManifest(path, spec.Threaded{Kinds: map[string]bool{"candy": true}}, spec.CandyVocab{})
 	}
 
@@ -184,7 +184,7 @@ cuda:
 	if err := os.WriteFile(filepath.Join(repoDir, "charly.yml"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	parseDoc := func(path string) (*spec.CandyYAML, error) {
+	parseDoc := func(path string) (*spec.CandyYAML, []spec.WordUse, error) {
 		return ParseCandyManifest(path, spec.Threaded{Kinds: map[string]bool{"candy": true}}, spec.CandyVocab{})
 	}
 
@@ -304,7 +304,7 @@ func TestScanCandyFromLocal_SubPathBareDepStillEnqueued(t *testing.T) {
 			for ref := range wantRefs {
 				scanned = append(scanned, ref)
 			}
-			return ScanRemoteCandy(repoDir, "github.com/opencharly/charly", wantRefs, func(path string) (*spec.CandyYAML, error) {
+			return ScanRemoteCandy(repoDir, "github.com/opencharly/charly", wantRefs, func(path string) (*spec.CandyYAML, []spec.WordUse, error) {
 				return ParseCandyManifest(path, spec.Threaded{Kinds: map[string]bool{"candy": true}}, spec.CandyVocab{})
 			})
 		},

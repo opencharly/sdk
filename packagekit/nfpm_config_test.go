@@ -80,6 +80,23 @@ func TestBuildInfo(t *testing.T) {
 	}
 }
 
+// A release built before 10:00 UTC carries a leading zero, which every package keeps.
+func TestBuildInfoKeepsTheCalVerAsWritten(t *testing.T) {
+	binary, pluginsDir := fixtureInputs(t)
+	for _, format := range []string{"deb", "rpm", "archlinux"} {
+		info, release, err := BuildInfo(testPackaging(), format, BuildOptions{
+			Binary: binary, PluginsDir: pluginsDir, Version: "2026.347.0634", Arch: "amd64", Variant: "minimal",
+		})
+		t.Cleanup(release)
+		if err != nil {
+			t.Fatalf("BuildInfo %s: %v", format, err)
+		}
+		if got := nfpm.WithDefaults(info).Version; got != "2026.347.0634" {
+			t.Errorf("%s: packaged version = %q, want 2026.347.0634", format, got)
+		}
+	}
+}
+
 func TestBuildInfoMissingPlugin(t *testing.T) {
 	binary, pluginsDir := fixtureInputs(t)
 	pkg := testPackaging()

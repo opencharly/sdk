@@ -171,15 +171,21 @@ func TestResolveBoxRef_BoxShortName(t *testing.T) {
 	if err != nil {
 		t.Skipf("listing local %s images: %v", engine, err)
 	}
+	// A short name resolves only when it is unambiguous, so the box under test is one that a
+	// single local image carries: a box built several times under other tags is refused by design.
+	carried := map[string]int{}
+	for _, info := range infos {
+		carried[info.Labels[spec.LabelBox]]++
+	}
 	short := ""
 	for _, info := range infos {
-		if b := info.Labels[spec.LabelBox]; b != "" {
+		if b := info.Labels[spec.LabelBox]; b != "" && carried[b] == 1 {
 			short = b
 			break
 		}
 	}
 	if short == "" {
-		t.Skipf("local %s storage holds no image labelled %s — no box to resolve a short name against", engine, spec.LabelBox)
+		t.Skipf("local %s storage holds no box that exactly one image carries (label %s) — no unambiguous short name to resolve", engine, spec.LabelBox)
 	}
 
 	got, err := ResolveBoxRef(context.Background(), nil, short)

@@ -71,23 +71,23 @@ var liveBedThreaded = spec.Threaded{
 // reshape, which is the only reason it is faithful: since sdk#323 the candy manifest's fallback branch
 // desugars too, so the sugar no longer depends on which branch recognises the node — the fixture must
 // still mirror production's post-migrate bytes, not lean on that.)
-func liveBedParse(path string) (*spec.CandyYAML, error) {
+func liveBedParse(path string) (*spec.CandyYAML, []spec.WordUse, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if stripped, ok := stripLegacyTopLevelVersion(data); ok {
 		tmp, terr := os.CreateTemp("", "livebed-*.yml")
 		if terr != nil {
-			return nil, terr
+			return nil, nil, terr
 		}
 		defer func() { _ = os.Remove(tmp.Name()) }()
 		if _, werr := tmp.Write(stripped); werr != nil {
 			_ = tmp.Close()
-			return nil, werr
+			return nil, nil, werr
 		}
 		if cerr := tmp.Close(); cerr != nil {
-			return nil, cerr
+			return nil, nil, cerr
 		}
 		path = tmp.Name()
 	}

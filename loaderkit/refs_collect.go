@@ -28,6 +28,7 @@ package loaderkit
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -38,6 +39,7 @@ import (
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/refs"
 	"github.com/opencharly/spec/spec"
+	"gopkg.in/yaml.v3"
 )
 
 // spec.RefsCollectSeams (loader_seam.go) carries the host-supplied callbacks this mechanism needs
@@ -285,6 +287,27 @@ func EnsureRepoDownloaded(repoPath, version string, seams spec.RefsCollectSeams)
 	}
 	// Derive a content-addressed reshaped VIEW — never mutate the pristine shared cache.
 	return DeriveRepoView(path, seams.MigrateCache)
+}
+
+// pluginDocumentPlugins reads the `plugin:` of a plugin's own repository document at a release:
+// what that plugin declares for itself, the next step of the plugin closure (D-PLUG-4). The release
+// is fetched as any other (EnsureRepoDownloaded: the cache, a download, or a repository override).
+func pluginDocumentPlugins(repo, release string, seams spec.RefsCollectSeams) (map[string]spec.PluginRef, error) {
+	dir, err := EnsureRepoDownloaded(repo, release, seams)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "charly.yml"))
+	if err != nil {
+		return nil, fmt.Errorf("%s:%s: reading its document: %w", repo, release, err)
+	}
+	var doc struct {
+		Plugin map[string]spec.PluginRef `yaml:"plugin"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("%s:%s: decoding its plugin: %w", repo, release, err)
+	}
+	return doc.Plugin, nil
 }
 
 // CollectRemoteRefs is the default-opts wrapper (enabled images only) around CollectRemoteRefsOpts.
@@ -582,27 +605,54 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 	}
 
 	// D-PLUG-4: the plugins a project and its imports declare in `plugin:` are fetched and scanned
-	// without being composed. Each declaration is its own scope, so two releases never conflict.
-	// Namespaces may import each other in a cycle, so each config is walked once.
+	// without being composed, and so are the plugins each declared plugin's own repository document
+	// declares, recursively: the plugin closure. Each declaration is its own scope, so two releases
+	// never conflict (D-PLUG-8). Namespaces may import each other and plugins may declare each other
+	// in a cycle, so each config and each (repo, release) is walked once.
 	digests := map[repoVer]string{}
 	declared := map[*spec.Config]bool{}
+	walkedPlugin := map[repoVer]bool{}
 	var declare func(c *spec.Config, ns string) error
+	var declarePlugins func(plugins map[string]spec.PluginRef, ns string) error
+	declarePlugins = func(plugins map[string]spec.PluginRef, ns string) error {
+		for name, p := range plugins {
+			repo, _ := spec.NormalizeRepoSpec(string(p.Repo))
+			key := repoVer{repo, string(p.Release)}
+			// D-REF-3: a digest is optional; a release pinned by two different digests is an error,
+			// and a pinned one is never weakened by a declaration that trusts the tag.
+			if other := digests[key]; other != "" && p.Digest != "" && other != string(p.Digest) {
+				return fmt.Errorf("plugin %s%s: %s:%s is declared with two digests, %s and %s", ns, name, repo, p.Release, other, p.Digest)
+			}
+			if p.Digest != "" {
+				digests[key] = string(p.Digest)
+			}
+			// The plugin candy is named for its repository (D-PLUG-1: `plugin-<word>`), whatever the
+			// key a document binds it to.
+			ref := fmt.Sprintf("@%s/candy/%s:%s", repo, path.Base(repo), p.Release)
+			if err := addRef(ref, "plugin="+ns+name); err != nil {
+				return err
+			}
+			if walkedPlugin[key] {
+				continue
+			}
+			walkedPlugin[key] = true
+			own, err := pluginDocumentPlugins(repo, string(p.Release), seams)
+			if err != nil {
+				return fmt.Errorf("plugin %s%s: %w", ns, name, err)
+			}
+			if err := declarePlugins(own, ns+name+"."); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	declare = func(c *spec.Config, ns string) error {
 		if c == nil || declared[c] {
 			return nil
 		}
 		declared[c] = true
-		for name, p := range c.Plugin {
-			repo, _ := spec.NormalizeRepoSpec(string(p.Repo))
-			key := repoVer{repo, string(p.Release)}
-			if other, ok := digests[key]; ok && other != string(p.Digest) {
-				return fmt.Errorf("plugin %s%s: %s:%s is declared with two digests, %s and %s", ns, name, repo, p.Release, other, p.Digest)
-			}
-			digests[key] = string(p.Digest)
-			ref := fmt.Sprintf("@%s/candy/%s:%s", repo, name, p.Release)
-			if err := addRef(ref, "plugin="+ns+name); err != nil {
-				return err
-			}
+		if err := declarePlugins(c.Plugin, ns); err != nil {
+			return err
 		}
 		for n, sub := range c.Namespaces {
 			if err := declare(sub, ns+n+"."); err != nil {

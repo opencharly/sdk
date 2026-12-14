@@ -68,7 +68,8 @@ func parseLegacyCandyManifest(t *testing.T, th spec.Threaded, body string) (*spe
 	if err := os.WriteFile(path, []byte("candy:\n"+body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return ParseCandyManifest(path, th, spec.CandyVocab{})
+	ly, _, err := ParseCandyManifest(path, th, spec.CandyVocab{})
+	return ly, err
 }
 
 // TestCandyBodyFieldsAreTheClosedSchema is the drift pin: the gate's admitted set EQUALS `#Candy`'s
