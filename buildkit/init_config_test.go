@@ -233,18 +233,6 @@ func TestInitConfigResolveInitSystem(t *testing.T) {
 		}
 	})
 
-	t.Run("relay ports trigger any init system with a relay_template", func(t *testing.T) {
-		relayDef := &ResolvedInit{RelayTemplate: "relay.tmpl"}
-		ic := &InitConfig{Init: map[string]*ResolvedInit{"relay-init": relayDef}}
-		layers := map[string]spec.CandyReader{
-			"a": &fakeCandyReader{relayPorts: []int{8080}},
-		}
-		name, def := ic.ResolveInitSystem(layers, []string{"a"}, "")
-		if name != "relay-init" || def != relayDef {
-			t.Errorf("ResolveInitSystem(relay ports) = (%q, %v), want relay-init", name, def)
-		}
-	})
-
 	t.Run("capability requirement not met filters the init system out entirely", func(t *testing.T) {
 		ic := &InitConfig{Init: map[string]*ResolvedInit{
 			"needs-gpu": {RequiresCapability: []string{"gpu"}},
@@ -323,18 +311,6 @@ func TestInitConfigActiveInit(t *testing.T) {
 		got := ic.ActiveInit(layers, []string{"a"})
 		if len(got) != 0 {
 			t.Errorf("ActiveInit(unmet capability) = %+v, want empty", got)
-		}
-	})
-
-	t.Run("relay ports activate every init system carrying a relay_template", func(t *testing.T) {
-		relayDef := &ResolvedInit{RelayTemplate: "relay.tmpl"}
-		ic := &InitConfig{Init: map[string]*ResolvedInit{"relay-init": relayDef}}
-		layers := map[string]spec.CandyReader{
-			"a": &fakeCandyReader{relayPorts: []int{9000}},
-		}
-		got := ic.ActiveInit(layers, []string{"a"})
-		if len(got) != 1 || got["relay-init"] != relayDef {
-			t.Errorf("ActiveInit(relay ports) = %+v, want relay-init active", got)
 		}
 	})
 }

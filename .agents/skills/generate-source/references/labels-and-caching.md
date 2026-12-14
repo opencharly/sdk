@@ -101,7 +101,6 @@ Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making
 | `ai.opencharly.platform.format` | JSON | `["pac"]` package formats installed (`pac`, `rpm`, `deb`, `pixi`, `aur`, …) |
 | `ai.opencharly.builder.use` | JSON | `{"aur":"arch-builder","pixi":"default-builder"}` consumer-side routing: format → builder image |
 | `ai.opencharly.builder.provide` | JSON | `["pac","aur"]` producer-side capability: formats this image can build for others (builder images only) |
-| `ai.opencharly.port_relay` | JSON | `[9222]` ports with socat relay |
 | `ai.opencharly.status` | string | Effective status: `working`, `testing`, or `broken` (always emitted) |
 | `ai.opencharly.info` | string | Aggregated status info from image + non-working layers (omitted if empty) |
 | `ai.opencharly.candy_version` | JSON | `{"chrome":"2026.83.1430"}` candy name → CalVer (only versioned candies) |
