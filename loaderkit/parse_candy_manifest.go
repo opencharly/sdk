@@ -142,10 +142,11 @@ func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded, words *wo
 		if valNode.Kind != yaml.MappingNode {
 			continue
 		}
-		candyBody := kit.MappingChild(valNode, "candy")
+		candyKey, candyBody := kit.MappingEntry(valNode, "candy")
 		if candyBody == nil {
 			continue
 		}
+		words.add("kind", candyKey)
 		if derr := desugarEntityPlan(nameNode.Value, candyBody, t, words); derr != nil {
 			return nil, false, fmt.Errorf("%s: %w", path, derr)
 		}
@@ -169,6 +170,7 @@ func candyFromKindKeyedForm(path string, inner *yaml.Node, t spec.Threaded, voca
 		keys = append(keys, k)
 		if k == "candy" {
 			candyIdx = i + 1
+			words.add("kind", inner.Content[i])
 		}
 	}
 	if candyIdx < 0 {
