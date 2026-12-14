@@ -127,7 +127,21 @@ func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, pa
 			if _, exists := out[name]; !exists {
 				out[name] = c
 			}
+			out[alias+"."+name] = namespacedCandy(alias, c, nsCandies)
 		}
 	}
 	return out, nil
+}
+
+// namespacedCandy is the candy c of the namespace alias under its namespaced name (D-REF-1). Its
+// requires of candies that namespace holds stay in the namespace (D-REF-6): each takes the same
+// prefix, so a root candy of the same bare name cannot replace a sibling.
+func namespacedCandy(alias string, c spec.ScannedCandy, nsCandies map[string]spec.ScannedCandy) spec.ScannedCandy {
+	c.Refs.Require = append([]spec.CandyRefEntry(nil), c.Refs.Require...)
+	for i, r := range c.Refs.Require {
+		if _, sibling := nsCandies[r.Bare()]; sibling {
+			c.Refs.Require[i].Resolved = alias + "." + r.Bare()
+		}
+	}
+	return c
 }
