@@ -120,16 +120,16 @@ func TestNestedExecutorRunCapture_ClassifiesContainerInfra(t *testing.T) {
 	})
 }
 
-// TestRunWithEventually_DoesNotRetryContainerInfra proves the CLASSIFY-ONLY design (R44,
+// TestRunWithRetry_DoesNotRetryContainerInfra proves the CLASSIFY-ONLY design (R44,
 // team-lead ruling): a container-setup infra failure is deliberately NOT retried. Option A
 // (the persistent-container box-mode) removes the O(N) setup contention at the root, so a
 // residual setup failure is RARE and MEANINGFUL — a retry would ABSORB and hide it, but the
 // concurrency mandate wants infra events LOUD. So the probe runs exactly once and keeps its
 // infra marker (→ the infra exit class via failErrorFor). Only the signal-kill class is
 // retried (unchanged — a separate infra INTERRUPTION where re-running is correct).
-func TestRunWithEventually_DoesNotRetryContainerInfra(t *testing.T) {
+func TestRunWithRetry_DoesNotRetryContainerInfra(t *testing.T) {
 	calls := 0
-	got := RunWithEventually(context.Background(), &spec.Step{}, func() CheckResult {
+	got := RunWithRetry(context.Background(), &spec.Step{}, func() CheckResult {
 		calls++
 		return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Message: "execution error: " + ContainerInfraErrMarker +
 			` ["creating temporary passwd file" (…)]: podman exit=127`}}

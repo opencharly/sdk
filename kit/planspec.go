@@ -16,19 +16,6 @@ import (
 // An unresolved one means the member is UNREACHABLE (a real failure, never a skip).
 const HostVar = "HOST"
 
-// StepDoMode maps the step keyword to the act/assert/instruct dispatch enum.
-func StepDoMode(s *spec.Step) spec.DoMode {
-	switch {
-	case s.Run != "":
-		return spec.DoAct
-	case s.Check != "":
-		return spec.DoAssert
-	case s.AgentRun != "", s.AgentCheck != "":
-		return spec.DoInstruct
-	}
-	return spec.DoAssert
-}
-
 // StepID returns the stable identifier used for plan-overlay merge lookups, depends_on
 // references, and ${STEP_ID} substitution — a deterministic id derived from origin + position.
 func StepID(origin string, stepIdx int) string {

@@ -32,16 +32,14 @@ func probeWasKilled(r CheckResult) bool {
 	return r.Status == StatusFail && strings.Contains(r.Message, SignalKillErrMarker) && !r.DeadlineExceeded
 }
 
-// RunWithEventually wraps a per-check verb handler in a retry loop when the check declares
-// `eventually: <duration>`. The handler is called with no arguments — it closes over the
+// RunWithRetry wraps a per-check verb handler in a retry loop when the check declares
+// `retry:`. The handler is called with no arguments — it closes over the
 // check, runner, and context.
 //
 // Semantics:
 //
-//   - eventually:  outer retry cap (parsed as time.Duration). Defaults the returned
-//     CheckResult to Attempts=1 when unset (handler runs exactly once, unchanged).
-//   - retry_interval: sleep between retries. Defaults to 1s. Must be ≤ eventually or the
-//     loop would sleep past the deadline on the first miss.
+//   - until:    how long to keep trying; attempt: how many times. Either alone bounds the loop.
+//   - interval: the wait between attempts, 1s when unset and never longer than until.
 //   - PASS semantics: the FIRST attempt that returns StatusPass wins; its
 //     stdout/captures/message are what propagate.
 //   - FAIL semantics: the LAST attempt before deadline is returned, ensuring authors see the
@@ -50,14 +48,14 @@ func probeWasKilled(r CheckResult) bool {
 //     to retry against.
 //
 // Variable expansion: the handler re-runs from the same expanded check each attempt. The
-// caller must expand variables BEFORE calling RunWithEventually — re-expansion per attempt
+// caller must expand variables BEFORE calling RunWithRetry — re-expansion per attempt
 // would re-evaluate ${CAPTURED:name} mid-run, which is unwanted (captures record on PASS
 // only, and pre-pass attempts wouldn't see their own future capture).
 //
-// Context: RunWithEventually honours ctx.Deadline / ctx.Done — a canceled context
+// Context: RunWithRetry honours ctx.Deadline / ctx.Done — a canceled context
 // short-circuits the loop with the last attempt's result.
-func RunWithEventually(ctx context.Context, check *spec.Step, handler func() CheckResult) CheckResult {
-	if check == nil || check.Eventually == "" {
+func RunWithRetry(ctx context.Context, check *spec.Step, handler func() CheckResult) CheckResult {
+	if check == nil || check.Retry == nil {
 		result := handler()
 		// A probe KILLED before completing produced NO real result — re-attempt it a
 		// bounded number of times so a transient load spike that starves one probe does
@@ -86,30 +84,36 @@ func RunWithEventually(ctx context.Context, check *spec.Step, handler func() Che
 		return result
 	}
 
-	deadlineD, err := time.ParseDuration(check.Eventually)
-	if err != nil {
-		r := CheckResult{CheckResult: spec.CheckResult{
-			Op:      check,
+	// D-VERB-5: a check's retry: names how long to keep trying (until), how many times
+	// (attempt) and how long to wait in between (interval).
+	invalid := func(key, value string, err error) CheckResult {
+		return CheckResult{CheckResult: spec.CheckResult{
+			Step:    check,
 			Status:  StatusFail,
-			Message: fmt.Sprintf("invalid eventually duration %q: %v", check.Eventually, err),
+			Message: fmt.Sprintf("invalid retry %s %q: %v", key, value, err),
 		}}
-		r.Attempts = 0
-		return r
+	}
+	var deadlineD time.Duration
+	if check.Retry.Until != "" {
+		d, err := time.ParseDuration(string(check.Retry.Until))
+		if err != nil {
+			return invalid("until", string(check.Retry.Until), err)
+		}
+		deadlineD = d
 	}
 	interval := time.Second
-	if check.RetryInterval != "" {
-		if d, perr := time.ParseDuration(check.RetryInterval); perr == nil {
-			interval = d
-		} else {
-			r := CheckResult{CheckResult: spec.CheckResult{
-				Op:      check,
-				Status:  StatusFail,
-				Message: fmt.Sprintf("invalid retry_interval %q: %v", check.RetryInterval, perr),
-			}}
-			return r
+	if check.Retry.Interval != "" {
+		d, err := time.ParseDuration(string(check.Retry.Interval))
+		if err != nil {
+			return invalid("interval", string(check.Retry.Interval), err)
 		}
+		interval = d
 	}
-	if interval > deadlineD {
+	limit := int(check.Retry.Attempt)
+	if deadlineD == 0 && limit == 0 {
+		return invalid("until", "", fmt.Errorf("retry needs until: or attempt:"))
+	}
+	if deadlineD > 0 && interval > deadlineD {
 		// Author error — defensive clamp so the loop at least runs once.
 		interval = deadlineD
 	}
@@ -127,13 +131,13 @@ func RunWithEventually(ctx context.Context, check *spec.Step, handler func() Che
 		if last.Status == StatusPass {
 			return last
 		}
-		if time.Now().Add(interval).After(deadline) {
+		if (limit > 0 && attempts >= limit) || (deadlineD > 0 && time.Now().Add(interval).After(deadline)) {
 			// Next sleep would cross the deadline — return the last attempt's result as the
 			// final outcome.
 			last.Status = StatusFail
 			if last.Message == "" {
-				last.Message = fmt.Sprintf("did not pass within %s (%d attempt%s)",
-					deadlineD, attempts, Plural(attempts))
+				last.Message = fmt.Sprintf("did not pass in %d attempt%s over %s",
+					attempts, Plural(attempts), last.TotalElapsed.Round(time.Millisecond))
 			} else {
 				last.Message = fmt.Sprintf("%s (after %d attempt%s over %s)",
 					last.Message, attempts, Plural(attempts), last.TotalElapsed.Round(time.Millisecond))
@@ -143,7 +147,7 @@ func RunWithEventually(ctx context.Context, check *spec.Step, handler func() Che
 		select {
 		case <-ctx.Done():
 			last.Status = StatusFail
-			last.Message = fmt.Sprintf("context canceled during eventually retry: %v", ctx.Err())
+			last.Message = fmt.Sprintf("context canceled during retry: %v", ctx.Err())
 			return last
 		case <-time.After(interval):
 		}

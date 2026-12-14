@@ -51,10 +51,8 @@ func CollectHostRefs(checks []spec.Step) []string {
 				add(*p)
 			}
 		}
-		// A plugin verb (http/addr/…) carries its authored fields in PluginInput, not
-		// StringFields, so ${HOST:…} cross-member refs there (an http URL targeting a
-		// sibling member) are collected here too — the map analogue of the StringFields scan.
-		for _, s := range CollectAnyStrings(checks[i].PluginInput) {
+		// A check's verb carries its authored fields in Input, not in StringFields.
+		for _, s := range CollectAnyStrings(checks[i].Input) {
 			add(s)
 		}
 	}

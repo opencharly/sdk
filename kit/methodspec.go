@@ -50,7 +50,7 @@ type MethodSpec struct {
 var InputStr = spec.InputStr
 
 func PosText(c *spec.Step) []string     { return []string{InputStr(c, "text")} }
-func PosTarget(c *spec.Step) []string   { return []string{c.Target} }
+func PosTarget(c *spec.Step) []string   { return []string{InputStr(c, "target")} }
 func PosArtifact(c *spec.Step) []string { return []string{InputStr(c, "artifact")} }
 
 // PosKeyNameSplit splits the input `key` on whitespace (libvirt send-key: "ctrl alt F2" → 3 slots).
