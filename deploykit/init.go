@@ -46,24 +46,11 @@ func InitRenderPostAssemblyTemplate(def *spec.ResolvedInit) (string, error) {
 	return buildkit.RenderTemplate("post-assembly", def.PostAssemblyTemplate, nil)
 }
 
-// RelayContext is the template context for relay_template rendering.
-type RelayContext struct {
-	spec.RelayPort
-	CandyName string
-	Index     int
-}
-
 // StageFragmentContext is the template context for stage_fragment_copy rendering.
 type StageFragmentContext struct {
 	BoxName     string
 	FragmentDir string
 	FileName    string
-}
-
-// InitHasRelayTemplate reports whether this init definition has a relay template.
-// Relocated from charly (P8).
-func InitHasRelayTemplate(def *spec.ResolvedInit) bool {
-	return def.RelayTemplate != ""
 }
 
 // InitRenderStageFragmentCopy renders the stage_fragment_copy template.
@@ -78,29 +65,6 @@ func InitRenderStageFragmentCopy(def *spec.ResolvedInit, boxName, fileName strin
 		FileName:    fileName,
 	}
 	return buildkit.RenderTemplate("stage-fragment-copy", def.StageFragmentCopy, ctx)
-}
-
-// relayFragmentName names one relayed port's init fragment. The writer and the Containerfile's
-// COPY line both take it from here.
-func relayFragmentName(index int, relay spec.RelayPort) string {
-	return fmt.Sprintf("%02d-relay-%d-%s.conf", index, relay.Port, relay.Transport)
-}
-
-// InitRenderRelayTemplate renders the relay_template for a port relay.
-// Relocated from charly (P8).
-func InitRenderRelayTemplate(def *spec.ResolvedInit, relay spec.RelayPort, candyName string, index int) (string, error) {
-	if def.RelayTemplate == "" {
-		return "", fmt.Errorf("init system has no relay_template")
-	}
-	ctx := RelayContext{RelayPort: relay, CandyName: candyName, Index: index}
-	result, err := buildkit.RenderTemplate("relay", def.RelayTemplate, ctx)
-	if err != nil {
-		return "", err
-	}
-	if !strings.HasSuffix(result, "\n") {
-		result += "\n"
-	}
-	return result, nil
 }
 
 // MapToKeyValueSlice deterministically sorts a map into []spec.KeyValue for
@@ -213,7 +177,7 @@ func (g *Generator) EmitInitAssembly(b *strings.Builder, img *buildkit.ResolvedB
 }
 
 // EmitInitFragmentStages emits the per-init scratch stages that COPY service
-// fragments, relay configs, and detected service files, and returns the per-init
+// fragments and detected service files, and returns the per-init
 // map of whether any fragment content was contributed (consumed by
 // EmitInitAssembly). Relocated from charly (P8); byte-identical.
 func (g *Generator) EmitInitFragmentStages(b *strings.Builder, boxName string, img *buildkit.ResolvedBox, candyOrder []string, activeInits map[string]*spec.ResolvedInit) (map[string]bool, error) {
@@ -240,10 +204,6 @@ func (g *Generator) EmitInitFragmentStages(b *strings.Builder, boxName string, i
 				continue
 			}
 			if def.Model == "fragment_assembly" && layer.HasInit(initName) {
-				hasFragments = true
-				break
-			}
-			if InitHasRelayTemplate(def) && len(layer.RelayPorts()) > 0 {
 				hasFragments = true
 				break
 			}
@@ -278,17 +238,6 @@ func (g *Generator) EmitInitFragmentStages(b *strings.Builder, boxName string, i
 					return nil, fmt.Errorf("rendering stage fragment copy for %s/%s: %w", initName, candyName, err)
 				}
 				b.WriteString(copyLine + "\n")
-			}
-			// Relay fragments
-			if InitHasRelayTemplate(def) && len(layer.RelayPorts()) > 0 {
-				for _, relay := range layer.RelayPorts() {
-					confName := relayFragmentName(i+1, relay)
-					copyLine, err := InitRenderStageFragmentCopy(def, boxName, confName)
-					if err != nil {
-						return nil, fmt.Errorf("rendering relay copy for %s/%s port %d/%s: %w", initName, candyName, relay.Port, relay.Transport, err)
-					}
-					b.WriteString(copyLine + "\n")
-				}
 			}
 			// File copy model: copy detected service files
 			if unitFiles := initUnitFiles(def, layer); def.Model == "file_copy" && len(unitFiles) > 0 {
@@ -395,22 +344,6 @@ func (g *Generator) GenerateInitFragments(boxName, initName string, def *spec.Re
 				// Short name, not the slashed remote map key (see scratch-stage note).
 				fragFile := filepath.Join(fragDir, fmt.Sprintf("%02d-%s.conf", idx, layer.GetName()))
 				if err := kit.AtomicWriteFile(fragFile, []byte(candyBuf.String()), 0644); err != nil {
-					return err
-				}
-			}
-		}
-
-		// Port relay fragments (unchanged — use candy position in filename to
-		// match Containerfile's stage_fragment_copy naming).
-		if InitHasRelayTemplate(def) && len(layer.RelayPorts()) > 0 {
-			for _, relay := range layer.RelayPorts() {
-				content, err := InitRenderRelayTemplate(def, relay, candyName, idx)
-				if err != nil {
-					return fmt.Errorf("rendering relay for %s/%s port %d/%s: %w", initName, candyName, relay.Port, relay.Transport, err)
-				}
-				confName := relayFragmentName(idx, relay)
-				fragFile := filepath.Join(fragDir, confName)
-				if err := kit.AtomicWriteFile(fragFile, []byte(content), 0644); err != nil {
 					return err
 				}
 			}

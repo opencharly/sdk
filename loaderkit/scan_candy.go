@@ -1,13 +1,11 @@
 package loaderkit
 
 import (
-	"cmp"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/opencharly/sdk/deploykit"
@@ -240,7 +238,7 @@ func scanFromParsed(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel
 		hasPixiToml || hasPyprojectToml || hasEnvironmentYml || hasPackageJson || hasCargoToml || hasMiseConfig
 	m.HasContent = m.HasInstallFiles || m.Env != nil || len(m.Endpoint) > 0 || m.Route != nil ||
 		len(v.Volumes) > 0 || len(v.Aliases) > 0 || len(m.Extract) > 0 || len(m.Data) > 0 ||
-		len(m.PortRelayPorts) > 0 || len(m.ServiceFiles) > 0 || len(m.Service) > 0
+		len(m.ServiceFiles) > 0 || len(m.Service) > 0
 
 	return m, v, refs
 }
@@ -360,9 +358,6 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 	}
 	m.Capability = ly.Capability
 	m.RequiresCapability = ly.RequiresCapability
-	relay := loopbackPorts(ly.Provide)
-	m.PortRelayPorts = relay
-	v.PortRelayPorts = relay
 	m.Secret = ly.SecretYAML
 	m.EnvRequire = ly.EnvRequire
 	m.EnvAccept = ly.EnvAccept
@@ -518,23 +513,4 @@ func derivePackageSections(m *spec.CandyModel, ly *spec.CandyYAML) {
 			m.TagSections[tagKey] = cfg
 		}
 	}
-}
-
-// loopbackPorts lists the port and transport of each provided endpoint whose server listens on
-// the guest loopback only, which the realized deployment relays to the guest interface (D-CAP-9),
-// sorted by port then transport.
-func loopbackPorts(p *spec.Provide) []spec.RelayPort {
-	if p == nil {
-		return nil
-	}
-	var ports []spec.RelayPort
-	for _, e := range p.Endpoint {
-		if e.Listen == "loopback" {
-			ports = append(ports, spec.RelayPort{Port: e.Port, Transport: cmp.Or(e.Transport, "tcp")})
-		}
-	}
-	slices.SortFunc(ports, func(x, y spec.RelayPort) int {
-		return cmp.Or(cmp.Compare(x.Port, y.Port), cmp.Compare(x.Transport, y.Transport))
-	})
-	return ports
 }

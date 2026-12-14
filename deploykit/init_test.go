@@ -9,12 +9,12 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestGenerateInitFragments / TestGenerateRelayInitFragments cover GenerateInitFragments'
-// fragment-assembly + port-relay naming, which lives in this package as real production
+// TestGenerateInitFragments covers GenerateInitFragments'
+// fragment-assembly naming, which lives in this package as real production
 // code (candy/plugin-deploy-pod's
 // overlay build reaches it directly). RenderService is stubbed with a minimal
 // fragment renderer so the test isolates GenerateInitFragments' own orchestration
-// (candy ordering, per-candy fragment files, port-relay fragments) from
+// (candy ordering, per-candy fragment files) from
 // candy/plugin-init's template engine, which charly's own service_render_test.go
 // already covers in depth.
 
@@ -87,73 +87,5 @@ func TestGenerateInitFragments(t *testing.T) {
 	// python has no service: entry → no fragment file.
 	if _, err := os.Stat(tmpDir + "/test-image/supervisor/01-python.conf"); err == nil {
 		t.Error("python should not produce a fragment")
-	}
-}
-
-func TestGenerateRelayInitFragments(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	relayTmpl := "[program:relay-{{.Port}}-{{.Transport}}]\ncommand=/usr/local/bin/relay-wrapper {{.Port}} {{.Transport}}\nautostart=true\nautorestart=true\npriority=1\nstartsecs=0\nstdout_logfile=/dev/fd/1\nstdout_logfile_maxbytes=0\nredirect_stderr=true\n"
-
-	g := &Generator{
-		BuildDir: tmpDir,
-		Candies: map[string]CandyModel{
-			"socat": NewSpecCandyModel(spec.CandyModel{Name: "socat"}, spec.CandyView{}),
-			"chrome": NewSpecCandyModel(spec.CandyModel{
-				Name:           "chrome",
-				PortRelayPorts: []spec.RelayPort{{Port: 9222, Transport: "tcp"}},
-				Service:        rawbody.Encode([]spec.ServiceEntry{{Name: "chrome", Exec: "chrome"}}, "service"),
-			}, spec.CandyView{}),
-		},
-		RenderService: fakeRenderService,
-	}
-
-	supervisordDef := &spec.ResolvedInit{
-		Model:       "fragment_assembly",
-		FragmentDir: "supervisor",
-		ServiceSchema: &spec.InitServiceSchema{
-			SupportsPackaged: false,
-			ServiceTemplate:  "[program:{{.Name}}]\ncommand={{.Exec}}\n",
-		},
-		RelayTemplate: relayTmpl,
-	}
-
-	err := g.GenerateInitFragments("test-image", "supervisord", supervisordDef, []string{"socat", "chrome"})
-	if err != nil {
-		t.Fatalf("GenerateInitFragments() error = %v", err)
-	}
-
-	// Candy ordering: socat=1, chrome=2. chrome has both a service: entry
-	// and a port_relay, producing 02-chrome.conf + 02-relay-9222-tcp.conf.
-	data, err := os.ReadFile(tmpDir + "/test-image/supervisor/02-chrome.conf")
-	if err != nil {
-		t.Fatalf("reading chrome supervisor config: %v", err)
-	}
-	if !strings.Contains(string(data), "[program:chrome]") {
-		t.Error("chrome fragment should contain [program:chrome]")
-	}
-
-	data, err = os.ReadFile(tmpDir + "/test-image/supervisor/02-relay-9222-tcp.conf")
-	if err != nil {
-		t.Fatalf("reading relay supervisor config: %v", err)
-	}
-	content := string(data)
-	if !strings.Contains(content, "[program:relay-9222-tcp]") {
-		t.Error("relay fragment should contain [program:relay-9222-tcp]")
-	}
-	if !strings.Contains(content, "relay-wrapper 9222 tcp") {
-		t.Error("relay fragment should contain relay-wrapper 9222 tcp command")
-	}
-	if !strings.Contains(content, "autostart=true") {
-		t.Error("relay fragment should have autostart=true")
-	}
-	if !strings.Contains(content, "priority=1") {
-		t.Error("relay fragment should have priority=1")
-	}
-
-	// socat has no supervisord or port_relay, should not have a config
-	_, err = os.ReadFile(tmpDir + "/test-image/supervisor/01-socat.conf")
-	if err == nil {
-		t.Error("socat should not have a supervisor config")
 	}
 }
