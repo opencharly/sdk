@@ -39,11 +39,10 @@ var CapabilityLabelMap = map[string]string{
 	"Home": spec.LabelHome,
 
 	// Ports / volumes / aliases / routes
-	"Endpoint":  spec.LabelEndpoint,
-	"PortRelay": spec.LabelPortRelay,
-	"Volume":    spec.LabelVolume,
-	"Alias":     spec.LabelAlias,
-	"Route":     spec.LabelRoute,
+	"Endpoint": spec.LabelEndpoint,
+	"Volume":   spec.LabelVolume,
+	"Alias":    spec.LabelAlias,
+	"Route":    spec.LabelRoute,
 
 	// Needs — the box's declared need (D-HW-1, D-CAP-6), emitted as ai.opencharly.need.
 	"Need": spec.LabelNeed,

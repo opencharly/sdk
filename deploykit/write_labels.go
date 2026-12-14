@@ -139,9 +139,6 @@ func (g *Generator) WriteLabels(b *strings.Builder, meta *spec.BakedLabelSet, bo
 		}
 	}
 
-	// Port relay: collected from candies
-	writeJSONLabel(b, spec.LabelPortRelay, meta.PortRelay)
-
 	// Secrets: collected from candies (metadata only, no values)
 	if len(meta.Secret) > 0 {
 		writeJSONLabel(b, spec.LabelSecret, meta.Secret)
