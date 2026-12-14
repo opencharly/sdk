@@ -87,9 +87,7 @@ func TestProjectCandiesScanned_RootWinsNamespaceCollision(t *testing.T) {
 func TestProjectCandiesScanned_NamesImportedCandiesByNamespace(t *testing.T) {
 	candy := func(description string, require ...string) json.RawMessage {
 		il := &spec.InlineCandy{CandyYAML: spec.CandyYAML{Description: description}}
-		for _, r := range require {
-			il.Require = append(il.Require, r)
-		}
+		il.Require = append(il.Require, require...)
 		return spec.EncodeInlineCandy(il)
 	}
 	root := &spec.UnifiedFile{
