@@ -16,8 +16,9 @@ func TestLocalSection(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "charly.yml")
 
-	if s, err := LocalSection(path); err != nil || s.Build != nil || s.Operations != nil {
-		t.Fatalf("an absent file must be the empty section: %+v %v", s, err)
+	build := func() (*spec.BuildSection, error) { return LocalSection[spec.BuildSection](path, "build") }
+	if b, err := build(); err != nil || b != nil {
+		t.Fatalf("an absent file must be no section: %+v %v", b, err)
 	}
 	write := func(body string) {
 		t.Helper()
@@ -26,28 +27,28 @@ func TestLocalSection(t *testing.T) {
 		}
 	}
 	write("my-pod:\n  pod: {from: web}\n")
-	if s, err := LocalSection(path); err != nil || s.Build != nil {
-		t.Fatalf("a document without section: must be the empty section: %+v %v", s, err)
+	if b, err := build(); err != nil || b != nil {
+		t.Fatalf("a document without section: must be no section: %+v %v", b, err)
 	}
 	write(`section:
   build: {concurrency: 4, action_concurrency: auto, action_concurrency_limit: 8, cache: ci, context_ignore: [".git"], daemon: {max_parallelism: 2}}
   operations: {retention: {image: 3, check_run: 5}}
   plugin-x: {anything: true}
 `)
-	s, err := LocalSection(path)
+	b, err := build()
 	if err != nil {
 		t.Fatalf("LocalSection: %v", err)
 	}
-	b := s.Build
 	if b == nil || *b.Concurrency != 4 || b.ActionConcurrency == nil || !b.ActionConcurrency.Auto ||
 		*b.ActionConcurrencyLimit != 8 || b.Cache != "ci" || len(b.ContextIgnore) != 1 || b.Daemon == nil || b.Daemon.MaxParallelism != 2 {
 		t.Fatalf("section.build decoded wrong: %+v", b)
 	}
-	if r := s.Operations.Retention; r == nil || *r.Image != 3 || *r.CheckRun != 5 {
-		t.Fatalf("section.operations.retention decoded wrong: %+v", s.Operations)
+	o, err := LocalSection[spec.OperationsSection](path, "operations")
+	if err != nil || o == nil || o.Retention == nil || *o.Retention.Image != 3 || *o.Retention.CheckRun != 5 {
+		t.Fatalf("section.operations.retention decoded wrong: %+v %v", o, err)
 	}
 	write("section: [not, a, mapping]\n")
-	if _, err := LocalSection(path); err == nil {
+	if _, err := build(); err == nil {
 		t.Fatal("a wrong-shape section must be an error, never read as nothing set")
 	}
 }

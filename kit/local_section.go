@@ -6,45 +6,52 @@ import (
 
 	"github.com/opencharly/spec/perhost"
 	"github.com/opencharly/spec/spec"
+	"go.yaml.in/yaml/v4"
 )
 
-// local_section.go — the first-party plugin sections of the LOCAL document (DESIGN D-STORE-2):
-// the build plugin's `section.build` (#BuildSection, D-STORE-15) and the operations plugin's
-// `section.operations` (#OperationsSection, D-STORE-16). How a machine builds and what it keeps
-// are the machine's, never a project's (D-DOC-2), so they are read from the per-host document
-// through spec/perhost, the ONE reader of that file (the same reader the ledger and the cache use),
-// never from a project's config.
+// local_section.go — a plugin's section of the LOCAL document, `section.<word>`, under the
+// plugin's own schema (DESIGN D-STORE-2): the build plugin's is #BuildSection (D-STORE-15),
+// the operations plugin's #OperationsSection (D-STORE-16). A section is the machine's, never a
+// project's (D-DOC-2), so it is read from the per-host document through spec/perhost, the one
+// reader of that file, never from a project's config.
 
-// LocalSection reads the `section:` of the per-host document at path. An absent file, an empty
-// document or an absent `section:` is the empty section and NOT an error; an unreadable file or a
-// wrong-shape section is an error, so a malformed local document is never read as "nothing set".
-func LocalSection(path string) (spec.DocumentSection, error) {
-	var out spec.DocumentSection
+// LocalSection reads `section.<word>` of the per-host document at path into a T. An absent
+// file, document or section is nil and not an error; an unreadable file or a wrong-shape
+// section is an error, so a malformed local document is never read as "nothing set".
+func LocalSection[T any](path, word string) (*T, error) {
 	doc, err := perhost.Read(path)
 	if err != nil {
-		return out, fmt.Errorf("read the local document %s: %w", path, err)
+		return nil, fmt.Errorf("read the local document %s: %w", path, err)
 	}
 	if doc == nil || len(doc.Content) == 0 {
-		return out, nil
+		return nil, nil
 	}
-	sv := perhost.Get(doc.Content[0], "section")
-	if sv == nil {
-		return out, nil
+	sections := perhost.Get(doc.Content[0], "section")
+	if sections == nil {
+		return nil, nil
 	}
-	if err := sv.Decode(&out); err != nil {
-		return spec.DocumentSection{}, fmt.Errorf("the local document %s: section: %w", path, err)
+	if sections.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("the local document %s: section: must be a mapping", path)
+	}
+	section := perhost.Get(sections, word)
+	if section == nil {
+		return nil, nil
+	}
+	out := new(T)
+	if err := section.Decode(out); err != nil {
+		return nil, fmt.Errorf("the local document %s: section.%s: %w", path, word, err)
 	}
 	return out, nil
 }
 
-// LocalSectionFor reads the `section:` of THIS invocation's per-host document
+// LocalSectionFor reads `section.<word>` of THIS invocation's per-host document
 // (DefaultDeployConfigPath, which honours the RunEnv ctx carries).
-func LocalSectionFor(ctx context.Context) (spec.DocumentSection, error) {
+func LocalSectionFor[T any](ctx context.Context, word string) (*T, error) {
 	path, err := DefaultDeployConfigPath(ctx)
 	if err != nil {
-		return spec.DocumentSection{}, fmt.Errorf("locate the local document: %w", err)
+		return nil, fmt.Errorf("locate the local document: %w", err)
 	}
-	return LocalSection(path)
+	return LocalSection[T](path, word)
 }
 
 // LocalRetention returns THIS invocation's `section.operations.retention` (D-STORE-16): what
@@ -52,12 +59,9 @@ func LocalSectionFor(ctx context.Context) (spec.DocumentSection, error) {
 // operations plugin's own default applies. Retention is the machine's, never a project's
 // (D-DOC-2): a project file is shared, a host's disk is not.
 func LocalRetention(ctx context.Context) (*spec.Retention, error) {
-	s, err := LocalSectionFor(ctx)
-	if err != nil {
+	s, err := LocalSectionFor[spec.OperationsSection](ctx, "operations")
+	if err != nil || s == nil {
 		return nil, err
 	}
-	if s.Operations == nil {
-		return nil, nil
-	}
-	return s.Operations.Retention, nil
+	return s.Retention, nil
 }

@@ -97,9 +97,8 @@ func CompileSecretSteps(layer CandyModel) ([]InstallStep, error) {
 			return nil, fmt.Errorf("candy %q: secret use %q: the host source %q is unreadable and the entry is not `optional`: %w", layer.GetName(), name, src, err)
 		}
 		out = append(out, &FileStep{
-			Source:    src,
 			Dest:      dst,
-			Mode:      0o600, // a secret delivered world-readable is not delivered
+			File:      spec.File{Copy: src, Mode: "0600"}, // a secret delivered world-readable is not delivered
 			CandyName: layer.GetName(),
 		})
 	}
