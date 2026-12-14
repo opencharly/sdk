@@ -26,7 +26,7 @@ func (r *recordingVerbs) RunProvisionAct(context.Context, *spec.Step, string) (s
 }
 
 func commandStep(text, command string) spec.Step {
-	return spec.Step{Check: text, Verb: "command", Input: map[string]any{"command": command}}
+	return spec.Step{Check: text, Phase: "deployment", Verb: "command", Input: map[string]any{"command": command}}
 }
 
 func commandOf(s spec.Step) any { return s.Input.(map[string]any)["command"] }

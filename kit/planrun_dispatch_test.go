@@ -86,7 +86,7 @@ func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 		Origin: "candy:x",
 		Step: []spec.Step{
 			{Run: "pip install /ctx/pkg", Command: "false"}, // would FAIL if executed
-			{Check: "the marker resolves", Verb: "matching", Input: map[string]any{"matching": "m", "contains": map[string]any{"contains": "m"}}},
+			{Check: "the marker resolves", Phase: "deployment", Verb: "matching", Input: map[string]any{"matching": "m", "contains": map[string]any{"contains": "m"}}},
 			{HarnessRun: "a harness drives the UI"}, // a harness step, NOT a deterministic install
 		},
 	}}}
@@ -123,7 +123,7 @@ func TestRunPlan_StampsStepOrigin(t *testing.T) {
 		Origin:      wantOrigin,
 		Description: "example apps install",
 		Step: []spec.Step{{
-			Check: "the app installs", ID: "example-install-app", Verb: "example", Input: map[string]any{"method": "install", "file": "./tests/data/app.bin"},
+			Check: "the app installs", Phase: "deployment", ID: "example-install-app", Verb: "example", Input: map[string]any{"method": "install", "file": "./tests/data/app.bin"},
 		}},
 	}}}
 	res := RunPlan(context.Background(), pc, set, false)

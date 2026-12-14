@@ -60,7 +60,7 @@ func newRecordingPC(r *recordingResolver) *fakePlanContext {
 
 // memberStep builds a member's check step.
 func memberStep(text string) spec.Step {
-	return spec.Step{Check: text, Verb: "p"}
+	return spec.Step{Check: text, Phase: "deployment", Verb: "p"}
 }
 
 // TestRunPlanStaged_MemberStepsConcurrentIndependentRunners — within ONE stage,

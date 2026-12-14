@@ -3,6 +3,8 @@ package kit
 import (
 	"context"
 	"sync"
+
+	"github.com/opencharly/spec/spec"
 )
 
 // planrun_staged.go — the walk over a bed's members. A bed's plan is the union of its
@@ -129,6 +131,9 @@ func runOneMemberSteps(ctx context.Context, pc PlanContext, flat []flatStep, str
 
 	out := make([]StepResult, 0, len(flat))
 	for _, fs := range flat {
+		if !observes(pc.Mode(), &fs.step) {
+			continue // another command's check: not part of this one (§16.5)
+		}
 		stepID := EffectiveStepID(&fs.step, fs.origin, fs.idx)
 		out = append(out, runUnit(ctx, pc, fs, planCtx, stepID, strict))
 	}
@@ -170,4 +175,11 @@ func (c *resultCollector) ordered() []StepResult {
 		out = append(out, memberRes...)
 	}
 	return out
+}
+
+// observes reports whether a walk in mode runs step: a box check observes the built artifact,
+// a live walk a realized deployment (D-VERB-7). A step that is not a check belongs to both.
+func observes(mode RunMode, step *spec.Step) bool {
+	phase := step.CheckPhase()
+	return phase == "" || (phase == "artifact") == (mode == spec.CheckModeBox)
 }
