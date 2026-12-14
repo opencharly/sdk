@@ -636,7 +636,7 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 				continue
 			}
 			walkedPlugin[key] = true
-			own, err := pluginDocumentPlugins(string(p.Repo), string(p.Release), seams)
+			own, err := pluginDocumentPlugins(repo, string(p.Release), seams)
 			if err != nil {
 				return fmt.Errorf("plugin %s%s: %w", ns, name, err)
 			}
