@@ -123,7 +123,11 @@ func BuildDeployPlan(ctx context.Context, ex *sdk.Executor, layer CandyModel, im
 
 	// 3. The candy's own content: its files, then its run: steps.
 	plan.Steps = append(plan.Steps, CompileFileSteps(layer)...)
-	plan.Steps = append(plan.Steps, CompileRunSteps(layer, img)...)
+	runSteps, err := CompileRunSteps(layer, img)
+	if err != nil {
+		return nil, err
+	}
+	plan.Steps = append(plan.Steps, runSteps...)
 
 	// 4. Services: both legacy `service:` (supervisord INI fragments) and
 	// `system_services:` (systemd unit names). After the Task 6 migration

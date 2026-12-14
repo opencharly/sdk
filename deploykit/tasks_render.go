@@ -38,8 +38,8 @@ func (g *Generator) emitContent(b *strings.Builder, layer CandyModel, img *build
 		}
 	}
 	for _, step := range layer.RunOps() {
-		if step.Command == "" {
-			return user, fmt.Errorf("run step %q renders a document, which a box build does not apply yet", step.Run)
+		if err := unappliedRunStep(layer.GetName(), &step); err != nil {
+			return user, err
 		}
 		directive, _ := ResolveUserSpec(step.RunAs, img)
 		if directive != user {

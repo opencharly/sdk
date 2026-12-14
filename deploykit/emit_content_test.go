@@ -33,3 +33,16 @@ func TestEmitContent_FilesThenRunSteps(t *testing.T) {
 		t.Errorf("user = %q after:\n%s", user, out)
 	}
 }
+
+// A run step an install cannot apply fails, rather than running as something else.
+func TestCompileRunSteps_RefusesWhatItCannotApply(t *testing.T) {
+	for _, step := range []spec.Step{
+		{Run: "serve", Command: "sleep 100", Background: true},
+		{Run: "configure", Render: &spec.Render{Skeleton: "/etc/a.tmpl"}},
+	} {
+		layer := testCandy("probe", spec.CandyModel{Step: []spec.Step{step}}, spec.CandyView{})
+		if _, err := CompileRunSteps(layer, testResolvedBox()); err == nil {
+			t.Errorf("%q compiled, want a refusal", step.Run)
+		}
+	}
+}
