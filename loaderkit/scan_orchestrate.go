@@ -233,6 +233,9 @@ func ScanCandyFromLocal(localScanned map[string]spec.ScannedCandy, initCfg *buil
 				done[ref] = true
 			}
 			for ref, sc := range remoteCandies {
+				if err := resolveFetchedNames(&sc, dl.RepoPath, dl.Version, cachePath, seams); err != nil {
+					return nil, err
+				}
 				if materials[key] == nil {
 					materials[key] = make(map[string]spec.ScannedCandy)
 				}
