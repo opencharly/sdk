@@ -117,16 +117,22 @@ func SaveYAMLNodeFile(path string, root *yaml.Node) error {
 	return nil
 }
 
-// MappingChild looks up a key in a mapping node. Returns the value node or nil if missing. yaml mapping
-// nodes store [key, value, key, value, …].
+// MappingChild looks up a key in a mapping node. Returns the value node or nil if missing.
 func MappingChild(m *yaml.Node, key string) *yaml.Node {
+	_, v := MappingEntry(m, key)
+	return v
+}
+
+// MappingEntry is MappingChild with the key node as well, which carries the line the key is written
+// on. yaml mapping nodes store [key, value, key, value, …].
+func MappingEntry(m *yaml.Node, key string) (k, v *yaml.Node) {
 	if m == nil || m.Kind != yaml.MappingNode {
-		return nil
+		return nil, nil
 	}
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
-			return m.Content[i+1]
+			return m.Content[i], m.Content[i+1]
 		}
 	}
-	return nil
+	return nil, nil
 }

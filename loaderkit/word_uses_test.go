@@ -72,3 +72,49 @@ func TestAScannedCandyCarriesItsManifestAndWords(t *testing.T) {
 		t.Errorf("words = %+v, want %+v", got[ref].Words, wordsOfManifest)
 	}
 }
+
+// TestEveryManifestRouteReportsTheCandyWord pins the same for the routes a manifest takes when the
+// node parse cannot read it: the direct scan (no kind recognized) and the kind-keyed form.
+func TestEveryManifestRouteReportsTheCandyWord(t *testing.T) {
+	for name, body := range map[string]string{
+		"direct scan": "demo:\n    candy:\n        description: a candy\nother:\n    thing:\n        x: 1\n",
+		"kind-keyed":  "# a candy\ncandy:\n    description: a candy\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "charly.yml")
+			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, words, err := ParseCandyManifest(path, spec.Threaded{}, spec.CandyVocab{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []spec.WordUse{{Class: "kind", Word: "candy", Line: 2}}
+			if !reflect.DeepEqual(words, want) {
+				t.Errorf("words = %+v, want %+v", words, want)
+			}
+		})
+	}
+}
+
+// TestTheDirectScanReportsTheWordsBesideTheCandy pins it for a manifest the document parse refuses
+// as a whole (a top-level scalar): the nodes beside the candy still report their words.
+func TestTheDirectScanReportsTheWordsBesideTheCandy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "charly.yml")
+	body := "version: \"2026.1.1\"\n" + wordCandyManifest
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, words, err := ParseCandyManifest(path, wordThreaded, spec.CandyVocab{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make([]spec.WordUse, 0, len(wordsOfManifest))
+	for _, w := range wordsOfManifest {
+		w.Line++
+		want = append(want, w)
+	}
+	if !reflect.DeepEqual(words, want) {
+		t.Errorf("words = %+v, want %+v", words, want)
+	}
+}
