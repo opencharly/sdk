@@ -38,9 +38,9 @@ func substrateTraits() map[string]*spec.DeployTraits {
 		"pod":   {Venue: "container", ImageBacked: true, ImageContext: true, Host: engineHostRow()},
 		"vm":    {Venue: "ssh", MachineVenue: true, ExclusiveVenue: true, Host: hypervisorHostRow()},
 		"local": {Venue: "shell", MachineVenue: true},
-		// A microvm backend: an ssh venue that is NOT the exclusive machine venue, so it is
+		// An ssh venue that is NOT the exclusive machine venue, so it is
 		// not one of D-NEST-7's parents.
-		"firecracker": {Venue: "ssh", ImageBacked: true, Host: hypervisorHostRow()},
+		"sshguest": {Venue: "ssh", ImageBacked: true, Host: hypervisorHostRow()},
 	}
 }
 
@@ -70,7 +70,7 @@ func TestProjectResolvedProject_DerivesNestedParentNeeds(t *testing.T) {
 			nestedMember("mute", spec.PositionInSubstrate, "vm"),
 		}},
 		// An ssh venue that is not the exclusive machine venue is not one of D-NEST-7's parents.
-		"microhost": {Target: "firecracker", Member: []spec.Member{
+		"sshhost": {Target: "sshguest", Member: []spec.Member{
 			nestedMember("guest", spec.PositionInSubstrate, "vm"),
 		}},
 		// Deeper nesting: a vm inside a pod, with a pod inside the vm.
@@ -136,9 +136,9 @@ func TestProjectResolvedProject_DerivesNestedParentNeeds(t *testing.T) {
 	}
 
 	// An ssh venue that is not the exclusive machine venue is not one of D-NEST-7's parents.
-	micro := rp.Deploy["microhost"]
-	if micro == nil || len(micro.Need.Device) != 0 {
-		t.Errorf("microhost.Need.Device = %+v, want nothing (not the exclusive machine venue)", micro.Need.Device)
+	other := rp.Deploy["sshhost"]
+	if other == nil || len(other.Need.Device) != 0 {
+		t.Errorf("sshhost.Need.Device = %+v, want nothing (not the exclusive machine venue)", other.Need.Device)
 	}
 
 	// Deeper nesting: the outer pod derives the vm's row; the vm derives the inner pod's.

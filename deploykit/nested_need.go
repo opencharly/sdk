@@ -58,8 +58,8 @@ func deriveMemberNeeds(parent *spec.Deploy) {
 // nestingHostVenue reports whether a node's stamped traits place it at D-NEST-7's nesting
 // position: the container venue (pod) or the exclusive ssh machine venue (vm). The traits are
 // the substrate's DECLARED #DeployTraits, projected onto node.Descent by DescentFromTraits; the
-// substrate kind word is never consulted. A kubevirt node (its own venue) and a microvm backend
-// (ssh, but not the exclusive machine venue) are not the table's parents.
+// substrate kind word is never consulted. A kubevirt node (its own venue) and an ssh venue that is not
+// the exclusive machine venue are not the table's parents.
 func nestingHostVenue(d *spec.DescentDescriptor) bool {
 	return d != nil && (d.Venue == "container" || (d.Venue == "ssh" && d.ExclusiveVenue))
 }

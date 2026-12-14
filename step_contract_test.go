@@ -16,7 +16,7 @@ import (
 func TestBuildCapabilitiesCarriesTheStepContractFlagOnTheWire(t *testing.T) {
 	provided := []ProvidedCapability{{
 		Class: "step",
-		Word:  "plugin-tree",
+		Word:  "plugin-example",
 		StepContract: &spec.StepContract{
 			Scope:       spec.ScopeSystem,
 			Venue:       spec.VenueHostNative,
@@ -39,7 +39,7 @@ func TestBuildCapabilitiesCarriesTheStepContractFlagOnTheWire(t *testing.T) {
 	}
 	var contract *pb.StepContract
 	for _, c := range got.GetProvided() {
-		if c.GetClass() == "step" && c.GetWord() == "plugin-tree" {
+		if c.GetClass() == "step" && c.GetWord() == "plugin-example" {
 			contract = c.GetStepContract()
 		}
 	}
