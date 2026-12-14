@@ -75,6 +75,13 @@ a document that has an `import:`, saves it, and reads the saved file's top-level
 a candy writes that name: a set keyed twice validates and lists every imported candy twice. A change
 to the fold is validated on a project that imports skill-only candies (`charly box validate`).
 
+## A fetched candy resolves its own names
+
+A candy fetched by reference never enters a project's `import:`, so the scan fix-point resolves its
+`<namespace>.<name>` entries itself (`resolveFetchedNames`), through the namespaces of the candy's
+document and of its repository's root document (D-REF-6). A change to how references are scanned is
+validated by composing such a candy from a project that declares no `import:` of its own.
+
 ## `TestCapabilityLabelCompleteness` — the guardrail
 
 `sdk/deploykit/capabilities_test.go:TestCapabilityLabelCompleteness` runs on every `go test ./...` invocation. It uses `reflect.TypeOf(spec.BoxMetadata{})` to enumerate every exported field and fails if any field is missing from `CapabilityLabelMap`:
