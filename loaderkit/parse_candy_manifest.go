@@ -146,6 +146,7 @@ func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded, words *wo
 		if candyBody == nil {
 			continue
 		}
+		siblingWords(inner, i, t, words)
 		words.add("kind", candyKey)
 		if derr := desugarEntityPlan(nameNode.Value, candyBody, t, words); derr != nil {
 			return nil, false, fmt.Errorf("%s: %w", path, derr)
@@ -158,6 +159,22 @@ func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded, words *wo
 		return &c, true, nil
 	}
 	return nil, false, nil
+}
+
+// siblingWords records the words of every node beside the candy node at skip that t can classify.
+// The document parse fails as a whole, on one top-level scalar for instance, so each node is parsed
+// by itself. A node whose kind t does not know has no kind word to record; the load's document parse
+// reports it.
+func siblingWords(inner *yaml.Node, skip int, t spec.Threaded, words *wordUses) {
+	for i := 0; i+1 < len(inner.Content); i += 2 {
+		if i == skip || inner.Content[i+1].Kind != yaml.MappingNode {
+			continue
+		}
+		own := &wordUses{}
+		if _, err := parseNode(inner.Content[i].Value, inner.Content[i+1], false, t, own); err == nil {
+			words.list = append(words.list, own.list...)
+		}
+	}
 }
 
 // candyFromKindKeyedForm handles the canonical kind-keyed form — `candy:` as the SOLE top-level key —

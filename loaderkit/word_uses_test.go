@@ -96,3 +96,25 @@ func TestEveryManifestRouteReportsTheCandyWord(t *testing.T) {
 		})
 	}
 }
+
+// TestTheDirectScanReportsTheWordsBesideTheCandy pins it for a manifest the document parse refuses
+// as a whole (a top-level scalar): the nodes beside the candy still report their words.
+func TestTheDirectScanReportsTheWordsBesideTheCandy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "charly.yml")
+	body := "version: \"2026.1.1\"\n" + wordCandyManifest
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, words, err := ParseCandyManifest(path, wordThreaded, spec.CandyVocab{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make([]spec.WordUse, 0, len(wordsOfManifest))
+	for _, w := range wordsOfManifest {
+		w.Line++
+		want = append(want, w)
+	}
+	if !reflect.DeepEqual(words, want) {
+		t.Errorf("words = %+v, want %+v", words, want)
+	}
+}
