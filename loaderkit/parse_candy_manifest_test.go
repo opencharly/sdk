@@ -38,7 +38,7 @@ postgresql-skill:
 	th := spec.Threaded{Kinds: map[string]bool{
 		"candy": true, "skill": true, "hook": true, "marketplace": true,
 	}}
-	got, err := ParseCandyManifest(path, th, spec.CandyVocab{})
+	got, _, err := ParseCandyManifest(path, th, spec.CandyVocab{})
 	if err != nil {
 		t.Fatalf("ParseCandyManifest must accept a candy node stacked with a skill node: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestParseCandyManifest_MarketplaceOnlyRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	th := spec.Threaded{Kinds: map[string]bool{"marketplace": true}}
-	if _, err := ParseCandyManifest(path, th, spec.CandyVocab{}); err == nil {
+	if _, _, err := ParseCandyManifest(path, th, spec.CandyVocab{}); err == nil {
 		t.Fatal("ParseCandyManifest must reject a marketplace-only file (no candy node)")
 	}
 }

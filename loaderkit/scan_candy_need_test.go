@@ -35,16 +35,16 @@ func TestScanCandyManifest_Need(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, spec.UnifiedFileName), []byte(manifest), 0o644); err != nil {
 		t.Fatalf("write the candy manifest: %v", err)
 	}
-	parse := func(path string) (*spec.CandyYAML, error) {
+	parse := func(path string) (*spec.CandyYAML, []spec.WordUse, error) {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var ly spec.CandyYAML
 		if err := yaml.Unmarshal(data, &ly); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return &ly, nil
+		return &ly, nil, nil
 	}
 
 	_, v, _, err := ScanCandyManifest(dir, "need-candy", spec.UnifiedFileName, parse)

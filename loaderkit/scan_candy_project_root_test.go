@@ -48,7 +48,7 @@ check-some-bed:
 
 	repoPath := "github.com/opencharly/example"
 	wantRefs := map[string]bool{repoPath: true}
-	got, err := ScanRemoteCandy(repoDir, repoPath, wantRefs, func(path string) (*spec.CandyYAML, error) {
+	got, err := ScanRemoteCandy(repoDir, repoPath, wantRefs, func(path string) (*spec.CandyYAML, []spec.WordUse, error) {
 		return ParseCandyManifest(path, spec.Threaded{Kinds: map[string]bool{"candy": true}}, spec.CandyVocab{})
 	})
 	if err != nil {

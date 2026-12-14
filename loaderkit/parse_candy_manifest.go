@@ -50,28 +50,30 @@ import (
 //   - Multi-document stream → error (the candy manifest is not a deploy file).
 //   - Flat form (no `candy:` wrapper) → error with migration hint.
 //
+// Beside the candy it returns every kind and verb word the manifest writes, each with its line
+// (spec.WordUse), whichever of the forms above recognized it.
 // t is the registry-derived kind-recognition snapshot the node-form parse needs; vocab is the build
 // vocabulary the misplaced-section shape guard consults (a zero value fails the guard OPEN — no
 // false positives — exactly as an unregistered vocabulary did in core).
-func ParseCandyManifest(path string, t spec.Threaded, vocab spec.CandyVocab) (*spec.CandyYAML, error) {
+func ParseCandyManifest(path string, t spec.Threaded, vocab spec.CandyVocab) (*spec.CandyYAML, []spec.WordUse, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Empty / comment-only guard.
 	if strings.TrimSpace(string(data)) == "" {
-		return &spec.CandyYAML{}, nil
+		return &spec.CandyYAML{}, nil, nil
 	}
 
 	// Parse the stream down to its single top-level mapping node (or nil for an
 	// all-comment/null file → zero-value candy body).
 	inner, err := SingleCandyMappingNode(path, data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if inner == nil {
-		return &spec.CandyYAML{}, nil
+		return &spec.CandyYAML{}, nil, nil
 	}
 
 	// Unified node-form: one or more name-first nodes `<name>: {candy: …, <children>}`.
@@ -88,14 +90,19 @@ func ParseCandyManifest(path string, t spec.Threaded, vocab spec.CandyVocab) (*s
 		// direct scan replaces it (candyFromFlatScan).
 		if _, pp, perr := ParseDoc(inner, t); perr == nil {
 			if c, ok, derr := candyFromParsedNodes(path, pp); ok || derr != nil {
-				return c, derr
+				return c, pp.Words, derr
 			}
-		} else if c, ok, derr := candyFromFlatScan(path, inner, t); ok || derr != nil {
-			return c, derr
+		} else {
+			words := &wordUses{}
+			if c, ok, derr := candyFromFlatScan(path, inner, t, words); ok || derr != nil {
+				return c, words.inDocumentOrder(), derr
+			}
 		}
 	}
 
-	return candyFromKindKeyedForm(path, inner, t, vocab)
+	words := &wordUses{}
+	c, err := candyFromKindKeyedForm(path, inner, t, vocab, words)
+	return c, words.inDocumentOrder(), err
 }
 
 // candyFromParsedNodes returns the FIRST `candy:`-discriminated node of a ParseDoc result, decoded
@@ -129,7 +136,7 @@ func candyFromParsedNodes(path string, pp spec.ParsedProject) (*spec.CandyYAML, 
 // TestParseCandyManifest_ProjectFileFallbackDesugarsPlan). The fallback is live, not theoretical: any
 // project file carrying the retired top-level `version:` scalar makes ParseDoc fail on that scalar
 // node, which is exactly the shape TestParseCandyManifest_ProjectFileFallback pins.
-func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded) (*spec.CandyYAML, bool, error) {
+func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded, words *wordUses) (*spec.CandyYAML, bool, error) {
 	for i := 0; i+1 < len(inner.Content); i += 2 {
 		nameNode, valNode := inner.Content[i], inner.Content[i+1]
 		if valNode.Kind != yaml.MappingNode {
@@ -139,7 +146,7 @@ func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded) (*spec.Ca
 		if candyBody == nil {
 			continue
 		}
-		if derr := desugarEntityPlan(nameNode.Value, candyBody, t); derr != nil {
+		if derr := desugarEntityPlan(nameNode.Value, candyBody, t, words); derr != nil {
 			return nil, false, fmt.Errorf("%s: %w", path, derr)
 		}
 		var c spec.CandyYAML
@@ -154,7 +161,7 @@ func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded) (*spec.Ca
 
 // candyFromKindKeyedForm handles the canonical kind-keyed form — `candy:` as the SOLE top-level key —
 // and returns the unrecognized-shape error when the document is neither that nor node-form.
-func candyFromKindKeyedForm(path string, inner *yaml.Node, t spec.Threaded, vocab spec.CandyVocab) (*spec.CandyYAML, error) {
+func candyFromKindKeyedForm(path string, inner *yaml.Node, t spec.Threaded, vocab spec.CandyVocab, words *wordUses) (*spec.CandyYAML, error) {
 	var keys []string
 	candyIdx := -1
 	for i := 0; i < len(inner.Content); i += 2 {
@@ -194,7 +201,7 @@ func candyFromKindKeyedForm(path string, inner *yaml.Node, t spec.Threaded, voca
 		// is reachable only when ParseDoc failed AND no node-form candy node was found, so nothing has
 		// desugared this body yet. Idempotent — a body that already carries the internal
 		// plugin/plugin_input pair has no sugar key left to rewrite.
-		if err := desugarEntityPlan("candy", body, t); err != nil {
+		if err := desugarEntityPlan("candy", body, t, words); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}

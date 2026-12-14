@@ -36,7 +36,7 @@ example-candy:
 		t.Fatal(err)
 	}
 	// Empty Threaded — ParseDoc fails, the fallback must find the candy node.
-	ly, err := ParseCandyManifest(path, spec.Threaded{}, spec.CandyVocab{})
+	ly, _, err := ParseCandyManifest(path, spec.Threaded{}, spec.CandyVocab{})
 	if err != nil {
 		t.Fatalf("ParseCandyManifest: %v", err)
 	}
@@ -80,7 +80,7 @@ example-candy:
 		t.Fatal(err)
 	}
 	// Empty Threaded — ParseDoc fails on the top-level `version:` scalar, so the fallback runs.
-	ly, err := ParseCandyManifest(path, spec.Threaded{}, spec.CandyVocab{})
+	ly, _, err := ParseCandyManifest(path, spec.Threaded{}, spec.CandyVocab{})
 	if err != nil {
 		t.Fatalf("ParseCandyManifest: %v", err)
 	}
