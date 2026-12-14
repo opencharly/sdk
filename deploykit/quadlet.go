@@ -98,8 +98,8 @@ type QuadletConfig struct {
 	// image with none.
 	InitDef   *spec.CapabilityInitDef
 	CharlyBin string
-	// CharlyEnv is the environment the unit's encrypted-mount ExecStartPre runs charly with
-	// (UnitCharlyEnv): the deploy's own resolution of what `charly config mount` reads.
+	// CharlyEnv is the environment the unit runs `charly` with (UnitCharlyEnv): `config mount`
+	// before the start and `config fill` after it resolve the deployment as the deploy does.
 	CharlyEnv []string
 	// MountFill says the deployment has a fill plan (MountFillPlanPath): the unit runs it with
 	// `charly config fill` once the container is up, and is not active until it returns.
@@ -371,7 +371,8 @@ func emitServiceSection(b *strings.Builder, cfg QuadletConfig) {
 	if q := FormatCPUQuota(cfg.Security.Cpus); q != "" {
 		fmt.Fprintf(b, "CPUQuota=%s\n", q)
 	}
-	// The boot-time mount may wait on a locked keyring without bound.
+	// The start timeout covers the fill's rows. The boot-time mount may wait on a locked keyring
+	// without bound, so with a keyring backend there is none.
 	timeout := fmt.Sprintf("TimeoutStartSec=%d\n", 900+int(cfg.MountFillTimeout.Seconds()))
 	imgArg := cfg.BoxName
 	if cfg.Instance != "" {
