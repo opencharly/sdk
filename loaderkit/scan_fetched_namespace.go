@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // A candy fetched by reference resolves its own names through its own repository's `import:`, which
