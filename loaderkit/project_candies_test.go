@@ -83,7 +83,8 @@ func TestProjectCandiesScanned_RootWinsNamespaceCollision(t *testing.T) {
 
 // TestProjectCandiesScanned_NamesImportedCandiesByNamespace pins D-REF-1 and D-REF-6: a candy of an
 // imported project is found under `<namespace>.<name>`, and its require of a sibling stays in that
-// namespace even when the root declares a candy of the sibling's bare name.
+// namespace even when the root declares a candy of the sibling's bare name. A candy nothing names by
+// its namespace is not keyed a second time.
 func TestProjectCandiesScanned_NamesImportedCandiesByNamespace(t *testing.T) {
 	candy := func(description string, require ...string) json.RawMessage {
 		il := &spec.InlineCandy{CandyYAML: spec.CandyYAML{Description: description}}
@@ -92,10 +93,10 @@ func TestProjectCandiesScanned_NamesImportedCandiesByNamespace(t *testing.T) {
 	}
 	root := &spec.UnifiedFile{
 		RootDir: "/root",
-		Candy:   map[string]json.RawMessage{"group": candy("root group")},
+		Candy:   map[string]json.RawMessage{"group": candy("root group"), "app": candy("app", "virt.stack")},
 		Namespaces: map[string]*spec.UnifiedFile{"virt": {
 			RootDir: "/ns",
-			Candy:   map[string]json.RawMessage{"stack": candy("stack", "group"), "group": candy("ns group")},
+			Candy:   map[string]json.RawMessage{"stack": candy("stack", "group"), "group": candy("ns group"), "skill": candy("skill")},
 		}},
 	}
 	got, err := ProjectCandiesScanned(root, "/root", nil)
@@ -111,6 +112,9 @@ func TestProjectCandiesScanned_NamesImportedCandiesByNamespace(t *testing.T) {
 	}
 	if got["virt.group"].View.Description != "ns group" {
 		t.Errorf("virt.group is %q, want the namespace's", got["virt.group"].View.Description)
+	}
+	if _, twice := got["virt.skill"]; twice {
+		t.Error("virt.skill is keyed though nothing names it")
 	}
 }
 
