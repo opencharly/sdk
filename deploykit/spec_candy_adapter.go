@@ -59,14 +59,13 @@ func (a *specCandyAdapter) GetRemote() bool      { return a.v.Remote }
 func (a *specCandyAdapter) GetRepoPath() string  { return a.v.RepoPath }
 
 // build-model direct field reads
-func (a *specCandyAdapter) Vars() map[string]string      { return a.m.Vars }
-func (a *specCandyAdapter) PlanSteps() []Step            { return a.m.Plan }
-func (a *specCandyAdapter) TopPackages() []string        { return a.m.TopPackages }
-func (a *specCandyAdapter) ServiceFiles() []string       { return a.m.ServiceFiles }
-func (a *specCandyAdapter) RelayPorts() []spec.RelayPort { return a.m.PortRelayPorts }
-func (a *specCandyAdapter) RunOps() []vmshared.Op        { return a.m.RunOps }
-func (a *specCandyAdapter) HasTasks() bool               { return len(a.m.RunOps) > 0 }
-func (a *specCandyAdapter) HasExtract() bool             { return len(a.m.Extract) > 0 }
+func (a *specCandyAdapter) Vars() map[string]string { return a.m.Vars }
+func (a *specCandyAdapter) PlanSteps() []Step       { return a.m.Plan }
+func (a *specCandyAdapter) TopPackages() []string   { return a.m.TopPackages }
+func (a *specCandyAdapter) ServiceFiles() []string  { return a.m.ServiceFiles }
+func (a *specCandyAdapter) RunOps() []vmshared.Op   { return a.m.RunOps }
+func (a *specCandyAdapter) HasTasks() bool          { return len(a.m.RunOps) > 0 }
+func (a *specCandyAdapter) HasExtract() bool        { return len(a.m.Extract) > 0 }
 
 // Extract decodes the IR's opaque extract list through the shared crossing.
 func (a *specCandyAdapter) Extract() []ExtractYAML {
