@@ -48,8 +48,7 @@ func InitRenderPostAssemblyTemplate(def *spec.ResolvedInit) (string, error) {
 
 // RelayContext is the template context for relay_template rendering.
 type RelayContext struct {
-	Port      spec.Port
-	Transport string
+	spec.RelayPort
 	CandyName string
 	Index     int
 }
@@ -93,7 +92,7 @@ func InitRenderRelayTemplate(def *spec.ResolvedInit, relay spec.RelayPort, candy
 	if def.RelayTemplate == "" {
 		return "", fmt.Errorf("init system has no relay_template")
 	}
-	ctx := RelayContext{Port: relay.Port, Transport: relay.Transport, CandyName: candyName, Index: index}
+	ctx := RelayContext{RelayPort: relay, CandyName: candyName, Index: index}
 	result, err := buildkit.RenderTemplate("relay", def.RelayTemplate, ctx)
 	if err != nil {
 		return "", err
