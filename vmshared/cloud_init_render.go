@@ -50,11 +50,10 @@ type CloudInitRuntimeParams = spec.CloudInitRuntimeParams
 //     `enable --now sshd` onto Debian-family guests and left them unreachable. That
 //     inference does not exist — the renderer does not guess a distro.
 //
-//  3. Minimum runcmd: the sshd START prepended (after the pacman install command on
-//     pacman-family distros, per #2). On systemd it is
-//     `systemctl enable --now <unit>` — `ssh` on debian/ubuntu, `sshd` elsewhere,
-//     chosen by sshUnitForDistro from the required Source.Distro. On OpenRC (Alpine)
-//     it is `rc-update add sshd default && rc-service sshd start`.
+//  3. Minimum boot steps: the sshd hardening drop-in in bootcmd (composeBootCmd), and in
+//     runcmd `systemctl enable --now <unit>` (after the pacman install command on pacman-family
+//     distros, per #2) — `ssh` on debian/ubuntu, `sshd` elsewhere, chosen by sshUnitForDistro
+//     from the required Source.Distro.
 //
 //  4. charly_install: NOT a cloud-init concern — the vm deploy's PrepareVenue delivers charly
 //     post-boot (auto/scp stage it; skip verifies). No charly download runcmd.
@@ -403,76 +402,39 @@ func validateDistroVocabulary(distro string) error {
 	return nil
 }
 
-// sshHardeningDropInPath is the sshd_config.d drop-in charly writes on every cloud_image VM (D18,
-// bed-robustness batch item 3). Named to sort last among any operator-authored drop-ins.
+// sshHardeningDropInPath is the sshd_config.d drop-in charly writes on every cloud_image VM.
+// Named to sort last among any operator-authored drop-ins.
 const sshHardeningDropInPath = "/etc/ssh/sshd_config.d/99-charly-guest-hardening.conf"
 
-// composeBootCmd prepends charly's own EARLY boot step — masking ssh.socket (D18, bed-robustness
-// batch item 3) — ahead of the user's declared bootcmd. bootcmd runs on EVERY boot, before
-// write_files/packages/runcmd, so this is the earliest point at which a socket-activated sshd
-// (ssh.socket — enabled BY DEFAULT on some cloud images, notably Debian/Ubuntu) can be prevented
-// from accepting connections before cloud-init has finished configuring the guest (host-key
-// regen, user creation, the sshd hardening drop-in below). `|| true`: masking a unit name the
-// image doesn't ship (Arch/Fedora typically have no ssh.socket at all) is a harmless no-op, never
-// a boot failure — which is also why this stays unbranched on a non-systemd guest: on Alpine
-// (OpenRC) there is no ssh.socket and no systemctl, so the `|| true` swallows it and the mask is
-// vacuous. runcmd (composeRunCmd, below) carries the matching START step, run only after
-// cloud-init's OWN work is complete — an orderly key-regen-before-accept sequence instead of
-// "sshd (or its socket) is reachable the instant the kernel finishes booting." That start step is
-// per-init: `systemctl unmask` + `enable --now` on systemd, `rc-update add` + `rc-service start`
-// on OpenRC.
+// sshHardeningDropInCmd turns OpenSSH's per-source penalties off, where the guest's sshd has
+// them. A penalty counts every connection one source closes before authenticating, and every
+// connection to a VM guest arrives from the one passt gateway address, so a readiness poll, or any
+// other client, locks out the rest of the host's connections. `sshd -G` parses the configuration
+// without host keys and exits non-zero on an option it does not know, so a guest whose OpenSSH
+// predates the option gets no drop-in: writing it there would keep sshd from starting.
+const sshHardeningDropInCmd = `sh -c 'if sshd -G -o PerSourcePenalties=no >/dev/null; then echo "PerSourcePenalties no" > ` + sshHardeningDropInPath + `; fi'`
+
+// composeBootCmd prepends the sshd hardening drop-in to the user's bootcmd. bootcmd runs before
+// cloud-init creates users and host keys, and systemd orders sshd after that stage, so the first
+// sshd to accept a connection has read the drop-in.
 func composeBootCmd(ci *VmCloudInit) []any {
 	bootcmd := make([]any, 0, 1+len(ci.BootCmd))
-	bootcmd = append(bootcmd, "systemctl mask ssh.socket || true")
+	bootcmd = append(bootcmd, sshHardeningDropInCmd)
 	for _, cmd := range ci.BootCmd {
 		bootcmd = append(bootcmd, cmd)
 	}
 	return bootcmd
 }
 
-// sshHardeningDropInCmd is the self-testing shell snippet that writes sshHardeningDropInPath and
-// validates the FULL resulting sshd config before leaving it in place (D18, bed-robustness batch
-// item 3). OpenSSH ≥ 9.8 defaults `PerSourcePenalties` ON, which penalizes repeated connection
-// attempts from ONE source — exactly what kit.WaitForSSH's readiness poll does, and every VM's
-// guest is reached through the SAME single passt gateway source IP, so the poll can trip its own
-// guest's rate-limit and appear to "reset forever" against an otherwise-healthy guest (the RCA'd
-// kex-reset wedge class this closes). Written as a shell runcmd — NOT a static cloud-init
-// write_files entry — because `PerSourcePenalties` does not exist before OpenSSH 9.8: `sshd -t`
-// validates the config AFTER the write, and the drop-in is deleted again on failure, so an OLDER
-// guest OpenSSH that rejects the unknown directive is NEVER left with a config sshd refuses to
-// start against — fail-safe to the pre-fix behavior (the original penalty risk stands on an old
-// guest), never a bricked sshd. Runs in runcmd (after packages are installed, so the `sshd`
-// binary this depends on exists) and BEFORE the sshd-start step — whichever init's form of it
-// composeRunCmd emits — so sshd's first-ever start already reads a validated config. The drop-in
-// itself is distro-agnostic: it writes into sshd_config.d, which OpenSSH Includes on both
-// systemd and OpenRC guests, and self-validates with `sshd -t`.
-const sshHardeningDropInCmd = `sh -c 'echo "PerSourcePenalties no" > ` + sshHardeningDropInPath + ` && sshd -t || rm -f ` + sshHardeningDropInPath + `'`
-
-// composeRunCmd prepends charly's minimum boot tasks and appends the user's runcmd. charly is NOT
+// composeRunCmd prepends charly's minimum boot task and appends the user's runcmd. charly is NOT
 // installed via cloud-init — the vm deploy's PrepareVenue delivers it post-boot per
 // charly_install.strategy (auto/scp stage the host binary; skip verifies presence).
 //
-// D18 (bed-robustness batch item 3, the RCA'd kex-reset wedge class): the sshd hardening drop-in
-// is written+validated FIRST, then sshd is started — the LAST charly runcmd step before the
-// user's own. The start is per-init: on systemd the socket masked by composeBootCmd above is
-// unmasked and the unit enabled; on OpenRC (Alpine) the service is added to the default runlevel
-// and started. Both orderings are the same contract — drop-in first, start second — so it starts
-// only
-// after cloud-init's package/user/write_files work AND the drop-in write have completed: an
-// orderly key-regen-before-accept sequence, closing the window where a socket-activated sshd
-// could accept a connection against a guest cloud-init hasn't finished configuring yet.
+// The task enables and starts the guest's sshd. Every distro in the vocabulary is systemd and
+// source.distro is required and closed to #DistroID, so the unit name is known exactly.
 func composeRunCmd(spec *VmSpec, ci *VmCloudInit) []any {
-	runcmd := make([]any, 0, 3+len(ci.RunCmd))
-	// The hardening drop-in is ALWAYS first and is the same on every guest — it is plain
-	// shell writing into sshd_config.d, which OpenSSH Includes.
-	runcmd = append(runcmd, sshHardeningDropInCmd)
-	// Every distro in the vocabulary is systemd, so the start is unbranched. source.distro
-	// is REQUIRED and closed to #DistroID, so the unit name is known exactly — no
-	// inference, and no try-both fallback.
-	runcmd = append(runcmd,
-		"systemctl unmask ssh.socket || true",
-		fmt.Sprintf("systemctl enable --now %s", sshUnitForDistro(spec.Source.Distro)),
-	)
+	runcmd := make([]any, 0, 1+len(ci.RunCmd))
+	runcmd = append(runcmd, fmt.Sprintf("systemctl enable --now %s", sshUnitForDistro(spec.Source.Distro)))
 
 	for _, cmd := range ci.RunCmd {
 		runcmd = append(runcmd, cmd)

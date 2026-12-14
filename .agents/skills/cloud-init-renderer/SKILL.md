@@ -93,61 +93,10 @@ func ResolveKeyInjectionChannels(spec *VmSpec) (smbios bool, cloudInit bool) {
 
 ## composePackages + composeBootCmd + composeRunCmd renderer defaults
 
-The renderer prepends defaults to user-declared lists:
-
-- `composePackages`: prepends `{openssh (or `openssh-server` on debian/ubuntu), curl, tar}` (deduplicated against user's `Packages`). Guarantees the guest has SSH server + download tools + tar for later layer application.
-- `composeBootCmd`: prepends `systemctl mask ssh.socket || true` — the EARLIEST cloud-init phase (`bootcmd` runs before `write_files`/packages/`runcmd`), so a socket-activated sshd (enabled by default on some cloud images, notably Debian/Ubuntu) can never accept a connection before cloud-init has finished configuring the guest. `|| true` makes this a harmless no-op on a distro that ships no `ssh.socket` unit at all (Arch/Fedora typically don't).
-- `composeRunCmd`: prepends the hardening drop-in, then an UNBRANCHED sshd start — `systemctl unmask ssh.socket || true` and `systemctl enable --now <unit>`. The drop-in goes first because it is plain shell writing into `sshd_config.d`, which OpenSSH Includes; the unit name comes from `sshUnitForDistro`, a lookup into the generated `spec.DistroSSHUnits` table (`sshd`, or `ssh` on debian/ubuntu). Every distro in the vocabulary is systemd, so there is no per-init arm to select. `composeBootCmd`'s `systemctl mask ssh.socket || true` is unbranched for the same reason.
-
-### Witnessing a renderer path, and what a cutover owes it
-
-Each renderer path has a test that names its shape: `TestComposeRunCmd_EveryDistroTakesTheSystemdStart` walks every id the vocabulary carries and requires the unbranched systemd start, so reintroducing a per-init branch fails it; `TestRenderCloudInit_RejectsAlpine` renders an id the vocabulary does not carry and requires the named error. A cutover that deletes a branch owes a witness for the path that REMAINS — deleting the old test proves only that the old path is gone.
-
-User-supplied fields **extend** defaults; they don't replace them. Prevents the common footgun where an author puts `packages: [nginx]` and accidentally breaks SSH because they overrode the default list.
-
-### Guest SSH hardening (D18) — the RCA'd kex-reset wedge class
-
-The bootcmd-mask + runcmd hardening-drop-in + sshd-start sequence above closes a
-confirmed wedge: OpenSSH ≥ 9.8 defaults `PerSourcePenalties` ON, penalizing
-repeated connection attempts from ONE source. Every VM guest is reached through
-the SAME single passt gateway source IP, so `kit.WaitForSSH`'s own readiness
-poll (`/charly-internals:vm-deploy-target`) can trip its own guest's rate limit
-and appear to "reset forever" against an otherwise-healthy guest.
-
-**Why a shell `runcmd` snippet, not a static `write_files` entry, for the sshd
-drop-in.** `PerSourcePenalties` does not exist before OpenSSH 9.8. Writing it
-as a static cloud-config `write_files` entry would hand an OLDER guest's sshd
-a config with an unrecognized directive, which `sshd` refuses to start
-against. The shell snippet writes the drop-in, then runs `sshd -t` (validating
-the FULL resulting config) and deletes the drop-in again on failure — fail-safe
-to the pre-fix behavior (the original penalty risk stands on an old guest),
-never a bricked sshd.
-
-**Design trade-off — deliberate, not overlooked.** Masking `ssh.socket` until
-`runcmd` makes the guest **deterministically unreachable via SSH for the
-entire package-install phase**, trading the old "sometimes-flaky-but-reachable"
-window (sshd up early, racing a possible host-key rewrite) for
-"safe-but-fully-blocked-if-package-install-stalls." **On a guest that ships
-no `ssh.socket` — Arch cloud images among them — the mask is a `|| true`
-no-op, so neither the blocked window NOR the guarantee that motivates it
-applies there at all.** Sshd stays live on Arch throughout the package
-install — which is not an oversight but the precondition for the
-host-key race documented under D15 below (that race "needs only a live
-sshd, not a socket-activated one"), and the reason the `--needed`
-rewrite and the sshd try-restart guard exist. The trade-off in this
-paragraph is scoped to socket-activated guests; on Arch there is no
-window to block and nothing for the mask to trade. This
-is verified live against real Arch cloud_image VM beds (`check-charly-vm`, and
-`check-sidecar-pod`'s nested ephemeral VM member) — including a full
-fresh-rebuild pass (destroy+recreate) for each — with zero wedge, now that the
-companion redundant-package-reinstall fix (below) keeps the package-install
-phase itself fast. If field evidence ever shows a package-install stall under
-this ordering, the revisit path is either (a) moving the unmask earlier (e.g.
-a `write_files`-stage cloud-init module instead of `runcmd`), or (b) dropping
-the mask/unmask pair entirely and relying on the `PerSourcePenalties` drop-in
-alone.
-
-**Delivery is distro-branched (D15): `packages:` for most distros, a `runcmd:`-prepended `pacman -Sy --needed` pair for pacman-family.** On every distro EXCEPT the pacman family (arch/archarm/cachyos/manjaro/endeavouros), the composed package union rides the `packages:` cloud-config key as documented above. On a pacman-family distro, `packages:` is OMITTED entirely and the union is instead PREPENDED to `runcmd:` as TWO entries — `pacman -Sy --needed --noconfirm <union>`, then an sshd try-restart guard (`systemctl try-restart sshd.service ssh.socket sshd.socket`, silenced and `|| true`) that resyncs a live sshd if openssh rode along in the dep closure, since a running sshd would otherwise exec a NEWER sshd-session than the parent that spawned it ("internal error: hostkeys confused"). Both sit AHEAD of `composeRunCmd`'s own D18 steps (above), of which there are three on the pacman family since it is systemd throughout — distinct from the two entries this paragraph prepends. This is a C11 bed finding: cloud-init's own package-install module invokes `pacman -S` WITHOUT `--needed`, so on an image that already ships the minimum set (e.g. every Arch cloud image) it unconditionally REINSTALLS them — reinstalling openssh re-triggers its post-install host-key-regen hook while the base image's own sshd is already listening (on a socket-activated image; Arch cloud images typically ship no `ssh.socket`, which is why `composeBootCmd`'s mask is a `|| true` no-op there — the race needs only a live sshd, not a socket-activated one), racing a live key-file rewrite against new SSH connections (the observed "reset during `kex_exchange_identification`, guest otherwise idle" signature). apt/dnf installs are naturally no-op-idempotent when the package is already present, so only the pacman-family path needs the `--needed` rewrite. The `y` in `-Sy` is deliberate and its partial-upgrade hazard is ACCEPTED by design: a bare `-S` 404s against a rotated mirror, and the guest is a disposable, minutes-lived provisioning target where nothing long-lived survives on the pre-upgrade library set. The pacman-family check is `spec.DistroFormats[spec.Source.Distro] == "pac"` — a lookup into the generated format table keyed on the EXPLICIT field. Nothing is inferred from `base_user` or the image URL, and there is no fallback: an unset or out-of-vocabulary distro yields an empty format rather than the Arch/Fedora shape, which is why the vm kind's `OpValidate` requires the field at author time. See `sdk/vmshared/cloud_init_render.go` and `spec/schema/distro_vocab.cue`. **Note (D18):** the pacman-vs-non-pacman split governs ONLY the `packages:` key vs the `pacman -Sy` + sshd-resync runcmd prepend — every distro's `runcmd:` ALSO carries the D18 hardening drop-in plus the unbranched systemd sshd start (unmask + `enable --now`), so this paragraph's scope is the packages-key handling alone, not the full runcmd list.
+The renderer adds the ssh, curl and tar packages, an sshd hardening drop-in in `bootcmd` and the
+sshd start in `runcmd` to what the entity declares; pacman-family guests take their packages
+through `runcmd`. Load `references/guest-boot.md` before changing any of the three functions, or
+when a guest is not reachable over ssh.
 
 ## WriteSeedISO
 

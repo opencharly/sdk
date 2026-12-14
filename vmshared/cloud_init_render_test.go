@@ -2,6 +2,9 @@ package vmshared
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -147,68 +150,15 @@ func TestComposePackages(t *testing.T) {
 
 // --- composeRunCmd: distro-aware sshd unit + user runcmd appended ---
 
-func TestComposeRunCmd(t *testing.T) {
-	cases := []struct {
-		distro   string
-		wantUnit string
-	}{
-		{"arch", "sshd"},
-		{"fedora", "sshd"},
-		{"debian", "ssh"},
-		{"ubuntu", "ssh"},
-	}
-	for _, c := range cases {
-		t.Run(c.distro, func(t *testing.T) {
-			spec := &VmSpec{Source: VmSource{Kind: "cloud_image", Distro: c.distro}}
-			got := composeRunCmd(spec, &VmCloudInit{RunCmd: []string{"echo hi"}})
-			// D18 (bed-robustness batch item 3): the sshd hardening drop-in write+validate is
-			// now step 0, "systemctl unmask ssh.socket || true" is step 1 (the matching unmask
-			// for composeBootCmd's mask), the enable step moved to index 2, and the user's own
-			// runcmd entries still land last, unchanged relative order.
-			// source.distro is required and closed, so the unit is known exactly —
-			// one command, no fallback.
-			wantEnable := "systemctl enable --now " + c.wantUnit
-			if len(got) != 4 {
-				t.Fatalf("composeRunCmd(%q) = %v, want 4 entries", c.distro, got)
-			}
-			if got[0] != sshHardeningDropInCmd {
-				t.Errorf("composeRunCmd(%q)[0] = %v, want the sshd hardening drop-in command", c.distro, got[0])
-			}
-			if got[1] != "systemctl unmask ssh.socket || true" {
-				t.Errorf("composeRunCmd(%q)[1] = %v, want the ssh.socket unmask", c.distro, got[1])
-			}
-			if got[2] != wantEnable {
-				t.Errorf("composeRunCmd(%q)[2] = %v, want %q", c.distro, got[2], wantEnable)
-			}
-			if got[3] != "echo hi" {
-				t.Errorf("composeRunCmd(%q)[3] = %v, want the user's own runcmd entry", c.distro, got[3])
-			}
-		})
-	}
-}
-
-// TestComposeRunCmd_EveryDistroTakesTheSystemdStart is the standing witness for the unbranched
-// sshd start: every id the vocabulary carries must get the `systemctl unmask ssh.socket` +
-// `systemctl enable --now <unit>` pair and no rc-* command. It fails if a per-init branch is ever
-// reintroduced.
-func TestComposeRunCmd_EveryDistroTakesTheSystemdStart(t *testing.T) {
+// TestComposeRunCmd_EveryDistroStartsSshd walks every id the vocabulary carries: one systemd
+// start of the distro's sshd unit, then the user's own runcmd entries.
+func TestComposeRunCmd_EveryDistroStartsSshd(t *testing.T) {
 	for _, id := range spec.DistroIDs {
 		t.Run(id, func(t *testing.T) {
-			got := composeRunCmd(&VmSpec{Source: VmSource{Distro: id}}, &VmCloudInit{})
-			if len(got) != 3 {
-				t.Fatalf("composeRunCmd(%q) = %v, want 3 entries (drop-in + unmask + enable)", id, got)
-			}
-			for _, cmd := range got {
-				line, _ := cmd.(string)
-				if strings.HasPrefix(line, "rc-update") || strings.HasPrefix(line, "rc-service") {
-					t.Errorf("composeRunCmd(%q) emitted %q: an init-specific branch is back", id, line)
-				}
-			}
-			if want := "systemctl unmask ssh.socket || true"; got[1] != want {
-				t.Errorf("composeRunCmd(%q)[1] = %v, want %q", id, got[1], want)
-			}
-			if want := fmt.Sprintf("systemctl enable --now %s", sshUnitForDistro(id)); got[2] != want {
-				t.Errorf("composeRunCmd(%q)[2] = %v, want %q", id, got[2], want)
+			got := composeRunCmd(&VmSpec{Source: VmSource{Distro: id}}, &VmCloudInit{RunCmd: []string{"echo hi"}})
+			want := []any{fmt.Sprintf("systemctl enable --now %s", sshUnitForDistro(id)), "echo hi"}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Errorf("composeRunCmd(%q) = %v, want %v", id, got, want)
 			}
 		})
 	}
@@ -235,19 +185,69 @@ func TestRenderCloudInit_RejectsAlpine(t *testing.T) {
 	}
 }
 
-// TestComposeBootCmd_MasksSshSocket is the regression test for the D18 mask half of the fix: the
-// mask must be the FIRST bootcmd entry (bootcmd runs earliest, before write_files/packages/
-// runcmd), and the user's own bootcmd entries must still be preserved after it.
-func TestComposeBootCmd_MasksSshSocket(t *testing.T) {
-	got := composeBootCmd(&VmCloudInit{BootCmd: []string{"echo early"}})
-	if len(got) != 2 {
-		t.Fatalf("composeBootCmd() = %v, want 2 entries", got)
+// TestRenderCloudInit_HardensSshdBeforeItStarts renders every distro: the drop-in is the first
+// bootcmd entry, ahead of the user's own, and nothing in the seed masks or unmasks ssh.socket.
+// bootcmd runs on every boot and runcmd once, so a mask would leave a rebooted guest with no sshd.
+func TestRenderCloudInit_HardensSshdBeforeItStarts(t *testing.T) {
+	for _, id := range spec.DistroIDs {
+		t.Run(id, func(t *testing.T) {
+			sp := &VmSpec{Source: VmSource{Kind: "cloud_image", BaseUser: "op", Distro: id}}
+			sp.CloudInit = &VmCloudInit{BootCmd: []string{"echo early"}}
+			userData, _, _, err := RenderCloudInit(sp, CloudInitRuntimeParams{InstanceID: "iid", Hostname: "testvm"})
+			if err != nil {
+				t.Fatalf("RenderCloudInit: %v", err)
+			}
+			bc, _ := parseUserData(t, userData)["bootcmd"].([]any)
+			if len(bc) != 2 || bc[0] != sshHardeningDropInCmd || bc[1] != "echo early" {
+				t.Errorf("bootcmd = %v, want the sshd drop-in and then the user's entry", bc)
+			}
+			if strings.Contains(userData, "mask ssh.socket") {
+				t.Errorf("the seed masks or unmasks ssh.socket:\n%s", userData)
+			}
+		})
 	}
-	if got[0] != "systemctl mask ssh.socket || true" {
-		t.Errorf("composeBootCmd()[0] = %v, want the ssh.socket mask", got[0])
-	}
-	if got[1] != "echo early" {
-		t.Errorf("composeBootCmd()[1] = %v, want the user's own bootcmd entry", got[1])
+}
+
+// TestSshHardeningDropInCmd_FollowsTheGuestsSshd runs the bootcmd snippet in a real shell with a
+// stand-in sshd on PATH, its target moved into a temp dir: the drop-in is written when sshd accepts
+// the option and not when it refuses it.
+func TestSshHardeningDropInCmd_FollowsTheGuestsSshd(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		exit int
+		want string
+	}{
+		{"sshd knows the option", 0, "PerSourcePenalties no\n"},
+		{"sshd predates the option", 1, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			args := filepath.Join(dir, "args")
+			fake := fmt.Sprintf("#!/bin/sh\necho \"$@\" > %s\nexit %d\n", args, c.exit)
+			if err := os.WriteFile(filepath.Join(dir, "sshd"), []byte(fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			dropIn := filepath.Join(dir, "99.conf")
+			cmd := exec.Command("sh", "-c", strings.ReplaceAll(sshHardeningDropInCmd, sshHardeningDropInPath, dropIn))
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("snippet: %v: %s", err, out)
+			}
+			got, err := os.ReadFile(dropIn)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if string(got) != c.want {
+				t.Errorf("drop-in = %q, want %q", got, c.want)
+			}
+			asked, err := os.ReadFile(args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "-G -o PerSourcePenalties=no\n"; string(asked) != want {
+				t.Errorf("sshd was asked %q, want %q", asked, want)
+			}
+		})
 	}
 }
 
@@ -340,14 +340,8 @@ func TestRenderCloudInit_EnvelopeAndMeta(t *testing.T) {
 		t.Errorf("user-data packages = %v, want openssh first", um["packages"])
 	}
 	rc, _ := um["runcmd"].([]any)
-	// D18 (bed-robustness batch item 3): "systemctl enable --now sshd" is no longer runcmd[0] —
-	// the sshd hardening drop-in write+validate and the ssh.socket unmask now precede it.
-	if len(rc) < 3 || rc[2] != "systemctl enable --now sshd" {
-		t.Errorf("user-data runcmd = %v, want index 2 to be the sshd enable step", um["runcmd"])
-	}
-	bc, _ := um["bootcmd"].([]any)
-	if len(bc) == 0 || bc[0] != "systemctl mask ssh.socket || true" {
-		t.Errorf("user-data bootcmd = %v, want the ssh.socket mask first", um["bootcmd"])
+	if len(rc) == 0 || rc[0] != "systemctl enable --now sshd" {
+		t.Errorf("user-data runcmd = %v, want the sshd start first", um["runcmd"])
 	}
 }
 
@@ -386,11 +380,8 @@ func TestRenderCloudInit_PacmanFamily_RunsPacmanNeeded(t *testing.T) {
 			// The keyring must come FIRST: no signature verifies before it is populated, so the
 			// pacman transaction below cannot succeed without it (surfaced by the charly#826 pin
 			// change on a rolling image whose keyring ships empty).
-			// D18 (bed-robustness batch item 3): the sshd hardening drop-in write+validate and the
-			// ssh.socket unmask sit BETWEEN the pacman install and the sshd-enable step —
-			// [keyring, pacman, sshd-resync, hardening-dropin, unmask, sshd-enable, user-cmd].
-			if len(rc) != 7 {
-				t.Fatalf("runcmd = %v, want 7 entries [keyring, pacman, sshd-resync, hardening-dropin, unmask, sshd-enable, user-cmd]", rc)
+			if len(rc) != 5 {
+				t.Fatalf("runcmd = %v, want 5 entries [keyring, pacman, sshd-resync, sshd-enable, user-cmd]", rc)
 			}
 			if s, _ := rc[0].(string); !strings.Contains(s, "pacman-key --init") || !strings.Contains(s, "--populate") {
 				t.Errorf("runcmd[0] = %v, want the pacman keyring init+populate — AHEAD of the transaction, or no signature can verify", rc[0])
@@ -402,17 +393,11 @@ func TestRenderCloudInit_PacmanFamily_RunsPacmanNeeded(t *testing.T) {
 			if s, _ := rc[2].(string); !strings.Contains(s, "try-restart sshd") {
 				t.Errorf("runcmd[2] = %v, want the sshd try-restart resync (a live sshd must re-exec post-upgrade binaries — hostkeys-confused guard)", rc[2])
 			}
-			if rc[3] != sshHardeningDropInCmd {
-				t.Errorf("runcmd[3] = %v, want the sshd hardening drop-in command", rc[3])
+			if rc[3] != "systemctl enable --now sshd" {
+				t.Errorf("runcmd[3] = %q, want the sshd-enable command", rc[3])
 			}
-			if rc[4] != "systemctl unmask ssh.socket || true" {
-				t.Errorf("runcmd[4] = %q, want the ssh.socket unmask", rc[4])
-			}
-			if rc[5] != "systemctl enable --now sshd" {
-				t.Errorf("runcmd[5] = %q, want the sshd-enable command", rc[5])
-			}
-			if rc[6] != "echo user-cmd" {
-				t.Errorf("runcmd[6] = %q, want the user's own runcmd entry, order preserved", rc[6])
+			if rc[4] != "echo user-cmd" {
+				t.Errorf("runcmd[4] = %q, want the user's own runcmd entry, order preserved", rc[4])
 			}
 		})
 	}
@@ -450,7 +435,7 @@ func TestRenderCloudInit_NonPacmanUsesPackagesKey(t *testing.T) {
 			}
 			um := parseUserData(t, userData)
 
-			// packages: key present with the EXACT pre-fix union — never folded into runcmd.
+			// packages: key present with the exact union — never folded into runcmd.
 			pkgs, _ := um["packages"].([]any)
 			wantPkgs := []any{c.wantSSHPkg, "curl", "tar", "htop"}
 			if len(pkgs) != len(wantPkgs) {
@@ -461,18 +446,10 @@ func TestRenderCloudInit_NonPacmanUsesPackagesKey(t *testing.T) {
 					t.Errorf("packages[%d] = %v, want %v", i, pkgs[i], wantPkgs[i])
 				}
 			}
-			// runcmd: {hardening-dropin, unmask, sshd-enable, user-cmd} — no pacman line ever
-			// prepended. D18 (bed-robustness batch item 3) inserted the first two steps ahead of
-			// the sshd-enable this test used to assert was runcmd[0] — the test name predates
-			// that fix and is no longer literally "byte-identical to pre-fix" for THIS reason
-			// (the pacman-vs-non-pacman CONTAINMENT the name documents still holds: no pacman
-			// line here, only the new hardening steps every distro now gets equally).
+			// The containment: no pacman line for these distros, only the sshd start and the
+			// user's own entry.
 			rc, _ := um["runcmd"].([]any)
-			// The containment: no pacman line for these distros, and all four steps
-			// identical across them apart from the distro-derived sshd unit name.
 			wantRC := []any{
-				sshHardeningDropInCmd,
-				"systemctl unmask ssh.socket || true",
 				"systemctl enable --now " + c.wantSSHdUnit,
 				"echo user-cmd",
 			}

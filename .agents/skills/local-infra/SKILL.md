@@ -17,7 +17,7 @@ The `InstallPlan` IR (see `/charly-internals:install-plan`) is the central data 
 | `candy/plugin-fleet/node_resolve.go` | `lookupLocalTemplate` — resolves a `kind: local` template by name PLUGIN-SIDE (the resolved-project envelope + a direct `InvokeProvider(kind,"local",OpResolve)` call, no LoadUnified). The former `charly/local_spec.go` (DELETED, K-wave 2) core-only `findLocalSpec` DIED once this became its last consumer's resolver too (#55 W3 B3) | `lookupLocalTemplate` |
 | `sdk/deploykit/deploy_chain.go` | `rootExecutorForDeployNode` — picks the root `DeployExecutor` for a `local:` deploy node (`ShellExecutor` for `host:local`/absent, `SSHExecutor` for `host:<user@machine>`) (moved from `charly/deploy_chain.go`) | `rootExecutorForDeployNode` |
 | `charly/unified_targets.go` + `plugin-fleet/candy/plugin-fleet/deploy_target.go` | S3b: `pluginDeployTarget` (thin, data-only core proxy) + the plugin-side `runDeployDispatch` orchestration — Add/Test/Update/Del lifecycle for the externalized `local:` substrate (and kubernetes) over the executor reverse channel; records/replays teardown ops via the ledger (full detail in `/charly-internals:install-plan`). Replaces the DELETED `charly/deploy_target_external.go` (`externalDeployTarget`) | `pluginDeployTarget`, `runDeployDispatch` |
-| `sdk/kit/sshconfig.go` | `~/.config/charly/ssh_config` fragment writer (managed-block protocol) | `kit.WriteVmSshStanza`, `kit.RemoveVmSshStanza`, `kit.ListVmSshAliases`, `kit.EnsureSshConfigInclude`, `kit.RemoveSshConfigInclude`, `kit.VmSshAlias`, `kit.SshFragmentPath`, `kit.SshConfigPath` |
+| `sdk/kit/sshconfig.go` | `ssh_config` fragment writer in the configuration root (managed-block protocol) | `kit.WriteVmSshStanza`, `kit.RemoveVmSshStanza`, `kit.ListVmSshAliases`, `kit.EnsureSshConfigInclude`, `kit.RemoveSshConfigInclude`, `kit.VmSshAlias`, `kit.SshFragmentPath`, `kit.SshConfigPath` |
 | `spec/exec/deploy_executor_ssh.go` | Credential-free `SSHExecutor` (no `-i`, no host-key overrides) | `SSHExecutor` |
 | `spec/exec/deploy_executor.go` | `ShellExecutor` — local shell venue | `ShellExecutor` |
 | `sdk/vmshared/hostdistro.go` | Detect host distro from `/etc/os-release`; glibc preflight | `HostDistro`, `DetectHostDistro`, `DetectHostGlibc`, `CompareGlibc`, `distroIDAliases` |
@@ -34,17 +34,18 @@ The `InstallPlan` IR (see `/charly-internals:install-plan`) is the central data 
 
 `SSHExecutor` carries `User`, `Host`, `Port`, `Args`, `ConnectTimeout` — no `KeyPath`, no `KnownHostsFile`, no host-key overrides. `sshBaseArgs` emits only `-o LogLevel=ERROR` + `-o ConnectTimeout=…` plus optional `-p <port>` plus the deployment's pass-through `Args` plus the destination. `ssh(1)` reads `~/.ssh/config` + `ssh-agent` for everything else.
 
-For VM destinations the Host field is the managed alias `charly-<vmname>`, written into `~/.config/charly/ssh_config` by `charly vm create`. Both `User` and `Port` are left empty — the alias's Host stanza supplies them.
+For VM destinations the Host field is the managed alias `charly-<vmname>`, written into the managed fragment (below) by `charly vm create`. Both `User` and `Port` are left empty — the alias's Host stanza supplies them.
 
 ## Managed ssh-config fragment
 
 Pattern mirrors `sdk/kit/profile.go` (the env.d managed block in `~/.profile` / `~/.zshenv` / `~/.config/fish/conf.d/charly.fish` — the former `charly/shell_profile.go` is DELETED, K-wave 2):
 
 - Fence markers: `# opencharly:begin (managed by charly; do not edit inside this block)` … `# opencharly:end`.
-- `WriteVmSshStanza` writes/replaces a Host stanza inside the managed block at `~/.config/charly/ssh_config`. Multiple stanzas coexist, sorted by alias for deterministic output.
-- `EnsureSshConfigInclude` ensures `Include ~/.config/charly/ssh_config` is present in `~/.ssh/config` (also fenced).
+- The fragment is `ssh_config` in the configuration root (`SshFragmentPath`, resolved by `spec/storeroot`: `$XDG_CONFIG_HOME/charly`, or `CHARLY_CONFIG_HOME`), so a run with its own configuration root writes its own aliases.
+- `WriteVmSshStanza` writes/replaces a Host stanza inside the managed block of that fragment. Multiple stanzas coexist, sorted by alias for deterministic output.
+- `EnsureSshConfigInclude` ensures this root's `Include` line is in the managed block of `~/.ssh/config`. The block holds one line per root and is edited under `~/.ssh/config.lock`, so roots used at the same time keep each other's lines.
 - `RemoveVmSshStanza` returns the count of remaining stanzas; when zero the fragment file is deleted.
-- `RemoveSshConfigInclude` strips the Include line; when `~/.ssh/config` becomes empty after stripping, the file is deleted.
+- `RemoveSshConfigInclude` strips this root's `Include` line, and the block with the last one; when `~/.ssh/config` becomes empty, the file is deleted.
 - `VmSshAlias("check-arch-vm")` → `"charly-check-arch-vm"`. Unique within the managed fragment.
 
 ## Ledger at `~/.config/charly/installed/`
