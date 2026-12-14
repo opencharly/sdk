@@ -39,7 +39,7 @@ import (
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/refs"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // spec.RefsCollectSeams (loader_seam.go) carries the host-supplied callbacks this mechanism needs

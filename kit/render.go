@@ -127,32 +127,3 @@ func RenderRunCommand(step *spec.Step, ctxPath string, candyVars map[string]stri
 	return fmt.Sprintf("if ( %s ) >/dev/null 2>&1; then echo \"skipping run: its unless: command succeeded\"; else\n%s\nfi",
 		step.Guard.Unless, strings.TrimRight(body, "\n"))
 }
-
-// substituteCandyVars replaces ${NAME} for every var the candy declares, longest name first so a
-// shorter name can never eat the head of a longer one (${FC_VERSION} must not match inside
-// ${FC_VERSION_SUFFIX}). Names it does not know are left alone: this is the candy's OWN var: map, not
-// the shell's environment — an unknown ${THING} stays for the shell (or for the caller) to resolve.
-func substituteCandyVars(v string, candyVars map[string]string) string {
-	if v == "" || len(candyVars) == 0 || !strings.Contains(v, "${") {
-		return v
-	}
-
-	names := make([]string, 0, len(candyVars))
-	for name := range candyVars {
-		names = append(names, name)
-	}
-
-	sort.Slice(names, func(i, j int) bool {
-		if len(names[i]) != len(names[j]) {
-			return len(names[i]) > len(names[j])
-		}
-
-		return names[i] < names[j]
-	})
-
-	for _, name := range names {
-		v = strings.ReplaceAll(v, "${"+name+"}", candyVars[name])
-	}
-
-	return v
-}

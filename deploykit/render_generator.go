@@ -80,14 +80,6 @@ type Generator struct {
 	// resolve half (charly's g.toDeploykit()). Each wraps a core mechanism the render
 	// reaches THROUGH the seam so no render-specific per-kind code stays in charly.
 
-	// EmitPluginOp dispatches a non-"command" plugin verb op through the core
-	// Provider registry: a ProvisionActor returns (script, true, nil) so emitTasks
-	// emits it via EmitCmd; any other provider returns (fragment, false, nil) so
-	// emitTasks writes it verbatim. The Provider registry + OpEmit dispatch (and its
-	// error strings) STAY CORE; charly's toDeploykit() wires this closure. Op =
-	// vmshared.Step = spec.Step.
-	EmitPluginOp func(op *spec.Step, img *spec.ResolvedBox) (out string, isScript bool, err error)
-
 	// CollectBoxEndpoints returns a box's endpoints by name. The host wires this seam to
 	// deploykit.CollectBoxEndpoints(cfg, layers, boxName) (endpoints_collect.go); the seam
 	// remains so the render generator need not carry the resolved config.

@@ -32,7 +32,7 @@ func testCandy(name string, m spec.CandyModel, v spec.CandyView) spec.CandyReade
 // cmdOp builds a minimal `command` plugin-verb Op for tests that need a non-empty
 // Plan step — mirrors charly/check_helpers_test.go's cmdOp.
 func cmdOp() spec.Step {
-	return spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "true"}}
+	return spec.Step{Run: "a command", Command: "true", Guard: &spec.Guard{Unless: "false"}}
 }
 
 func TestResolveCandyOrder(t *testing.T) {
@@ -301,9 +301,9 @@ func TestCandiesProvidedByImage(t *testing.T) {
 
 func TestResolveCandyOrderWithComposition(t *testing.T) {
 	layers := map[string]spec.CandyReader{
-		"pixi":        testCandy("pixi", spec.CandyModel{Plan: []spec.Step{{Run: "build", Op: cmdOp()}}}, spec.CandyView{}),
-		"python":      testCandy("python", spec.CandyModel{Plan: []spec.Step{{Run: "build", Op: cmdOp()}}}, spec.CandyView{Require: []string{"pixi"}}),
-		"supervisord": testCandy("supervisord", spec.CandyModel{Plan: []spec.Step{{Run: "build", Op: cmdOp()}}}, spec.CandyView{Require: []string{"python"}}),
+		"pixi":        testCandy("pixi", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{}),
+		"python":      testCandy("python", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{Require: []string{"pixi"}}),
+		"supervisord": testCandy("supervisord", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{Require: []string{"python"}}),
 		"svc-stack":   testCandy("svc-stack", spec.CandyModel{}, spec.CandyView{IncludedCandy: []string{"python", "supervisord"}}),
 	}
 
@@ -320,10 +320,10 @@ func TestResolveCandyOrderWithComposition(t *testing.T) {
 
 func TestDependsOnComposingCandy(t *testing.T) {
 	layers := map[string]spec.CandyReader{
-		"pipewire":     testCandy("pipewire", spec.CandyModel{Plan: []spec.Step{{Run: "build", Op: cmdOp()}}}, spec.CandyView{}),
-		"wayvnc":       testCandy("wayvnc", spec.CandyModel{Plan: []spec.Step{{Run: "build", Op: cmdOp()}}}, spec.CandyView{}),
+		"pipewire":     testCandy("pipewire", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{}),
+		"wayvnc":       testCandy("wayvnc", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{}),
 		"sway-desktop": testCandy("sway-desktop", spec.CandyModel{}, spec.CandyView{IncludedCandy: []string{"pipewire", "wayvnc"}}),
-		"myapp":        testCandy("myapp", spec.CandyModel{Plan: []spec.Step{{Run: "build", Op: cmdOp()}}}, spec.CandyView{Require: []string{"sway-desktop"}}),
+		"myapp":        testCandy("myapp", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{Require: []string{"sway-desktop"}}),
 	}
 
 	order, err := ResolveCandyOrder([]string{"myapp"}, layers, nil)
@@ -342,8 +342,8 @@ func TestComposingCandyWithPlanEntersOrder(t *testing.T) {
 	// the resolved order so its plan bakes into the ai.opencharly.description
 	// label (ADE). It contributes nothing to the build.
 	layers := map[string]spec.CandyReader{
-		"charly": testCandy("charly", spec.CandyModel{Plan: []spec.Step{{Check: "the charly binary resolves", Op: cmdOp()}}}, spec.CandyView{}),
-		"snap":   testCandy("snap", spec.CandyModel{Plan: []spec.Step{{Check: "the snapshot command is registered", Op: cmdOp()}}}, spec.CandyView{IncludedCandy: []string{"charly"}}),
+		"charly": testCandy("charly", spec.CandyModel{Step: []spec.Step{{Check: "the charly binary resolves", Verb: "command", Input: "true"}}}, spec.CandyView{}),
+		"snap":   testCandy("snap", spec.CandyModel{Step: []spec.Step{{Check: "the snapshot command is registered", Verb: "command", Input: "true"}}}, spec.CandyView{IncludedCandy: []string{"charly"}}),
 	}
 
 	order, err := ResolveCandyOrder([]string{"snap"}, layers, nil)
@@ -369,7 +369,7 @@ func TestComposingCandyWithOnlyDescriptionIsOmitted(t *testing.T) {
 	// the predicate leaves the whole suite green, because every fixture that
 	// exercises admission also carries a plan.
 	layers := map[string]spec.CandyReader{
-		"charly": testCandy("charly", spec.CandyModel{Plan: []spec.Step{{Check: "the charly binary resolves", Op: cmdOp()}}}, spec.CandyView{}),
+		"charly": testCandy("charly", spec.CandyModel{Step: []spec.Step{{Check: "the charly binary resolves", Verb: "command", Input: "true"}}}, spec.CandyView{}),
 		"group":  testCandy("group", spec.CandyModel{}, spec.CandyView{IncludedCandy: []string{"charly"}, Description: "a pure grouping node — no content, no plan"}),
 	}
 

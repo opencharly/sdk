@@ -370,8 +370,8 @@ func TestFindVmDeployNode_AmbiguousFallbackErrors(t *testing.T) {
 		// vm deploys, both `from: eval-vm`). The vm-ness is read off the
 		// loader-STAMPED descent (the persisted node-form drops `target:`), so
 		// these fixtures carry the trait, not the word.
-		"check-substrate":  {Descent: vmDescent(), From: "eval-vm", Plan: []spec.Step{{Check: "substrate step"}}},
-		"check-builder-vm": {Descent: vmDescent(), From: "eval-vm", Plan: []spec.Step{{Check: "builder step"}}},
+		"check-substrate":  {Descent: vmDescent(), From: "eval-vm", Step: []spec.Step{{Check: "substrate step"}}},
+		"check-builder-vm": {Descent: vmDescent(), From: "eval-vm", Step: []spec.Step{{Check: "builder step"}}},
 		"unrelated-vm":     {Descent: vmDescent(), From: "other-base"},
 		"unrelated-non-vm": {Target: "pod"},
 	}
@@ -401,7 +401,7 @@ func TestFindVmDeployNode_AmbiguousFallbackErrors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("FindVmDeployNode exact-key match: unexpected error %v", err)
 		}
-		if !ok || node.From != "eval-vm" || len(node.Plan) != 1 || node.Plan[0].Check != "substrate step" {
+		if !ok || node.From != "eval-vm" || len(node.Step) != 1 || node.Step[0].Check != "substrate step" {
 			t.Errorf("FindVmDeployNode exact-key match = (%+v, %v), want check-substrate's own entry", node, ok)
 		}
 	})

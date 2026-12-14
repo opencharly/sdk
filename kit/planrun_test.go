@@ -22,19 +22,17 @@ type fakeVerbResolver struct {
 	known    bool
 	actKnown bool
 	lastVerb string
-	lastEnv  map[string]string
 	lastOp   *spec.Step
 	delay    time.Duration
 }
 
-func (f *fakeVerbResolver) RunVerb(_ context.Context, op *spec.Step, env map[string]string) (spec.CheckResult, bool) {
-	f.lastEnv = env
+func (f *fakeVerbResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckResult, bool) {
 	f.lastVerb = VerbOf(op)
 	f.lastOp = op
 	time.Sleep(f.delay)
 	return f.result, f.known
 }
-func (f *fakeVerbResolver) RunProvisionAct(_ context.Context, _ *spec.Step, verb string, _ map[string]string) (spec.CheckResult, bool) {
+func (f *fakeVerbResolver) RunProvisionAct(_ context.Context, _ *spec.Step, verb string) (spec.CheckResult, bool) {
 	time.Sleep(f.delay)
 	return spec.CheckResult{Status: StatusPass, Message: "acted " + verb}, f.actKnown
 }

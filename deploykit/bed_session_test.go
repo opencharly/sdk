@@ -70,7 +70,7 @@ func TestPersistBedDeployOverrides_PersistsVmCrossRef(t *testing.T) {
 
 	reader := func() (*DeployConfig, error) { return loadNodeForm(t, dest) }
 	marshalNode := func(_ string, node *DeployNode) (*yaml.Node, error) {
-		return MarshalDeployNode(node, nil)
+		return MarshalDeployNode(node)
 	}
 
 	disp := true

@@ -20,9 +20,10 @@ import (
 func hostRefStep(args ...string) *spec.DeployNode {
 	n := podNode()
 	for _, arg := range args {
-		n.Plan = append(n.Plan, spec.Step{
+		n.Step = append(n.Step, spec.Step{
 			Check: "reaches the sibling",
-			Op:    spec.Step{Command: "curl http://${HOST:" + arg + "}:8080/"},
+			Verb:  "command",
+			Input: "curl http://${HOST:" + arg + "}:8080/",
 		})
 	}
 	return n
@@ -43,7 +44,7 @@ func TestMemberDNSRefs_OnlyContainerDNSSiblings(t *testing.T) {
 		// business even though it declares one.
 		{Name: "guest", Position: spec.PositionDeployLevel, Node: func() *spec.DeployNode {
 			n := vmNode("some-vm")
-			n.Plan = hostRefStep("web").Plan
+			n.Step = hostRefStep("web").Step
 			return n
 		}()},
 	}}

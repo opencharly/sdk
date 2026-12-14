@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // wordThreaded recognizes the kind words the documents of these tests write.
@@ -16,9 +16,9 @@ var wordThreaded = spec.Threaded{Kinds: map[string]bool{"candy": true, "skill": 
 const wordCandyManifest = `demo:
     candy:
         description: a candy
-        plan:
-            - run: install
-              package: {package: ripgrep}
+        step:
+            - check: the package is installed
+              package: {name: ripgrep}
             - check: the binary runs
               command: {command: rg --version}
 note:

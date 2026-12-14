@@ -13,8 +13,8 @@ import (
 	"github.com/opencharly/sdk/deploykit"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"google.golang.org/grpc"
 	"go.yaml.in/yaml/v4"
+	"google.golang.org/grpc"
 )
 
 // configProjectionClient supplies the registry-coupled loader legs while the

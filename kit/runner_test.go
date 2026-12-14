@@ -108,7 +108,7 @@ func (b *blockingExecutor) Kind() string { return "fake" }
 // (the actual mechanism under test), not in test-only plumbing.
 type commandVerbResolver struct{ exec Executor }
 
-func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step, _ map[string]string) (spec.CheckResult, bool) {
+func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool) {
 	cmd, _ := op.Input.(map[string]any)["command"].(string)
 	stdout, _, exit, err := c.exec.RunCapture(ctx, cmd)
 	if err != nil {
@@ -119,7 +119,7 @@ func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step, _ map[
 	}
 	return spec.CheckResult{Status: StatusPass, Message: stdout}, true
 }
-func (c *commandVerbResolver) RunProvisionAct(context.Context, *spec.Step, string, map[string]string) (spec.CheckResult, bool) {
+func (c *commandVerbResolver) RunProvisionAct(context.Context, *spec.Step, string) (spec.CheckResult, bool) {
 	return spec.CheckResult{}, false
 }
 

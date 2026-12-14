@@ -22,7 +22,6 @@ var candyThreaded = spec.Threaded{
 	Kinds:            map[string]bool{"candy": true, "pod": true},
 	DeploySubstrates: map[string]bool{},
 	StructuralKinds:  map[string]bool{"pod": true},
-	Primaries:        map[string]string{"file": "file"},
 }
 
 // candyNodeFromYAML parses ONE single-entity node-form doc and returns its parsed node.

@@ -242,7 +242,7 @@ func ProjectResolvedProject(cfg *spec.Config, layers map[string]spec.CandyReader
 	boxPlans := map[string][]spec.Step{}
 	deploykit.FillBoxPlans(cfg, layers, "", boxPlans, map[*spec.Config]bool{})
 	if len(boxPlans) > 0 {
-		rp.BoxPlans = boxPlans
+		rp.BoxSteps = boxPlans
 	}
 
 	// build ORDER + auto-intermediates (charly box list targets): ComputeIntermediates adds the

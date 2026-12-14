@@ -99,8 +99,8 @@ func candyTriggersInit(sc spec.ScannedCandy, def *spec.ResolvedInit) bool {
 // (Model, View) pair, before FinalizeCandyRefs+NewSpecCandyModel (a spec.CandyReader is read-only
 // after that).
 func CompleteCandyRunOps(m *spec.CandyModel, v *spec.CandyView) {
-	for i := range m.Plan {
-		step := &m.Plan[i]
+	for i := range m.Step {
+		step := &m.Step[i]
 		kw, err := step.StepKind()
 		if err != nil || kw != kit.KwRun {
 			continue
@@ -114,7 +114,7 @@ func CompleteCandyRunOps(m *spec.CandyModel, v *spec.CandyView) {
 			break
 		}
 	}
-	m.HasInstallFiles = m.HasInstallFiles || len(m.RunOps) > 0
+	m.HasInstallFiles = m.HasInstallFiles || len(m.RunOps) > 0 || len(m.File) > 0
 	m.HasContent = m.HasContent || m.HasInstallFiles || hasAnyInit
 }
 

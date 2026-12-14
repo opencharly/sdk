@@ -108,7 +108,7 @@ func TestValidateCheckBeds_NamespacedIterateAgentScoped(t *testing.T) {
 				Image:      "x",
 				Disposable: &disp,
 				Iterate:    &spec.Iterate{Sandbox: "some-sandbox", Agent: []string{"claude"}},
-				Plan:       []spec.Step{{Check: "a scored check"}},
+				Step:       []spec.Step{{Check: "a scored check"}},
 			},
 		},
 	}

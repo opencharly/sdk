@@ -110,7 +110,7 @@ func (e *executorLoaderExecutor) ValidatePreemptible(uf *spec.UnifiedFile) error
 
 // LoaderThreadedViaExecutor returns the CURRENT registry snapshot (∅ → spec.Threaded) over the
 // reverse channel — the standalone form of executorLoaderExecutor.LoaderThreaded for a caller that
-// needs just the registry-derived D-facts (e.g. Primaries) without driving a full LoadUnified.
+// needs just the registry-derived D-facts without driving a full LoadUnified.
 func LoaderThreadedViaExecutor(ctx context.Context, ex *sdk.Executor) spec.Threaded {
 	return (&executorLoaderExecutor{ctx: ctx, ex: ex}).LoaderThreaded()
 }

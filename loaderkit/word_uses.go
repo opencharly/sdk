@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // wordUses collects the plugin words a document writes, each with its line (spec.WordUse), as the

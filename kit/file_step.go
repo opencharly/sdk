@@ -16,27 +16,24 @@ import (
 
 // RenderFileScript returns the shell script that applies entry at dest. For content: and
 // copy: it holds only what follows placing the bytes, which the caller's transport does.
-// ${NAME} in a path or URL is substituted from the candy's `var:` before quoting.
-func RenderFileScript(dest string, entry spec.File, candyVars map[string]string) (string, error) {
-	sub := func(v string) string { return substituteCandyVars(v, candyVars) }
-	to := ShQuoteArg(sub(dest))
-	parent := ShQuoteArg(path.Dir(sub(dest)))
+// Paths are literal (D-SCH-7), and a download's URL names the one file its sha256 pins.
+func RenderFileScript(dest string, entry spec.File) (string, error) {
+	to := ShQuoteArg(dest)
+	parent := ShQuoteArg(path.Dir(dest))
 	var b strings.Builder
 	switch {
 	case entry.Content != nil, entry.Copy != "":
 	case entry.Dir:
 		fmt.Fprintf(&b, "install -d -m%s %s\n", fileMode(entry, "0755"), to)
 	case entry.Link != "":
-		fmt.Fprintf(&b, "install -d -m0755 %s\nln -sfn %s %s\n", parent, ShQuoteArg(sub(entry.Link)), to)
+		fmt.Fprintf(&b, "install -d -m0755 %s\nln -sfn %s %s\n", parent, ShQuoteArg(entry.Link), to)
 	case entry.Download != nil, entry.Extract != nil:
 		source := entry.Download
 		if source == nil {
 			source = entry.Extract
 		}
-		url := sub(string(source.Url))
+		url := string(source.Url)
 		sum := strings.TrimPrefix(string(source.Sha256), "sha256:")
-		b.WriteString(BuildArchExports())
-		b.WriteString(TaskShellPreamble(candyVars))
 		b.WriteString("fetch=\"$(mktemp -d)\"\ntrap 'rm -rf \"$fetch\"' EXIT\n")
 		fmt.Fprintf(&b, "curl -fL --retry 3 -o \"$fetch/file\" %s\n", ShDoubleQuote(url))
 		fmt.Fprintf(&b, "echo \"%s  $fetch/file\" | sha256sum -c - >/dev/null\n", sum)
@@ -114,7 +111,7 @@ func walkFile(ctx context.Context, exec DeployExecutor, step spec.InstallStepVie
 			return nil, err
 		}
 	}
-	script, err := RenderFileScript(step.Dest, *entry, step.CandyVars)
+	script, err := RenderFileScript(step.Dest, *entry)
 	if err != nil {
 		return nil, err
 	}

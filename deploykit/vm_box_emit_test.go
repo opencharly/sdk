@@ -51,7 +51,7 @@ func TestVmBoxMetadataLabelRoundTrip(t *testing.T) {
 			FromSnapshot: "snap-1",
 		},
 		Description: "fedora 43 layered base VM",
-		Plan: []spec.Step{
+		Step: []spec.Step{
 			{Run: "true"},
 		},
 	}
@@ -188,7 +188,7 @@ func TestVmBoxEmitReadBackRoundTrip(t *testing.T) {
 			Box:  "ghcr.io/opencharly/fedora:43",
 		},
 		Description: "fedora 43 VM box emitted by the sdk",
-		Plan: []spec.Step{
+		Step: []spec.Step{
 			{Run: "true"},
 		},
 	}

@@ -80,7 +80,7 @@ func BuildDeployPlan(ctx context.Context, ex *sdk.Executor, layer CandyModel, im
 	// builder runs in an isolated stage/image and never depends on the
 	// candy's own tasks, so running it first is always safe. On a cross-host
 	// deploy the BuilderStep extracts the home artifacts into the guest home,
-	// which the subsequent OpStep then relocates; the OCI target hoists the
+	// which the subsequent RunStep then relocates; the OCI target hoists the
 	// builder stages regardless of step order, so its Containerfile is
 	// unchanged.
 	builderSteps, err := compileBuilderSteps(layer, img, hostCtx)
@@ -121,13 +121,9 @@ func BuildDeployPlan(ctx context.Context, ex *sdk.Executor, layer CandyModel, im
 	}
 	plan.Steps = append(plan.Steps, secretSteps...)
 
-	// 3. The install timeline: the candy plan's build/deploy-context run: steps,
-	// lowered into typed install steps (or generic OpSteps).
-	taskSteps, err := CompileOpSteps(ctx, ex, layer, img)
-	if err != nil {
-		return nil, fmt.Errorf("BuildDeployPlan: compiling op steps for %q: %w", layer.GetName(), err)
-	}
-	plan.Steps = append(plan.Steps, taskSteps...)
+	// 3. The candy's own content: its files, then its run: steps.
+	plan.Steps = append(plan.Steps, CompileFileSteps(layer)...)
+	plan.Steps = append(plan.Steps, CompileRunSteps(layer, img)...)
 
 	// 4. Services: both legacy `service:` (supervisord INI fragments) and
 	// `system_services:` (systemd unit names). After the Task 6 migration
@@ -798,37 +794,6 @@ func BuildSystemPackagesStep(format string, phase Phase, packages []string, raw 
 // ---------------------------------------------------------------------------
 // Task compilation
 // ---------------------------------------------------------------------------
-
-// CompileOpSteps turns the candy's install timeline into InstallSteps. The
-// timeline is the candy's `plan:` `run:` steps (StepKind()==KwRun) whose
-// context includes build/deploy, in declared (cache-stable) order — the fold
-// that retired the separate `task:` list. Each run op either LOWERS into an
-// existing typed step (the `plugin: package` verb → SystemPackagesStep and the
-// `plugin: service` verb → ServicePackagedStep, each via its TypedStepProvider) so
-// emit + reversal are REUSED, or stays a generic OpStep (install verbs + command +
-// the RenderProvisionScript plugin verbs). A run: step scoped runtime-only is
-// plan-runtime provisioning the check Runner executes — NOT the install
-// timeline — and is skipped here (avoids double-execution); check:/agent-*/
-// include: steps are never lowered.
-func CompileOpSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel, img *ResolvedBox) ([]InstallStep, error) {
-	var out []InstallStep
-	for i := range layer.PlanSteps() {
-		step := &layer.PlanSteps()[i]
-		kw, err := step.StepKind()
-		if err != nil || kw != KwRun {
-			continue
-		}
-		op := step
-		s, err := constructOpStep(ctx, ex, op, layer, img)
-		if err != nil {
-			return nil, err
-		}
-		if s != nil {
-			out = append(out, s)
-		}
-	}
-	return out, nil
-}
 
 // constructOpStep (compile_construct_step.go) lowers a single install-timeline op into
 // the right InstallStep: a `plugin:` verb whose provider lowers into a typed step

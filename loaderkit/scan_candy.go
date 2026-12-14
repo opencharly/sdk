@@ -360,7 +360,7 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 	if hasOpaqueSlice(ly.Extract) {
 		m.Extract = marshalOpaque(ly.Extract, "the candy extract list")
 	}
-	m.Plan = ly.Plan
+	m.Step = ly.Step
 	if hasOpaqueSlice(ly.Artifact) {
 		m.Artifact = marshalOpaque(ly.Artifact, "the candy artifact list")
 	}

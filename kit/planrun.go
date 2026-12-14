@@ -46,14 +46,13 @@ type StepGrader interface {
 // sets DeadlineExceeded (an engine-internal retry signal kit's OWN dispatch loop, below, stamps
 // AFTER the verb call returns) — so the interface boundary needs only the wire-portable base.
 type VerbResolver interface {
-	// RunVerb resolves op's verb word and runs it with env exported into its process,
-	// returning (result, true). (_, false) means no such verb is registered — the walk reports
-	// the step as an unknown-verb skip.
-	RunVerb(ctx context.Context, op *spec.Step, env map[string]string) (spec.CheckResult, bool)
+	// RunVerb resolves op's verb word and runs it, returning (result, true). (_, false) means
+	// no such verb is registered — the walk reports the step as an unknown-verb skip.
+	RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool)
 	// RunProvisionAct runs a do:act state-provision verb's act (create/configure) and
 	// returns (result, true). (_, false) means the verb has no act path — the walk falls
 	// through to the assert dispatch (the handler IS the act for action verbs).
-	RunProvisionAct(ctx context.Context, op *spec.Step, verb string, env map[string]string) (spec.CheckResult, bool)
+	RunProvisionAct(ctx context.Context, op *spec.Step, verb string) (spec.CheckResult, bool)
 }
 
 // PlanContext is the host-driver surface the plan walk consumes. The core *Runner implements
@@ -166,12 +165,9 @@ func VerbOf(s *spec.Step) string {
 	return ""
 }
 
-// runOne is RunOne with the declaring candy's `var:` map (candyVars). A step's ${NAME} is
-// substituted from that map together with the host's env, and the same values reach the
-// step's process environment through the data channel, so a step reads its candy's `var:`
-// either way — as the install timeline it checks did (the build's ENV, a host install's
-// export). The precedence between the candy's values and the host's is stated once, in
-// stepenv.go.
+// runOne is RunOne with the declaring candy's `var:` map (candyVars): a step's ${NAME} is
+// substituted from that map together with the runner's auto-exports, the runner's values
+// winning a name both declare (DESIGN `var`).
 //
 //nolint:gocyclo // verb dispatch router with venue-swap and eventually: retry wrapper; branching is essential to the execution model
 func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[string]string) CheckResult {
@@ -204,15 +200,6 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 	expanded := *c
 	env := withCandyVars(candyVars, pc.EffectiveEnv())
 	missing := ExpandOpVars(&expanded, env)
-	// The DATA channel: the host's exported values and the step's candy `var:` map reach the
-	// step's PROCESS ENVIRONMENT. The text channel above substitutes a value into the step's
-	// text, where the shell re-parses it; this one hands the verb an environment it applies
-	// as shell-quoted exports, so a value arrives as one word.
-	var hostStepEnv map[string]string
-	if ex, ok := pc.(StepEnvExporter); ok {
-		hostStepEnv = ex.StepEnv()
-	}
-	stepEnv, stepEnvRejected := ExportableEnv(withCandyVars(candyVars, hostStepEnv))
 	if len(missing) > 0 {
 		// An unresolved cross-deployment var (${HOST:…}) means the peer this probe targets is
 		// UNREACHABLE — the probe's premise failed, so it FAILS (a SKIP there would be a fake
@@ -248,13 +235,13 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		// act's result goes through the same never-hang verdict as every other verb.
 		acted := false
 		if spec.StepDoMode(&expanded) == spec.DoAct {
-			if act, ok := pc.Verbs().RunProvisionAct(ctx, &expanded, kind, stepEnv); ok {
+			if act, ok := pc.Verbs().RunProvisionAct(ctx, &expanded, kind); ok {
 				dr.CheckResult = act
 				acted = true
 			}
 		}
 		if !acted {
-			if vr, ok := pc.Verbs().RunVerb(ctx, &expanded, stepEnv); ok {
+			if vr, ok := pc.Verbs().RunVerb(ctx, &expanded); ok {
 				dr.CheckResult = vr
 			} else {
 				dr.Status = StatusSkip
@@ -292,17 +279,6 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 	}
 
 	result = RunWithRetry(ctx, &expanded, dispatch)
-	// DISCLOSE what the data channel could not export. A name the shell cannot export
-	// (the check engine's `HOST_PORT:6379` vocabulary is not the shell's) would
-	// otherwise vanish, and a value that vanishes SILENTLY reads exactly like a host that
-	// never supplied it. A NOTE, never a verdict: the step itself still ran.
-	if note := StepEnvRejectionNote(stepEnvRejected); note != "" {
-		if result.Message == "" {
-			result.Message = note
-		} else {
-			result.Message += "\n" + note
-		}
-	}
 	result.Step = c
 	result.Verb = kind
 	result.Elapsed = time.Since(start)

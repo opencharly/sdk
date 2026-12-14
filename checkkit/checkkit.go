@@ -1,5 +1,5 @@
 // Package checkkit — the SHARED check-drive pieces every check-driving plugin
-// (plugin-check, plugin-pipeline, ...) consumes: the plan grammar, the
+// (plugin-check, plugin-pipeline, ...) consumes: the
 // out-of-process verb resolver, and the ADE agent-check grader. One home (R3):
 // the pieces were plugin-local in plugin-check; they belong in the SDK so any
 // plugin drives the org's check machinery identically.
@@ -8,59 +8,11 @@ package checkkit
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"slices"
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
 )
-
-// PlanGrammar implements kit.PlanGrammar — the do-mode/context grammar, ported
-// from the core hostPlanGrammar (pure over spec.Step + the VerbCatalog).
-type PlanGrammar struct{}
-
-func (PlanGrammar) EffectiveDo(op *spec.Step) spec.DoMode {
-	switch spec.DoMode(op.IntentDo) {
-	case spec.DoAct, spec.DoAssert, spec.DoInstruct:
-		return spec.DoMode(op.IntentDo)
-	}
-	verb, err := op.Kind()
-	if err == nil {
-		if vs, ok := spec.VerbCatalog[verb]; ok && vs.DefaultDo != "" {
-			return vs.DefaultDo
-		}
-	}
-	return spec.DoAssert
-}
-
-func (PlanGrammar) InContext(op *spec.Step, runtime bool) bool {
-	wantCtx := spec.CtxBuild
-	if runtime {
-		wantCtx = spec.CtxRuntime
-	}
-	return slices.Contains(effectiveContexts(op), wantCtx)
-}
-
-func (PlanGrammar) ContextsLabel(op *spec.Step) string {
-	return fmt.Sprintf("%v", effectiveContexts(op))
-}
-
-func effectiveContexts(op *spec.Step) []spec.ExecContext {
-	if len(op.Context) > 0 {
-		out := make([]spec.ExecContext, 0, len(op.Context))
-		for _, s := range op.Context {
-			out = append(out, spec.ExecContext(s))
-		}
-		return out
-	}
-	if verb, err := op.Kind(); err == nil {
-		if vs, ok := spec.VerbCatalog[verb]; ok {
-			return vs.Contexts
-		}
-	}
-	return nil
-}
 
 // VerbResolver implements kit.VerbResolver — the out-of-process verb dispatch
 // over the plugin's single dial (InvokeProvider), with the venue descriptor
@@ -74,8 +26,8 @@ type VerbResolver struct {
 func (r *VerbResolver) SetRunner(kr *kit.Runner) { r.kr = kr }
 
 func (r *VerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckResult, bool) {
-	word, err := op.Kind()
-	if err != nil {
+	word := kit.VerbOf(op)
+	if word == "" {
 		return spec.CheckResult{}, false
 	}
 	return r.dispatch(ctx, word, op, sdk.OpRun)

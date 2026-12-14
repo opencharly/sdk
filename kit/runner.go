@@ -14,9 +14,8 @@ import (
 // importable library form of the plan walk's host context: it implements PlanContext (the
 // surface RunOne/RunPlan consume) and carries the shared engine state, so any plugin candy that
 // runs a plan drives the SAME loop the check engine uses. The host-coupled surfaces stay in
-// charly core behind THREE injected seams — Verbs (the provider-registry verb dispatch), Grammar
-// (the VerbCatalog do-mode/context grammar), and TargetResolver (the check_venue host atom for
-// the `on:` per-step venue swap).
+// charly core behind TWO injected seams — Verbs (the provider-registry verb dispatch) and
+// TargetResolver (the check_venue host atom for the `on:` per-step venue swap).
 //
 // The live-check VERB surface (kit.CheckContext) and its 5 host-reverse legs (HTTPDo + the four
 // Resolve* podman/go-libvirt/ssh ops) are NOT on Runner: they need machinery a plugin module
@@ -36,21 +35,6 @@ import (
 // so a bare NewRunner (a test / a plugin) still bounds a wedged probe. Kept in kit (not a
 // core-const reference) to keep kit standalone (R3 — the host owns its own readiness table).
 const runnerProbeNeverHangFallback = 90 * time.Second
-
-// PlanGrammar is the do-mode + execution-context grammar seam. charly core's VerbCatalog impl
-// stays core (ExecContext lives in deploykit, which imports kit, so the concrete context enum
-// never crosses this seam: the context predicate is a bool and the skip-message contexts a
-// pre-formatted string).
-type PlanGrammar interface {
-	// EffectiveDo resolves op's do-mode (the keyword-stamped intentDo wins, else the verb's
-	// VerbCatalog default, else DoAssert).
-	EffectiveDo(op *spec.Step) spec.DoMode
-	// InContext reports whether op is legal in the run's active context: runtime=true → the
-	// live (runtime) context, runtime=false → the box (build) context.
-	InContext(op *spec.Step, runtime bool) bool
-	// ContextsLabel is op's effective-contexts list pre-formatted for the context-skip message.
-	ContextsLabel(op *spec.Step) string
-}
 
 // VenueResolver retargets a per-step venue (the `on:` modifier / venue swap) to a host executor,
 // its resolved variable env, and whether that env carries runtime state. venue→executor is the
@@ -84,16 +68,6 @@ type RunnerConfig struct {
 	MCPProvide []spec.CandyMCPProvide
 
 	HostVars map[string]string
-	// StepEnv carries the values a step's PROCESS ENVIRONMENT should hold — the DATA
-	// channel (see stepenv.go). A host that resolves values a step should SEE rather
-	// than interpolate hands them over here; the walk puts them in the step's env, and
-	// the command verb applies them as a shell-QUOTED export, so a value that carries a
-	// shell metacharacter arrives as ONE WORD instead of becoming SOURCE. Empty (the
-	// default) exports nothing and changes no verdict.
-	//
-	// It is the PROCESS environment, not the expansion map: a name the shell cannot
-	// export is not exported at all (and is disclosed), and a value is never expanded.
-	StepEnv map[string]string
 	// CandyDirs maps candy name → resolved source dir (a relative file input a candy step
 	// names is anchored against the authoring candy's source tree); CandyScanErr is its build
 	// error (only a candy-relative anchoring consumer consults it). Host-read.
@@ -109,10 +83,9 @@ type RunnerConfig struct {
 	Scenario *ScenarioContext
 	Grader   StepGrader
 
-	// Injected host seams (all required for a live run; a bare-Op test may leave Grammar/
-	// TargetResolver nil — SwapVenue/ContextSkipReason then no-op, matching the classical path).
+	// Injected host seams (both required for a live run; a test may leave TargetResolver nil,
+	// and SwapVenue is then a no-op).
 	Verbs          VerbResolver
-	Grammar        PlanGrammar
 	TargetResolver VenueResolver
 
 	// Optional overrides — zero values take the NewRunner defaults.
@@ -124,10 +97,6 @@ type RunnerConfig struct {
 // Runner implements PlanContext — locked at compile time (the host also passes it, wrapped in a
 // thin CheckContext, to verb dispatch).
 var _ PlanContext = (*Runner)(nil)
-
-// Runner also implements the OPTIONAL StepEnvExporter seam — locked at compile time, so a
-// change to the seam's shape cannot land as a silent no-op.
-var _ StepEnvExporter = (*Runner)(nil)
 
 // Runner wires the execution context for one pass of checks. Constructor-shaped: build it with
 // NewRunner and reach its state through the methods below.
@@ -142,7 +111,6 @@ type Runner struct {
 	vmName       string
 	mcpProvide   []spec.CandyMCPProvide
 	hostVars     map[string]string
-	stepEnv      map[string]string
 	candyDirs    map[string]string
 	candyScanErr error
 
@@ -155,7 +123,6 @@ type Runner struct {
 	grader   StepGrader
 
 	verbs          VerbResolver
-	grammar        PlanGrammar
 	targetResolver VenueResolver
 
 	// classifyUnresolved is the HOST's answer to "could this unresolved name resolve in some
@@ -184,7 +151,6 @@ func NewRunner(cfg RunnerConfig) *Runner {
 		vmName:               cfg.VmName,
 		mcpProvide:           cfg.MCPProvide,
 		hostVars:             cfg.HostVars,
-		stepEnv:              cfg.StepEnv,
 		candyDirs:            cfg.CandyDirs,
 		candyScanErr:         cfg.CandyScanErr,
 		verifyOnly:           cfg.VerifyOnly,
@@ -193,7 +159,6 @@ func NewRunner(cfg RunnerConfig) *Runner {
 		scenario:             cfg.Scenario,
 		grader:               cfg.Grader,
 		verbs:                cfg.Verbs,
-		grammar:              cfg.Grammar,
 		targetResolver:       cfg.TargetResolver,
 		httpClient:           cfg.HTTPClient,
 		dialTimeout:          cfg.DialTimeout,
@@ -236,33 +201,6 @@ func (r *Runner) SetScenario(sc *ScenarioContext) { r.scenario = sc }
 func (r *Runner) Verbs() VerbResolver { return r.verbs }
 func (r *Runner) Grader() StepGrader  { return r.grader }
 
-// EffectiveDo resolves op's do-mode via the injected grammar (DoAssert when no grammar is wired).
-func (r *Runner) EffectiveDo(op *spec.Step) spec.DoMode {
-	if r.grammar == nil {
-		return spec.DoAssert
-	}
-	return r.grammar.EffectiveDo(op)
-}
-
-// ContextSkipReason returns a non-empty skip message when op's effective execution context is not
-// active in the run's mode (box→build, live→runtime); "" means the op runs. The mode-composition
-// and the message formatting are kit-side; only the VerbCatalog context predicate crosses the
-// grammar seam (a nil grammar — a bare-Op test — never skips on context).
-func (r *Runner) ContextSkipReason(op *spec.Step) string {
-	if r.grammar == nil {
-		return ""
-	}
-	runtime := r.mode != ModeBox
-	modeName := "live"
-	if r.mode == ModeBox {
-		modeName = "box"
-	}
-	if !r.grammar.InContext(op, runtime) {
-		return fmt.Sprintf("context %s not active in %s mode", r.grammar.ContextsLabel(op), modeName)
-	}
-	return ""
-}
-
 // EffectiveEnv builds the variable-expansion env for the current step: the resolver base overlaid
 // with cross-deployment ${HOST:…} addresses (per-run, target-independent) then the scenario
 // captures (which win on a key collision). Copy-on-overlay keeps the base map clean across runs.
@@ -279,11 +217,6 @@ func (r *Runner) EffectiveEnv() map[string]string {
 	}
 	return env
 }
-
-// StepEnv implements the optional StepEnvExporter seam: the values a step's PROCESS
-// ENVIRONMENT carries — the DATA channel (see stepenv.go). The map is READ-ONLY: the walk
-// copies what it needs, so the host's map is never mutated by a walk.
-func (r *Runner) StepEnv() map[string]string { return r.stepEnv }
 
 // SetUnresolvedClassifier installs the host's classification of an unresolved variable name. The
 // host is the only party that knows its own variable vocabulary — which names a deploy scope, a

@@ -66,11 +66,10 @@ func (s stubExecutorClient) InvokeProvider(_ context.Context, in *pb.InvokeProvi
 	return s.invokeProvider(in)
 }
 
-// testExecutor returns a background context + an *sdk.Executor backed by stubExecutorClient. A
-// nil hostBuild means "this test expects the compiler to NEVER dial HostBuild" (proving purity on
-// the non-plugin-verb / non-render path) — the stub errors loudly if it's ever called.
-func testExecutor(hostBuild func(*pb.HostBuildRequest) (*pb.HostBuildReply, error)) (context.Context, *sdk.Executor) {
-	return context.Background(), sdk.NewInProcExecutor(stubExecutorClient{hostBuild: hostBuild})
+// testExecutor returns a background context and an *sdk.Executor whose stub fails every call:
+// the compiler under test dials nothing.
+func testExecutor() (context.Context, *sdk.Executor) {
+	return context.Background(), sdk.NewInProcExecutor(stubExecutorClient{})
 }
 
 // testExecutorInvoke returns a background context + an *sdk.Executor backed by stubExecutorClient,
@@ -83,222 +82,6 @@ func testExecutorInvoke(invokeProvider func(*pb.InvokeProviderRequest) (*pb.Invo
 // ---------------------------------------------------------------------------
 // CompileOpSteps
 // ---------------------------------------------------------------------------
-
-// TestCompileOpSteps_FiltersToRunStepsOnly proves the loop skips every non-`run:` step (check /
-// agent-run / agent-check / include) — only KwRun steps ever reach constructOpStep. A single
-// run: step in the middle of a plan carrying one of each other keyword must yield EXACTLY that
-// one step, in a plan slot ambiguous enough (3 non-run neighbors) that an off-by-one filter bug
-// would surface as a wrong step count.
-func TestCompileOpSteps_FiltersToRunStepsOnly(t *testing.T) {
-	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Check: "probe", Op: spec.Step{Command: "true"}},
-		{AgentCheck: "looks right"},
-		{Include: "other:kind"},
-		{Run: "make the dir", Op: spec.Step{Mkdir: "/opt/x"}},
-	}}, spec.CandyView{})
-
-	ctx, ex := testExecutor(nil) // must never dial HostBuild — mkdir is a non-plugin verb
-	steps, err := CompileOpSteps(ctx, ex, layer, testResolvedBox())
-	if err != nil {
-		t.Fatalf("CompileOpSteps: %v", err)
-	}
-	if len(steps) != 1 {
-		t.Fatalf("len(steps) = %d, want 1 (only the run: step should lower); got %#v", len(steps), steps)
-	}
-	op, ok := steps[0].(*OpStep)
-	if !ok {
-		t.Fatalf("steps[0] = %#v, want *OpStep", steps[0])
-	}
-	if op.Op.Mkdir != "/opt/x" {
-		t.Errorf("op.Op.Mkdir = %q, want /opt/x", op.Op.Mkdir)
-	}
-}
-
-// TestCompileOpSteps_SkipsExplicitBuildMarker proves an explicit `build:` run: step
-// (e.g. `build: all`, the ordering marker a candy uses to force its
-// package.json's npm builder to run before a later `dsh plugin add` step) lowers to NO
-// deploy step. Op.Build is a POSITION MARKER: the builder itself is emitted from
-// manifest detection (compileBuilderSteps, plan step 2) and hoisted ahead of every task
-// step on BOTH the image build and the deploy plan, so the marker has no deploy-time
-// effect. Before this guard the marker lowered to a generic OpStep, which
-// kit.WalkPlans's walkOp could not render (no RenderOpCommand case for Op.Build) and
-// hard-failed every target:local / target:vm deploy with "op has no plugin-renderable
-// verb" (opencharly/sdk#346). A sibling real install op in the SAME plan must still
-// lower, proving the skip is op-scoped.
-func TestCompileOpSteps_SkipsExplicitBuildMarker(t *testing.T) {
-	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "run the auto-detected builders", Op: spec.Step{Build: "all", RunAs: "${USER}"}},
-		{Run: "install dir", Op: spec.Step{Mkdir: "/should/appear"}},
-	}}, spec.CandyView{})
-
-	ctx, ex := testExecutor(nil)
-	steps, err := CompileOpSteps(ctx, ex, layer, testResolvedBox())
-	if err != nil {
-		t.Fatalf("CompileOpSteps: %v", err)
-	}
-	if len(steps) != 1 {
-		t.Fatalf("len(steps) = %d, want 1 (the build: marker must lower to nothing); got %#v", len(steps), steps)
-	}
-	op, ok := steps[0].(*OpStep)
-	if !ok || op.Op.Mkdir != "/should/appear" {
-		t.Fatalf("steps[0] = %#v, want the mkdir op only", steps[0])
-	}
-}
-
-// TestCompileOpSteps_SkipsRuntimeOnlyOps proves a run: step scoped EXCLUSIVELY to runtime
-// context (context: [runtime], no build/deploy) is skipped — it belongs to the check Runner's
-// live execution, never the install timeline; lowering it would double-execute it (once at
-// install, once live). A sibling run: step with an EXPLICIT context: [build, deploy] (no
-// runtime) in the SAME plan must still lower, proving the skip is context-scoped, not a
-// blanket effect of one op appearing.
-func TestCompileOpSteps_SkipsRuntimeOnlyOps(t *testing.T) {
-	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "runtime probe", Op: spec.Step{Mkdir: "/should/not/appear", Context: []string{"runtime"}}},
-		{Run: "install dir", Op: spec.Step{Mkdir: "/should/appear", Context: []string{"build", "deploy"}}},
-	}}, spec.CandyView{})
-
-	ctx, ex := testExecutor(nil)
-	steps, err := CompileOpSteps(ctx, ex, layer, testResolvedBox())
-	if err != nil {
-		t.Fatalf("CompileOpSteps: %v", err)
-	}
-	if len(steps) != 1 {
-		t.Fatalf("len(steps) = %d, want 1 (the runtime-only op must be skipped); got %#v", len(steps), steps)
-	}
-	op, ok := steps[0].(*OpStep)
-	if !ok || op.Op.Mkdir != "/should/appear" {
-		t.Fatalf("steps[0] = %#v, want the build/deploy mkdir op", steps[0])
-	}
-}
-
-// TestCompileOpSteps_NonPluginVerbNeverDialsHostBuild is the CompileOpSteps-level externalization
-// purity gate (the constructOpStep-scoped sibling of
-// candy/plugin-fleet/install_build_test.go's TestBuildDeployPlan_BuilderPurity_NoPluginRPC,
-// which proves BUILDER-step purity — this proves the SAME invariant one layer down, for the
-// install-verb dispatch that decides whether ANY op needs the wire at all): every install verb
-// (mkdir/copy/write/link/download/setcap/build/command — anything whose Kind() != "plugin") must
-// lower via the fully-portable buildGenericOpStep with ZERO HostBuild calls. testExecutor(nil)
-// errors loudly on any HostBuild — so a passing run proves purity, not merely a plausible result.
-func TestCompileOpSteps_NonPluginVerbNeverDialsHostBuild(t *testing.T) {
-	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "mkdir", Op: spec.Step{Mkdir: "/a"}},
-		{Run: "download", Op: spec.Step{Download: "https://example/x", To: "/b"}},
-		{Run: "setcap", Op: spec.Step{Setcap: "/usr/bin/x"}},
-	}}, spec.CandyView{})
-
-	ctx, ex := testExecutor(nil)
-	steps, err := CompileOpSteps(ctx, ex, layer, testResolvedBox())
-	if err != nil {
-		t.Fatalf("CompileOpSteps: %v", err)
-	}
-	if len(steps) != 3 {
-		t.Fatalf("len(steps) = %d, want 3; got %#v", len(steps), steps)
-	}
-	for i, s := range steps {
-		if _, ok := s.(*OpStep); !ok {
-			t.Errorf("steps[%d] = %#v, want *OpStep (generic lowering)", i, s)
-		}
-	}
-}
-
-// TestCompileOpSteps_PluginVerbFallsBackOnEmptyReply proves the "construct-step" HostBuild round
-// trip: a `plugin:` verb op reaches HostBuild(construct-step, ...) exactly once, and an empty
-// reply (Step == nil — "not a typed step, build the generic OpStep") falls back to the SAME
-// generic OpStep lowering non-plugin verbs get, carrying the plugin/plugin_input pair intact.
-func TestCompileOpSteps_PluginVerbFallsBackOnEmptyReply(t *testing.T) {
-	var calls int
-	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "run a script", Op: spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "echo hi"}}},
-	}}, spec.CandyView{})
-
-	ctx, ex := testExecutor(func(in *pb.HostBuildRequest) (*pb.HostBuildReply, error) {
-		if in.GetKind() != "construct-step" {
-			return nil, fmt.Errorf("unexpected HostBuild kind %q", in.GetKind())
-		}
-		calls++
-		reply, err := json.Marshal(spec.ConstructStepReply{})
-		if err != nil {
-			return nil, err
-		}
-		return &pb.HostBuildReply{ResultJson: reply}, nil
-	})
-	steps, err := CompileOpSteps(ctx, ex, layer, testResolvedBox())
-	if err != nil {
-		t.Fatalf("CompileOpSteps: %v", err)
-	}
-	if calls != 1 {
-		t.Fatalf("HostBuild(construct-step) called %d times, want exactly 1", calls)
-	}
-	if len(steps) != 1 {
-		t.Fatalf("len(steps) = %d, want 1", len(steps))
-	}
-	op, ok := steps[0].(*OpStep)
-	if !ok {
-		t.Fatalf("steps[0] = %#v, want *OpStep (empty reply must fall back to generic lowering)", steps[0])
-	}
-	if op.Op.Plugin != "command" || op.Op.PluginInput["command"] != "echo hi" {
-		t.Errorf("plugin/plugin_input not preserved on generic fallback: %+v", op.Op)
-	}
-}
-
-// TestCompileOpSteps_PluginVerbLowersToTypedStepFromReply proves the OTHER half of the
-// construct-step contract: a non-empty reply carrying a typed step VIEW (here a
-// SystemPackagesStep, mirroring the real "plugin: package" TypedStepProvider path
-// charly/install_act_test.go exercises against the real host) is decoded via StepFromView and
-// returned VERBATIM — CompileOpSteps must never re-derive or discard fields from the reply.
-func TestCompileOpSteps_PluginVerbLowersToTypedStepFromReply(t *testing.T) {
-	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "install redis", Op: spec.Step{Plugin: "package", PluginInput: map[string]any{"package": "redis"}}},
-	}}, spec.CandyView{})
-
-	want := &spec.SystemPackagesStep{Format: "rpm", Phase: spec.PhaseInstall, Packages: []string{"redis"}}
-	view := spec.StepToView(want)
-
-	ctx, ex := testExecutor(func(in *pb.HostBuildRequest) (*pb.HostBuildReply, error) {
-		if in.GetKind() != "construct-step" {
-			return nil, fmt.Errorf("unexpected HostBuild kind %q", in.GetKind())
-		}
-		reply, err := json.Marshal(spec.ConstructStepReply{Step: &view})
-		if err != nil {
-			return nil, err
-		}
-		return &pb.HostBuildReply{ResultJson: reply}, nil
-	})
-	steps, err := CompileOpSteps(ctx, ex, layer, testResolvedBox())
-	if err != nil {
-		t.Fatalf("CompileOpSteps: %v", err)
-	}
-	if len(steps) != 1 {
-		t.Fatalf("len(steps) = %d, want 1", len(steps))
-	}
-	sp, ok := steps[0].(*spec.SystemPackagesStep)
-	if !ok {
-		t.Fatalf("steps[0] = %#v, want *spec.SystemPackagesStep (the typed reply must NOT fall back to a generic OpStep)", steps[0])
-	}
-	if sp.Format != "rpm" || len(sp.Packages) != 1 || sp.Packages[0] != "redis" {
-		t.Errorf("SystemPackagesStep = %+v, want Format=rpm Packages=[redis]", sp)
-	}
-	rev := sp.Reverse()
-	if len(rev) != 1 || rev[0].Kind != spec.ReverseOpPackageRemove {
-		t.Errorf("Reverse() = %+v, want [package-remove] (the load-bearing reversal must survive the wire round-trip)", rev)
-	}
-}
-
-// TestCompileOpSteps_HostBuildErrorPropagates proves a construct-step failure surfaces as a
-// CompileOpSteps error rather than being swallowed or silently treated as "no typed step."
-func TestCompileOpSteps_HostBuildErrorPropagates(t *testing.T) {
-	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{
-		{Run: "run a script", Op: spec.Step{Plugin: "command", PluginInput: map[string]any{"command": "echo hi"}}},
-	}}, spec.CandyView{})
-
-	ctx, ex := testExecutor(func(*pb.HostBuildRequest) (*pb.HostBuildReply, error) {
-		return nil, fmt.Errorf("boom: host reverse channel unavailable")
-	})
-	_, err := CompileOpSteps(ctx, ex, layer, testResolvedBox())
-	if err == nil {
-		t.Fatal("CompileOpSteps: expected an error when HostBuild(construct-step) fails, got nil")
-	}
-}
 
 // ---------------------------------------------------------------------------
 // CompileServiceSteps
@@ -318,7 +101,7 @@ func TestCompileServiceSteps_PackagedOnMachineVenue(t *testing.T) {
 	}, "service")}, spec.CandyView{})
 	img := testServiceImg("fedora:43", "fedora")
 
-	ctx, ex := testExecutor(nil) // packaged units never touch render-service
+	ctx, ex := testExecutor() // packaged units never touch render-service
 	steps, err := CompileServiceSteps(ctx, ex, layer, img, HostContext{MachineVenue: true})
 	if err != nil {
 		t.Fatalf("CompileServiceSteps: %v", err)
@@ -348,7 +131,7 @@ func TestCompileServiceSteps_PackagedSkippedOnContainerCompile(t *testing.T) {
 	}, "service")}, spec.CandyView{})
 	img := testServiceImg("fedora:43", "fedora")
 
-	ctx, ex := testExecutor(nil)
+	ctx, ex := testExecutor()
 	steps, err := CompileServiceSteps(ctx, ex, layer, img, HostContext{})
 	if err != nil {
 		t.Fatalf("CompileServiceSteps: %v", err)
@@ -368,7 +151,7 @@ func TestCompileServiceSteps_CustomWithoutPackagedSibling(t *testing.T) {
 	}, "service")}, spec.CandyView{})
 	img := testServiceImg("fedora:43", "fedora")
 
-	ctx, ex := testExecutor(nil) // no ActiveInit resolved → renderServiceViaSeam must not be dialed
+	ctx, ex := testExecutor() // no ActiveInit resolved → renderServiceViaSeam must not be dialed
 	steps, err := CompileServiceSteps(ctx, ex, layer, img, HostContext{MachineVenue: true})
 	if err != nil {
 		t.Fatalf("CompileServiceSteps: %v", err)
@@ -402,7 +185,7 @@ func TestCompileServiceSteps_MixedPairPackagedWinsOnSystemd(t *testing.T) {
 	}, "service")}, spec.CandyView{})
 	img := testServiceImg("fedora:43", "fedora")
 
-	ctx, ex := testExecutor(nil)
+	ctx, ex := testExecutor()
 	steps, err := CompileServiceSteps(ctx, ex, layer, img, HostContext{MachineVenue: true})
 	if err != nil {
 		t.Fatalf("CompileServiceSteps: %v", err)
@@ -423,7 +206,7 @@ func TestCompileServiceSteps_PerDistroFilter(t *testing.T) {
 		{Name: "apt-only", UsePackaged: "apt-only", Distro: []string{"debian"}},
 	}, "service")}, spec.CandyView{})
 
-	ctx, ex := testExecutor(nil)
+	ctx, ex := testExecutor()
 
 	fedoraImg := testServiceImg("fedora:43", "fedora")
 	steps, err := CompileServiceSteps(ctx, ex, layer, fedoraImg, HostContext{MachineVenue: true})

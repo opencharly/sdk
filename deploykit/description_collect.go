@@ -27,26 +27,14 @@ import (
 // every check:/agent-check: step plus any run: step whose context: includes runtime
 // (plan-runtime provisioning a checker needs). Pure build/deploy-context run: steps (the
 // install timeline) are NOT baked — they are consumed by the InstallPlan→Containerfile/
-// DeployExecutor and are already materialized in the image. agent-run:/include: steps are not
-// baked (agent-run appears only in deploy-level iterate: plans; include is expanded into
-// iterate plans, never a candy bake).
+// DeployExecutor and are already materialized in the image. run: and harness_run:
+// steps are not baked (D-CANDY-9: a label carries checks only).
 //
 // MergeDeployDescriptions (the per-host deploy-plan overlay onto a baked LabelDescriptionSet)
 // lives in sdk/kit (description_merge.go) — pure over LabelDescriptionSet/spec.Step, zero core
 // state. Its sole caller, the "live" gather engine's pod path, is plugin-side too
 // (candy/plugin-check/live_gather.go's pluginCheckLivePod) and calls kit.MergeDeployDescriptions
 // directly.
-
-// stampStepIntentDo writes the keyword-derived do-mode onto a verb-carrying step's Op.IntentDo
-// (via the shared spec.StepDoMode derivation), so the baked ai.opencharly.description label
-// carries intent_do deterministically. Pure over spec.Step — verb-less agent-check steps keep
-// an empty IntentDo.
-func stampStepIntentDo(s *spec.Step) {
-	if len(s.VerbsSet()) == 0 {
-		return
-	}
-	s.IntentDo = string(spec.StepDoMode(s))
-}
 
 // BakeableSteps returns the subset of a plan that belongs in the runtime descriptor label per
 // the bake rule above.
@@ -56,12 +44,6 @@ func BakeableSteps(plan []spec.Step) []spec.Step {
 		if s.Check == "" && s.HarnessCheck == "" {
 			continue // D-CANDY-9: a label step is a check
 		}
-		// DELIBERATE collect-time stamp: write the keyword-derived do-mode onto the baked COPY so
-		// the ai.opencharly.description label carries intent_do. A validate-time side effect would
-		// not survive the bake serialization, because the validate ENGINE
-		// (candy/plugin-box) stamps only its envelope copy, so the
-		// bake must stamp its own output.
-		stampStepIntentDo(&s)
 		out = append(out, s)
 	}
 	return out
@@ -77,7 +59,7 @@ func CollectDescriptions(cfg *spec.Config, layers map[string]spec.CandyReader, b
 		if !ok {
 			continue
 		}
-		baked := BakeableSteps(layer.PlanSteps())
+		baked := BakeableSteps(layer.Steps())
 		// vars rides the description, and the plan walk supplies it to each of this
 		// candy's steps (kit's runOne): `${NAME}` substitutes from (candy var: ∪ the
 		// host's env), and the same values reach the step's environment. It is the
@@ -90,19 +72,19 @@ func CollectDescriptions(cfg *spec.Config, layers map[string]spec.CandyReader, b
 		set.Candy = append(set.Candy, spec.LabeledDescription{
 			Origin:      "candy:" + candyName,
 			Description: layer.GetDescription(),
-			Plan:        baked,
+			Step:        baked,
 			Vars:        vars,
 		})
 	}
 
 	// Box-level description + plan (namespace-aware entry — boxName may be qualified).
 	if _, _, img, ok := BoxOwner(cfg, boxName); ok {
-		baked := BakeableSteps(img.Plan)
+		baked := BakeableSteps(img.Step)
 		if img.Description != "" || len(baked) > 0 {
 			set.Box = append(set.Box, spec.LabeledDescription{
 				Origin:      "box:" + boxName,
 				Description: img.Description,
-				Plan:        baked,
+				Step:        baked,
 			})
 		}
 	}

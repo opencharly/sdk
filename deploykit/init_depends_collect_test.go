@@ -36,7 +36,7 @@ func collectSeamFixture() (*spec.Config, map[string]CandyModel) {
 		"supervisord": NewSpecCandyModel(
 			spec.CandyModel{
 				Name:     "supervisord",
-				Plan:     []spec.Step{{Check: "supervisord runs as container init and its control socket answers supervisorctl pid"}},
+				Step:     []spec.Step{{Check: "supervisord runs as container init and its control socket answers supervisorctl pid"}},
 				Endpoint: map[string]spec.Endpoint{"supervisor": {Port: 9001, Transport: "tcp", Protocol: "http"}},
 			},
 			spec.CandyView{

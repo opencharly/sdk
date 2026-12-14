@@ -31,14 +31,14 @@ func TestRenderFileScript(t *testing.T) {
 		return &spec.Download{Url: spec.Url("file://" + source), Sha256: spec.Sha256(sha)}
 	}
 	apply := func(dest string, entry spec.File) (string, error) {
-		script, err := RenderFileScript(dest, entry, map[string]string{"ROOT": work})
+		script, err := RenderFileScript(dest, entry)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return runScript(t, script)
 	}
 
-	if out, err := apply("${ROOT}/dir", spec.File{Dir: true, Mode: "0700"}); err != nil {
+	if out, err := apply(filepath.Join(work, "dir"), spec.File{Dir: true, Mode: "0700"}); err != nil {
 		t.Fatalf("dir: %v\n%s", err, out)
 	}
 	if info, err := os.Stat(filepath.Join(work, "dir")); err != nil || info.Mode().Perm() != 0o700 {
@@ -66,7 +66,7 @@ func TestRenderFileScript(t *testing.T) {
 	if _, err := os.Stat(bad); !os.IsNotExist(err) {
 		t.Fatal("a refused download left its destination")
 	}
-	if _, err := RenderFileScript("/x", spec.File{Extract: download(digest)}, nil); err == nil {
+	if _, err := RenderFileScript("/x", spec.File{Extract: download(digest)}); err == nil {
 		t.Fatal("extract accepted a source that is no archive")
 	}
 }

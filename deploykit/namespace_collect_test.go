@@ -34,12 +34,10 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 			Base:        "base",
 			Candy:       []string{"redis"},
 			Description: "the app box",
-			Plan: []spec.Step{{Check: "the app answers", Op: spec.Step{
-				Plugin: "port", PluginInput: map[string]any{"port": 6379},
-			}}},
-			Alias:    []spec.BoxAlias{{Name: "app", Command: "/usr/bin/app"}},
-			Security: &spec.Security{CapAdd: []string{"SYS_PTRACE"}},
-			Shell:    &spec.Shell{Init: "export APP=1"},
+			Step:        []spec.Step{{Check: "the app answers", Verb: "port", Input: map[string]any{"port": 6379}}},
+			Alias:       []spec.BoxAlias{{Name: "app", Command: "/usr/bin/app"}},
+			Security:    &spec.Security{CapAdd: []string{"SYS_PTRACE"}},
+			Shell:       &spec.Shell{Init: "export APP=1"},
 		}),
 	}}
 	root := &spec.Config{
@@ -53,9 +51,7 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 				// A data candy on the BASE box, so the data entries must be reached through the
 				// base-chain walk, not just the leaf's own candies.
 				Data: rawData([]spec.CandyData{{Src: "etc/sshd", Volume: "sshconf", Dest: "keys"}}),
-				Plan: []spec.Step{{Check: "sshd listens", Op: spec.Step{
-					Plugin: "port", PluginInput: map[string]any{"port": 2222},
-				}}},
+				Step: []spec.Step{{Check: "sshd listens", Verb: "port", Input: map[string]any{"port": 2222}}},
 			},
 			spec.CandyView{Name: "sshd", Description: "openssh server"},
 		),
@@ -64,9 +60,7 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 				Endpoint: map[string]spec.Endpoint{"redis": {Port: 6379, Transport: "tcp"}},
 				Security: &spec.Security{CapAdd: []string{"IPC_LOCK"}},
 				Shell:    &spec.Shell{Init: "export REDIS=1"},
-				Plan: []spec.Step{{Check: "the redis binary exists", Op: spec.Step{
-					Plugin: "file", PluginInput: map[string]any{"file": "/usr/bin/redis-server", "exists": true},
-				}}},
+				Step:     []spec.Step{{Check: "the redis binary exists", Verb: "file", Input: map[string]any{"file": "/usr/bin/redis-server", "exists": true}}},
 			},
 			// Volumes/Aliases are read off the VIEW (specCandyAdapter.Volume/Alias), not the model.
 			spec.CandyView{
@@ -152,7 +146,7 @@ func TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel(t *testing.T) {
 	}
 	steps := 0
 	for _, ld := range set.Candy {
-		steps += len(ld.Plan)
+		steps += len(ld.Step)
 	}
 	if steps != 2 {
 		t.Errorf("baked candy-chain check steps = %d, want 2", steps)
@@ -160,8 +154,8 @@ func TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel(t *testing.T) {
 	if len(set.Box) != 1 || set.Box[0].Description != "the app box" {
 		t.Fatalf("box section = %+v, want the imported box's own description + plan", set.Box)
 	}
-	if len(set.Box[0].Plan) != 1 {
-		t.Errorf("baked box-level plan = %d steps, want 1", len(set.Box[0].Plan))
+	if len(set.Box[0].Step) != 1 {
+		t.Errorf("baked box-level plan = %d steps, want 1", len(set.Box[0].Step))
 	}
 }
 

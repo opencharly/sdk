@@ -7,23 +7,10 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// deploy_nodeform.go — the canonical DeployNode → compact node-form deploy serializer. MarshalDeployNode
-// emits the COMPACT name-first node the per-host overlay (~/.config/charly/charly.yml) is read back in:
-// the kind discriminator (pod/vm/kubernetes/local/group/deploy) carries the FULL body inline (scalars,
-// collections, and the `plan:` step list), and only nested/peer members become child nodes (their names
-// are load-bearing). Plan steps are RESUGARED (the internal plugin/plugin_input pair back to the authored
-// `<word>: <input>` sugar, collapsing a single-primary map to the scalar shorthand) so the written file
-// round-trips through the loader's parse-time desugar instead of tripping its authored-envelope ban.
-//
-// P13 residue clear (deploy_nodeform.go convergence): this file previously held a STALE, DEAD copy — no
-// primaries param, resugar via kit.ResugarPlan (no scalar-collapse), and a deployDiscForEntity MISSING the
-// pod-classification fixes — while charly-core kept the LIVE copy that diverged with those fixes. Converged
-// to the live shape here: it reads the plugin-verb WORD → primary-field D-fact as plain DATA (the
-// `primaries` param — the SAME map spec.ResolvedProject.Primaries carries and spec.Threaded.Primaries
-// snapshots), so charly-core's host writer sources it from loaderThreaded().Primaries and any plugin holding
-// the resolved-project envelope drives the identical marshal — no charly-private pluginPrimaryFor registry
-// consult (that host-side LOAD-path gate stays in charly/node_desugar.go). Consumed by charly core's
-// deploy_state_host.go host wrapper (feeding loaderThreaded().Primaries) + reachable by any deploy plugin.
+// deploy_nodeform.go — the one DeployNode → node-form serializer. MarshalDeployNode emits the
+// compact name-first node the local document (~/.config/charly/charly.yml) is read back in: the
+// kind discriminator carries the full body inline, its steps written as they are authored, and
+// only nested and peer members become child nodes, whose names are load-bearing.
 
 // deployCrossRefKeys are the deploy-value scalar keys that NAME another top-level
 // entity (the key equals the referenced entity's kind).
@@ -33,12 +20,12 @@ var deployCrossRefKeys = map[string]bool{
 
 // MarshalDeployNode emits a DeployNode as the compact name-first node-form the per-host
 // overlay loader accepts: the kind discriminator carries the FULL body inline (scalars,
-// collections, the resugared plan: step list), and nested/peer members become child nodes
+// collections, the step list), and nested/peer members become child nodes
 // (recursive; discriminator inferred by deployDiscForEntity). The loader-derived target /
 // descent are dropped (target → the discriminator; descent → never persisted, a stored
 // descent trips #DeployValue's descent?: _|_ on reload). Comment-preserving (yaml.v3 node
 // API).
-func MarshalDeployNode(node *spec.Deploy, primaries map[string]string) (*yaml.Node, error) {
+func MarshalDeployNode(node *spec.Deploy) (*yaml.Node, error) {
 	// Marshal the struct to capture all scalar/collection fields (env, port, volume, ...).
 	nb, err := yaml.Marshal(node)
 	if err != nil {
@@ -61,11 +48,7 @@ func MarshalDeployNode(node *spec.Deploy, primaries map[string]string) (*yaml.No
 	content.Content = append(content.Content, kit.ScalarNode(disc), value)
 	// Copy ONLY the inline fields — skip the structural keys handled specially: target (→
 	// the discriminator), the loader-built member tree (member/member_of → recursive child
-	// nodes below), descent (loader-derived, never persisted), name (the map key, never a
-	// body field). Plan steps get resugared — at EVERY depth, because the loader desugars
-	// nested plans too (loaderkit.desugarNestedPlans), so a `task: {plan: …}` or a nested
-	// `plan:` must round-trip back to the authored sugar with it.
-	ResugarNested(fullBody, primaries)
+	// nodes below), descent (loader-derived, never persisted) and name (the map key).
 	skip := map[string]bool{"target": true, "member": true, "member_of": true, "descent": true, "name": true}
 	for i := 0; i+1 < len(fullBody.Content); i += 2 {
 		k, v := fullBody.Content[i], fullBody.Content[i+1]
@@ -84,7 +67,7 @@ func MarshalDeployNode(node *spec.Deploy, primaries map[string]string) (*yaml.No
 		if m.Node == nil {
 			continue
 		}
-		child, cerr := MarshalDeployNode(m.Node, primaries)
+		child, cerr := MarshalDeployNode(m.Node)
 		if cerr != nil {
 			return nil, cerr
 		}
@@ -148,108 +131,4 @@ func scalarFieldValue(m *yaml.Node, key string) string {
 		return v.Value
 	}
 	return ""
-}
-
-// ResugarPlan is the parse-time desugar's INVERSE, used by the deploy-state WRITER: each step's
-// internal plugin/plugin_input pair rewrites back to the authored `<word>: <input>` sugar
-// (collapsing a single-primary map to the scalar shorthand), so a written file round-trips through
-// the parse-time desugar instead of tripping its authored-envelope ban.
-//
-// primaries is the plugin-verb WORD → primary-field D-fact (spec.ResolvedProject.Primaries /
-// spec.Threaded.Primaries): resugar reads it as DATA rather than dialing a provider registry, so
-// any holder of the envelope drives the identical resugar. (Replaces the pre-convergence
-// kit.ResugarPlan, which lacked the primaries-driven scalar-collapse.) Exported because the
-// workflow LOWERING (sdk/workflowkit) emits a plan: block into a generated charly.yml and must
-// write the SAME authored sugar the deploy writer does.
-func ResugarPlan(plan *yaml.Node, primaries map[string]string) {
-	if plan == nil || plan.Kind != yaml.SequenceNode {
-		return
-	}
-	for _, st := range plan.Content {
-		if st.Kind != yaml.MappingNode {
-			continue
-		}
-		pluginIdx, inputIdx := -1, -1
-		for i := 0; i+1 < len(st.Content); i += 2 {
-			switch st.Content[i].Value {
-			case "plugin":
-				pluginIdx = i
-			case "plugin_input":
-				inputIdx = i
-			}
-		}
-		if pluginIdx < 0 {
-			continue
-		}
-		word := st.Content[pluginIdx+1].Value
-		input := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		if inputIdx >= 0 {
-			input = st.Content[inputIdx+1]
-		}
-		// scalar-collapse: input == {<primary>: <scalar>}
-		if prim, ok := primaries[word]; ok && input.Kind == yaml.MappingNode &&
-			len(input.Content) == 2 && input.Content[0].Value == prim &&
-			input.Content[1].Kind == yaml.ScalarNode {
-			input = input.Content[1]
-		}
-		nc := make([]*yaml.Node, 0, len(st.Content))
-		for i := 0; i+1 < len(st.Content); i += 2 {
-			switch i {
-			case pluginIdx:
-				nc = append(nc, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: word,
-					HeadComment: st.Content[i].HeadComment}, input)
-			case inputIdx:
-				// dropped — folded into the sugar key's value
-			default:
-				nc = append(nc, st.Content[i], st.Content[i+1])
-			}
-		}
-		st.Content = nc
-	}
-}
-
-// ResugarNested is ResugarPlan's recursive counterpart: it walks a whole body subtree and
-// resugars EVERY plan it reaches, not just a top-level `plan:`. It is the INVERSE of the
-// loader's nested-plan desugar (loaderkit.desugarNestedPlans), so a writer that emits a
-// body containing a nested `task: {plan: …}`, a `parallel.branches[].plan`, or an inline
-// entity's plan round-trips through the parse instead of tripping its authored-envelope ban.
-//
-// It stops at a MEMBER-kind key (spec.ResourceKinds), exactly as the loader does — the
-// loader never desugars inside a resource member, so resugaring there would drift on reload.
-// The threaded external structural/deploy-substrate kinds the loader ALSO stops at are not
-// in reach here (this signature carries no spec.Threaded); the CUE-derived resource kinds are
-// the closed set the writer must cover.
-func ResugarNested(node *yaml.Node, primaries map[string]string) {
-	if node == nil {
-		return
-	}
-	switch node.Kind {
-	case yaml.SequenceNode:
-		for _, c := range node.Content {
-			ResugarNested(c, primaries)
-		}
-	case yaml.MappingNode:
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			k, v := node.Content[i].Value, node.Content[i+1]
-			if isResourceKindWord(k) {
-				continue
-			}
-			if k == "plan" && v.Kind == yaml.SequenceNode && len(v.Content) > 0 && v.Content[0].Kind == yaml.MappingNode {
-				ResugarPlan(v, primaries)
-				continue
-			}
-			ResugarNested(v, primaries)
-		}
-	}
-}
-
-// isResourceKindWord reports whether w is one of the CUE-derived resource kinds (#ResourceKind)
-// — the member keys the loader does not descend into.
-func isResourceKindWord(w string) bool {
-	for _, k := range spec.ResourceKinds {
-		if k == w {
-			return true
-		}
-	}
-	return false
 }

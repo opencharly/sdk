@@ -51,7 +51,6 @@ const (
 	// EmitVmBoxAt writes here for a payload a KubeVirt cluster (or a Cua Fleet pool)
 	// boots — the same path the published cua-omarchy-workspace artifact carries.
 	ContainerDiskPath = "/disk/disk.img"
-
 )
 
 // EmitVmBox builds a VM box image in the local engine's storage from a materialized

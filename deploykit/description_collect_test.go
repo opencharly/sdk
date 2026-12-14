@@ -12,19 +12,15 @@ import (
 
 // TestCollectDescriptions_BakesPluginFileCheck is the main-repo equivalent of the box/fedora
 // "confirm a migrated plugin: file check baked into the ai.opencharly.description label"
-// verify: a candy plan carrying a deterministic `check: { plugin: file }` step is collected
+// verify: a candy plan carrying a deterministic `file:` check is collected
 // into the LabelDescriptionSet (the payload of the ai.opencharly.description OCI label). Baking
 // is verb-agnostic (BakeableSteps collects every check step regardless of verb), so the
-// migrated plugin: file checks across the corpus bake exactly like any check.
+// file checks across the corpus bake exactly like any check.
 func TestCollectDescriptions_BakesPluginFileCheck(t *testing.T) {
 	layers := map[string]spec.CandyReader{
 		"redis": NewSpecCandyModel(
-			spec.CandyModel{Plan: []spec.Step{
-				{Check: "the redis binary exists", Op: spec.Step{
-					ID:          "redis-binary",
-					Plugin:      "file",
-					PluginInput: map[string]any{"file": "/usr/bin/redis-server", "exists": true},
-				}},
+			spec.CandyModel{Step: []spec.Step{
+				{Check: "the redis binary exists", ID: "redis-binary", Verb: "file", Input: map[string]any{"path": "/usr/bin/redis-server"}},
 			}},
 			spec.CandyView{Name: "redis", Description: "redis store"},
 		),
@@ -37,39 +33,25 @@ func TestCollectDescriptions_BakesPluginFileCheck(t *testing.T) {
 	if set == nil || len(set.Candy) != 1 {
 		t.Fatalf("CollectDescriptions = %+v, want one candy description", set)
 	}
-	baked := set.Candy[0].Plan
+	baked := set.Candy[0].Step
 	if len(baked) != 1 {
-		t.Fatalf("baked plan = %+v, want the one plugin: file check", baked)
+		t.Fatalf("baked plan = %+v, want the one file check", baked)
 	}
-	step := baked[0]
-	if step.Plugin != "file" {
-		t.Errorf("baked step verb = %q, want plugin: file", step.Plugin)
-	}
-	if step.PluginInput["file"] != "/usr/bin/redis-server" {
-		t.Errorf("baked plugin_input.file = %v, want /usr/bin/redis-server", step.PluginInput)
+	input, _ := baked[0].Input.(map[string]any)
+	if baked[0].Verb != "file" || input["path"] != "/usr/bin/redis-server" {
+		t.Errorf("baked step = verb %q input %v, want the authored file check", baked[0].Verb, baked[0].Input)
 	}
 }
 
-// TestBakeableSteps_StampsIntentDo is the regression guard for the K3-D+ baked-label
-// side-channel: the ai.opencharly.description label must carry the keyword-derived intent_do
-// on every verb-carrying baked step. Moving the validate ENGINE to candy/plugin-box killed the
-// old side effect (validate mutating the shared structs the bake serialized), so
-// BakeableSteps now stamps its own COPY. Without the stamp, baked[0].Op.IntentDo is empty and
-// this test fails.
-func TestBakeableSteps_StampsIntentDo(t *testing.T) {
+// TestBakeableSteps_ChecksOnly holds D-CANDY-9: a label step is a check, never an install step.
+func TestBakeableSteps_ChecksOnly(t *testing.T) {
 	baked := BakeableSteps([]spec.Step{
-		// a plugin: file CHECK step (VerbsSet = ["plugin"]) → intent_do "assert"
-		{Check: "the binary exists", Op: spec.Step{Plugin: "file", PluginInput: map[string]any{"file": "/usr/bin/x", "exists": true}}},
-		// a verb-less AGENT-CHECK step → no Op verb, IntentDo stays empty (matches the pre-cutover bake)
-		{AgentCheck: "the dashboard looks populated"},
+		{Check: "the binary exists", Verb: "file", Input: map[string]any{"path": "/usr/bin/x"}},
+		{HarnessCheck: "the dashboard looks populated"},
+		{Run: "install it", Command: "true"},
+		{HarnessRun: "tidy up"},
 	})
-	if len(baked) != 2 {
-		t.Fatalf("BakeableSteps = %d steps, want 2 (check + agent-check both bake)", len(baked))
-	}
-	if got := baked[0].IntentDo; got != string(spec.DoAssert) {
-		t.Errorf("check-step intent_do = %q, want %q (deterministic keyword stamp)", got, spec.DoAssert)
-	}
-	if got := baked[1].IntentDo; got != "" {
-		t.Errorf("verb-less agent-check intent_do = %q, want empty", got)
+	if len(baked) != 2 || baked[0].Check == "" || baked[1].HarnessCheck == "" {
+		t.Fatalf("BakeableSteps = %+v, want the check and the harness_check", baked)
 	}
 }

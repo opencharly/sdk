@@ -60,12 +60,15 @@ func (a *specCandyAdapter) GetRepoPath() string  { return a.v.RepoPath }
 
 // build-model direct field reads
 func (a *specCandyAdapter) Vars() map[string]string { return a.m.Vars }
-func (a *specCandyAdapter) PlanSteps() []Step       { return a.m.Plan }
+func (a *specCandyAdapter) Steps() []Step           { return a.m.Step }
 func (a *specCandyAdapter) TopPackages() []string   { return a.m.TopPackages }
 func (a *specCandyAdapter) ServiceFiles() []string  { return a.m.ServiceFiles }
-func (a *specCandyAdapter) RunOps() []vmshared.Step   { return a.m.RunOps }
-func (a *specCandyAdapter) HasTasks() bool          { return len(a.m.RunOps) > 0 }
-func (a *specCandyAdapter) HasExtract() bool        { return len(a.m.Extract) > 0 }
+func (a *specCandyAdapter) RunOps() []vmshared.Step { return a.m.RunOps }
+
+// File is what the candy places, by destination path.
+func (a *specCandyAdapter) File() map[string]spec.File { return a.m.File }
+func (a *specCandyAdapter) HasTasks() bool             { return len(a.m.RunOps) > 0 }
+func (a *specCandyAdapter) HasExtract() bool           { return len(a.m.Extract) > 0 }
 
 // Extract decodes the IR's opaque extract list through the shared crossing.
 func (a *specCandyAdapter) Extract() []ExtractYAML {

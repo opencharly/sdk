@@ -19,7 +19,7 @@ import (
 // from the resolved-project envelope.
 //
 // The render reaches the host for NOTHING. Every seam that would need it -- RenderService, the
-// detection/external builder resolves, ValidateEgress, RewriteHeaderCopy, LocalPkg, EmitPluginOp,
+// detection/external builder resolves, ValidateEgress, RewriteHeaderCopy, LocalPkg,
 // inline-builder and ensure-builders -- is PURE registry resolve+Invoke dispatch, or pure data plus
 // host-fs I/O over the CandyModel envelope, or a direct call: LocalPkg's caller builds the step from
 // dg.Candies/dg.Boxes, EmitPluginOp is a concrete-type leak rather than a seam, and the inline resolve
@@ -177,42 +177,6 @@ func NewRenderGeneratorFromProject(ctx context.Context, ex *sdk.Executor, rp *sp
 
 	// --- wire the seams ---
 	c := renderSeamCaller{ctx: ctx, ex: ex}
-
-	// EmitPluginOp: rendered FULLY plugin-side via a UNIFORM InvokeProvider(OpEmit) peer-dispatch
-	// (there is no RenderSeamEmitPluginOp host callback). A state-provision
-	// verb self-declares its act shell via EmitReply.ActScript (the render RUN-wraps it via
-	// EmitCmd), so no package-main concrete-type assert is needed: every verb — builtin or
-	// external — dispatches through the SAME Invoke(OpEmit) envelope. The FULL op rides op.Params
-	// (a state-provision act reads SHARED #Op modifiers — mode/content — beyond plugin_input);
-	// the BuildEnv distros ride op.Env.
-	dg.EmitPluginOp = func(op *spec.Step, img *spec.ResolvedBox) (string, bool, error) {
-		params, err := json.Marshal(op)
-		if err != nil {
-			return "", false, fmt.Errorf("run: plugin verb %q build-emit: marshal op: %w", op.Plugin, err)
-		}
-		var distros []string
-		if img != nil {
-			distros = img.Tags
-		}
-		env, err := json.Marshal(spec.BuildEnv{Distros: distros})
-		if err != nil {
-			return "", false, fmt.Errorf("run: plugin verb %q build-emit: marshal build env: %w", op.Plugin, err)
-		}
-		resJSON, err := ex.InvokeProvider(ctx, "verb", op.Plugin, sdk.OpEmit, params, env, sdk.InvokeProviderOpts{})
-		if err != nil {
-			return "", false, fmt.Errorf("run: plugin verb %q build-emit: %w", op.Plugin, err)
-		}
-		var reply spec.EmitReply
-		if len(resJSON) > 0 {
-			if uerr := json.Unmarshal(resJSON, &reply); uerr != nil {
-				return "", false, fmt.Errorf("run: plugin verb %q build-emit: decode OpEmit reply: %w", op.Plugin, uerr)
-			}
-		}
-		if !reply.ActScript && strings.TrimSpace(reply.Fragment) == "" {
-			return "", false, fmt.Errorf("run: plugin verb %q returned an empty OpEmit fragment — it has no build-context act (a runtime-only verb in a build run: step? use context: [runtime])", op.Plugin)
-		}
-		return reply.Fragment, reply.ActScript, nil
-	}
 
 	// CollectBoxEndpoints / CollectBoxVolume: from the envelope view (pre-computed by the host projector).
 	dg.CollectBoxEndpoints = func(boxName string) (map[string]spec.Endpoint, error) {

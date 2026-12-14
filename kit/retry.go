@@ -38,7 +38,8 @@ func probeWasKilled(r CheckResult) bool {
 //
 // Semantics:
 //
-//   - until:    how long to keep trying; attempt: how many times. Either alone bounds the loop.
+//   - until:    how long to keep trying; attempt: how many times; stall: how many tries may
+//     pass no more than the best before them. Any one alone bounds the loop.
 //   - interval: the wait between attempts, 2s when unset and never longer than until.
 //   - PASS semantics: the FIRST attempt that returns StatusPass wins; its
 //     stdout/captures/message are what propagate.
@@ -95,23 +96,28 @@ func RunWithRetry(ctx context.Context, check *spec.Step, handler func() CheckRes
 	}
 	var deadlineD time.Duration
 	if check.Retry.Until != "" {
-		d, err := time.ParseDuration(string(check.Retry.Until))
+		d, err := time.ParseDuration(check.Retry.Until)
 		if err != nil {
-			return invalid("until", string(check.Retry.Until), err)
+			return invalid("until", check.Retry.Until, err)
 		}
 		deadlineD = d
 	}
 	interval := 2 * time.Second // #Retry.interval's default
 	if check.Retry.Interval != "" {
-		d, err := time.ParseDuration(string(check.Retry.Interval))
+		d, err := time.ParseDuration(check.Retry.Interval)
 		if err != nil {
-			return invalid("interval", string(check.Retry.Interval), err)
+			return invalid("interval", check.Retry.Interval, err)
 		}
 		interval = d
 	}
 	limit := int(check.Retry.Attempt)
+	// A single check scores nothing until it passes, so no try after the first beats an
+	// earlier one: stall: N ends the check after the first try and N more (D-VERB-3).
+	if stall := int(check.Retry.Stall); stall > 0 && (limit == 0 || stall+1 < limit) {
+		limit = stall + 1
+	}
 	if deadlineD == 0 && limit == 0 {
-		return invalid("until", "", fmt.Errorf("retry needs until: or attempt:"))
+		return invalid("until", "", fmt.Errorf("retry names no bound; write until, attempt or stall"))
 	}
 	if deadlineD > 0 && interval > deadlineD {
 		// Author error — defensive clamp so the loop at least runs once.

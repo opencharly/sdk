@@ -56,8 +56,7 @@ const (
 //     `command` (the map form `command: {command: …}` names it). This mirrors the `file` entry
 //     candyThreaded declares for the same reason.
 var liveBedThreaded = spec.Threaded{
-	Kinds:     map[string]bool{"candy": true, "skill": true, "hook": true, "marketplace": true},
-	Primaries: map[string]string{"command": "command"},
+	Kinds: map[string]bool{"candy": true, "skill": true, "hook": true, "marketplace": true},
 }
 
 // liveBedParse is the REAL per-document parse seam (the same ParseCandyManifest candy/plugin-build

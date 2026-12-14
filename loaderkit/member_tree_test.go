@@ -20,7 +20,6 @@ var vmBedThreaded = spec.Threaded{
 	Kinds:            map[string]bool{"pod": true, "vm": true, "distro": true},
 	DeploySubstrates: map[string]bool{"pod": true, "vm": true, "exampledeploy": true},
 	StructuralKinds:  map[string]bool{"pod": true, "vm": true, "extstruct": true},
-	Primaries:        map[string]string{"http": "http"},
 	DeployTraits: map[string]*spec.DeployTraits{
 		"pod": {Venue: "container", ImageBacked: true},
 		"vm":  {Venue: "ssh"},

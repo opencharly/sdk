@@ -29,7 +29,7 @@ type recordingResolver struct {
 	delay   time.Duration
 }
 
-func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Step, _ map[string]string) (spec.CheckResult, bool) {
+func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckResult, bool) {
 	kind := VerbOf(op)
 	f.mu.Lock()
 	f.started = append(f.started, kind)
@@ -49,7 +49,7 @@ func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Step, _ map[stri
 	}
 	return spec.CheckResult{Status: StatusPass, Message: "ok " + kind}, true
 }
-func (f *recordingResolver) RunProvisionAct(_ context.Context, _ *spec.Step, verb string, _ map[string]string) (spec.CheckResult, bool) {
+func (f *recordingResolver) RunProvisionAct(_ context.Context, _ *spec.Step, verb string) (spec.CheckResult, bool) {
 	return spec.CheckResult{Status: StatusPass, Message: "acted " + verb}, true
 }
 
