@@ -64,6 +64,7 @@ package storekit
 import (
 	"archive/tar"
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -406,6 +407,7 @@ func (s *ImageStore) Archive(ref string) (string, error) {
 }
 
 // WriteArchive writes ref as an OCI image archive to w without staging a file.
+// As with a failed write, a caller must discard the partial output on any error.
 func (s *ImageStore) WriteArchive(ref string, w io.Writer) error { return s.writeArchive(ref, w) }
 
 // writeArchive is the ONE archive writer: an `oci-layout` marker, an `index.json` naming the
@@ -452,10 +454,15 @@ func (s *ImageStore) writeArchive(ref string, w io.Writer) error {
 			_ = f.Close() // read-only open; the close error carries nothing
 			return fmt.Errorf("size blob %s for %s: %w", dgst, ref, err)
 		}
-		werr := tarFile(tw, name, f, info.Size())
+		// Verify the exact bytes being exported rather than only the file size.
+		sum := sha256.New()
+		werr := tarFile(tw, name, io.TeeReader(f, sum), info.Size())
 		_ = f.Close() // read-only open; the close error carries nothing
 		if werr != nil {
 			return fmt.Errorf("write blob %s into the archive of %s: %w", dgst, ref, werr)
+		}
+		if actual := sha256Address(sum.Sum(nil)); actual != dgst {
+			return fmt.Errorf("archive of %s: blob %s does not match its content address (got %s)", ref, dgst, actual)
 		}
 	}
 	if err := tw.Close(); err != nil {
