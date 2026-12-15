@@ -210,7 +210,9 @@ func buildContents(binary, pluginsDir string, plugins []string) (files.Contents,
 		})
 	}
 	for _, p := range plugins {
-		bin := filepath.Join(pluginsDir, p)
+		// DESIGN D-PLUG-4: a variant names a plugin by its WORD; the installed file is plugin-<word>
+		file := pluginFileName(p)
+		bin := filepath.Join(pluginsDir, file)
 		fi, err := os.Lstat(bin)
 		if err != nil {
 			return nil, fmt.Errorf("variant plugin %q: %s: %w", p, bin, err)
@@ -227,20 +229,24 @@ func buildContents(binary, pluginsDir string, plugins []string) (files.Contents,
 		}
 		contents = append(contents, &files.Content{
 			Source:      target,
-			Destination: filepath.Join("/usr/lib/charly/plugins/", p),
+			Destination: filepath.Join("/usr/lib/charly/plugins/", file),
 			Type:        files.TypeSymlink,
 		})
 		prov := bin + ".providers"
 		if _, err := os.Stat(prov); err == nil {
 			contents = append(contents, &files.Content{
 				Source:      prov,
-				Destination: filepath.Join("/usr/lib/charly/plugins/", p+".providers"),
+				Destination: filepath.Join("/usr/lib/charly/plugins/", file+".providers"),
 				FileInfo:    &files.ContentFileInfo{Mode: 0o644},
 			})
 		}
 	}
 	return contents, nil
 }
+
+// pluginFileName is the installed file of a plugin's word (D-PLUG-1: the repository, and so the
+// binary and its candy, are `plugin-<word>`). A packaging variant names the word (D-PLUG-4).
+func pluginFileName(word string) string { return "plugin-" + word }
 
 // sharedHostName is the filename of the shared multi-call plugin host the
 // packaging ships once (opencharly/sdk#256).
