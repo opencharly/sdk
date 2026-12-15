@@ -34,3 +34,25 @@ func TestObservationReply(t *testing.T) {
 		}
 	}
 }
+
+// opencharly/charly#780's guarantee survives the step-form cutover: a probe's structured
+// capture crosses the out-of-process wire. It now rides #CheckOutput.observed (D-ROLE-5), and
+// this test fails if the reply ever drops it.
+func TestObservationReplyCarriesTheObservedValue(t *testing.T) {
+	out := spec.CheckOutput{ExitStatus: 0, Observed: map[string]any{
+		"title": "the display", "width": 1920,
+	}}
+	reply, err := observationReply(out)
+	if err != nil {
+		t.Fatalf("observationReply: %v", err)
+	}
+	var got struct {
+		Observed map[string]any `json:"observed"`
+	}
+	if err := json.Unmarshal(reply.GetResultJson(), &got); err != nil {
+		t.Fatalf("decode %s: %v", reply.GetResultJson(), err)
+	}
+	if got.Observed["title"] != "the display" || got.Observed["width"] != float64(1920) {
+		t.Fatalf("observed = %#v, want the captured document", got.Observed)
+	}
+}
