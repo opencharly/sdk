@@ -19,7 +19,6 @@ type (
 	ReverseOpKind  = spec.ReverseOpKind
 	CacheMountDef  = spec.CacheMount
 	BuilderDef     = spec.BuilderDef
-	Op             = spec.Step
 	LocalPkgDef    = spec.LocalPkg
 	InstallStep    = spec.InstallStep
 	DeployNode     = spec.DeployNode
