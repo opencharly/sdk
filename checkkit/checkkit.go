@@ -1,78 +1,16 @@
 // Package checkkit — the SHARED check-drive pieces every check-driving plugin
-// (plugin-check, plugin-pipeline, ...) consumes: the
-// out-of-process verb resolver, and the ADE agent-check grader. One home (R3):
-// the pieces were plugin-local in plugin-check; they belong in the SDK so any
-// plugin drives the org's check machinery identically.
+// (plugin-check, plugin-pipeline, ...) consumes: the CheckEnv snapshot a
+// check-driving plugin sends with a verb call, and the ADE agent-check grader.
+// One home (R3): the pieces were plugin-local in plugin-check; they belong in the
+// SDK so any plugin drives the org's check machinery identically.
 package checkkit
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
 
-	"github.com/opencharly/sdk"
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
 )
-
-// VerbResolver implements kit.VerbResolver — the out-of-process verb dispatch
-// over the plugin's single dial (InvokeProvider), with the venue descriptor
-// threaded from the runner's current executor.
-type VerbResolver struct {
-	Ex  *sdk.Executor
-	Env spec.CheckEnv
-	kr  *kit.Runner
-}
-
-func (r *VerbResolver) SetRunner(kr *kit.Runner) { r.kr = kr }
-
-func (r *VerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
-	word := kit.VerbOf(op)
-	if word == "" {
-		return spec.CheckOutput{}, false, nil
-	}
-	return r.dispatch(ctx, word, op)
-}
-
-// dispatch is the verb dispatch: the nil-executor guard, the step/env marshal, the
-// InvokeProvider call, and the result decode.
-func (r *VerbResolver) dispatch(ctx context.Context, verb string, op *spec.Step) (spec.CheckOutput, bool, error) {
-	if r.Ex == nil {
-		return spec.CheckOutput{}, true, errors.New("checkkit: no host executor (the dial is unavailable)")
-	}
-	params, err := json.Marshal(op)
-	if err != nil {
-		return spec.CheckOutput{}, true, fmt.Errorf("verb %s: marshal op: %w", verb, err)
-	}
-	env := r.Env
-	if r.kr != nil {
-		env = SnapshotCheckEnv(r.kr)
-	}
-	envJSON, err := json.Marshal(env)
-	if err != nil {
-		return spec.CheckOutput{}, true, fmt.Errorf("verb %s: marshal env: %w", verb, err)
-	}
-	opts := sdk.InvokeProviderOpts{}
-	if r.kr != nil {
-		if de, ok := r.kr.Exec().(spec.DeployExecutor); ok {
-			if d := kit.DescriptorFromExecutor(de); d.Kind != "" {
-				opts.VenueDescriptor = &d
-			}
-		}
-	}
-	resultJSON, err := r.Ex.InvokeProvider(ctx, "verb", verb, sdk.OpRun, params, envJSON, opts)
-	if err != nil {
-		return spec.CheckOutput{}, true, fmt.Errorf("verb %s: %w", verb, err)
-	}
-	var res spec.CheckOutput
-	if len(resultJSON) > 0 {
-		if uerr := json.Unmarshal(resultJSON, &res); uerr != nil {
-			return spec.CheckOutput{}, true, fmt.Errorf("verb %s: decode result: %w", verb, uerr)
-		}
-	}
-	return res, true, nil
-}
 
 // SnapshotCheckEnv builds the wire CheckEnv snapshot from the runner's state.
 func SnapshotCheckEnv(kr *kit.Runner) spec.CheckEnv {

@@ -5,10 +5,10 @@ package loaderkit
 // entity, an assembled node-form body, a plan-step list) is canonicalized in place by
 // NormalizeEntityNode against its Go type, re-marshaled, CUE-ingested, and Decoded into the target
 // struct — making CUE the universal decode authority for the data model. The import:/discover:
-// graph (which drives composition) is decoded by yaml.v3 and resolved in Go
+// graph (which drives composition) is decoded by yaml v4 and resolved in Go
 // (sdk/loaderkit/repo_identity.go), never here. See memory cue-loader-switch-design.
 //
-// This mechanism is zero-registry-coupled: pure reflect+yaml.v3+CUE, consulting only spec.* types
+// This mechanism is zero-registry-coupled: pure reflect+yaml v4+CUE, consulting only spec.* types
 // for its shorthand expanders. It owns its OWN cue.Context (decodeEntityCueCtx below), separate
 // from charly core's process-wide cueSchemaCtx (charly/cue_schema.go) — DecodeEntityViaCUE never
 // Unifies its built value against the shared base schema (only BuildFile+Decode), so two
@@ -178,7 +178,7 @@ func normalizeNode(node *yaml.Node, t reflect.Type) error {
 // flattenYamlFields maps every yaml key authorable on a struct (following
 // inline/anonymous embeds, e.g. Step embeds Op `yaml:",inline"`) to its Go
 // field type. A bare field name with no yaml tag maps under its lowercased name
-// (yaml.v3's own default). Cached per type.
+// (yaml v4's own default). Cached per type.
 //
 // CONCURRENCY (F5.1): the cache is a process-global that loaderkit mutates while
 // multiple lanes decode concurrently (the 32-lane materialize-stall fix), so the
@@ -242,7 +242,7 @@ func flattenYamlFields(t reflect.Type) map[string]reflect.Type {
 }
 
 // forceStringTag retags a scalar node as !!str so CUE ingests it as a string
-// (mirrors yaml.v3's implicit int/bool→string coercion into a string field).
+// (mirrors yaml v4's implicit int/bool→string coercion into a string field).
 func forceStringTag(node *yaml.Node) {
 	if node.Kind != yaml.ScalarNode {
 		return

@@ -34,15 +34,44 @@ func TestEmitContent_FilesThenRunSteps(t *testing.T) {
 	}
 }
 
-// A run step an install cannot apply fails, rather than running as something else.
+// A run step the venue walk cannot apply fails, rather than running as something else.
 func TestCompileRunSteps_RefusesWhatItCannotApply(t *testing.T) {
-	for _, step := range []spec.Step{
-		{Run: "serve", Command: "sleep 100", Background: true},
+	layer := testCandy("probe", spec.CandyModel{Step: []spec.Step{
 		{Run: "configure", Render: &spec.Render{Skeleton: "/etc/a.tmpl"}},
-	} {
-		layer := testCandy("probe", spec.CandyModel{Step: []spec.Step{step}}, spec.CandyView{})
-		if _, err := CompileRunSteps(layer, testResolvedBox()); err == nil {
-			t.Errorf("%q compiled, want a refusal", step.Run)
-		}
+	}}, spec.CandyView{})
+	if _, err := CompileRunSteps(layer, testResolvedBox()); err == nil {
+		t.Errorf("a render step compiled, want a refusal")
+	}
+}
+
+// A background run step is compiled like any other: the venue walk starts it detached.
+func TestCompileRunSteps_BackgroundCompiles(t *testing.T) {
+	layer := testCandy("probe", spec.CandyModel{Step: []spec.Step{
+		{Run: "serve", Command: "sleep 100", Background: true},
+	}}, spec.CandyView{})
+	steps, err := CompileRunSteps(layer, testResolvedBox())
+	if err != nil {
+		t.Fatalf("CompileRunSteps: %v", err)
+	}
+	if len(steps) != 1 {
+		t.Fatalf("got %d steps, want 1", len(steps))
+	}
+}
+
+// A file: copy entry pulls its source from the candy's own build stage, with the default mode.
+func TestEmitContent_FileCopyPullsFromTheCandyStage(t *testing.T) {
+	layer := testCandy("probe", spec.CandyModel{
+		File: map[string]spec.File{
+			"/etc/m.j2": {Copy: "/etc/m"},
+		},
+	}, spec.CandyView{})
+	var b strings.Builder
+	g := &Generator{Dir: t.TempDir()}
+	if _, err := g.emitContent(&b, layer, testResolvedBox(), t.TempDir(), ".build/probe"); err != nil {
+		t.Fatalf("emitContent: %v", err)
+	}
+	want := "COPY --from=probe --chmod=0644 /etc/m /etc/m.j2\n"
+	if out := b.String(); !strings.Contains(out, want) {
+		t.Fatalf("want %q in:\n%s", want, out)
 	}
 }

@@ -4,31 +4,22 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// description_collect.go — collect the baked `plan:` view for the ai.opencharly.description
-// OCI label (FLOOR-SLIM Unit 4, moved from charly/description_collect.go). Its real consumers
-// today (render_baked_metadata.go's OCI-label bake, resolved_project_host.go's
-// "resolved-project" HostBuild seam, check_cmd.go's CLI-free live-check gather engine) are ALL
-// still core-resident, K1/K3-blocked files that already import deploykit freely — so
-// deploykit.CollectDescriptions is a normal same-pattern kit-consumption call needing zero new
-// seam, unlike a plugin destination which would force those 3 still-core callers to reach it
-// over InvokeProvider/HostBuild for no functional reason (their own K1/K3 unmigrated status is
-// the actual blocker, not this file's shape). BoxCandyChain (config_candy_chain.go) already
-// lives here (fs-deploy's FLOOR-SLIM Unit-1 landing); spec.OpInContext (spec/injection_seams.go) is
-// the EXISTING DI-hook charly injects at init (spec.OpInContext = opInContext, layers.go) — this
-// file calls that package var directly, no new injection needed. stampStepIntentDo is 100% pure
-// over spec.Step (spec.StepDoMode), so it moves here unconditionally, no seam at all.
+// description_collect.go — collect the baked `step:` view for the ai.opencharly.description
+// OCI label (FLOOR-SLIM Unit 4, moved from charly/description_collect.go). Its callers
+// (render_baked_metadata.go's OCI-label bake, check_cmd.go's CLI-free live-check gather
+// engine) import deploykit freely, so deploykit.CollectDescriptions is a normal
+// same-pattern kit-consumption call needing no new seam. BoxCandyChain
+// (config_candy_chain.go) already lives here (fs-deploy's FLOOR-SLIM Unit-1 landing).
 //
 // CollectDescriptions walks the base-box chain for boxName and gathers every kind: entity's
-// plan: into a three-section LabelDescriptionSet. The walk mirrors CollectHooks and
-// CollectShell (both still core, package-main-coupled): candy-order per level, then step into
-// internal base, dedupe by candy name, stop at first external base OR on cycle.
+// step: into a three-section LabelDescriptionSet. The walk mirrors CollectHooks and
+// CollectShell: candy-order per level, then step into internal base, dedupe by candy name,
+// stop at first external base OR on cycle.
 //
-// Bake rule (what goes IN the label): the VERIFICATION + runtime-provisioning view of plan: —
-// every check:/agent-check: step plus any run: step whose context: includes runtime
-// (plan-runtime provisioning a checker needs). Pure build/deploy-context run: steps (the
-// install timeline) are NOT baked — they are consumed by the InstallPlan→Containerfile/
-// DeployExecutor and are already materialized in the image. run: and harness_run:
-// steps are not baked (D-CANDY-9: a label carries checks only).
+// Bake rule (what goes IN the label): the VERIFICATION view of step: — every check: and
+// harness_check: step. run: and harness_run: steps are not baked (D-CANDY-9: a label carries
+// checks only), and neither is the install timeline — it is consumed by the
+// InstallPlan→Containerfile/DeployExecutor and is already materialized in the image.
 //
 // MergeDeployDescriptions (the per-host deploy-plan overlay onto a baked LabelDescriptionSet)
 // lives in sdk/kit (description_merge.go) — pure over LabelDescriptionSet/spec.Step, zero core

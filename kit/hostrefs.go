@@ -8,7 +8,7 @@ import (
 
 // hostrefs.go — P12a follow-up: CloseHostCleanups, CollectHostRefs, and
 // SplitHostKey relocated from charly/check_members.go. Pure over spec.Step
-// (StringFields/PluginInput) + the already-kit-native TestVarRefs/
+// (StringFields/Input) + the already-kit-native TestVarRefs/
 // CollectAnyStrings/HostVar — zero core state. charly core's callers
 // (resolveHostVarsForChecks, resolveHostVars, check_cmd.go, check_runner_live.go)
 // are themselves GATED (they drive live venue resolution), so they stay core

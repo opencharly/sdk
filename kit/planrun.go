@@ -168,7 +168,7 @@ func VerbOf(s *spec.Step) string {
 // substituted from that map together with the runner's auto-exports, the runner's values
 // winning a name both declare (DESIGN `var`).
 //
-//nolint:gocyclo // verb dispatch router with venue-swap and eventually: retry wrapper; branching is essential to the execution model
+//nolint:gocyclo // verb dispatch router with venue-swap and retry: wrapper; branching is essential to the execution model
 func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[string]string) CheckResult {
 	start := time.Now()
 	kind := VerbOf(c)
@@ -400,15 +400,20 @@ func withCandyVars(candyVars, host map[string]string) map[string]string {
 	return merged
 }
 
-// runAct runs a run step's command on its venue, as its run_as user, under its guard.
+// runAct runs a run step's command on its venue, as its run_as user, under its guard. A
+// `background: true` step starts its command detached and returns at once; the guard is the
+// render's own, evaluated where the shell runs.
 func runAct(ctx context.Context, exec Executor, step *spec.Step) spec.CheckResult {
-	if step.Command == "" || step.Background {
-		return spec.CheckResult{Status: StatusFail, Message: "run step renders or backgrounds, which this walk does not apply yet"}
+	if step.Command == "" {
+		return spec.CheckResult{Status: StatusFail, Message: "run step renders a document, which the host applies"}
 	}
 	script := RenderRunCommand(step, "", nil)
 	if step.RunAs != "" {
 		user, quoted := ShQuoteArg(step.RunAs), ShQuoteArg(script)
 		script = fmt.Sprintf("[ \"$(id -un)\" = %s ] && exec sh -c %s; exec sudo -n -u %s sh -c %s", user, quoted, user, quoted)
+	}
+	if step.Background {
+		script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
 	}
 	stdout, stderr, exit, err := exec.RunCapture(ctx, script)
 	if err != nil {

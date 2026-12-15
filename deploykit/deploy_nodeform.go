@@ -23,7 +23,7 @@ var deployCrossRefKeys = map[string]bool{
 // collections, the step list), and nested/peer members become child nodes
 // (recursive; discriminator inferred by deployDiscForEntity). The loader-derived target /
 // descent are dropped (target → the discriminator; descent → never persisted, a stored
-// descent trips #DeployValue's descent?: _|_ on reload). Comment-preserving (yaml.v3 node
+// descent trips #DeployValue's descent?: _|_ on reload). Comment-preserving (yam/v4 node
 // API).
 func MarshalDeployNode(node *spec.Deploy) (*yaml.Node, error) {
 	// Marshal the struct to capture all scalar/collection fields (env, port, volume, ...).

@@ -171,11 +171,8 @@ func TestEmitScratchStage_CommandOnlyCandyIsStaged(t *testing.T) {
 				SourceDir: filepath.Join(root, "candy", "nodejs"),
 				RunOps:    []vmshared.Step{{Command: "pacman -S --noconfirm --needed nodejs"}},
 			}, spec.CandyView{}),
-			// A `plugin: command` step carries the command in PluginInput, NOT in Command —
-			// it still renders through EmitCmd (deploykit/tasks_render.go)
-			// and mounts `from=yay`. Measured on arch-builder with the first fix: the
-			// regenerated Containerfile still lacked BOTH stages, and the failure surfaced
-			// on `yay` in that run.
+			// A command-only run step renders through EmitCmd
+			// (deploykit/tasks_render.go) and mounts `from=yay`.
 			"yay": NewSpecCandyModel(spec.CandyModel{
 				Name:      "yay",
 				SourceDir: filepath.Join(root, "candy", "yay"),

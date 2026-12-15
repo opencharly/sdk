@@ -48,14 +48,11 @@ func CompileRunSteps(layer CandyModel, img *ResolvedBox) ([]InstallStep, error) 
 	return out, nil
 }
 
-// unappliedRunStep refuses a run step an install cannot apply yet, rather than running it as
-// something else (D-LAW-5).
+// unappliedRunStep refuses a run step the venue walk cannot apply, rather than running it as
+// something else (D-LAW-5): a `render:` document is applied by the host.
 func unappliedRunStep(candy string, step *spec.Step) error {
-	switch {
-	case step.Render != nil:
-		return fmt.Errorf("candy %q: run step %q renders a document, which an install does not apply yet", candy, step.Run)
-	case step.Background:
-		return fmt.Errorf("candy %q: run step %q sets background, which an install does not apply yet", candy, step.Run)
+	if step.Render != nil {
+		return fmt.Errorf("candy %q: run step %q renders a document, which the host applies, not an install", candy, step.Run)
 	}
 	return nil
 }

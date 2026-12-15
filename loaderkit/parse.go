@@ -166,7 +166,7 @@ func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded, words *
 		// provider had not been registered was reported as the retired named-child shape — a hint
 		// (`charly migrate`) that cannot fix a missing provider — and that misdirection cost a full
 		// session to see past (opencharly/opencharly#437).
-		return spec.ParsedNode{}, fmt.Errorf("node %q: no kind discriminator — none of its keys (%s) is a recognized kind, so it declares no entity. Either a key names an OUT-OF-PROCESS plugin kind whose provider is not registered — loading a provider binary is not by itself enough, the kind word must reach the threaded kind set — or the node is a leftover named child whose collections and plan steps now live INLINE in the kind value; for the latter run: charly migrate", name, unclassifiedKeys(memberPairs))
+		return spec.ParsedNode{}, fmt.Errorf("node %q: no kind discriminator — none of its keys (%s) is a recognized kind, so it declares no entity. Either a key names an OUT-OF-PROCESS plugin kind whose provider is not registered — loading a provider binary is not by itself enough, the kind word must reach the threaded kind set — or the node is a leftover named child whose collections and steps now live INLINE in the kind value; for the latter run: charly migrate", name, unclassifiedKeys(memberPairs))
 	}
 	if discValue != nil {
 		recordVerbWords(discValue, t, words)

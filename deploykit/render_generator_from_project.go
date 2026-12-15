@@ -19,14 +19,14 @@ import (
 // from the resolved-project envelope.
 //
 // The render reaches the host for NOTHING. Every seam that would need it -- RenderService, the
-// detection/external builder resolves, ValidateEgress, RewriteHeaderCopy, LocalPkg,
-// inline-builder and ensure-builders -- is PURE registry resolve+Invoke dispatch, or pure data plus
-// host-fs I/O over the CandyModel envelope, or a direct call: LocalPkg's caller builds the step from
-// dg.Candies/dg.Boxes, EmitPluginOp is a concrete-type leak rather than a seam, and the inline resolve
-// is the SAME OpResolve peer-dispatch resolveBuilderStage runs for the detection and external legs.
-// The connect is ops.InvokeProviderOpts.ExtraRef (the host's generic connectPluginByWordRef Pass-2),
-// which every plugin can request. So there is no renderSeamCaller.hostBuild and no
-// HostBuild("render-seam") kind; only InvokeProvider peer-dispatch remains.
+// detection/external builder resolves, ValidateEgress, RewriteHeaderCopy, LocalPkg and
+// ensure-builders -- is PURE registry resolve+Invoke dispatch, or pure data plus host-fs I/O over
+// the CandyModel envelope, or a direct call: LocalPkg's caller builds the step from dg.Candies/dg.Boxes,
+// and the inline resolve is the SAME OpResolve peer-dispatch resolveBuilderStage runs for the
+// detection and external legs. The connect is ops.InvokeProviderOpts.ExtraRef (the host's generic
+// connectPluginByWordRef Pass-2), which every plugin can request. So there is no
+// renderSeamCaller.hostBuild and no HostBuild("render-seam") kind; only InvokeProvider peer-dispatch
+// remains.
 
 // renderSeamCaller holds the two dispatch primitives every wired seam needs (the venue executor
 // + its context) so NewRenderGeneratorFromProject's own body stays a flat field-assignment list

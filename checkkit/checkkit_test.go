@@ -1,25 +1,15 @@
 package checkkit
 
 import (
-	"context"
 	"testing"
 
 	"github.com/opencharly/sdk/kit"
-	"github.com/opencharly/spec/spec"
 )
 
 func TestSnapshotCheckEnvNilRunner(t *testing.T) {
 	env := SnapshotCheckEnv(nil)
 	if env.Mode != "live" {
 		t.Fatalf("mode = %q, want live", env.Mode)
-	}
-}
-
-func TestVerbResolverNilExecutor(t *testing.T) {
-	r := &VerbResolver{}
-	_, ok, err := r.RunVerb(context.Background(), &spec.Step{Check: "c", Verb: "check"})
-	if !ok || err == nil {
-		t.Fatalf("a nil executor = (%v, %v), want a handled call that fails", ok, err)
 	}
 }
 

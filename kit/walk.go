@@ -181,7 +181,11 @@ func walkRun(ctx context.Context, exec DeployExecutor, step spec.InstallStepView
 	if op.Command == "" {
 		return nil, fmt.Errorf("run step %q renders a document, which the host applies, not this walk", op.Run)
 	}
-	if err := runByScope(ctx, exec, step.Scope, RenderRunCommand(op, step.CtxPath, step.CandyVars)); err != nil {
+	script := RenderRunCommand(op, step.CtxPath, step.CandyVars)
+	if op.Background {
+		script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
+	}
+	if err := runByScope(ctx, exec, step.Scope, script); err != nil {
 		return nil, err
 	}
 	return step.ReverseOps, nil

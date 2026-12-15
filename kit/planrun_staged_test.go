@@ -9,13 +9,13 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// --- Cutover C tasks 5-7: the STAGE-GROUPED + CONCURRENT bed-member walk ---
+// --- the bed-member walk ---
 //
-// TDD coverage for kit.RunPlanStaged: stage grouping (first-seen order),
-// within-stage member concurrency on INDEPENDENT Runners (A4), same-member
-// authored order, `parallel:` whole-member concurrency, deterministic
-// venue-keyed result order, mutex-serialized collection (race-safe), and the
-// drain semantics (a member failure never stops other members).
+// TDD coverage for kit.RunPlanStaged: authored member order, each member on
+// its OWN Runner (A4), `parallel:` whole-member concurrency, same-member
+// authored order, deterministic venue-keyed result order, mutex-serialized
+// collection (race-safe), and the drain semantics (a member failure never
+// stops other members).
 
 // recordingResolver records every dispatched verb's keyword with a barrier that
 // lets a test prove concurrency: when barrier != nil, the resolver signals
@@ -60,7 +60,7 @@ func memberStep(text string) spec.Step {
 	return spec.Step{Check: text, Phase: "deployment", Verb: "p"}
 }
 
-// TestRunPlanStaged_MemberStepsConcurrentIndependentRunners — within ONE stage,
+// TestRunPlanStaged_MemberStepsConcurrentIndependentRunners — within one walk,
 // steps of DIFFERENT members run CONCURRENTLY on their own independent Runners.
 // The barrier proves both members entered before either finished (concurrency),
 // and separate fakePlanContext instances prove independent Runners (A4).
@@ -130,9 +130,8 @@ func TestRunPlanStaged_MemberFailureDrains(t *testing.T) {
 	}
 }
 
-// TestRunPlanStaged_ParallelWholeMemberPlans — WITHOUT stages, `parallel:true`
-// runs whole-member plans concurrently (barrier proves both members entered
-// before either finished).
+// TestRunPlanStaged_ParallelWholeMemberPlans — `parallel:true` runs whole-member
+// plans concurrently (barrier proves both members entered before either finished).
 func TestRunPlanStaged_ParallelWholeMemberPlans(t *testing.T) {
 	ra := &recordingResolver{barrier: make(chan struct{})}
 	rb := &recordingResolver{barrier: make(chan struct{})}
@@ -163,7 +162,7 @@ func TestRunPlanStaged_ParallelWholeMemberPlans(t *testing.T) {
 	}
 }
 
-// TestRunPlanStaged_SequentialWithoutParallel — WITHOUT stages and WITHOUT
+// TestRunPlanStaged_SequentialWithoutParallel — without `parallel` and without
 // parallel, today's sequential per-member walk: member order preserved, no
 // concurrency (barrier would deadlock => use ordered completion instead).
 func TestRunPlanStaged_SequentialWithoutParallel(t *testing.T) {
@@ -233,23 +232,23 @@ func TestRunPlanStaged_DeterministicVenueKeyedOrder(t *testing.T) {
 	}
 }
 
-// TestRunPlanStaged_NoStageStepsStillRun — an unstaged step in a staged bed
-// still executes (first stage group, authored position — never dropped).
-func TestRunPlanStaged_NoStageStepsStillRun(t *testing.T) {
+// TestRunPlanStaged_EveryStepRuns — every step a member's set carries
+// executes in authored position, never dropped.
+func TestRunPlanStaged_EveryStepRuns(t *testing.T) {
 	r := &recordingResolver{}
 	pc := newRecordingPC(r)
 	set := &LabelDescriptionSet{Deploy: []LabeledDescription{{
 		Origin: "deploy:a",
 		Step: []spec.Step{
-			memberStep("unstaged"),
-			memberStep("staged"),
+			memberStep("first"),
+			memberStep("second"),
 		},
 	}}}
 	out := RunPlanStaged(context.Background(), []MemberRun{{Origin: "deploy:a", Runner: pc, Set: set}}, false, false)
 	if len(out) != 2 {
-		t.Fatalf("got %d results, want 2 (unstaged step must not be dropped)", len(out))
+		t.Fatalf("got %d results, want 2 (every step must run)", len(out))
 	}
-	if out[0].Text != "unstaged" || out[1].Text != "staged" {
-		t.Errorf("order = [%q %q], want [unstaged staged]", out[0].Text, out[1].Text)
+	if out[0].Text != "first" || out[1].Text != "second" {
+		t.Errorf("order = [%q %q], want [first second]", out[0].Text, out[1].Text)
 	}
 }
