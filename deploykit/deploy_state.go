@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/opencharly/sdk/kit"
@@ -658,10 +659,17 @@ func CleanDeployEntry(boxName, instance string, marshalNode func(name string, no
 		}
 		cleaned = true
 		if len(dc.Deploy) == 0 && dc.Provides == nil {
-			if path, pathErr := kit.DefaultDeployConfigPath(ctx); pathErr == nil {
-				_ = os.Remove(path)
+			path, err := kit.DefaultDeployConfigPath(ctx)
+			if err != nil {
+				return false, err
 			}
-			return false, nil
+			only, err := holdsOnly(path, key, "provides")
+			if err != nil {
+				return false, err
+			}
+			if only {
+				return false, os.Remove(path)
+			}
 		}
 		return true, nil
 	}, ctx); err != nil {
@@ -671,6 +679,25 @@ func CleanDeployEntry(boxName, instance string, marshalNode func(name string, no
 	if cleaned {
 		fmt.Fprintf(os.Stderr, "Cleaned charly.yml entry for %s\n", key)
 	}
+}
+
+// holdsOnly reports whether every top-level key of the document at path is one of keys. A volume
+// node, or a section another writer owns, is a key the cleaner keeps.
+func holdsOnly(path string, keys ...string) (bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	var doc map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return false, fmt.Errorf("read %s: %w", path, err)
+	}
+	for key := range doc {
+		if !slices.Contains(keys, key) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // cleanDeployEntryFrom removes the deploy's entry and any provides it injected from a FRESH overlay
