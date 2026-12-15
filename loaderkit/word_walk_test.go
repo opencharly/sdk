@@ -55,9 +55,10 @@ func TestWalkWordsFailsAnUndeclaredWordAtItsLine(t *testing.T) {
 	}
 }
 
-// D-VAL-25: a repository reached at two releases with none declared by the project has no one
-// release a word resolves to, and the error names both.
-func TestWalkWordsFailsARepositoryReachedAtTwoReleases(t *testing.T) {
+// D-VAL-25: a word whose repository is reached at two releases, with none declared by the project,
+// has no one release to resolve to, and the error names the word, the plugins and both releases —
+// the requirement's own list.
+func TestWalkWordsFailsAWordResolvingToTwoReleases(t *testing.T) {
 	_, err := WalkWords(
 		[]DocumentWords{doc(use("kind", "pod", 1))},
 		[]ClosurePlugin{
@@ -68,10 +69,33 @@ func TestWalkWordsFailsARepositoryReachedAtTwoReleases(t *testing.T) {
 	if err == nil {
 		t.Fatal("two releases with none declared must fail")
 	}
-	for _, want := range []string{"opencharly/plugin-pod", "v2026.348.0900", "v2026.349.1200", "declare the one it uses"} {
+	for _, want := range []string{
+		"charly.yml:1", "kind word \"pod\"",
+		"opencharly/plugin-pod@v2026.348.0900", "opencharly/plugin-pod@v2026.349.1200",
+		"declare the one it uses",
+	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error must name %q: %v", want, err)
 		}
+	}
+}
+
+// D-VAL-25 is per written word: a repository the closure carries at two releases that NO word
+// resolves to says nothing about the words the document writes, so it must not fail the walk.
+func TestWalkWordsIgnoresATwoReleaseRepositoryNoWordUses(t *testing.T) {
+	rows, err := WalkWords(
+		[]DocumentWords{doc(use("kind", "pod", 1))},
+		[]ClosurePlugin{
+			plugin("opencharly/plugin-pod", "v2026.349.1200", false, "kind:pod"),
+			plugin("opencharly/plugin-spare", "v2026.348.0900", false, "verb:spare"),
+			plugin("opencharly/plugin-spare", "v2026.349.1200", false, "verb:spare"),
+		},
+	)
+	if err != nil {
+		t.Fatalf("no word resolves to the two-release repository, so the walk must pass: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Repo != "opencharly/plugin-pod" {
+		t.Fatalf("rows = %+v, want the pod word only", rows)
 	}
 }
 

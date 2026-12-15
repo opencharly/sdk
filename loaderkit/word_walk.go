@@ -48,42 +48,16 @@ type WordRow struct {
 	ServedBy bool
 }
 
-// WalkWords resolves every word the documents write against the closure, and fails naming the word,
-// its document and line, when no plugin serves it (D-VAL-16) or when the word's repository is
-// reached at two releases and the project declares none of them (D-VAL-25). The rows come back
-// whether or not an error does, so a caller that reports rather than fails can read them.
+// WalkWords resolves every word the documents write against the closure. A word no plugin serves
+// fails at its document and line (D-VAL-16), and the rows read so far come back with that error. A
+// word whose repository the closure reaches at two releases, with none of them declared by the
+// project, fails naming the word, the plugins and both releases (D-VAL-25).
 func WalkWords(docs []DocumentWords, closure []ClosurePlugin) ([]WordRow, error) {
 	served := map[string][]ClosurePlugin{}
 	for _, p := range closure {
 		for _, w := range p.Words {
 			served[w] = append(served[w], p)
 		}
-	}
-
-	byRepo := map[string][]ClosurePlugin{}
-	for _, p := range closure {
-		byRepo[p.Repo] = append(byRepo[p.Repo], p)
-	}
-	// D-VAL-25: a repository reached at two releases needs the project to declare which one.
-	for repo, releases := range byRepo {
-		if len(releases) < 2 {
-			continue
-		}
-		declared := false
-		for _, p := range releases {
-			if p.Declared {
-				declared = true
-			}
-		}
-		if declared {
-			continue
-		}
-		tags := make([]string, 0, len(releases))
-		for _, p := range releases {
-			tags = append(tags, p.Release)
-		}
-		sort.Strings(tags)
-		return nil, fmt.Errorf("%s is reached at two releases, %s, and the project declares neither: declare the one it uses", repo, strings.Join(tags, " and "))
 	}
 
 	var rows []WordRow
@@ -99,9 +73,43 @@ func WalkWords(docs []DocumentWords, closure []ClosurePlugin) ([]WordRow, error)
 			if !ok {
 				return rows, fmt.Errorf("%s:%d: %s word %q is served by no plugin of this project's plugin closure: declare the plugin that owns it, or remove the word", doc.Document, w.Line, w.Class, w.Word)
 			}
+			// D-VAL-25, for THIS word: the repository it resolved to must be reached at one release,
+			// or the project must declare which one. A repository the closure carries twice but no
+			// word resolves to says nothing about the words written.
+			if err := oneRelease(row, served[key]); err != nil {
+				return rows, err
+			}
 		}
 	}
 	return rows, nil
+}
+
+// oneRelease enforces D-VAL-25 for one written word: the plugins that serve it are the project's own
+// declaration, or they are one release. Two releases with none declared fail naming the word, the
+// plugins and both releases, which is what the requirement asks the error to carry.
+func oneRelease(row WordRow, serving []ClosurePlugin) error {
+	declared := false
+	releases := map[string]bool{}
+	for _, p := range serving {
+		releases[p.Release] = true
+		if p.Declared {
+			declared = true
+		}
+	}
+	if declared || len(releases) < 2 {
+		return nil
+	}
+	tags := make([]string, 0, len(releases))
+	for tag := range releases {
+		tags = append(tags, tag)
+	}
+	sort.Strings(tags)
+	names := make([]string, 0, len(serving))
+	for _, p := range serving {
+		names = append(names, p.Repo+"@"+p.Release)
+	}
+	sort.Strings(names)
+	return fmt.Errorf("%s:%d: %s word %q resolves to two releases, %s, served by %s, and the project declares neither: declare the one it uses", row.Document, row.Line, row.Class, row.Word, strings.Join(tags, " and "), strings.Join(names, ", "))
 }
 
 // pickServing returns the plugin that serves a word. A word served by one plugin is that plugin; one
