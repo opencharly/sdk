@@ -9,6 +9,7 @@ package kit
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -126,4 +127,15 @@ func RenderRunCommand(step *spec.Step, ctxPath string, candyVars map[string]stri
 	}
 	return fmt.Sprintf("if ( %s ) >/dev/null 2>&1; then echo \"skipping run: its unless: command succeeded\"; else\n%s\nfi",
 		step.Guard.Unless, strings.TrimRight(body, "\n"))
+}
+
+// RenderWriteScript is the shell that writes a rendered document to its out: path, for a venue
+// with no file API (the live walk's executor). The heredoc's delimiter never occurs in the
+// body, so no line of the document is mistaken for its end and no `$`/backtick is expanded.
+func RenderWriteScript(out spec.AbsPath, body []byte) string {
+	delim := "CHARLY_RENDER_EOF"
+	for strings.Contains(string(body), delim) {
+		delim += "_X"
+	}
+	return fmt.Sprintf("mkdir -p \"$(dirname %s)\"\ncat > %s <<'%s'\n%s\n%s\n", ShQuoteArg(filepath.Dir(string(out))), ShQuoteArg(string(out)), delim, strings.TrimRight(string(body), "\n"), delim)
 }

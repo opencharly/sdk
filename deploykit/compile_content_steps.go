@@ -1,11 +1,8 @@
 package deploykit
 
 import (
-	"fmt"
 	"maps"
 	"slices"
-
-	"github.com/opencharly/spec/spec"
 )
 
 // compile_content_steps.go — a candy's own content in the IR: one file step per `file:` entry
@@ -31,9 +28,6 @@ func CompileRunSteps(layer CandyModel, img *ResolvedBox) ([]InstallStep, error) 
 		if kw, err := step.StepKind(); err != nil || kw != KwRun {
 			continue
 		}
-		if err := unappliedRunStep(layer.GetName(), step); err != nil {
-			return nil, err
-		}
 		userDir, _ := ResolveUserSpec(step.RunAs, img)
 		out = append(out, &RunStep{
 			Step:         step,
@@ -46,13 +40,4 @@ func CompileRunSteps(layer CandyModel, img *ResolvedBox) ([]InstallStep, error) 
 		})
 	}
 	return out, nil
-}
-
-// unappliedRunStep refuses a run step the venue walk cannot apply, rather than running it as
-// something else (D-LAW-5): rendering a document is not implemented yet (opencharly/sdk#868).
-func unappliedRunStep(candy string, step *spec.Step) error {
-	if step.Render != nil {
-		return fmt.Errorf("candy %q: run step %q renders a document, which the host applies, not an install", candy, step.Run)
-	}
-	return nil
 }

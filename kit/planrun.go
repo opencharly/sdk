@@ -232,7 +232,7 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		var dr CheckResult
 		// A run step acts on its venue (D-VERB-5); a check's verb observes.
 		if expanded.Run != "" {
-			dr.CheckResult = runAct(ctx, pc.Exec(), &expanded)
+			dr.CheckResult = runAct(ctx, pc, &expanded)
 		} else {
 			switch out, ok, err := pc.Verbs().RunVerb(ctx, &expanded); {
 			case err != nil:
@@ -400,12 +400,40 @@ func withCandyVars(candyVars, host map[string]string) map[string]string {
 	return merged
 }
 
+// RenderSeam is the host's document renderer for a `render:` run step (keeper ruling
+// 2026-12-15): the host resolves the step's `schema:` from the project's loaded CUE context (or
+// fills its `skeleton:` from `${name}` placeholders with the step's `var:` and config) and
+// returns the bytes the step writes to its `out:` path. The walk writes them; a plan context
+// that does not implement the seam leaves the step unapplied, and the walk refuses it loudly.
+type RenderSeam interface {
+	RenderStep(ctx context.Context, step *spec.Step) ([]byte, error)
+}
+
 // runAct runs a run step's command on its venue, as its run_as user, under its guard. A
-// `background: true` step starts its command detached and returns at once; the guard is the
-// render's own, evaluated where the shell runs.
-func runAct(ctx context.Context, exec Executor, step *spec.Step) spec.CheckResult {
+// `background: true` step starts its command detached and returns at once; a `render:` step
+// writes the document the host's RenderSeam produced to its `out:` path.
+func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResult {
+	exec := pc.Exec()
+	if step.Render != nil {
+		seam, ok := pc.(RenderSeam)
+		if !ok {
+			return spec.CheckResult{Status: StatusFail, Message: "run step renders a document; this host supplies no renderer (opencharly/sdk#868)"}
+		}
+		body, err := seam.RenderStep(ctx, step)
+		if err != nil {
+			return spec.CheckResult{Status: StatusFail, Message: "render: " + err.Error()}
+		}
+		_, stderr, exit, rerr := exec.RunCapture(ctx, RenderWriteScript(step.Render.Out, body))
+		if rerr != nil {
+			return spec.CheckResult{Status: StatusFail, Message: "render: " + rerr.Error()}
+		}
+		if exit != 0 {
+			return spec.CheckResult{Status: StatusFail, Message: "render: writing " + string(step.Render.Out) + " failed: " + stderr}
+		}
+		return spec.CheckResult{Status: StatusPass}
+	}
 	if step.Command == "" {
-		return spec.CheckResult{Status: StatusFail, Message: "run step renders a document; rendering is not implemented yet (opencharly/sdk#868)"}
+		return spec.CheckResult{Status: StatusFail, Message: "run step carries neither a command nor a render block"}
 	}
 	script := RenderRunCommand(step, "", nil)
 	if step.RunAs != "" {

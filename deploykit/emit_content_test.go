@@ -1,6 +1,7 @@
 package deploykit
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -34,14 +35,54 @@ func TestEmitContent_FilesThenRunSteps(t *testing.T) {
 	}
 }
 
-// A run step the venue walk cannot apply fails, rather than running as something else.
-func TestCompileRunSteps_RefusesWhatItCannotApply(t *testing.T) {
+// A render step compiles: the walk applies it through the host's renderer (keeper ruling
+// 2026-12-15), so compilation no longer refuses it.
+func TestCompileRunSteps_RenderCompiles(t *testing.T) {
 	layer := testCandy("probe", spec.CandyModel{Step: []spec.Step{
-		{Run: "configure", Render: &spec.Render{Skeleton: "/etc/a.tmpl"}},
+		{Run: "configure", Render: &spec.Render{
+			Skeleton: "/etc/a.tmpl",
+			RenderFields: spec.RenderFields{
+				Config: map[string]any{},
+				Out:    "/etc/a.conf",
+			},
+		}},
 	}}, spec.CandyView{})
-	if _, err := CompileRunSteps(layer, testResolvedBox()); err == nil {
-		t.Errorf("a render step compiled, want a refusal")
+	steps, err := CompileRunSteps(layer, testResolvedBox())
+	if err != nil {
+		t.Fatalf("CompileRunSteps: %v", err)
 	}
+	if len(steps) != 1 {
+		t.Fatalf("got %d steps, want 1", len(steps))
+	}
+}
+
+// A generator with a host renderer emits the document it produced to the step's out: path.
+func TestEmitContent_RenderWritesThroughTheSeam(t *testing.T) {
+	layer := testCandy("probe", spec.CandyModel{RunOps: []spec.Step{
+		{Run: "configure", Render: &spec.Render{
+			Schema: "#Release",
+			RenderFields: spec.RenderFields{
+				Config: map[string]any{"version": "v2026.311.0226"},
+				Out:    "/etc/a.yaml",
+			},
+		}},
+	}}, spec.CandyView{})
+	var b strings.Builder
+	g := &Generator{Dir: t.TempDir(), Render: fakeRenderSeam{body: "version: v2026.311.0226\n"}}
+	if _, err := g.emitContent(&b, layer, testResolvedBox(), t.TempDir(), ".build/probe"); err != nil {
+		t.Fatalf("emitContent: %v", err)
+	}
+	out := b.String()
+	if !strings.Contains(out, "cat > /etc/a.yaml") || !strings.Contains(out, "version: v2026.311.0226") {
+		t.Fatalf("the generator did not emit the rendered document:\n%s", out)
+	}
+}
+
+// fakeRenderSeam is a host renderer returning a fixed document.
+type fakeRenderSeam struct{ body string }
+
+func (f fakeRenderSeam) RenderStep(context.Context, *spec.Step) ([]byte, error) {
+	return []byte(f.body), nil
 }
 
 // A background run step is compiled like any other: the venue walk starts it detached.

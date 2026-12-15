@@ -63,6 +63,11 @@ type WalkOpts struct {
 	// the venue honours the flags the deploy was started with — --dev-local-pkg among them.
 	// Zero options are what a walk without a deploy behind it passes.
 	Emit spec.EmitOpts
+	// Render is the host's document renderer for a `render:` run step (keeper ruling
+	// 2026-12-15): the host resolves the step's `schema:` from the project's loaded CUE context
+	// (or fills its `skeleton:` from `${name}` placeholders) and returns the bytes the walk
+	// writes to `out:`. A walk with no renderer refuses such a step loudly.
+	Render RenderSeam
 }
 
 // scope mirrors spec.ScopeSystem for the system-vs-user privilege decision.
@@ -107,7 +112,7 @@ func WalkPlans(ctx context.Context, exec DeployExecutor, plans []spec.InstallPla
 	}
 	for _, p := range plans {
 		for _, step := range p.Steps {
-			ops, err := walkStep(ctx, exec, step, hostOpts)
+			ops, err := walkStep(ctx, exec, step, hostOpts, opts)
 			if err != nil {
 				return nil, fmt.Errorf("walk step %q (candy=%s): %w", step.Kind, step.CandyName, err)
 			}
@@ -129,7 +134,7 @@ func WalkPlans(ctx context.Context, exec DeployExecutor, plans []spec.InstallPla
 }
 
 // walkStep executes ONE step view on the venue and returns its teardown ops.
-func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepView, hostOpts []byte) ([]spec.ReverseOp, error) {
+func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepView, hostOpts []byte, opts WalkOpts) ([]spec.ReverseOp, error) {
 	switch step.Kind {
 	// ---- HOST-ENGINE kinds → RunHostStep (the host runs the in-core machinery). ----
 	case "Builder", "LocalPkgInstall", "SystemPackages", "Extract":
@@ -144,7 +149,7 @@ func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepVie
 		// so this routing is uniform while the reboot policy stays host-side. No teardown op.
 		return exec.RunHostStep(ctx, step, hostOpts)
 	case "Run":
-		return walkRun(ctx, exec, step)
+		return walkRun(ctx, exec, step, opts)
 
 	// ---- PLUGIN-RENDERABLE kinds → executed here via the F2 legs; echo view.ReverseOps. ----
 	case "File":
@@ -172,14 +177,28 @@ func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepVie
 	}
 }
 
-// walkRun runs a run step's command on the venue and echoes the host-computed reverse ops.
-func walkRun(ctx context.Context, exec DeployExecutor, step spec.InstallStepView) ([]spec.ReverseOp, error) {
+// walkRun runs a run step's command on the venue and echoes the host-computed reverse ops. A
+// `render:` step writes the document the host's RenderSeam produced to its out: path.
+func walkRun(ctx context.Context, exec DeployExecutor, step spec.InstallStepView, opts WalkOpts) ([]spec.ReverseOp, error) {
 	op := step.Step
 	if op == nil {
 		return nil, nil
 	}
+	if op.Render != nil {
+		if opts.Render == nil {
+			return nil, fmt.Errorf("run step %q renders a document; this host supplies no renderer (opencharly/sdk#868)", op.Run)
+		}
+		body, err := opts.Render.RenderStep(ctx, op)
+		if err != nil {
+			return nil, fmt.Errorf("run step %q: render: %w", op.Run, err)
+		}
+		if err := exec.PutFile(ctx, string(op.Render.Out), body, 0o644, isSystem(step.Scope)); err != nil {
+			return nil, fmt.Errorf("run step %q: write %s: %w", op.Run, string(op.Render.Out), err)
+		}
+		return step.ReverseOps, nil
+	}
 	if op.Command == "" {
-		return nil, fmt.Errorf("run step %q renders a document; rendering is not implemented yet (opencharly/sdk#868)", op.Run)
+		return nil, fmt.Errorf("run step %q carries neither a command nor a render block", op.Run)
 	}
 	script := RenderRunCommand(op, step.CtxPath, step.CandyVars)
 	if op.Background {

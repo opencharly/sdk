@@ -1,6 +1,7 @@
 package deploykit
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -38,8 +39,16 @@ func (g *Generator) emitContent(b *strings.Builder, layer CandyModel, img *build
 		}
 	}
 	for _, step := range layer.RunOps() {
-		if err := unappliedRunStep(layer.GetName(), &step); err != nil {
-			return user, err
+		if step.Render != nil {
+			if g.Render == nil {
+				return user, fmt.Errorf("candy %q: run step %q renders a document; this generator supplies no renderer (opencharly/sdk#868)", layer.GetName(), step.Run)
+			}
+			body, err := g.Render.RenderStep(context.Background(), &step)
+			if err != nil {
+				return user, fmt.Errorf("candy %q: run step %q: render: %w", layer.GetName(), step.Run, err)
+			}
+			fmt.Fprintf(b, "RUN %s <<'OVFILE'\nset -e\n%sOVFILE\n", BuildStepShellHeredoc(), kit.RenderWriteScript(step.Render.Out, body))
+			continue
 		}
 		directive, _ := ResolveUserSpec(step.RunAs, img)
 		if directive != user {
