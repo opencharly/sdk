@@ -385,6 +385,26 @@ func stripNamingAnnotations(descs []indexDescriptor) []indexDescriptor {
 // The file belongs to the CALLER, who removes it: an archive is as large as the image it carries,
 // and only the consumer at the engine boundary knows when that load is done with it.
 func (s *ImageStore) Archive(ref string) (string, error) {
+	return stageImageArchive(ref, func(w io.Writer) error { return s.writeArchive(ref, w) })
+}
+
+// ArchiveByDigest materializes the exact artifact returned by Lookup, even if
+// its reference now names a later build. Its name annotation is export metadata,
+// not authority to resolve another artifact. The resulting file is caller-owned.
+func (s *ImageStore) ArchiveByDigest(digest string) (string, error) {
+	entry, found, err := s.store.LookupEntry(digest)
+	if err != nil {
+		return "", err
+	}
+	if !found || entry.Key != digest || entry.Payload != digest || !isImageMediaType(entry.MediaType) {
+		return "", fmt.Errorf("the %s store holds no image artifact at %s", ImageStoreName, digest)
+	}
+	return stageImageArchive(digest, func(w io.Writer) error {
+		return s.writeEntryArchive(entry.Annotations[AnnotationImageName], entry, w)
+	})
+}
+
+func stageImageArchive(ref string, write func(io.Writer) error) (string, error) {
 	staging, err := StagingRoot()
 	if err != nil {
 		return "", fmt.Errorf("stage an archive of %s: %w", ref, err)
@@ -394,7 +414,7 @@ func (s *ImageStore) Archive(ref string) (string, error) {
 		return "", fmt.Errorf("stage an archive of %s: %w", ref, err)
 	}
 	path := f.Name()
-	if err := s.writeArchive(ref, f); err != nil {
+	if err := write(f); err != nil {
 		_ = f.Close()
 		_ = os.Remove(path)
 		return "", err
@@ -420,6 +440,10 @@ func (s *ImageStore) writeArchive(ref string, w io.Writer) error {
 	if !ok {
 		return fmt.Errorf("the %s store %s holds no image %q", ImageStoreName, s.store.dir, ref)
 	}
+	return s.writeEntryArchive(ref, entry, w)
+}
+
+func (s *ImageStore) writeEntryArchive(ref string, entry *Entry, w io.Writer) error {
 	indexJSON, err := s.archiveIndex(ref, entry)
 	if err != nil {
 		return err
