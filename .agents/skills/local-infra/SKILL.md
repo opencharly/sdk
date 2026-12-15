@@ -54,6 +54,10 @@ Every target:local deploy writes a `DeployRecord` and per-layer `CandyRecord`s w
 
 Each record is **egress-validated** (`ValidateEgressValue` against `#DeployRecord` / `#CandyRecord`) before the JSON is written — on the host (`writeJSONAtomic`) and guest (`*Via` executor heredoc) paths alike — so a record missing its identity/time fields fails the deploy instead of silently corrupting teardown. Owned by `/charly-internals:egress`.
 
+## The local document holds more than deployments
+
+The local `charly.yml` also carries `provides:`, `volume` nodes, `cache:`, `ledger:` and `system:`. A writer changes only the keys it owns, and `deploykit.CleanDeployEntry` removes the file only when the removed entry and `provides:` are all it held. A test of a writer or a cleaner starts from a document that also holds another writer's key and asserts that key survives.
+
 ## Large staging lives in the staging store, never in `$TMPDIR`
 
 A host-side step that stages something that can be large — a builder's output and its artifact tarball, an extract stage, a flattened VM disk for a box, an image archive — creates its entry with `os.MkdirTemp`/`os.CreateTemp` inside `storekit.StagingRoot()`: the `staging` store under the cache root, on its disk-backed filesystem. `$TMPDIR` is often a RAM tmpfs with ONE per-user quota shared by every process of the user, so a disk-sized copy there either fails (`Disk quota exceeded`, which fails a VM bed's `vm-build` or `deploy-add`) or holds that much RAM while it exists. A small temp (an OCR png, a grader prompt, unit files) does go in `$TMPDIR`, always through `proc.MkdirTempHeld` / `proc.CreateTempHeld`. The hold marks it live, so charly's stale-temp sweep, which reaps any `charly-*` entry that is neither held nor open, cannot remove it while it is in use, including after it is closed and handed to a subprocess by path. The creator keeps the hold until the last reader is done, and removes and unregisters the temp itself. `storekit`'s `TestNoUnheldTempInTMPDIR` walks the module and fails on any `os.MkdirTemp("", …)` / `os.CreateTemp("", …)`.
