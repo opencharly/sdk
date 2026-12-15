@@ -179,7 +179,7 @@ func walkRun(ctx context.Context, exec DeployExecutor, step spec.InstallStepView
 		return nil, nil
 	}
 	if op.Command == "" {
-		return nil, fmt.Errorf("run step %q renders a document, which the host applies, not this walk", op.Run)
+		return nil, fmt.Errorf("run step %q renders a document; rendering is not implemented yet (opencharly/sdk#868)", op.Run)
 	}
 	script := RenderRunCommand(op, step.CtxPath, step.CandyVars)
 	if op.Background {

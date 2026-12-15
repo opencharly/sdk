@@ -405,7 +405,7 @@ func withCandyVars(candyVars, host map[string]string) map[string]string {
 // render's own, evaluated where the shell runs.
 func runAct(ctx context.Context, exec Executor, step *spec.Step) spec.CheckResult {
 	if step.Command == "" {
-		return spec.CheckResult{Status: StatusFail, Message: "run step renders a document, which the host applies"}
+		return spec.CheckResult{Status: StatusFail, Message: "run step renders a document; rendering is not implemented yet (opencharly/sdk#868)"}
 	}
 	script := RenderRunCommand(step, "", nil)
 	if step.RunAs != "" {

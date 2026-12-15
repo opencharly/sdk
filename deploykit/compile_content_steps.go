@@ -49,7 +49,7 @@ func CompileRunSteps(layer CandyModel, img *ResolvedBox) ([]InstallStep, error) 
 }
 
 // unappliedRunStep refuses a run step the venue walk cannot apply, rather than running it as
-// something else (D-LAW-5): a `render:` document is applied by the host.
+// something else (D-LAW-5): rendering a document is not implemented yet (opencharly/sdk#868).
 func unappliedRunStep(candy string, step *spec.Step) error {
 	if step.Render != nil {
 		return fmt.Errorf("candy %q: run step %q renders a document, which the host applies, not an install", candy, step.Run)
