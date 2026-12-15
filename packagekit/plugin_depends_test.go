@@ -63,7 +63,7 @@ func TestPluginDependsResolvesTheCascadePerFormatAndOS(t *testing.T) {
 		{"rpm", "fedora", []string{"gnupg", "git", "openssh-client"}},
 	}
 	for _, c := range cases {
-		got, err := PluginDepends(dir, []string{"plugin-a", "plugin-b", "plugin-c"}, c.format, c.os)
+		got, err := PluginDepends(dir, []string{"a", "b", "c"}, c.format, c.os)
 		if err != nil {
 			t.Fatalf("%s/%s: %v", c.format, c.os, err)
 		}
@@ -75,7 +75,7 @@ func TestPluginDependsResolvesTheCascadePerFormatAndOS(t *testing.T) {
 
 func TestPluginDependsWithoutOSFailsOnOSLevelSections(t *testing.T) {
 	dir := pluginDir(t)
-	_, err := PluginDepends(dir, []string{"plugin-a"}, "deb", "")
+	_, err := PluginDepends(dir, []string{"a"}, "deb", "")
 	if err == nil {
 		t.Fatal("expected an error: plugin-a declares OS-level packages and no OS was given")
 	}
@@ -85,7 +85,7 @@ func TestPluginDependsWithoutOSFailsOnOSLevelSections(t *testing.T) {
 		}
 	}
 	// A plugin with only OS-agnostic declarations needs no OS.
-	got, err := PluginDepends(dir, []string{"plugin-b", "plugin-c"}, "deb", "")
+	got, err := PluginDepends(dir, []string{"b", "c"}, "deb", "")
 	if err != nil {
 		t.Fatalf("OS-agnostic plugins: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestPluginDependsWithoutOSFailsOnOSLevelSections(t *testing.T) {
 func TestPluginDependsFormatsWithoutPackagesContributeNothing(t *testing.T) {
 	dir := pluginDir(t)
 	for _, format := range []string{"msix"} {
-		got, err := PluginDepends(dir, []string{"plugin-a"}, format, "")
+		got, err := PluginDepends(dir, []string{"a"}, format, "")
 		if err != nil || got != nil {
 			t.Errorf("%s = %v, %v; want nil, nil", format, got, err)
 		}
@@ -107,7 +107,7 @@ func TestPluginDependsFormatsWithoutPackagesContributeNothing(t *testing.T) {
 func TestPluginDependsMissingCandyFailsLoudlyOnEveryFormat(t *testing.T) {
 	dir := pluginDir(t)
 	for _, format := range []string{"deb", "msix"} {
-		_, err := PluginDepends(dir, []string{"plugin-nope"}, format, "ubuntu")
+		_, err := PluginDepends(dir, []string{"nope"}, format, "ubuntu")
 		if err == nil || !strings.Contains(err.Error(), "plugin-nope ships no candy") {
 			t.Errorf("%s: err = %v, want a 'plugin-nope ships no candy' error", format, err)
 		}
@@ -124,7 +124,7 @@ func TestPluginDependsRefusesWhatItCannotExpress(t *testing.T) {
                     - name: tailscale
                       url: https://pkgs.tailscale.com/stable/ubuntu
 `)
-	_, err := PluginDepends(dir, []string{"plugin-repo"}, "deb", "ubuntu")
+	_, err := PluginDepends(dir, []string{"repo"}, "deb", "ubuntu")
 	if err == nil || !strings.Contains(err.Error(), "[repo]") {
 		t.Errorf("err = %v, want it to name the [repo] a Depends cannot express", err)
 	}
@@ -139,7 +139,7 @@ func TestPluginDependsCountsOnlyThePluginsOwnDeclarations(t *testing.T) {
         require:
             - '@github.com/opencharly/layer-gh:v2026.272.0136'
 `)
-	got, err := PluginDepends(dir, []string{"plugin-require"}, "deb", "ubuntu")
+	got, err := PluginDepends(dir, []string{"require"}, "deb", "ubuntu")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,8 +163,8 @@ func TestBuildInfoDependsUnionsThePluginPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !contains(v.Plugin, "plugin-clean") {
-		t.Fatalf("fixture drift: the variant %s does not list plugin-clean: %v", name, v.Plugin)
+	if !contains(v.Plugin, "clean") {
+		t.Fatalf("fixture drift: the variant %s does not list clean: %v", name, v.Plugin)
 	}
 	info, release, err := BuildInfo(pkg, "deb", opts)
 	t.Cleanup(release)
@@ -199,7 +199,7 @@ func TestBuildInfoVariantDependPluginsAreUnionedNotShipped(t *testing.T) {
 `)
 	pkg := testPackaging()
 	pkg.Depend = map[string][]string{"pac": {"podman"}, "deb": {"not-for-arch"}}
-	pkg.Variant["cloud"] = &spec.PackagingVariant{Plugin: []string{"plugin-doctor"}, Depend: []string{"plugin-compiled"}}
+	pkg.Variant["cloud"] = &spec.PackagingVariant{Plugin: []string{"doctor"}, Depend: []string{"compiled"}}
 	info, release, err := BuildInfo(pkg, "archlinux", BuildOptions{
 		Binary: binary, PluginsDir: pluginsDir, Version: "2026.225.1200", Arch: "amd64", Variant: "cloud", OS: "arch",
 	})
@@ -231,7 +231,7 @@ func TestPluginDependsTreatsAnApkSectionAsOSLevel(t *testing.T) {
             apk:
                 package: [openssh-client-default]
 `)
-	_, err := PluginDepends(dir, []string{"plugin-apk"}, "deb", "")
+	_, err := PluginDepends(dir, []string{"apk"}, "deb", "")
 	if err == nil {
 		t.Fatal("PluginDepends(deb, no OS) = nil; an apk: section is OS-level and must be named")
 	}

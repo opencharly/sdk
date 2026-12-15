@@ -19,6 +19,8 @@ package deploykit
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -697,5 +699,47 @@ func TestApplyDeployState_MountPersists(t *testing.T) {
 	}
 	if got := dc.Deploy["probe"].Mount; len(got) != 1 || got["vault"] != want["vault"] {
 		t.Fatalf("Mount = %+v, want %+v", got, want)
+	}
+}
+
+// TestCleanDeployEntry_KeepsTheDocumentsOtherNodes: removing the last deployment removes its entry
+// and nothing else (D-VOL-5) — a `volume` node the document holds survives, and a document that
+// held only the deployment is removed.
+func TestCleanDeployEntry_KeepsTheDocumentsOtherNodes(t *testing.T) {
+	const deployment = "web:\n    pod:\n        image: web\n"
+	const store = "models:\n    volume:\n        description: the shared store\n        type: bind\n        host: /srv/models\n"
+	clean := func(t *testing.T, fixture string) string {
+		dest := filepath.Join(t.TempDir(), "charly.yml")
+		t.Setenv(kit.DeployConfigEnv, dest)
+		if err := os.WriteFile(dest, []byte(fixture), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		read := func() (*DeployConfig, error) {
+			return &DeployConfig{Deploy: map[string]DeployNode{"web": {Image: "web"}}}, nil
+		}
+		marshal := func(_ string, node *DeployNode) (*yaml.Node, error) {
+			var n yaml.Node
+			if err := yaml.Unmarshal([]byte("pod: {image: "+node.Image+"}\n"), &n); err != nil {
+				return nil, err
+			}
+			return n.Content[0], nil
+		}
+		CleanDeployEntry("web", "", marshal, read, context.Background())
+		got, err := os.ReadFile(dest)
+		if errors.Is(err, fs.ErrNotExist) {
+			return ""
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(got)
+	}
+
+	got := clean(t, deployment+store)
+	if !strings.Contains(got, "host: /srv/models") || strings.Contains(got, "image: web") {
+		t.Fatalf("want the store's node without the deployment, got:\n%q", got)
+	}
+	if got := clean(t, deployment); got != "" {
+		t.Fatalf("a document that held only the deployment stays:\n%s", got)
 	}
 }

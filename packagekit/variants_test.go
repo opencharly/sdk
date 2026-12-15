@@ -12,10 +12,10 @@ func testPackaging() *spec.Packaging {
 		Name:       "charly",
 		Maintainer: "Test Maintainer <test@example.com>",
 		Variant: map[string]*spec.PackagingVariant{
-			"charly":  {Plugin: []string{"plugin-doctor", "plugin-clean"}},
-			"minimal": {Plugin: []string{"plugin-doctor"}},
-			"full":    {Plugin: []string{"plugin-doctor", "plugin-clean", "plugin-secrets"}},
-			"broken":  {Plugin: []string{"plugin-nope"}},
+			"charly":  {Plugin: []string{"doctor", "clean"}},
+			"minimal": {Plugin: []string{"doctor"}},
+			"full":    {Plugin: []string{"doctor", "clean", "secrets"}},
+			"broken":  {Plugin: []string{"nope"}},
 		},
 		Formats: map[string]*spec.PackagingFormat{
 			"deb":       {},
@@ -32,11 +32,11 @@ func TestResolveVariant(t *testing.T) {
 		format, variant, wantName string
 		wantPlugins               []string
 	}{
-		{"deb", "", "charly", []string{"plugin-doctor", "plugin-clean"}},       // "" → the variant keyed by the name
-		{"deb", "minimal", "charly-minimal", []string{"plugin-doctor"}},        // any other variant → charly-<variant>
-		{"archlinux", "", "charly", []string{"plugin-doctor", "plugin-clean"}}, // the family is the same in every format
-		{"archlinux", "full", "charly-full", []string{"plugin-doctor", "plugin-clean", "plugin-secrets"}},
-		{"rpm", "charly", "charly", []string{"plugin-doctor", "plugin-clean"}}, // naming the name-keyed variant is the plain package
+		{"deb", "", "charly", []string{"doctor", "clean"}},       // "" → the variant keyed by the name
+		{"deb", "minimal", "charly-minimal", []string{"doctor"}}, // any other variant → charly-<variant>
+		{"archlinux", "", "charly", []string{"doctor", "clean"}}, // the family is the same in every format
+		{"archlinux", "full", "charly-full", []string{"doctor", "clean", "secrets"}},
+		{"rpm", "charly", "charly", []string{"doctor", "clean"}}, // naming the name-keyed variant is the plain package
 	}
 	for _, c := range cases {
 		name, v, err := ResolveVariant(pkg, c.format, c.variant)

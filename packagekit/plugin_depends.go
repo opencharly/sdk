@@ -46,6 +46,7 @@ func PluginDepends(pluginsDir string, plugins []string, nfpmFormat, osID string)
 	tag := deploykit.PackageFormatForNFPM(nfpmFormat)
 	var out []string
 	for _, p := range plugins {
+		file := pluginFileName(p) // the variant names the word; messages name the installed file
 		m, v, err := readPluginCandy(pluginsDir, p)
 		if err != nil {
 			return nil, err
@@ -55,7 +56,7 @@ func PluginDepends(pluginsDir string, plugins []string, nfpmFormat, osID string)
 		}
 		if osID == "" {
 			if osKeys := osLevelSections(m); len(osKeys) > 0 {
-				return nil, fmt.Errorf("plugin %s declares OS-level packages for %v; pass the target OS (--os) so they are resolved, not dropped", p, osKeys)
+				return nil, fmt.Errorf("plugin %s declares OS-level packages for %v; pass the target OS (--os) so they are resolved, not dropped", file, osKeys)
 			}
 		}
 		box := &deploykit.ResolvedBox{}
@@ -68,7 +69,7 @@ func PluginDepends(pluginsDir string, plugins []string, nfpmFormat, osID string)
 		// returns no error.
 		pkgs, extras, _ := deploykit.ResolveCascadePackages(deploykit.NewSpecCandyModel(m, v), box)
 		if keys := unexpressibleExtras(extras); len(keys) > 0 {
-			return nil, fmt.Errorf("plugin %s declares %v for %s/%s, which a package Depends cannot express", p, keys, nfpmFormat, osID)
+			return nil, fmt.Errorf("plugin %s declares %v for %s/%s, which a package Depends cannot express", file, keys, nfpmFormat, osID)
 		}
 		out = unionNames(out, pkgs)
 	}
@@ -96,7 +97,9 @@ func unexpressibleExtras(extras map[string]any) []string {
 // readPluginCandy reads <pluginsDir>/<plugin>.candy.yml — a candy document whose
 // top-level key is the plugin's name — through the loader's canonicalization and
 // package derivation.
-func readPluginCandy(pluginsDir, plugin string) (spec.CandyModel, spec.CandyView, error) {
+func readPluginCandy(pluginsDir, word string) (spec.CandyModel, spec.CandyView, error) {
+	// the variant names the word; the candy file is plugin-<word>'s (D-PLUG-1, D-PLUG-4)
+	plugin := pluginFileName(word)
 	path := filepath.Join(pluginsDir, plugin+pluginCandySuffix)
 	data, err := os.ReadFile(path)
 	if err != nil {
