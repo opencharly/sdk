@@ -63,10 +63,10 @@ type WalkOpts struct {
 	// the venue honours the flags the deploy was started with — --dev-local-pkg among them.
 	// Zero options are what a walk without a deploy behind it passes.
 	Emit spec.EmitOpts
-	// Render is the host's document renderer for a `render:` run step (keeper ruling
-	// 2026-12-15): the host resolves the step's `schema:` from the project's loaded CUE context
-	// (or fills its `skeleton:` from `${name}` placeholders) and returns the bytes the walk
-	// writes to `out:`. A walk with no renderer refuses such a step loudly.
+	// Render is the host's document renderer for a `render:` run step: the host resolves the
+	// step's `schema:` from the project's loaded CUE context (or fills its `skeleton:` from
+	// `${name}` placeholders) and returns the bytes the walk writes to `out:`. A walk with no
+	// renderer refuses such a step loudly.
 	Render RenderSeam
 }
 

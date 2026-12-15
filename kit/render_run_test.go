@@ -8,7 +8,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// A `render:` run step is written from the host's RenderSeam (keeper ruling 2026-12-15): the
+// A `render:` run step is written from the host's RenderSeam : the
 // host resolves the schema or fills the skeleton, the walk writes the bytes to out:.
 func TestRunOne_RenderStepWritesTheHostsDocument(t *testing.T) {
 	pc := &renderPlanContext{fakePlanContext: &fakePlanContext{env: map[string]string{}}}

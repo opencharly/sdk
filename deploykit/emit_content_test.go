@@ -35,8 +35,8 @@ func TestEmitContent_FilesThenRunSteps(t *testing.T) {
 	}
 }
 
-// A render step compiles: the walk applies it through the host's renderer (keeper ruling
-// 2026-12-15), so compilation no longer refuses it.
+// A render step compiles: the walk applies it through the host's renderer, so compilation
+// no longer refuses it.
 func TestCompileRunSteps_RenderCompiles(t *testing.T) {
 	layer := testCandy("probe", spec.CandyModel{Step: []spec.Step{
 		{Run: "configure", Render: &spec.Render{

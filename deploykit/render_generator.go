@@ -45,10 +45,10 @@ type Generator struct {
 	// instance, nil otherwise. See RenderLocalPkgImageInstall (localpkg.go).
 	DevPackaging spec.CandyReader
 
-	// Render is the host's document renderer for a candy's `render:` run step (keeper ruling
-	// 2026-12-15): the host resolves the step's `schema:` from the project's loaded CUE context
-	// (or fills its `skeleton:` from `${name}` placeholders) and returns the bytes; the emitter
-	// writes them to `out:` in the image. A generator with no renderer refuses such a step.
+	// Render is the host's document renderer for a candy's `render:` run step: the host resolves
+	// the step's `schema:` from the project's loaded CUE context (or fills its `skeleton:` from
+	// `${name}` placeholders) and returns the bytes; the emitter writes them to `out:` in the
+	// image. A generator with no renderer refuses such a step.
 	Render kit.RenderSeam
 
 	// LocalPkgBuild is the dev-local-pkg build context: the in-development binary

@@ -400,8 +400,7 @@ func withCandyVars(candyVars, host map[string]string) map[string]string {
 	return merged
 }
 
-// RenderSeam is the host's document renderer for a `render:` run step (keeper ruling
-// 2026-12-15): the host resolves the step's `schema:` from the project's loaded CUE context (or
+// RenderSeam is the host's document renderer for a `render:` run step: the host resolves the step's `schema:` from the project's loaded CUE context (or
 // fills its `skeleton:` from `${name}` placeholders with the step's `var:` and config) and
 // returns the bytes the step writes to its `out:` path. The walk writes them; a plan context
 // that does not implement the seam leaves the step unapplied, and the walk refuses it loudly.
