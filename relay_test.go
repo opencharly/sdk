@@ -65,7 +65,7 @@ func testRefs() map[string]spec.Resolved {
 
 // TestResolveSendsDesignNodeInput proves the relay payload is DESIGN's #NodeInput: identity is the
 // caller's authored #Ref, body is the method body and the required reference map is present. It
-// fails on the pre-change builder, which sent {"identity": key, "body": v} and no reference.
+// fails if the relay sends a bare identity without the reference map.
 func TestResolveSendsDesignNodeInput(t *testing.T) {
 	var gotRaw []byte
 	client := relayTestClient{resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
