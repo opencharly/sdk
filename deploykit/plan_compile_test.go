@@ -24,8 +24,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/opencharly/sdk/rawbody"
+	"strings"
 	"testing"
+
+	"github.com/opencharly/sdk/rawbody"
 
 	"google.golang.org/grpc"
 
@@ -248,8 +250,7 @@ func TestCompileExtractSteps_NoEntriesEmitsNothing(t *testing.T) {
 // round trip (#55 W3 B4 — moved off HostBuild onto direct InvokeProvider): a custom exec: entry on
 // a MachineVenue compile with a resolved systemd ActiveInit InvokeProviders kind:init's OpResolve
 // exactly once, then verb:egress's OpValidate exactly once on the rendered unit text, and carries
-// the returned UnitText/UnitPath into the ServiceCustomStep verbatim. The REAL provider round trip
-// (no canned replies) is covered separately by render_service_seam_roundtrip_test.go.
+// the returned UnitText/UnitPath into the ServiceCustomStep verbatim.
 func TestCompileServiceSteps_RendersCustomUnitViaSeamOnSystemd(t *testing.T) {
 	var initCalls, egressCalls int
 	layer := testCandy("myapp", spec.CandyModel{Service: rawbody.Encode(map[string]spec.Service{
@@ -332,4 +333,72 @@ func rawExtract(e []spec.CandyExtract) spec.RawBody {
 		panic(err)
 	}
 	return b
+}
+
+// TestCompileServiceSteps_RenderErrorFailsCompile: a custom service whose unit render fails fails
+// the compile with the render cause and the candy and service named (D-LAW-5: no suppressed
+// error). It fails on a tree that drops the render error (CompileServiceSteps returns nil with a
+// step whose UnitText is empty).
+func TestCompileServiceSteps_RenderErrorFailsCompile(t *testing.T) {
+	layer := testCandy("myapp", spec.CandyModel{Service: rawbody.Encode(map[string]spec.Service{
+		"worker": {Exec: "/usr/bin/myapp-worker"},
+	}, "service")}, spec.CandyView{})
+	img := testServiceImg("fedora:43", "fedora")
+	ctx := sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`))
+	ex := sdk.NewInProcExecutor(stubExecutorClient{
+		resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
+			return nil, fmt.Errorf(`template: service-unit:6:10: executing "service-unit" at <.Requires>: can't evaluate field Requires in type spec.ServiceRenderContext`)
+		},
+	}, "test")
+	steps, err := CompileServiceSteps(ctx, ex, layer, img, HostContext{
+		MachineVenue:   true,
+		ActiveInitName: "systemd",
+		ActiveInit:     &spec.ResolvedInit{Model: "systemd", ServiceSchema: &spec.InitServiceSchema{ServiceTemplate: "x"}},
+	})
+	if err == nil {
+		t.Fatalf("CompileServiceSteps returned no error for a failed render (steps=%d); want the render error", len(steps))
+	}
+	for _, want := range []string{"myapp", `service "worker"`, "can't evaluate field Requires"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to contain %q", err, want)
+		}
+	}
+	if len(steps) != 0 {
+		t.Errorf("len(steps) = %d, want 0 when the render fails", len(steps))
+	}
+}
+
+// TestCompileServiceSteps_EmptyRenderFailsCompile: a render that succeeds but returns no unit text
+// fails the compile naming the candy and service, instead of producing a step the walk rejects
+// with the causeless "no unit text rendered".
+func TestCompileServiceSteps_EmptyRenderFailsCompile(t *testing.T) {
+	layer := testCandy("myapp", spec.CandyModel{Service: rawbody.Encode(map[string]spec.Service{
+		"worker": {Exec: "/usr/bin/myapp-worker"},
+	}, "service")}, spec.CandyView{})
+	img := testServiceImg("fedora:43", "fedora")
+	ctx := sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`))
+	ex := sdk.NewInProcExecutor(stubExecutorClient{
+		resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
+			return &pb.ResolveOutput{Resolve: []byte(`{"value":{}}`)}, nil
+		},
+		validate: func(in *pb.ValidateInput) (*pb.ValidateOutput, error) {
+			return &pb.ValidateOutput{Validate: []byte(`{"diagnostic":[]}`)}, nil
+		},
+	}, "test")
+	steps, err := CompileServiceSteps(ctx, ex, layer, img, HostContext{
+		MachineVenue:   true,
+		ActiveInitName: "systemd",
+		ActiveInit:     &spec.ResolvedInit{Model: "systemd", ServiceSchema: &spec.InitServiceSchema{ServiceTemplate: "x"}},
+	})
+	if err == nil {
+		t.Fatalf("CompileServiceSteps returned no error for an empty render (steps=%d); want an error naming the service", len(steps))
+	}
+	for _, want := range []string{"myapp", `service "worker"`, "no unit text"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to contain %q", err, want)
+		}
+	}
+	if len(steps) != 0 {
+		t.Errorf("len(steps) = %d, want 0 when the render yields no unit text", len(steps))
+	}
 }
