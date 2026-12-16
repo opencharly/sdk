@@ -16,15 +16,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// callHeader is the D-PROTO-12 call header as it crosses `header_json`.
-type callHeader struct {
-	CallID   string `json:"call_id"`
-	Key      string `json:"key"`
-	Project  string `json:"project,omitempty"`
-	Deadline string `json:"deadline"`
-	Grace    string `json:"grace"`
-}
-
 // callHeaderCtxKey keys the served call's header on the call context.
 type callHeaderCtxKey struct{}
 
@@ -37,14 +28,14 @@ func ContextWithCallHeader(ctx context.Context, headerJSON []byte) context.Conte
 }
 
 // CallHeaderFromContext recovers the served call's header, if the serving code threaded one.
-func CallHeaderFromContext(ctx context.Context) (callHeader, bool) {
+func CallHeaderFromContext(ctx context.Context) (spec.CallHeader, bool) {
 	raw, ok := ctx.Value(callHeaderCtxKey{}).([]byte)
 	if !ok || len(raw) == 0 {
-		return callHeader{}, false
+		return spec.CallHeader{}, false
 	}
-	var h callHeader
+	var h spec.CallHeader
 	if err := json.Unmarshal(raw, &h); err != nil {
-		return callHeader{}, false
+		return spec.CallHeader{}, false
 	}
 	return h, true
 }
@@ -57,7 +48,7 @@ func relayHeader(ctx context.Context, key string) ([]byte, error) {
 	if !ok {
 		return nil, errors.New("sdk: relay without the served call's header (D-PROTO-12): thread it with ContextWithCallHeader")
 	}
-	h.Key = key
+	h.Key = spec.Key(key)
 	return json.Marshal(h)
 }
 
