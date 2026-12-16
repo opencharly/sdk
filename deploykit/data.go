@@ -27,7 +27,7 @@ const (
 	// Used by charly config for first-time setup.
 	DataProvisionInitial DataProvisionMode = "initial"
 
-	// DataProvisionMerge adds missing files without overwriting existing ones (cp -an).
+	// DataProvisionMerge adds missing files without overwriting existing ones (mergeCopyScript).
 	// Used by charly update to add new data while preserving user modifications.
 	DataProvisionMerge DataProvisionMode = "merge"
 
@@ -233,7 +233,7 @@ func ProvisionData(engine string, imageRef string, meta *spec.BoxMetadata,
 				continue
 			}
 		case DataProvisionMerge:
-			// Always attempt merge (cp -an is safe on non-empty dirs)
+			// Always attempt merge (mergeCopyScript is safe on non-empty dirs)
 		case DataProvisionForce:
 			// Always copy (overwrites existing)
 		}
@@ -384,8 +384,8 @@ func provisionFromScratchImage(engine string, imageRef string, meta *spec.BoxMet
 	// them would hand the runtime user a tree it cannot write, and as the deploy user `cp -a`
 	// cannot preserve them anyway ("can't preserve ownership", exit 1). The copy therefore runs AS
 	// the deploy user, under the runtime's mapping, and every entry it creates is that user's;
-	// modes are kept (measured 755/644). Merge mode keeps the busybox `-n` it always had
-	// (opencharly/sdk#688 tracks that busybox `-n` skips a `src/.` tree).
+	// modes are kept (measured 755/644). Merge mode runs mergeCopyScript("cp -dR"): one missing
+	// entry at a time, because busybox `cp -n` skips an existing directory whole.
 	script := copyScript("cp -dR", false)
 	if mode == DataProvisionMerge {
 		script = mergeCopyScript("cp -dR", false)
