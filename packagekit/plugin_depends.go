@@ -78,8 +78,8 @@ func PluginDepends(pluginsDir string, plugins []string, nfpmFormat, osID string)
 }
 
 // unexpressibleExtras returns the sorted non-package keys the cascade resolved
-// (`repo`, from an authored `package_repo:`, and the legacy raw extras a section may
-// still carry) that carry a value. The "package" key is the package list itself.
+// (`repo`, from an authored `package_repo:`, and the raw extras a section carries) that
+// carry a value. The "package" key is the package list itself.
 func unexpressibleExtras(extras map[string]any) []string {
 	var keys []string
 	for k, v := range extras {

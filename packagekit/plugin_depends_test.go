@@ -239,3 +239,22 @@ func TestPluginDependsTreatsAnApkSectionAsOSLevel(t *testing.T) {
 		t.Errorf("the error should name the OS-level section; got: %v", err)
 	}
 }
+
+// A candy's candy-level content (a top-level manager package) is the image-independent
+// base section. With no OS given it must not be mistaken for an OS level:
+// PluginDepends succeeds, and it fails if the base-section exclusion in osLevelSections is
+// removed (the base would then be listed as an OS level and refused).
+func TestPluginDependsBaseSectionNeedsNoOS(t *testing.T) {
+	dir := pluginDir(t)
+	writePluginCandy(t, dir, "plugin-d", `        package:
+            - git
+            - name: npm:top
+`)
+	got, err := PluginDepends(dir, []string{"d"}, "deb", "")
+	if err != nil {
+		t.Fatalf("a candy-level base section must need no OS: %v", err)
+	}
+	if want := []string{"git"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("base-only candy = %v, want %v", got, want)
+	}
+}
