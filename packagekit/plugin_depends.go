@@ -35,9 +35,11 @@ const pluginCandySuffix = ".candy.yml"
 // OS-agnostic declarations apply, and a plugin that declares an OS-level section
 // FAILS the call by name — its packages would otherwise be dropped silently. Every
 // listed plugin's candy is read for every format; a missing candy, or a section that
-// carries anything a package Depends cannot express (the `package_repo:` blocks the
-// resolver surfaces as `repo`, or a manager's configured package), fails loudly. An
-// nFPM format no candy can declare packages for (msix) then contributes nothing.
+// carries a raw extra a package Depends cannot express (the `package_repo:` blocks the
+// resolver surfaces as `repo`), fails loudly. A manager package (`<manager>:<locator>`)
+// is a builder's, not an OS package, so it is excluded from the Depends rather than
+// refused. An nFPM format no candy can declare packages for (msix) then contributes
+// nothing.
 //
 // Only the plugin candy's OWN package declarations count: D-CANDY-6 makes a plugin
 // candy's `package:`/`os_override:` the statement of "the OS packages the plugin
