@@ -139,7 +139,7 @@ func (g *Generator) EmitInitAssembly(b *strings.Builder, img *buildkit.ResolvedB
 				if layer == nil {
 					continue
 				}
-				for name, entry := range layer.Service() {
+				for name, entry := range ResolveContent(layer, img).Services {
 					// An entry without `exec:` is the unit the OS package ships.
 					if entry.Exec == "" && entry.EffectiveScope() == "system" {
 						systemUnits = append(systemUnits, name)
@@ -285,7 +285,7 @@ func (g *Generator) GenerateInitFragments(boxName, initName string, def *spec.Re
 			// into ONE fragment file per candy, matching the Containerfile's
 			// stage_fragment_copy naming convention (NN-<candy>.conf).
 			var candyBuf strings.Builder
-			for name, entry := range layer.Service() {
+			for name, entry := range ResolveContent(layer, img).Services {
 				// Per-entry routing: only render entries this init can handle.
 				// An entry without `exec:` is the unit the OS package ships.
 				if entry.Exec == "" {

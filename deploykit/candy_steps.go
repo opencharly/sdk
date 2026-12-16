@@ -19,6 +19,7 @@ import (
 //nolint:gocyclo // candy-build step sequence; conditionally ordered, cohesive
 func (g *Generator) WriteCandySteps(b *strings.Builder, candyName string, img *buildkit.ResolvedBox, skipRootReset bool) (bool, error) {
 	layer := g.Candies[candyName]
+	content := ResolveContent(layer, img)
 	stageName := layer.GetName() // short name used as scratch stage alias
 
 	fmt.Fprintf(b, "# Layer: %s\n", candyName)
@@ -29,8 +30,8 @@ func (g *Generator) WriteCandySteps(b *strings.Builder, candyName string, img *b
 	// 0. ENV from vars: + ARCH (ARG TARGETARCH) — emitted once per candy
 	// before packages/tasks so Docker's variable substitution sees the
 	// values in subsequent directives (COPY dests, RUN commands, etc.).
-	if layer.HasTasks() || len(layer.Vars()) > 0 {
-		EmitVarsEnv(b, layer.Vars())
+	if layer.HasTasks() || len(content.Vars) > 0 {
+		EmitVarsEnv(b, content.Vars)
 	}
 
 	// 1. System packages — resolved by THE shared distro-specificity cascade
@@ -101,7 +102,7 @@ func (g *Generator) WriteCandySteps(b *strings.Builder, candyName string, img *b
 
 	// 2a. tasks: list (new path — replaces both root.yml and user.yml).
 	// Validator rejects candies that have both tasks: and root.yml/user.yml.
-	if layer.HasTasks() || len(layer.File()) > 0 {
+	if layer.HasTasks() || len(content.Files) > 0 {
 		boxName := img.Name
 		buildDir := filepath.Join(g.BuildDir, boxName)
 		contextRelPrefix := filepath.ToSlash(filepath.Join(".build", boxName))

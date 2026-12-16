@@ -32,7 +32,7 @@ func TestCollectDescriptions_CarriesCandyVars(t *testing.T) {
 		"x-box": spec.EncodeBox(spec.BoxConfig{Require: []spec.CandyRef{"plugin-x"}}),
 	}}
 
-	set := CollectDescriptions(cfg, layers, "x-box")
+	set := CollectDescriptions(cfg, layers, "x-box", nil)
 	if set == nil || len(set.Candy) != 1 {
 		t.Fatalf("CollectDescriptions = %+v, want one candy description", set)
 	}
@@ -63,7 +63,7 @@ func TestCollectDescriptions_VarsAloneStillCollects(t *testing.T) {
 		"v-box": spec.EncodeBox(spec.BoxConfig{Require: []spec.CandyRef{"vars-only"}}),
 	}}
 
-	set := CollectDescriptions(cfg, layers, "v-box")
+	set := CollectDescriptions(cfg, layers, "v-box", nil)
 	if set == nil || len(set.Candy) != 1 {
 		t.Fatalf("CollectDescriptions = %+v, want the vars-only candy collected -- a candy "+
 			"with variables and nothing else still has something a bed needs", set)

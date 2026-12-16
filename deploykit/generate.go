@@ -219,7 +219,7 @@ func (g *Generator) generateDataImageContainerfile(boxName string, img *buildkit
 		if !layer.HasData() {
 			continue
 		}
-		g.emitScratchStage(&b, candyName, layer)
+		g.emitScratchStage(&b, candyName, layer, img)
 	}
 
 	// Main image: just data staging + labels

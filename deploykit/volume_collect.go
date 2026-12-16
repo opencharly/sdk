@@ -1,6 +1,9 @@
 package deploykit
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/volname"
 )
@@ -13,7 +16,7 @@ import (
 // CollectBoxVolume resolves all volumes for a box by traversing the full box chain
 // (box -> base -> base's base) and collecting volume declarations from all candies.
 // Volumes are deduplicated by name (first declaration wins — outermost box takes priority).
-func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName string, home string, excludeNames map[string]bool) ([]VolumeMount, error) {
+func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName string, img *ResolvedBox, home string, excludeNames map[string]bool) ([]VolumeMount, error) {
 	// Collect all candy names from the box chain (outermost first) via the
 	// shared base-chain walk; propagate a resolution error as before.
 	allCandyNames, err := BoxCandyChain(cfg, layers, boxName)
@@ -31,17 +34,18 @@ func CollectBoxVolume(cfg *spec.Config, layers map[string]CandyModel, boxName st
 	var mounts []VolumeMount
 	for _, candyName := range allCandyNames {
 		layer, ok := layers[candyName]
-		if !ok || !layer.HasMounts() {
+		if !ok {
 			continue
 		}
-		for _, mp := range layer.Mounts() {
-			if mp.Name == "" || excludeNames[mp.Name] || seen[mp.Name] {
+		content := ResolveContent(layer, img)
+		for _, name := range slices.Sorted(maps.Keys(content.Mounts)) {
+			if name == "" || excludeNames[name] || seen[name] {
 				continue
 			}
-			seen[mp.Name] = true
+			seen[name] = true
 			mounts = append(mounts, VolumeMount{
-				VolumeName:    volname.BoxVolumeName(boxName, mp.Name),
-				ContainerPath: ExpandGuestPath(mp.Path, home),
+				VolumeName:    volname.BoxVolumeName(boxName, name),
+				ContainerPath: ExpandGuestPath(string(content.Mounts[name].Path), home),
 			})
 		}
 	}

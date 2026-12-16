@@ -194,7 +194,7 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 	// Volumes: short form names (without charly-<image>- prefix). The wire form is
 	// LabelVolumeEntry{Name, Path} (the ai.opencharly.volume label shape), NOT the deploy-side
 	// VolumeMount{VolumeName, ContainerPath} — the formatter emits the wire form byte-for-byte.
-	volumes, _ := CollectBoxVolume(g.Config, g.Candies, boxName, img.Home, nil)
+	volumes, _ := CollectBoxVolume(g.Config, g.Candies, boxName, img, img.Home, nil)
 	meta.Volume = bakedLabelVolume(volumes, boxName)
 
 	// Aliases: collected from candies + image-level config.
@@ -212,7 +212,7 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 	meta.Hook = CollectHooks(g.Config, g.Candies, boxName)
 
 	// Description: three-section plan-shaped self-description.
-	meta.Description = CollectDescriptions(g.Config, g.Candies, boxName)
+	meta.Description = CollectDescriptions(g.Config, g.Candies, boxName, img)
 
 	// Shell-init manifest.
 	meta.Shell = CollectShell(g.Config, g.Candies, boxName)
@@ -238,7 +238,7 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 			var capServices []spec.CapabilityService
 			for _, candyName := range candyOrder {
 				layer := g.Candies[candyName]
-				for name, e := range layer.Service() {
+				for name, e := range ResolveContent(layer, img).Services {
 					// An entry without `exec:` is the unit the OS package ships.
 					usePackaged := ""
 					if e.Exec == "" {
@@ -389,7 +389,7 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 	var envConfigs []*kit.EnvConfig
 	for _, candyName := range candyOrder {
 		layer := g.Candies[candyName]
-		if env, _ := layer.EnvConfig(); env != nil {
+		if env := ResolveEnvConfig(layer, img); env != nil {
 			envConfigs = append(envConfigs, env)
 		}
 	}

@@ -70,7 +70,7 @@ func TestCollectBoxVolume_FirstWinsPerMountPoint(t *testing.T) {
 			spec.CandyView{Name: "b", Volumes: mounts("/data/b")},
 		),
 	}
-	got, err := CollectBoxVolume(cfg, layers, "demo", "/home/user", nil)
+	got, err := CollectBoxVolume(cfg, layers, "demo", nil, "/home/user", nil)
 	if err != nil {
 		t.Fatalf("CollectBoxVolume() error = %v", err)
 	}

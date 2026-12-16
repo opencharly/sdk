@@ -27,11 +27,8 @@ func (g *Generator) WriteCandyEnv(b *strings.Builder, candyOrder []string, img *
 
 	for _, candyName := range candyOrder {
 		layer := g.Candies[candyName]
-		if layer.HasEnv() {
-			cfg, err := layer.EnvConfig()
-			if err == nil && cfg != nil {
-				configs = append(configs, cfg)
-			}
+		if cfg := ResolveEnvConfig(layer, img); cfg != nil {
+			configs = append(configs, cfg)
 		}
 	}
 

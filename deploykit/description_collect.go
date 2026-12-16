@@ -41,7 +41,7 @@ func BakeableSteps(plan []spec.Step) []spec.Step {
 }
 
 // CollectDescriptions returns nil if every section is empty.
-func CollectDescriptions(cfg *spec.Config, layers map[string]spec.CandyReader, boxName string) *spec.LabelDescriptionSet {
+func CollectDescriptions(cfg *spec.Config, layers map[string]spec.CandyReader, boxName string, img *ResolvedBox) *spec.LabelDescriptionSet {
 	set := &spec.LabelDescriptionSet{}
 
 	allCandyNames, _ := BoxCandyChain(cfg, layers, boxName)
@@ -56,7 +56,7 @@ func CollectDescriptions(cfg *spec.Config, layers map[string]spec.CandyReader, b
 		// host's env), and the same values reach the step's environment. It is the
 		// RESOLVED carrier, because a container's metadata is decoded from OCI labels and
 		// var: is deliberately not one.
-		vars := layer.Vars()
+		vars := ResolveContent(layer, img).Vars
 		if layer.GetDescription() == "" && len(baked) == 0 && len(vars) == 0 {
 			continue
 		}

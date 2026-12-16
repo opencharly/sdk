@@ -101,17 +101,17 @@ func (g *Generator) candyOrigin(layer CandyModel, sourceDir string) (staged bool
 //     root charly.yml) is staged by its plan's SOURCES, never with a whole-project COPY. A
 //     `COPY ./ /` would put `.git`, `.check` run logs, `.build` staging and any local secret into
 //     the image's build graph, with the context-ignore DENYLIST as its only protection.
-func (g *Generator) EmitScratchStages(b *strings.Builder, candyOrder []string) {
+func (g *Generator) EmitScratchStages(b *strings.Builder, img *ResolvedBox, candyOrder []string) {
 	for _, candyName := range candyOrder {
 		layer := g.Candies[candyName]
-		g.emitScratchStage(b, candyName, layer)
+		g.emitScratchStage(b, candyName, layer, img)
 	}
 }
 
 // emitScratchStage writes ONE candy's scratch stage under the two rules above. Shared by the
 // build path and the data-image path so the rule cannot hold in one and not the other (R2).
-func (g *Generator) emitScratchStage(b *strings.Builder, candyName string, layer CandyModel) {
-	if !stageConsumed(layer) {
+func (g *Generator) emitScratchStage(b *strings.Builder, candyName string, layer CandyModel, img *ResolvedBox) {
+	if !stageConsumed(layer, img) {
 		return
 	}
 	stageName := layer.GetName() // use short name for stage alias
@@ -124,7 +124,7 @@ func (g *Generator) emitScratchStage(b *strings.Builder, candyName string, layer
 	// The candy's directory is the build root: stage exactly the paths its plan reads. A
 	// consumed candy whose sources are not expressible leaves a stage with no COPY, so the
 	// consuming instruction fails naming the missing path — never a silent whole-project copy.
-	for _, src := range stageSources(layer) {
+	for _, src := range stageSources(layer, img) {
 		fmt.Fprintf(b, "COPY %s %s\n", src, src)
 	}
 	b.WriteString("\n")
@@ -132,11 +132,11 @@ func (g *Generator) emitScratchStage(b *strings.Builder, candyName string, layer
 
 // stageConsumed reports whether any rendering step reads from a candy's scratch stage: a
 // `file:` copy: entry, a run: step (its /ctx mount), or a data declaration.
-func stageConsumed(layer CandyModel) bool {
+func stageConsumed(layer CandyModel, img *ResolvedBox) bool {
 	if layer.HasData() || len(layer.RunOps()) > 0 {
 		return true
 	}
-	for _, entry := range layer.File() {
+	for _, entry := range ResolveContent(layer, img).Files {
 		if entry.Copy != "" {
 			return true
 		}
@@ -148,7 +148,7 @@ func stageConsumed(layer CandyModel) bool {
 // `file:` copy: sources and the `data:` sources, deduplicated and sorted. Absolute, escaping
 // and empty paths are skipped — none of them can be a build-context path, and the consumer
 // fails loudly on them rather than being silently served something else.
-func stageSources(layer CandyModel) []string {
+func stageSources(layer CandyModel, img *ResolvedBox) []string {
 	seen := make(map[string]bool)
 	var out []string
 	add := func(p string) {
@@ -159,7 +159,7 @@ func stageSources(layer CandyModel) []string {
 		seen[p] = true
 		out = append(out, p)
 	}
-	files := layer.File()
+	files := ResolveContent(layer, img).Files
 	for _, dest := range slices.Sorted(maps.Keys(files)) {
 		add(files[dest].Copy)
 	}

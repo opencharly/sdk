@@ -28,7 +28,7 @@ func CompileServiceSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel
 	var out []InstallStep
 	initIsSystemd := hostCtx.MachineVenue
 
-	services := layer.Service()
+	services := ResolveContent(layer, img).Services
 	names := make([]string, 0, len(services))
 	for name := range services {
 		names = append(names, name)
