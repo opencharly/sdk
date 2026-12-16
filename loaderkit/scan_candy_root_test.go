@@ -23,7 +23,6 @@ func TestScanRemoteCandy_RootLevelNameDerivation(t *testing.T) {
 	body := `version: 2026.232.0520
 ripgrep:
     candy:
-        version: 2026.144.1443
         description: Fast recursive text search (rg)
         package:
             - ripgrep
@@ -98,7 +97,6 @@ func TestScanRemoteCandy_ForeignRefStillErrors(t *testing.T) {
 	body := `version: 2026.232.0520
 ripgrep:
     candy:
-        version: 2026.144.1443
         description: Fast recursive text search (rg)
 `
 	if err := os.WriteFile(filepath.Join(repoDir, "charly.yml"), []byte(body), 0o644); err != nil {
@@ -175,7 +173,6 @@ func TestScanCandyFromLocal_RootLevelBareDepNotEnqueued(t *testing.T) {
 	body := `version: 2026.232.0520
 cuda:
     candy:
-        version: 2026.229.1218
         require:
             - nvidia
             - '@github.com/opencharly/layer-ffmpeg:v2026.235.2057'
@@ -195,7 +192,6 @@ cuda:
 	ffmpegBody := `version: 2026.232.0520
 ffmpeg:
     candy:
-        version: 2026.235.2057
         description: ffmpeg
         package:
             - ffmpeg

@@ -96,7 +96,7 @@ func ParseCandyManifest(path string, t spec.Threaded, vocab spec.CandyVocab) (*s
 			}
 		} else {
 			words := &wordUses{}
-			if c, ok, derr := candyFromFlatScan(path, inner, t, words); ok || derr != nil {
+			if c, ok, derr := candyFromFlatScan(path, inner, t, vocab, words); ok || derr != nil {
 				return c, words.inDocumentOrder(), derr
 			}
 		}
@@ -165,7 +165,9 @@ func rejectCandyBodyKeysJSON(path string, body []byte) error {
 	fields := candyBodyFields()
 	var unknown []string
 	for k := range m {
-		if fields[k] {
+		if fields[k] || k == "from" {
+			// `from:` is the box selector a node-form body carries (a box is a candy with
+			// `from:`), so the box contract, not this gate, judges it.
 			continue
 		}
 		if err := candyRetirement(path, k); err != nil {
@@ -190,7 +192,7 @@ func rejectCandyBodyKeysJSON(path string, body []byte) error {
 // TestParseCandyManifest_ProjectFileFallbackDesugarsPlan). The fallback is live, not theoretical: any
 // project file carrying the retired top-level `version:` scalar makes ParseDoc fail on that scalar
 // node, which is exactly the shape TestParseCandyManifest_ProjectFileFallback pins.
-func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded, words *wordUses) (*spec.CandyYAML, bool, error) {
+func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded, vocab spec.CandyVocab, words *wordUses) (*spec.CandyYAML, bool, error) {
 	for i := 0; i+1 < len(inner.Content); i += 2 {
 		nameNode, valNode := inner.Content[i], inner.Content[i+1]
 		if valNode.Kind != yaml.MappingNode {
@@ -203,6 +205,13 @@ func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded, words *wo
 		siblingWords(inner, i, t, words)
 		words.add("kind", candyKey)
 		recordVerbWords(candyBody, t, words)
+		// The same field gate the other routes apply, on the scanned body.
+		if err := rejectLegacyCandyKeys(path, candyBody, vocab); err != nil {
+			return nil, false, err
+		}
+		if err := rejectUnknownCandyTopLevelKeys(path, candyBody); err != nil {
+			return nil, false, err
+		}
 		var c spec.CandyYAML
 		if derr := DecodeEntityViaCUE(candyBody, reflect.TypeOf(spec.CandyYAML{}), &c, path); derr != nil {
 			return nil, false, fmt.Errorf("%s: %w", path, derr)

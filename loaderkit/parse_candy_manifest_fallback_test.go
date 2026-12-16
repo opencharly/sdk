@@ -27,7 +27,6 @@ check-some-bed:
         disposable: true
 example-candy:
     candy:
-        version: 2026.232.0001
         description: a candy node in a project file
         package:
             - example
