@@ -302,3 +302,45 @@ bed:
 		t.Fatalf("authored body dropped the in-body member key: %v", body)
 	}
 }
+
+// TestParse_StructuralScalarKindWordFieldStaysData: a structural kind's body field whose name is
+// also a kind word and whose value is a scalar stays the body's field. A DESIGN §16.3 source names
+// its os node with `os: <name>` (a #Ref scalar) while `os` is itself a structural kind word, and
+// the source kind's input schema is the key-tagged union #Source, so the host threads no declared
+// fields for it — the value shape alone decides: a node is a mapping, a scalar is a field.
+func TestParse_StructuralScalarKindWordFieldStaysData(t *testing.T) {
+	threaded := spec.Threaded{
+		Kinds:           map[string]bool{"source": true, "os": true},
+		StructuralKinds: map[string]bool{"source": true, "os": true},
+	}
+	_, pp, err := ParseDoc(docFrom(t, `
+proof-src:
+  source:
+    oci: quay.io/archlinux/archlinux:base
+    description: A test source.
+    os: proof-os
+proof-os:
+  os:
+    description: A test os.
+    family: fedora
+    package_manager: dnf
+    init: {container: systemd, system: systemd}
+`), threaded)
+	if err != nil {
+		t.Fatalf("ParseDoc: %v", err)
+	}
+	if len(pp.Nodes) != 2 {
+		t.Fatalf("nodes = %d, want 2 (the source and the os)", len(pp.Nodes))
+	}
+	src, osn := pp.Nodes[0], pp.Nodes[1]
+	if src.Name != "proof-src" || src.Disc != "source" || len(src.Children) != 0 {
+		t.Fatalf("source node = %+v, want proof-src/source with no children", src)
+	}
+	body := bodyMap(t, src.Body)
+	if got := body["os"]; got != "proof-os" {
+		t.Fatalf("source body os = %v, want the scalar reference proof-os", got)
+	}
+	if osn.Name != "proof-os" || osn.Disc != "os" {
+		t.Fatalf("os node = %+v, want proof-os/os", osn)
+	}
+}

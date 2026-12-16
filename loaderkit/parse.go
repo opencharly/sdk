@@ -260,17 +260,12 @@ func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded, words *
 			}
 		}
 	} else if t.StructuralKinds[disc] {
-		declared := threadedDeclaredFields(t.StructuralDeclaredFields, disc)
-		for i := 0; i+1 < len(discValue.Content); i += 2 {
-			k, v := discValue.Content[i], discValue.Content[i+1]
-			if !memberDisc(k.Value, t) || declared[k.Value] {
-				continue // opaque data (never look inside v) — or a declared field → data
-			}
-			child, err := parseNode(k.Value, v, true, t, words)
-			if err != nil {
-				return spec.ParsedNode{}, err
-			}
-			if err := appendChild(child); err != nil {
+		children, err := structuralMembers(disc, discValue, t, words)
+		if err != nil {
+			return spec.ParsedNode{}, err
+		}
+		for i := range children {
+			if err := appendChild(children[i]); err != nil {
 				return spec.ParsedNode{}, err
 			}
 		}
@@ -289,6 +284,31 @@ func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded, words *
 		}
 	}
 	return pn, nil
+}
+
+// structuralMembers scans a structural kind's body for in-body member children: a key that is a
+// memberDisc word, is not a declared field, and whose value is a mapping. A member child is a node,
+// and a node is a mapping (DESIGN §11.2 rule 3); a key whose value is not a mapping is the body's
+// own FIELD even when its name is a kind word (source's `os: <os-node>`), so it stays in the body
+// for the schema gate to judge.
+func structuralMembers(disc string, discValue *yaml.Node, t spec.Threaded, words *wordUses) ([]spec.ParsedNode, error) {
+	if discValue == nil || discValue.Kind != yaml.MappingNode {
+		return nil, nil
+	}
+	declared := threadedDeclaredFields(t.StructuralDeclaredFields, disc)
+	var out []spec.ParsedNode
+	for i := 0; i+1 < len(discValue.Content); i += 2 {
+		k, v := discValue.Content[i], discValue.Content[i+1]
+		if !memberDisc(k.Value, t) || declared[k.Value] || v.Kind != yaml.MappingNode {
+			continue // opaque data (never look inside v) — or a declared field → data
+		}
+		child, err := parseNode(k.Value, v, true, t, words)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, child)
+	}
+	return out, nil
 }
 
 // discEntityPairs returns the ENTITY-keyed pairs of a disc value body — the in-substrate member
