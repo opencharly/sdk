@@ -208,8 +208,9 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 		baseUser = resolved.DistroDef.BaseUser
 	}
 	adopt := func(name spec.Name) {
-		// base_user names the account the os adopts (DESIGN §16.4); the uid, gid and home are
-		// the image's facts, so they keep the values the box config and image resolved.
+		// base_user names the account the os adopts (DESIGN §16.4). The uid and gid keep the
+		// values the box config and image resolved — they are the image's facts — while the
+		// home follows the adopted name, the path the build and cloud-init paths address.
 		resolved.User = string(name)
 		if resolved.User == "root" {
 			resolved.Home = "/root"
