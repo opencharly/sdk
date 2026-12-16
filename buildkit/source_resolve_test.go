@@ -214,27 +214,39 @@ func TestResolveBox_InheritWordNeedNotBeAnOsNode(t *testing.T) {
 	}
 }
 
-// An os node whose inherit word names no os node still yields the word's own cascade level.
+// An os node whose inherit word names no os node still yields the word's own cascade level; an
+// inherit word under a namespace that does not resolve adds its level too, with no error (the
+// inherit word is vocabulary, not a reference the namespace table resolves).
 func TestResolveBox_InheritWordAddsItsLevel(t *testing.T) {
-	kinds := map[string]map[string]json.RawMessage{
-		"source": {"cachyos-image": json.RawMessage(`{"description":"CachyOS image","oci":"docker.io/cachyos/cachyos-v3:latest","os":"cachyos-os"}`)},
-		"os":     {"cachyos-os": json.RawMessage(`{"description":"CachyOS","family":"cachyos","package_manager":"pacman","inherit":["arch"],"init":{"container":"supervisord","system":"systemd"}}`)},
-	}
-	cfg := &spec.Config{
-		Box:         boxMapOf(map[string]spec.BoxConfig{"cachy": {From: "cachyos-image", Require: []spec.CandyRef{}}}),
-		PluginKinds: kinds,
-	}
-	rb, err := ResolveBox(cfg, "cachy", "v1", "", ResolveOpts{})
-	if err != nil {
-		t.Fatalf("ResolveBox: %v", err)
-	}
-	want := []string{"cachyos-os", "cachyos", "arch"}
-	if len(rb.Distro) != len(want) {
-		t.Fatalf("Distro = %v, want %v", rb.Distro, want)
-	}
-	for i := range want {
-		if rb.Distro[i] != want[i] {
-			t.Errorf("Distro[%d] = %q, want %q", i, rb.Distro[i], want[i])
-		}
+	for _, tc := range []struct {
+		name    string
+		inherit string
+		want    []string
+	}{
+		{"no os node of the word", "arch", []string{"cachyos-os", "cachyos", "arch"}},
+		{"unresolved namespace", "missing.arch", []string{"cachyos-os", "cachyos", "missing.arch"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kinds := map[string]map[string]json.RawMessage{
+				"source": {"cachyos-image": json.RawMessage(`{"description":"CachyOS image","oci":"docker.io/cachyos/cachyos-v3:latest","os":"cachyos-os"}`)},
+				"os":     {"cachyos-os": json.RawMessage(`{"description":"CachyOS","family":"cachyos","package_manager":"pacman","inherit":["` + tc.inherit + `"],"init":{"container":"supervisord","system":"systemd"}}`)},
+			}
+			cfg := &spec.Config{
+				Box:         boxMapOf(map[string]spec.BoxConfig{"cachy": {From: "cachyos-image", Require: []spec.CandyRef{}}}),
+				PluginKinds: kinds,
+			}
+			rb, err := ResolveBox(cfg, "cachy", "v1", "", ResolveOpts{})
+			if err != nil {
+				t.Fatalf("ResolveBox: %v", err)
+			}
+			if len(rb.Distro) != len(tc.want) {
+				t.Fatalf("Distro = %v, want %v", rb.Distro, tc.want)
+			}
+			for i := range tc.want {
+				if rb.Distro[i] != tc.want[i] {
+					t.Errorf("Distro[%d] = %q, want %q", i, rb.Distro[i], tc.want[i])
+				}
+			}
+		})
 	}
 }
