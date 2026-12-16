@@ -368,7 +368,7 @@ func TestImageStoreRecordedCreatedTimeComesFromTheExportOrTheClock(t *testing.T)
 	}
 	path := writeImageArchiveWithIndex(t, filepath.Join(t.TempDir(), "created.tar"), index,
 		[][]byte{parts.manifest, parts.config, parts.layer})
-	if err := store.Add(path, ref); err != nil {
+	if _, err := store.Add(path, ref); err != nil {
 		t.Fatalf("Add(%q): %v", ref, err)
 	}
 	if got := createdOf(ref); got != exported {
@@ -389,7 +389,7 @@ func TestImageStoreRecordedCreatedTimeComesFromTheExportOrTheClock(t *testing.T)
 	before := time.Now().Add(-time.Minute)
 	clockPath := writeImageArchiveWithIndex(t, filepath.Join(t.TempDir(), "no-created.tar"), clockIndex,
 		[][]byte{clockParts.manifest, clockParts.config, clockParts.layer})
-	if err := store.Add(clockPath, clockRef); err != nil {
+	if _, err := store.Add(clockPath, clockRef); err != nil {
 		t.Fatalf("Add(%q): %v", clockRef, err)
 	}
 	created := createdOf(clockRef)
@@ -424,7 +424,7 @@ func TestImageStorePreservesTheArchiveMediaType(t *testing.T) {
 	}
 	path := writeImageArchiveWithIndex(t, filepath.Join(t.TempDir(), "media.tar"), index,
 		[][]byte{parts.manifest, parts.config, parts.layer})
-	if err := store.Add(path, ref); err != nil {
+	if _, err := store.Add(path, ref); err != nil {
 		t.Fatalf("Add(%q): %v", ref, err)
 	}
 
@@ -487,7 +487,7 @@ func TestImageStoreStripsOnlyTheNamingAnnotations(t *testing.T) {
 	}
 	path := writeImageArchiveWithIndex(t, filepath.Join(t.TempDir(), "annotations.tar"), index,
 		[][]byte{parts.manifest, parts.config, parts.layer})
-	if err := store.Add(path, ref); err != nil {
+	if _, err := store.Add(path, ref); err != nil {
 		t.Fatalf("Add(%q): %v", ref, err)
 	}
 

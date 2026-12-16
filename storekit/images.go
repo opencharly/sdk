@@ -228,35 +228,10 @@ func (s *ImageStore) List() ([]string, error) {
 	return refs, nil
 }
 
-// Add lands an exported OCI archive as ONE store entry, KEYED BY THE ARTIFACT'S DIGEST and
-// annotated with the reference it was built as.
-//
-// The order is the contract: blobs first, the entry LAST, so a reader never observes a key whose
-// payload is not yet published. Existing blobs are not rewritten (content-addressed bytes are the
-// same bytes), and the entry's payload is the archive's own `index.json` — the OCI layout's entry
-// point — so a single-platform and a multi-platform export are stored the same way and `Archive`
-// reproduces either.
-//
-// Nothing is DELETED here: a rebuild produces a different digest, hence a different key, hence a
-// new entry beside the old one — which stays reachable by its own digest until a sweep reclaims
-// it. That is what makes the reference an annotation rather than an identity: replacing the entry
-// for a name would have thrown away the previous artifact's address.
-//
-// The archive must ALREADY name ref with the export annotation, because the same file is what an
-// engine load reads; a caller that leaned on the store to supply the name would still be feeding
-// an unaddressable archive to that load. The payload is published with that annotation STRIPPED
-// (D-STORE-6: a payload carries no name and no timestamp); the ENTRY carries both, where the
-// store's own model puts a resolution record, and `Archive` re-applies the export annotation —
-// the one surface that crosses the engine boundary.
-func (s *ImageStore) Add(archivePath, ref string) error {
-	_, err := s.AddPinned(archivePath, ref)
-	return err
-}
-
-// AddPinned ingests an OCI image and returns the canonical StoreKit artifact
+// Add ingests an OCI image and returns the canonical StoreKit artifact
 // key of that publication. The key identifies the stored index, not a child
 // manifest or the current resolution of ref. A failed ingest returns no key.
-func (s *ImageStore) AddPinned(archivePath, ref string) (string, error) {
+func (s *ImageStore) Add(archivePath, ref string) (string, error) {
 	if strings.TrimSpace(ref) == "" {
 		return "", fmt.Errorf("add an image to the %s store: no reference to key it by", ImageStoreName)
 	}

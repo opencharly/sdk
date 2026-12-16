@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestAddPinnedReturnsTheArtifactPublishedByThatCall(t *testing.T) {
+func TestAddReturnsTheArtifactPublishedByThatCall(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	images, err := OpenImageStore()
@@ -17,9 +17,9 @@ func TestAddPinnedReturnsTheArtifactPublishedByThatCall(t *testing.T) {
 	const ref = "example.invalid/fixture:published"
 	first := newImageParts(t, "first publisher's image")
 	export := writeImageArchive(t, filepath.Join(t.TempDir(), "first.oci"), ref, first, true)
-	original, err := images.AddPinned(export, ref)
+	original, err := images.Add(export, ref)
 	if err != nil || original == "" || original == first.digest {
-		t.Fatalf("AddPinned returned %q, %v; want the stored index key, not %q", original, err, first.digest)
+		t.Fatalf("Add returned %q, %v; want the stored index key, not %q", original, err, first.digest)
 	}
 
 	// Retag via the old exported API: it must still publish and resolve exactly
@@ -52,7 +52,7 @@ func TestAddPinnedReturnsTheArtifactPublishedByThatCall(t *testing.T) {
 	}
 }
 
-func TestAddPinnedDoesNotReturnAKeyForARefusedExport(t *testing.T) {
+func TestAddDoesNotReturnAKeyForARefusedExport(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	images, err := OpenImageStore()
@@ -61,7 +61,7 @@ func TestAddPinnedDoesNotReturnAKeyForARefusedExport(t *testing.T) {
 	}
 	const ref = "example.invalid/fixture:unnamed"
 	path := writeImageArchive(t, filepath.Join(t.TempDir(), "unnamed.oci"), ref, newImageParts(t, "invalid export"), false)
-	if key, err := images.AddPinned(path, ref); err == nil || key != "" {
+	if key, err := images.Add(path, ref); err == nil || key != "" {
 		t.Fatalf("unnamed export returned %q, %v; want no key and an error", key, err)
 	}
 	if key, found, err := images.Lookup(ref); err != nil || found || key != "" {
