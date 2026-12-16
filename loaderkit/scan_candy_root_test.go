@@ -23,12 +23,11 @@ func TestScanRemoteCandy_RootLevelNameDerivation(t *testing.T) {
 	body := `version: 2026.232.0520
 ripgrep:
     candy:
-        version: 2026.144.1443
         description: Fast recursive text search (rg)
         package:
             - ripgrep
 `
-	if err := os.WriteFile(filepath.Join(repoDir, "charly.yml"), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, "charly.yml"), []byte(keyless(t, body)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -65,13 +64,12 @@ func TestScanRemoteCandy_SubPathNameUnchanged(t *testing.T) {
 	repoDir := t.TempDir()
 	body := `ripgrep:
     candy:
-        version: 2026.144.1443
         description: Fast recursive text search (rg)
 `
 	if err := os.MkdirAll(filepath.Join(repoDir, "candy", "ripgrep"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repoDir, "candy", "ripgrep", "charly.yml"), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, "candy", "ripgrep", "charly.yml"), []byte(keyless(t, body)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -99,10 +97,9 @@ func TestScanRemoteCandy_ForeignRefStillErrors(t *testing.T) {
 	body := `version: 2026.232.0520
 ripgrep:
     candy:
-        version: 2026.144.1443
         description: Fast recursive text search (rg)
 `
-	if err := os.WriteFile(filepath.Join(repoDir, "charly.yml"), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, "charly.yml"), []byte(keyless(t, body)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -176,12 +173,11 @@ func TestScanCandyFromLocal_RootLevelBareDepNotEnqueued(t *testing.T) {
 	body := `version: 2026.232.0520
 cuda:
     candy:
-        version: 2026.229.1218
         require:
             - nvidia
             - '@github.com/opencharly/layer-ffmpeg:v2026.235.2057'
 `
-	if err := os.WriteFile(filepath.Join(repoDir, "charly.yml"), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, "charly.yml"), []byte(keyless(t, body)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	parseDoc := func(path string) (*spec.CandyYAML, []spec.WordUse, error) {
@@ -196,12 +192,11 @@ cuda:
 	ffmpegBody := `version: 2026.232.0520
 ffmpeg:
     candy:
-        version: 2026.235.2057
         description: ffmpeg
         package:
             - ffmpeg
 `
-	if err := os.WriteFile(filepath.Join(ffmpegDir, "charly.yml"), []byte(ffmpegBody), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(ffmpegDir, "charly.yml"), []byte(keyless(t, ffmpegBody)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	seams := spec.ScanSeams{
@@ -267,14 +262,13 @@ func TestScanCandyFromLocal_SubPathBareDepStillEnqueued(t *testing.T) {
 	// repo root is a candy/ tree; the manifest is the plain node form.
 	body := `lib:
     candy:
-        version: 2026.229.1218
         require:
             - ripgrep
 `
 	if err := os.MkdirAll(filepath.Join(repoDir, "candy", "lib"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repoDir, "candy", "lib", "charly.yml"), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, "candy", "lib", "charly.yml"), []byte(keyless(t, body)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// The sibling the bare dep resolves to — its manifest must exist so the
@@ -282,11 +276,10 @@ func TestScanCandyFromLocal_SubPathBareDepStillEnqueued(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(repoDir, "candy", "ripgrep"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repoDir, "candy", "ripgrep", "charly.yml"), []byte(`ripgrep:
+	if err := os.WriteFile(filepath.Join(repoDir, "candy", "ripgrep", "charly.yml"), []byte(keyless(t, `ripgrep:
     candy:
-        version: 2026.235.1000
         description: Fast recursive text search (rg)
-`), 0o644); err != nil {
+`)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

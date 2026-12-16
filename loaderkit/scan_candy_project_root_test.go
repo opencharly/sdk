@@ -28,7 +28,7 @@ check-some-bed:
         image: example
         disposable: true
 `
-	if err := os.WriteFile(filepath.Join(repoDir, "charly.yml"), []byte(root), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, "charly.yml"), []byte(keyless(t, root)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	candyDir := filepath.Join(repoDir, "candy", "example-candy")
@@ -37,12 +37,11 @@ check-some-bed:
 	}
 	candy := `example-candy:
     candy:
-        version: 2026.232.0001
         description: a candy in the project repo's candy dir
         package:
             - example
 `
-	if err := os.WriteFile(filepath.Join(candyDir, "charly.yml"), []byte(candy), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(candyDir, "charly.yml"), []byte(keyless(t, candy)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

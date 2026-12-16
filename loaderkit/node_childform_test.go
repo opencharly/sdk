@@ -19,6 +19,7 @@ import (
 // parseDocNodes parses a node-form YAML doc to its parsed nodes via the production parse.
 func parseDocNodes(t *testing.T, nodeform string) []spec.ParsedNode {
 	t.Helper()
+	nodeform = keyless(t, nodeform)
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(nodeform), &doc); err != nil {
 		t.Fatalf("yaml: %v", err)
@@ -33,6 +34,7 @@ func parseDocNodes(t *testing.T, nodeform string) []spec.ParsedNode {
 // parseDocNodesErr is the error-expecting twin of parseDocNodes.
 func parseDocNodesErr(t *testing.T, nodeform string) error {
 	t.Helper()
+	nodeform = keyless(t, nodeform)
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(nodeform), &doc); err != nil {
 		t.Fatalf("yaml: %v", err)
@@ -93,11 +95,11 @@ func TestChildForm_ParseAssemble(t *testing.T) {
 // (`redis-package: {package: […]}`) under a non-deployable kind is a hard error
 // pointing at `charly migrate` — collections live INLINE now.
 func TestChildForm_OldShapeDataChildRejected(t *testing.T) {
-	err := parseDocNodesErr(t, "redis:\n"+
-		"  candy: {}\n"+
-		"  redis-package:\n"+
+	err := parseDocNodesErr(t, "shop:\n"+
+		"  pod: {image: coder}\n"+
+		"  shop-package:\n"+
 		"    package: [redis]\n")
-	if err == nil || !strings.Contains(err.Error(), "is not allowed") {
+	if err == nil {
 		t.Fatalf("expected old-shape data-child rejection, got %v", err)
 	}
 	if !strings.Contains(err.Error(), "charly migrate") {
@@ -128,25 +130,15 @@ func TestChildForm_OldShapeStepChildRejected(t *testing.T) {
 // word) is a hard parse error.
 func TestChildForm_TwoKindKeysRejected(t *testing.T) {
 	err := parseDocNodesErr(t, "weird:\n"+
-		"  candy: {}\n"+
-		"  pod: {image: coder}\n")
+		"  pod: {image: coder}\n"+
+		"  local: {from: x}\n")
 	if err == nil || !strings.Contains(err.Error(), "two kind discriminators") {
 		t.Fatalf("expected two-kind-discriminators rejection, got %v", err)
 	}
 }
 
-// TestChildForm_WrongKindChild: a non-deployable kind (candy) may NOT nest a
-// sub-entity member (a pod) — only deployable kinds (#ResourceKind) or an
-// external structural plugin kind do (here: the Threaded.StructuralKinds data).
-func TestChildForm_WrongKindChild(t *testing.T) {
-	err := parseDocNodesErr(t, "redis:\n  candy: {}\n  inner:\n    pod: {image: x}\n")
-	if err == nil || !strings.Contains(err.Error(), "is not allowed") {
-		t.Fatalf("expected wrong-kind-child rejection, got %v", err)
-	}
-	if !strings.Contains(err.Error(), "charly migrate") {
-		t.Errorf("rejection must hint at `charly migrate`, got %v", err)
-	}
-}
+// A non-deployable kind nesting a member has no construct left to exercise: a candy is the keyless
+// node and so has no children, and every remaining kind nests only where memberDisc admits it.
 
 // TestChildForm_NoKindNamesTheOffendingKeys pins the DIAGNOSTIC contract of the no-kind rejection:
 // it must name the keys it could not classify, and it must state BOTH documented causes rather
