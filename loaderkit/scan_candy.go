@@ -13,19 +13,16 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// scan_candy.go — the candy-scan MECHANISM (W9: the type-Candy + scan-machinery move), ported
-// verbatim from charly/layers.go (scanCandy/derivePackageSectionsFromCalamares) and
-// charly/unified.go (populateCandyFromYAML). It reads a candy directory + its manifest and
-// constructs the two envelope views DIRECTLY (spec.CandyModel + spec.CandyView) — the SAME
-// resolved shape sdk/deploykit.NewSpecCandyModel already consumes to build a spec.CandyReader, so
-// core never needs a concrete Candy struct again: candy/plugin-loader's ScanCandyManifest seam
-// calls ScanCandyManifest below and returns the two views; the host wraps them via NewSpecCandyModel.
+// scan_candy.go — the candy-scan MECHANISM (W9: the type-Candy + scan-machinery move). It reads
+// a candy directory + its manifest and constructs the two envelope views DIRECTLY
+// (spec.CandyModel + spec.CandyView) — the SAME resolved shape sdk/deploykit.NewSpecCandyModel
+// already consumes to build a spec.CandyReader, so core never needs a concrete Candy struct
+// again: candy/plugin-loader's ScanCandyManifest seam calls ScanCandyManifest below and returns
+// the two views; the host wraps them via NewSpecCandyModel.
 //
-// Every derived-logic branch below (bake_plugin→require implication, per-distro package-section
-// derivation, port protocol-suffix normalization) is preserved byte-for-byte from the original —
-// this is genuine business logic, not field-copying (R1/RDD: proven via the byte-parity spike
-// comparing this path against the pre-move charly/layers.go+unified.go pair on real candies,
-// including a malformed-manifest negative case for identical error-path behavior).
+// The derived-logic branches below (bake_plugin→require implication, package-section derivation
+// from the signed `package:`/`package_repo:`/`os_override:` content, port protocol-suffix
+// normalization) are genuine business logic, not field-copying.
 
 // ScanCandyManifest scans a single candy DIRECTORY (the `from:`-directory / legacy-discovered-candy
 // path) and returns its two resolved envelope views. Named distinctly from the ESTABLISHED exported
@@ -307,7 +304,7 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 		v.ServiceNames = append(v.ServiceNames, name)
 	}
 
-	if len(ly.Package) > 0 || len(ly.Distro) > 0 {
+	if len(ly.Package) > 0 || len(ly.OSOverride) > 0 || len(ly.PackageRepo) > 0 {
 		derivePackageSections(m, ly)
 	}
 
@@ -428,12 +425,23 @@ func QualifyRemoteSiblingDeps(repoPath, subPathPrefix string, refs *spec.CandyRe
 // (import-purity). See spec/candy_ref_entry.go.
 
 // derivePackageSections is the SOLE populator of the package surface (m.TagSections +
-// m.TopPackages, plus the arch `aur` format section) from package: + distro: — ported verbatim
-// from charly/layers.go's derivePackageSectionsFromCalamares, retargeted from the *Candy's
-// pointer-valued maps to CandyModel's VALUE-valued maps (ensureTag/ensureFormat mutate a local
-// copy and re-store it, since a Go map of struct VALUES can't be mutated in place through a read).
+// m.TopPackages) from the candy's `package:`, `package_repo:` and `os_override:` content.
+//
+// The authored set is one `#PackageSet`: a bare OS package name, or a `<manager>:<locator>`
+// manager package (optionally a {name, config} mapping carrying that manager plugin's config).
+// `#OsPackage` forbids `:`, so the first `:` is exactly the OS/manager discriminator — no
+// second vocabulary is needed to split it (D-IR-5/D-IR-6). A manager package keeps its config
+// in the section raw under `config` (the manager's own opaque shape, S10), never flattened to
+// its name.
+//
+// Precedence follows the OS cascade: the candy-level OS packages are TopPackages (the existing
+// always-included base), and candy-level manager packages/repositories land on the
+// image-independent section deploykit.PackageBaseSection; each `os_override:` key (an exact os
+// node name or its family) is a section of its own, and the resolver walks the image's distro
+// chain least- then most-specific, so an exact node beats its family and both beat the base
+// (DESIGN.md §16.1, D-SRC-2).
 func derivePackageSections(m *spec.CandyModel, ly *spec.CandyYAML) {
-	m.TopPackages = spec.PackageNames(ly.Package)
+	m.TopPackages = osPackageNames(ly.Package)
 
 	ensureTag := func(tagKey string) spec.TagPkgConfig {
 		if m.TagSections == nil {
@@ -445,22 +453,9 @@ func derivePackageSections(m *spec.CandyModel, ly *spec.CandyYAML) {
 		}
 		return cfg
 	}
-	// addPackages unions pkgs into *dst (dedup, first-seen order).
-	addPackages := func(dst *[]string, pkgs []string) {
-		seen := map[string]bool{}
-		for _, p := range *dst {
-			seen[p] = true
-		}
-		for _, p := range pkgs {
-			if !seen[p] {
-				*dst = append(*dst, p)
-				seen[p] = true
-			}
-		}
-	}
-	// setRaw records a non-nil extra (repo/copr/options/exclude/module) into a section's Raw. See
-	// the pre-move comment (charly/layers.go) for the nil-interface-slice rationale (the K4-B
-	// resolved-project JSON round-trip precedent this scan path now IS, not merely mirrors).
+	// setRaw records a non-nil extra into a section's Raw. The nil check is required: a nil
+	// interface value marshals to `null`, and a Raw map that a resolved-project JSON round-trip
+	// reads must carry only real values.
 	setRaw := func(raw map[string]any, key string, val any) {
 		if val == nil {
 			return
@@ -470,55 +465,127 @@ func derivePackageSections(m *spec.CandyModel, ly *spec.CandyYAML) {
 		}
 		raw[key] = val
 	}
-
-	// Sorted iteration → deterministic regardless of Go map order.
-	distroKeys := make([]string, 0, len(ly.Distro))
-	for k := range ly.Distro {
-		distroKeys = append(distroKeys, k)
-	}
-	kit.SortStrings(distroKeys)
-
-	for _, distroKey := range distroKeys {
-		dp := ly.Distro[distroKey]
-		if dp == nil {
-			continue
+	apply := func(tagKey string, content spec.Content) {
+		cfg := ensureTag(tagKey)
+		addPackages(&cfg.Package, osPackageNames(content.Package))
+		cfg.Raw["package"] = cfg.Package
+		for _, entry := range managedPackageEntries(content.Package) {
+			addManagerPackage(&cfg, entry)
 		}
-		for part := range strings.SplitSeq(distroKey, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			tagKey := part
-			if i := strings.IndexByte(part, '-'); i > 0 {
-				tagKey = part[:i] + ":" + part[i+1:]
-			}
-			cfg := ensureTag(tagKey)
-			addPackages(&cfg.Package, spec.PackageNames(dp.Package))
-			cfg.Raw["package"] = cfg.Package
-			setRaw(cfg.Raw, "repo", dp.Repo)
-			setRaw(cfg.Raw, "copr", dp.Copr)
-			setRaw(cfg.Raw, "options", dp.Options)
-			setRaw(cfg.Raw, "exclude", dp.Exclude)
-			setRaw(cfg.Raw, "module", dp.Module)
-			// A build-time MANAGER declaration (`distro.<tag>.aur:`) is recorded on THIS tag's
-			// section, exactly like the tag's OS packages, so an image honours it only when it
-			// selects the tag (CascadeTagChain) — never merged into one image-independent section
-			// that every image would have to opt out of (opencharly/sdk#608).
-			if dp.AUR != nil {
-				if cfg.Managers == nil {
-					cfg.Managers = map[string]spec.PackageSection{}
-				}
-				ms := cfg.Managers["aur"]
-				ms.FormatName = "aur"
-				if ms.Raw == nil {
-					ms.Raw = map[string]any{}
-				}
-				addPackages(&ms.Packages, spec.PackageNames(dp.AUR.Package))
-				ms.Raw["package"] = ms.Packages
-				setRaw(ms.Raw, "options", dp.AUR.Options)
-				cfg.Managers["aur"] = ms
-			}
-			m.TagSections[tagKey] = cfg
+		setRaw(cfg.Raw, "repo", packageRepoBlocks(content.PackageRepo))
+		m.TagSections[tagKey] = cfg
+	}
+
+	// The candy-level OS packages are the always-included base (TopPackages); its manager
+	// packages and repositories are the same base for those surfaces, so they land on the
+	// image-independent section only when the candy actually declares one. A candy whose
+	// top-level content is OS packages alone therefore grows no extra section.
+	if managed := managedPackageEntries(ly.Package); len(managed) > 0 || len(ly.PackageRepo) > 0 {
+		cfg := ensureTag(deploykit.PackageBaseSection)
+		for _, entry := range managed {
+			addManagerPackage(&cfg, entry)
+		}
+		setRaw(cfg.Raw, "repo", packageRepoBlocks(ly.PackageRepo))
+		m.TagSections[deploykit.PackageBaseSection] = cfg
+	}
+
+	// Sorted iteration → deterministic regardless of Go map order. The authored key is used
+	// VERBATIM: an `os_override:` key is an exact os node name or its family (DESIGN.md §16.1),
+	// never a `distro-version` spelling to rewrite.
+	osKeys := make([]string, 0, len(ly.OSOverride))
+	for k := range ly.OSOverride {
+		osKeys = append(osKeys, k)
+	}
+	kit.SortStrings(osKeys)
+	for _, osKey := range osKeys {
+		apply(osKey, ly.OSOverride[osKey])
+	}
+}
+
+// osPackageNames returns the OS-package arm of a package set: every entry whose name carries no
+// manager discriminator. (`#OsPackage` forbids `:`, so a colon means a `<manager>:<locator>`.)
+func osPackageNames(entries []spec.PackageEntry) []string {
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if name := entry.Name(); name != "" && !strings.ContainsRune(name, ':') {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// managedPackageEntries returns the manager-package arm of a package set — the entries carrying
+// a `<manager>:<locator>` name.
+func managedPackageEntries(entries []spec.PackageEntry) []spec.PackageEntry {
+	out := make([]spec.PackageEntry, 0, len(entries))
+	for _, entry := range entries {
+		if strings.ContainsRune(entry.Name(), ':') {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// addManagerPackage records one `<manager>:<locator>` declaration on the tag section it was
+// written under, so an image honours it only when its distro chain selects that tag (exact node,
+// then family, then the candy-level base) — never merged into every image (opencharly/sdk#608).
+// The locator loses the manager prefix (the builder installs the locator, not `aur:foo`); the
+// manager's config is carried verbatim under Raw["config"], the manager plugin's own shape.
+func addManagerPackage(cfg *spec.TagPkgConfig, entry spec.PackageEntry) {
+	manager, locator, ok := strings.Cut(entry.Name(), ":")
+	if !ok || manager == "" || locator == "" {
+		return
+	}
+	if cfg.Managers == nil {
+		cfg.Managers = map[string]spec.PackageSection{}
+	}
+	ms := cfg.Managers[manager]
+	ms.FormatName = manager
+	if ms.Raw == nil {
+		ms.Raw = map[string]any{}
+	}
+	addPackages(&ms.Packages, []string{locator})
+	ms.Raw["package"] = ms.Packages
+	if managed := entry.Managed(); managed != nil && managed.Config != nil {
+		ms.Raw["config"] = *managed.Config
+	}
+	cfg.Managers[manager] = ms
+}
+
+// packageRepoBlocks renders the authored `package_repo:` map (name -> {url, gpgkey}) into the
+// repo-block list the build and deploy install contexts already consume (raw["repo"]), in name
+// order so the rendered output is deterministic.
+func packageRepoBlocks(repos map[string]spec.PackageRepo) []map[string]any {
+	if len(repos) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(repos))
+	for name := range repos {
+		names = append(names, name)
+	}
+	kit.SortStrings(names)
+	out := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		repo := repos[name]
+		block := map[string]any{"name": name, "url": string(repo.Url)}
+		if repo.Gpgkey != "" {
+			block["gpgkey"] = string(repo.Gpgkey)
+		}
+		out = append(out, block)
+	}
+	return out
+}
+
+// addPackages unions pkgs into *dst (dedup, first-seen order).
+func addPackages(dst *[]string, pkgs []string) {
+	seen := map[string]bool{}
+	for _, p := range *dst {
+		seen[p] = true
+	}
+	for _, p := range pkgs {
+		if p != "" && !seen[p] {
+			*dst = append(*dst, p)
+			seen[p] = true
 		}
 	}
 }

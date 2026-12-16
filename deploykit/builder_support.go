@@ -178,21 +178,18 @@ func BuilderPackageInstall(img *buildkit.ResolvedBox, pkg *spec.BuilderPackage) 
 
 // ResolveManagerPackages unions a candy's declarations for one build-time manager over the image's
 // tag chain — the SAME chain and order its OS packages resolve with (CascadeTagChain,
-// ResolveCascadePackages): a `distro.arch.aur:` block reaches an arch or cachyos image (whose chain
-// carries `arch`) and no fedora one. Options come from the most specific level.
+// ResolveCascadePackages): an `aur:` package under `os_override.arch` reaches an arch or cachyos
+// image (whose chain carries `arch`) and no fedora one, while one in the candy-level base
+// (PackageBaseSection) reaches every image. Options come from the most specific level.
 func ResolveManagerPackages(layer CandyModel, img *buildkit.ResolvedBox, manager string) (pkgs, options []string) {
 	if layer == nil || img == nil {
 		return nil, nil
 	}
 	seen := map[string]bool{}
-	for _, tag := range slices.Backward(CascadeTagChain(img)) { // least → most specific
-		cfg := layer.TagSection(tag)
-		if cfg == nil {
-			continue
-		}
+	apply := func(cfg *TagPkgConfig) {
 		ms, ok := cfg.Managers[manager]
 		if !ok {
-			continue
+			return
 		}
 		for _, p := range ms.Packages {
 			if p != "" && !seen[p] {
@@ -202,6 +199,15 @@ func ResolveManagerPackages(layer CandyModel, img *buildkit.ResolvedBox, manager
 		}
 		if v := buildkit.ToStringSlice(ms.Raw["options"]); len(v) > 0 {
 			options = v
+		}
+	}
+	// The candy-level base is the least-specific level, like the OS package cascade.
+	if base := layer.TagSection(PackageBaseSection); base != nil {
+		apply(base)
+	}
+	for _, tag := range slices.Backward(CascadeTagChain(img)) { // least → most specific
+		if cfg := layer.TagSection(tag); cfg != nil {
+			apply(cfg)
 		}
 	}
 	return pkgs, options

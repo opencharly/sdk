@@ -36,5 +36,4 @@ type (
 	EnvDependency   = vmshared.EnvDependency
 	ShellConfig     = vmshared.ShellConfig
 	Step            = vmshared.Step
-	PackageItem     = vmshared.PackageItem
 )

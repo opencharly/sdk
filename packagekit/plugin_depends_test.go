@@ -25,7 +25,7 @@ func writePluginCandy(t *testing.T, pluginsDir, plugin, body string) {
 // as authored).
 const secretsLike = `        package:
             - gnupg
-        distro:
+        os_override:
             deb:
                 package: [libsecret-tools]
             ubuntu:
@@ -117,12 +117,12 @@ func TestPluginDependsMissingCandyFailsLoudlyOnEveryFormat(t *testing.T) {
 func TestPluginDependsRefusesWhatItCannotExpress(t *testing.T) {
 	dir := t.TempDir()
 	// A section carrying a package repository: a Depends cannot add a repo.
-	writePluginCandy(t, dir, "plugin-repo", `        distro:
+	writePluginCandy(t, dir, "plugin-repo", `        os_override:
             ubuntu:
                 package: [tailscale]
-                repo:
-                    - name: tailscale
-                      url: https://pkgs.tailscale.com/stable/ubuntu
+                package_repo:
+                    tailscale:
+                        url: https://pkgs.tailscale.com/stable/ubuntu
 `)
 	_, err := PluginDepends(dir, []string{"repo"}, "deb", "ubuntu")
 	if err == nil || !strings.Contains(err.Error(), "[repo]") {
@@ -220,14 +220,14 @@ func TestBuildInfoVariantDependPluginsAreUnionedNotShipped(t *testing.T) {
 	}
 }
 
-// TestPluginDependsTreatsAnApkSectionAsOSLevel — an `apk:` distro section is an
+// TestPluginDependsTreatsAnApkSectionAsOSLevel — an `apk:` os_override section is an
 // OS-level section, so with no target OS the call fails by name instead of dropping
 // its packages.
 func TestPluginDependsTreatsAnApkSectionAsOSLevel(t *testing.T) {
 	dir := t.TempDir()
 	writePluginCandy(t, dir, "plugin-apk", `        package:
             - git
-        distro:
+        os_override:
             apk:
                 package: [openssh-client-default]
 `)
@@ -237,5 +237,39 @@ func TestPluginDependsTreatsAnApkSectionAsOSLevel(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "apk") {
 		t.Errorf("the error should name the OS-level section; got: %v", err)
+	}
+}
+
+// A candy's candy-level content (a top-level manager package) is the image-independent
+// base section. With no OS given it must not be mistaken for an OS level:
+// PluginDepends succeeds, and it fails if the base-section exclusion in osLevelSections is
+// removed (the base would then be listed as an OS level and refused).
+func TestPluginDependsBaseSectionNeedsNoOS(t *testing.T) {
+	dir := pluginDir(t)
+	writePluginCandy(t, dir, "plugin-d", `        package:
+            - git
+            - name: npm:top
+`)
+	got, err := PluginDepends(dir, []string{"d"}, "deb", "")
+	if err != nil {
+		t.Fatalf("a candy-level base section must need no OS: %v", err)
+	}
+	if want := []string{"git"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("base-only candy = %v, want %v", got, want)
+	}
+}
+
+// A candy-level `package_repo:` cannot be expressed as a package Depends: with no OS given,
+// PluginDepends refuses it as an unexpressible extra rather than dropping it silently.
+func TestPluginDependsBaseRepoRefusedWithoutOS(t *testing.T) {
+	dir := pluginDir(t)
+	writePluginCandy(t, dir, "plugin-e", `        package:
+            - git
+        package_repo:
+            tools: {url: https://tools.invalid/repo}
+`)
+	_, err := PluginDepends(dir, []string{"e"}, "deb", "")
+	if err == nil || !strings.Contains(err.Error(), "repo") {
+		t.Fatalf("PluginDepends = %v, want the unexpressible repo refused", err)
 	}
 }

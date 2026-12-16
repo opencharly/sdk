@@ -246,9 +246,9 @@ func ToStringSlice(v any) []string {
 }
 
 // ToMapSlice converts an interface{} to []map[string]any. Accepts both
-// `[]interface{}` (legacy raw-YAML decode shape) and `[]map[string]any` (typed
-// shape produced by the post-2026-05 derivePackageSectionsFromCalamares bridge
-// that copies `DistroPackages.Repos` directly into PackageSection.Raw).
+// `[]interface{}` (raw-YAML decode shape) and `[]map[string]any` (the shape
+// loaderkit's package derivation writes into PackageSection.Raw from an authored
+// `package_repo:`).
 func ToMapSlice(v any) []map[string]any {
 	switch val := v.(type) {
 	case []any:

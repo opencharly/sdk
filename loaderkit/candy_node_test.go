@@ -67,7 +67,7 @@ func TestCandyIsImage_BaseFromScan(t *testing.T) {
 }
 
 // decodeCandyKindFirst decodes a kind-first candy BODY through the same CUE entity
-// decoder (handles PackageItem string-coercion + shorthand).
+// decoder (handles the PackageEntry scalar/manager-mapping arms and the other shorthands).
 func decodeCandyKindFirst(t *testing.T, body string) spec.CandyYAML {
 	t.Helper()
 	var doc yaml.Node
