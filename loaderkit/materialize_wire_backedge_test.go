@@ -7,8 +7,8 @@ package loaderkit
 // The case is the real one: distro-cachyos imports pod-whisper, and pod-whisper imports
 // distro-cachyos under the alias `cachyos`; pod-whisper's `whisper` box starts from
 // `cachyos.cachyos`. Inside distro-cachyos that alias is a BACK-EDGE (the ancestor the loader
-// already mounted), so the wire used to drop it — and the format came back missing, surfacing two
-// stages later as a required build format error.
+// already mounted); the materialized wire keeps it, so the box resolves its from: chain across the
+// edge and takes its format from the os of the source the chain ends at.
 
 import (
 	"encoding/json"

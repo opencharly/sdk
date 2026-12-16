@@ -20,19 +20,6 @@ const (
 	sourceOriginBootstrap = "bootstrap"
 )
 
-// sourceBody is the authored `#Source` value: one origin, a description and its `os` reference.
-type sourceBody struct {
-	Description string          `json:"description"`
-	Os          string          `json:"os"`
-	Oci         string          `json:"oci"`
-	Disk        json.RawMessage `json:"disk"`
-	Iso         json.RawMessage `json:"iso"`
-	Bootstrap   *struct {
-		Builder string              `json:"builder"`
-		Package map[string][]string `json:"package"`
-	} `json:"bootstrap"`
-}
-
 // sourceOrigin is a source resolved with its os node: the terminal starting point of a box's
 // `from:` chain.
 type sourceOrigin struct {
@@ -78,6 +65,35 @@ func resolveBoxRef(cfg *spec.Config, ref string) (spec.BoxConfig, *spec.Config, 
 	return img, sub, leaf, true
 }
 
+// sourceOriginOf reads one authored #Source body (its generated spec.Source map) into the one
+// origin it names, the oci image or bootstrap builder that origin carries, and its os reference.
+func sourceOriginOf(ref string, body spec.Source) (origin, oci, bootstrapBuilder, osRef string, err error) {
+	osRef, _ = body["os"].(string)
+	switch {
+	case body["oci"] != nil:
+		v, ok := body["oci"].(string)
+		if !ok || v == "" {
+			return "", "", "", "", fmt.Errorf("source %q: oci origin is not an image reference", ref)
+		}
+		return sourceOriginOci, v, "", osRef, nil
+	case body["bootstrap"] != nil:
+		m, ok := body["bootstrap"].(map[string]any)
+		if !ok {
+			return "", "", "", "", fmt.Errorf("source %q: bootstrap origin is not a mapping", ref)
+		}
+		b, _ := m["builder"].(string)
+		if b == "" {
+			return "", "", "", "", fmt.Errorf("source %q: bootstrap origin names no builder", ref)
+		}
+		return sourceOriginBootstrap, "", b, osRef, nil
+	case body["disk"] != nil:
+		return sourceOriginDisk, "", "", osRef, nil
+	case body["iso"] != nil:
+		return sourceOriginIso, "", "", osRef, nil
+	}
+	return "", "", "", "", fmt.Errorf("source %q: names no origin (oci, disk, iso or bootstrap)", ref)
+}
+
 // lookupSource resolves ref to a source node of cfg (or one of its namespaces) together with
 // the os node it names. ok=false means ref names no source at all; a source whose os is missing
 // or carries no package format is an error (D-SRC-2).
@@ -90,37 +106,28 @@ func lookupSource(cfg *spec.Config, ref string) (sourceOrigin, bool, error) {
 	if !ok {
 		return sourceOrigin{}, false, nil
 	}
-	var body sourceBody
+	var body spec.Source
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return sourceOrigin{}, true, fmt.Errorf("source %q: %w", ref, err)
 	}
-	var origin, oci, bootstrapBuilder string
-	switch {
-	case body.Oci != "":
-		origin, oci = sourceOriginOci, body.Oci
-	case body.Bootstrap != nil:
-		origin, bootstrapBuilder = sourceOriginBootstrap, body.Bootstrap.Builder
-	case len(body.Disk) > 0:
-		origin = sourceOriginDisk
-	case len(body.Iso) > 0:
-		origin = sourceOriginIso
-	default:
-		return sourceOrigin{}, true, fmt.Errorf("source %q: names no origin (oci, disk, iso or bootstrap)", ref)
+	origin, oci, bootstrapBuilder, osRef, err := sourceOriginOf(ref, body)
+	if err != nil {
+		return sourceOrigin{}, true, err
 	}
-	if body.Os == "" {
+	if osRef == "" {
 		return sourceOrigin{}, true, fmt.Errorf("source %q: names no os node (D-SRC-2)", ref)
 	}
-	ocfg, oleaf, ok := resolveRefContext(scfg, body.Os)
+	ocfg, oleaf, ok := resolveRefContext(scfg, osRef)
 	if !ok {
-		return sourceOrigin{}, true, fmt.Errorf("source %q: os %q: namespace not found", ref, body.Os)
+		return sourceOrigin{}, true, fmt.Errorf("source %q: os %q: namespace not found", ref, osRef)
 	}
 	oraw, ok := ocfg.PluginKinds["os"][oleaf]
 	if !ok {
-		return sourceOrigin{}, true, fmt.Errorf("source %q: os %q is not an os node of the project (D-SRC-2)", ref, body.Os)
+		return sourceOrigin{}, true, fmt.Errorf("source %q: os %q is not an os node of the project (D-SRC-2)", ref, osRef)
 	}
 	var os spec.Os
 	if err := json.Unmarshal(oraw, &os); err != nil {
-		return sourceOrigin{}, true, fmt.Errorf("source %q: os %q: %w", ref, body.Os, err)
+		return sourceOrigin{}, true, fmt.Errorf("source %q: os %q: %w", ref, osRef, err)
 	}
 	chain, err := osTagChain(ocfg, oleaf, &os)
 	if err != nil {
@@ -128,7 +135,7 @@ func lookupSource(cfg *spec.Config, ref string) (sourceOrigin, bool, error) {
 	}
 	format, err := packageFormat(os.Package_manager)
 	if err != nil {
-		return sourceOrigin{}, true, fmt.Errorf("source %q: os %q: %w", ref, body.Os, err)
+		return sourceOrigin{}, true, fmt.Errorf("source %q: os %q: %w", ref, osRef, err)
 	}
 	return sourceOrigin{
 		Name:             ref,
