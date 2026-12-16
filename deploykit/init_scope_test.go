@@ -342,3 +342,19 @@ func TestEmitInitFragmentStages_OSOverrideServicePerImage(t *testing.T) {
 		t.Error("fedora fragment file exists, want none")
 	}
 }
+
+// TestInjectInitDependsCandy_UnresolvableImageIsSkipped proves the pass does not select an init
+// from base-only content when a box's image cannot resolve: a base service candy on such a box
+// gains no init candy.
+func TestInjectInitDependsCandy_UnresolvableImageIsSkipped(t *testing.T) {
+	cfg := &spec.Config{Box: spec.BoxMap{}}
+	cfg.SetBox("broken", spec.BoxConfig{From: "no-such-base", Require: []spec.CandyRef{"svc"}})
+	layers := map[string]CandyModel{
+		"svc":         serviceCandy("svc", "supervisord"),
+		"supervisord": plainCandy("supervisord"),
+	}
+	InjectInitDependsCandy(cfg, layers, initVocabFixture())
+	if got := boxCandy(t, cfg, "broken"); len(got) != 1 || got[0] != "svc" {
+		t.Fatalf("broken box candy list = %v, want untouched (image cannot resolve, no base-only selection)", got)
+	}
+}
