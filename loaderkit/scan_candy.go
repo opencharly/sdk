@@ -308,6 +308,11 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 		derivePackageSections(m, ly)
 	}
 
+	// The distro tags the candy's os_override: sections declare, as the view carries them: a
+	// consumer compiling for a venue that names this candy as its image (a `pod:`'s `image:`)
+	// reads them.
+	v.Distro = distroTags(m.TagSections)
+
 	// The candy's endpoints (`provide: {endpoint: …}`, D-CAP-8), as the named #Endpoint the box
 	// view, the label and the publication resolver share (D-PUB-1).
 	if ly.Provide != nil && len(ly.Provide.Endpoint) > 0 {
@@ -500,6 +505,23 @@ func derivePackageSections(m *spec.CandyModel, ly *spec.CandyYAML) {
 	for _, osKey := range osKeys {
 		apply(osKey, ly.OSOverride[osKey])
 	}
+}
+
+// distroTags lists the tag sections a candy declares, sorted, without the image-independent
+// base section. The keys are the `os_override:` tags the candy authored.
+func distroTags(sections map[string]spec.TagPkgConfig) []string {
+	if len(sections) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(sections))
+	for k := range sections {
+		if k == deploykit.PackageBaseSection {
+			continue
+		}
+		out = append(out, k)
+	}
+	kit.SortStrings(out)
+	return out
 }
 
 // osPackageNames returns the OS-package arm of a package set: every entry whose name carries no
