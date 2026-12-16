@@ -203,9 +203,20 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	if policy == "" {
 		policy = "auto"
 	}
-	var baseUser *spec.BaseUser
+	var baseUser *spec.Name
 	if resolved.DistroDef != nil {
 		baseUser = resolved.DistroDef.BaseUser
+	}
+	adopt := func(name spec.Name) {
+		// base_user names the account the os adopts (DESIGN §16.4); the uid, gid and home are
+		// the image's facts, so they keep the values the box config and image resolved.
+		resolved.User = string(name)
+		if resolved.User == "root" {
+			resolved.Home = "/root"
+		} else {
+			resolved.Home = fmt.Sprintf("/home/%s", resolved.User)
+		}
+		resolved.UserAdopted = true
 	}
 	userExplicitlySet := img.User != ""
 	switch policy {
@@ -213,18 +224,10 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 		if baseUser == nil {
 			return nil, fmt.Errorf("image %s: user_policy: adopt requires distro %v to declare base_user in the embedded vocabulary (charly/charly.yml)", name, resolved.Distro)
 		}
-		resolved.User = baseUser.Name
-		resolved.UID = baseUser.UID
-		resolved.GID = baseUser.GID
-		resolved.Home = baseUser.Home
-		resolved.UserAdopted = true
+		adopt(*baseUser)
 	case "auto":
 		if baseUser != nil && !userExplicitlySet {
-			resolved.User = baseUser.Name
-			resolved.UID = baseUser.UID
-			resolved.GID = baseUser.GID
-			resolved.Home = baseUser.Home
-			resolved.UserAdopted = true
+			adopt(*baseUser)
 		}
 	case "create":
 		// no-op — resolved.User/UID/GID/Home already reflect the image config + hardcoded
