@@ -44,7 +44,6 @@ type (
 	DeployResources          = spec.DeployResources
 	DeployStorage            = spec.DeployStorage
 	DistroDef                = spec.ResolvedDistro
-	DistroPackages           = spec.DistroPackages
 	EnvDependency            = spec.EnvDependency
 	EphemeralLifetime        = spec.EphemeralLifetime
 	EphemeralRuntime         = spec.EphemeralRuntime
@@ -118,7 +117,6 @@ type (
 	Matcher                  = spec.Matcher
 	MCPServerYAML            = spec.MCPServerYAML
 	MergeConfig              = spec.MergeConfig
-	PackageItem              = spec.PackageItem
 	PacstrapRepo             = spec.PacstrapRepo
 	PhaseSet                 = spec.PhaseSet
 	PhaseTemplates           = spec.PhaseTemplates
@@ -156,7 +154,6 @@ type (
 	MountYAML                = spec.ResolvedCandyMount
 
 	// --- nested types renamed in spec (charly name != cue-def name) ---
-	AURPackages            = spec.AUR
 	BaseUserDef            = spec.BaseUser
 	BootloaderDef          = spec.Bootloader
 	BootstrapDef           = spec.Bootstrap

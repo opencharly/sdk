@@ -25,7 +25,7 @@ func writePluginCandy(t *testing.T, pluginsDir, plugin, body string) {
 // as authored).
 const secretsLike = `        package:
             - gnupg
-        distro:
+        os_override:
             deb:
                 package: [libsecret-tools]
             ubuntu:
@@ -117,12 +117,12 @@ func TestPluginDependsMissingCandyFailsLoudlyOnEveryFormat(t *testing.T) {
 func TestPluginDependsRefusesWhatItCannotExpress(t *testing.T) {
 	dir := t.TempDir()
 	// A section carrying a package repository: a Depends cannot add a repo.
-	writePluginCandy(t, dir, "plugin-repo", `        distro:
+	writePluginCandy(t, dir, "plugin-repo", `        os_override:
             ubuntu:
                 package: [tailscale]
-                repo:
-                    - name: tailscale
-                      url: https://pkgs.tailscale.com/stable/ubuntu
+                package_repo:
+                    tailscale:
+                        url: https://pkgs.tailscale.com/stable/ubuntu
 `)
 	_, err := PluginDepends(dir, []string{"repo"}, "deb", "ubuntu")
 	if err == nil || !strings.Contains(err.Error(), "[repo]") {
@@ -220,14 +220,14 @@ func TestBuildInfoVariantDependPluginsAreUnionedNotShipped(t *testing.T) {
 	}
 }
 
-// TestPluginDependsTreatsAnApkSectionAsOSLevel — an `apk:` distro section is an
+// TestPluginDependsTreatsAnApkSectionAsOSLevel — an `apk:` os_override section is an
 // OS-level section, so with no target OS the call fails by name instead of dropping
 // its packages.
 func TestPluginDependsTreatsAnApkSectionAsOSLevel(t *testing.T) {
 	dir := t.TempDir()
 	writePluginCandy(t, dir, "plugin-apk", `        package:
             - git
-        distro:
+        os_override:
             apk:
                 package: [openssh-client-default]
 `)

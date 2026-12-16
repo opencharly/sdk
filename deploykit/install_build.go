@@ -647,25 +647,27 @@ func CompileSystemPackageSteps(layer CandyModel, img *ResolvedBox, hostCtx HostC
 // deploy can never diverge.
 //
 // It computes the primary-format package set for a candy on an image: the
-// candy's top-level `package:` BASE, UNION every matching distro tag section
-// walked most-specific-first over img.Distro (deduped), with the Raw extras
-// repo/copr/options/exclude/module resolved MOST-SPECIFIC-WINS. Returns the
+// candy's image-independent BASE (the `package:`/`package_repo:` authored beside
+// the description, carried on the PackageBaseSection), UNION every matching
+// `os_override:` section walked most-specific-first over img.Distro (deduped),
+// with the Raw extras repo/options resolved MOST-SPECIFIC-WINS. Returns the
 // package list, the rendered Raw install context (including the unioned
-// `package` list), and whether any tag section matched.
+// `package` list), and whether any section matched.
 // CascadeTagChain returns the full per-candy cascade tag chain MOST-SPECIFIC
 // FIRST: the image's distro chain (e.g. [debian:13, debian]) followed by the
 // package-format FAMILY tag (img.Pkg = deb/pac/rpm) as the LEAST-specific level.
-// A `distro: deb:` candy block therefore applies to EVERY deb-format distro
-// (debian + ubuntu + their versions), `pac:` to arch + cachyos, `rpm:` to
-// fedora — the family-generic level of the YAML-configured
-// deb/pac/rpm → distro → version hierarchy. img.Pkg is the primary package format
-// declared by the embedded vocabulary (charly/charly.yml), so the hierarchy lives entirely in YAML.
+// An `os_override:` section keyed by a package format therefore applies to EVERY
+// distro of that format (debian + ubuntu + their versions), one keyed by an os
+// family to the family's nodes. img.Pkg is the primary package format declared by
+// the embedded vocabulary (charly/charly.yml), so the hierarchy lives entirely in
+// YAML; the candy-level base is the least-specific level of all.
 //
 // Distro INHERITANCE is the complementary YAML mechanism: img.Distro is already
 // expanded (at resolve time, ExpandPackageInheritance) to include any
 // `inherit_packages: true` ancestor, so a cachyos image/VM carries [cachyos, …,
-// arch] and a `distro: arch:` block DOES reach cachyos — while ubuntu (no flag)
-// stays isolated from debian. Both knobs live entirely in the embedded vocabulary (charly/charly.yml).
+// arch] and an `os_override: arch:` section DOES reach cachyos — while ubuntu (no
+// flag) stays isolated from debian. Both knobs live entirely in the embedded
+// vocabulary (charly/charly.yml).
 func CascadeTagChain(img *ResolvedBox) []string {
 	chain := append([]string(nil), img.Distro...)
 	if img.Pkg != "" {
@@ -673,6 +675,14 @@ func CascadeTagChain(img *ResolvedBox) []string {
 	}
 	return chain
 }
+
+// PackageBaseSection is the TagSections key of a candy's image-independent content: the
+// `package:`/`package_repo:` authored beside the description, outside every `os_override:`.
+// It is the LEAST-specific level of the package cascade — an exact os node section beats its
+// family section, and both beat this base (DESIGN.md §16.1, D-SRC-2). It is deliberately not
+// part of CascadeTagChain: that chain is the image's own distro/format lineage, while this key
+// names the level every image shares.
+const PackageBaseSection = "all"
 
 // ResolveBedPackages is ResolveCascadePackages for a compile that knows whether it is a check
 // instance's: devPackaging is the charly-packaging node then (D-CHK-4), nil otherwise. The package
@@ -744,6 +754,22 @@ func ResolveCascadePackages(layer CandyModel, img *ResolvedBox) (pkgs []string, 
 	add(layer.TopPackages())
 
 	raw = map[string]any{}
+	// The candy-level base is the least-specific level: its OS packages union in, and a repo it
+	// declares is overridden by any os_override section that declares one. It never forces a
+	// package step by itself unless it contributes an OS package or a raw extra (a base holding
+	// only manager packages is the builder's, not the OS package manager's).
+	if base := layer.TagSection(PackageBaseSection); base != nil {
+		add(base.Package)
+		if len(base.Package) > 0 {
+			matched = true
+		}
+		for _, k := range []string{"repo", "copr", "options", "exclude", "module"} {
+			if v, ok := base.Raw[k]; ok && v != nil {
+				raw[k] = v
+				matched = true
+			}
+		}
+	}
 	chain := CascadeTagChain(img)
 	for _, c := range slices.Backward(chain) { // least → most specific: format → distro → version
 		cfg := layer.TagSection(c)
@@ -779,10 +805,9 @@ func BuildSystemPackagesStep(format string, phase Phase, packages []string, raw 
 		Keys:              extractStringSlice(raw, "keys"),
 		RawInstallContext: raw,
 	}
-	// Repos live under the canonical "repo" key — the schema YAML tag
-	// (DistroPackages.Repo `yaml:"repo"`), what derivePackageSectionsFromCalamares
-	// writes, and what NewInstallContext reads on the build path. Use toMapSlice
-	// so a []map[string]any value (the Calamares Repo shape) converts correctly:
+	// Repos live under the canonical "repo" key — what loaderkit's package derivation
+	// writes from an authored `package_repo:`, and what NewInstallContext reads on the
+	// build path. Use toMapSlice so a []map[string]any value converts correctly:
 	// the prior `raw["repos"].([]interface{})` was wrong on BOTH the key (plural)
 	// and the type assertion, so step.Repos stayed empty and the deploy path never
 	// added a candy's apt/dnf repo (e.g. the charly candy's tailscale repo on deb).

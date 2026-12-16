@@ -29,14 +29,15 @@ const pluginCandySuffix = ".candy.yml"
 // PluginDepends returns, in first-seen order without duplicates, the OS packages the
 // listed plugins declare for one nFPM format, resolved for the OS family osID.
 //
-// The resolution is the candy package cascade: a candy's top `package:` list, then
-// its format-level `distro:` section (deb/rpm/pac), then its section for osID.
-// osID may be empty: then only the OS-agnostic declarations apply, and a plugin that
-// declares an OS-level section FAILS the call by name — its packages would otherwise
-// be dropped silently. Every listed plugin's candy is read for every format; a
-// missing candy, or a section that carries anything a package Depends cannot express
-// (repo, copr, options, exclude, module), fails loudly. An nFPM format no candy can
-// declare packages for (msix) then contributes nothing.
+// The resolution is the candy package cascade: a candy's image-independent top
+// `package:` list, then its `os_override:` section for the package format
+// (deb/rpm/pac), then its section for osID. osID may be empty: then only the
+// OS-agnostic declarations apply, and a plugin that declares an OS-level section
+// FAILS the call by name — its packages would otherwise be dropped silently. Every
+// listed plugin's candy is read for every format; a missing candy, or a section that
+// carries anything a package Depends cannot express (the `package_repo:` blocks the
+// resolver surfaces as `repo`, or a manager's configured package), fails loudly. An
+// nFPM format no candy can declare packages for (msix) then contributes nothing.
 //
 // Only the plugin candy's OWN package declarations count: D-CANDY-6 makes a plugin
 // candy's `package:`/`os_override:` the statement of "the OS packages the plugin
@@ -77,8 +78,8 @@ func PluginDepends(pluginsDir string, plugins []string, nfpmFormat, osID string)
 }
 
 // unexpressibleExtras returns the sorted non-package keys the cascade resolved
-// (repo, copr, options, exclude, module) that carry a value. The "package" key is the
-// package list itself.
+// (`repo`, from an authored `package_repo:`, and the legacy raw extras a section may
+// still carry) that carry a value. The "package" key is the package list itself.
 func unexpressibleExtras(extras map[string]any) []string {
 	var keys []string
 	for k, v := range extras {
@@ -147,12 +148,13 @@ func candyBody(doc *yaml.Node, name string) *yaml.Node {
 	return nil
 }
 
-// osLevelSections returns the sorted `distro:` keys of a candy that name an OS
-// rather than a package format.
+// osLevelSections returns the sorted `os_override:` keys of a candy that name an OS rather than
+// a package format. The image-independent base section is not an OS: it applies to every image,
+// so it needs no `--os` (a repository it carries is still refused as unexpressible below).
 func osLevelSections(m spec.CandyModel) []string {
 	var keys []string
 	for k := range m.TagSections {
-		if !deploykit.IsPackageFormat(k) {
+		if k != deploykit.PackageBaseSection && !deploykit.IsPackageFormat(k) {
 			keys = append(keys, k)
 		}
 	}
