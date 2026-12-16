@@ -15,7 +15,7 @@ import (
 	"cuelang.org/go/cue/cuecontext"
 
 	"github.com/opencharly/spec/climodel"
-	"github.com/opencharly/spec/schemaconcat"
+	"github.com/opencharly/spec/schemacompose"
 )
 
 // SchemaValidator validates plugin-owned generated values against the same
@@ -25,15 +25,11 @@ type SchemaValidator struct {
 	value cue.Value
 }
 
-// NewSchemaValidator compiles one self-contained embedded plugin schema.
+// NewSchemaValidator composes the plugin schema with the same module resolution as Describe.
 func NewSchemaValidator(schemaFS fs.FS, dir string) (*SchemaValidator, error) {
-	body, _, err := schemaconcat.ConcatSchema(schemaFS, dir, nil)
-	if err != nil {
-		return nil, fmt.Errorf("concatenate CUE schema: %w", err)
-	}
 	ctx := cuecontext.New()
-	value := ctx.CompileString(body)
-	if err := value.Err(); err != nil {
+	value, err := schemacompose.ServedSchema(ctx, schemaFS, dir)
+	if err != nil {
 		return nil, fmt.Errorf("compile CUE schema: %w", err)
 	}
 	return &SchemaValidator{ctx: ctx, value: value}, nil

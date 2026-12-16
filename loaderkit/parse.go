@@ -65,6 +65,11 @@ func memberDisc(word string, t spec.Threaded) bool {
 // ONE member classification (memberDisc) decides — resource kinds, structural kinds, and deploy
 // substrates alike.
 func classifyKind(k string, asChild bool, t spec.Threaded) bool {
+	// `kind:candy` is RESERVED for the candy — the node with no kind key (DESIGN §2) — so it is
+	// never an authored discriminator; the default node supplies it (defaultCandyDisc).
+	if !asChild && k == "candy" {
+		return false
+	}
 	if asChild {
 		return memberDisc(k, t)
 	}
@@ -158,6 +163,17 @@ func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded, words *
 			continue
 		}
 		memberPairs = append(memberPairs, nodeChildPair{key, val})
+	}
+	if disc == "" {
+		// DESIGN: the candy is the default node, selected when no kind key is written (D-PAT-3).
+		// `description:` is what every node carries (D-KIND-3), so it tells a candy from a node
+		// whose keys name no entity at all, which keeps the diagnostic below.
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == "description" {
+				disc, discValue, memberPairs = "candy", m, nil
+				break
+			}
+		}
 	}
 	if disc == "" {
 		// Name the keys that were treated as members, and state BOTH documented causes instead of

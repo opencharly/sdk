@@ -154,7 +154,6 @@ type (
 	MountYAML                = spec.ResolvedCandyMount
 
 	// --- nested types renamed in spec (charly name != cue-def name) ---
-	BaseUserDef            = spec.BaseUser
 	BootloaderDef          = spec.Bootloader
 	BootstrapDef           = spec.Bootstrap
 	DebootstrapDef         = spec.Debootstrap
