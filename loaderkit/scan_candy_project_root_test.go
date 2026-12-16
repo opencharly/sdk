@@ -37,7 +37,6 @@ check-some-bed:
 	}
 	candy := `example-candy:
     candy:
-        version: 2026.232.0001
         description: a candy in the project repo's candy dir
         package:
             - example

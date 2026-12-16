@@ -1,11 +1,13 @@
 package loaderkit
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 
@@ -114,6 +116,11 @@ func candyFromParsedNodes(path string, pp spec.ParsedProject) (*spec.CandyYAML, 
 		if pp.Nodes[i].Disc != "candy" {
 			continue
 		}
+		// The closed #Candy field set is the gate on every route: a node-form candy is checked
+		// against it here, as a legacy body is, so a retired or typo'd key is named at load.
+		if err := rejectCandyBodyKeysJSON(path, pp.Nodes[i].Body); err != nil {
+			return nil, false, err
+		}
 		var c spec.CandyYAML
 		if derr := DecodeNodeValue(pp.Nodes[i], &c); derr != nil {
 			return nil, false, fmt.Errorf("%s: %w", path, derr)
@@ -124,6 +131,53 @@ func candyFromParsedNodes(path string, pp spec.ParsedProject) (*spec.CandyYAML, 
 		return &c, true, nil
 	}
 	return nil, false, nil
+}
+
+// candyRetirement is the named-retirement diagnosis for a key a candy body no longer carries,
+// shared by every manifest route so a retired field reads the same wherever it is found.
+func candyRetirement(path, key string) error {
+	switch key {
+	case "depends":
+		return fmt.Errorf("%s: candy manifest uses the removed `depends:` field — rename it to `require:`", path)
+	case "directory":
+		return fmt.Errorf("%s: candy manifest uses the removed `directory:` field — the candy directory is implicit", path)
+	case "info":
+		return fmt.Errorf("%s: candy manifest uses the removed `info:` field — use `description:`", path)
+	case "version":
+		return fmt.Errorf("%s: candy manifest uses the removed `version:` field — the version stamp is retired (the ref that fetched the candy is its version of record); delete the field", path)
+	case "libvirt":
+		return fmt.Errorf("%s: candy manifest uses the removed candy-level `libvirt:` field — its raw-XML snippets are retired (a `kind: vm` entity's own `libvirt:` block is the supported home)", path)
+	case "localpkg":
+		return fmt.Errorf("%s: candy manifest uses the removed `localpkg:` field — declare the native-package metadata under `packaging:`", path)
+	case "from":
+		return fmt.Errorf("%s: a candy BODY carries no `from:` — `from:` is a #Box (image) field; write the node form `<name>:` with `from:` under it for an image, or delete `from:`", path)
+	}
+	return nil
+}
+
+// rejectCandyBodyKeysJSON applies the candy field gate to a parsed node's body, the same gate a
+// legacy body gets.
+func rejectCandyBodyKeysJSON(path string, body []byte) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(body, &m); err != nil {
+		return fmt.Errorf("%s: candy body: %w", path, err)
+	}
+	fields := candyBodyFields()
+	var unknown []string
+	for k := range m {
+		if fields[k] {
+			continue
+		}
+		if err := candyRetirement(path, k); err != nil {
+			return err
+		}
+		unknown = append(unknown, k)
+	}
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		return fmt.Errorf("%s: candy has unknown top-level key(s) %v — almost always a plural/singular typo: use the SINGULAR form (task: not tasks:, var: not vars:, service: not services:), or remove the field; `charly candy params` prints the admitted set", path, unknown)
+	}
+	return nil
 }
 
 // candyFromFlatScan is the ParseDoc-FAILURE fallback: a direct scan of the top-level mapping for a
@@ -322,27 +376,13 @@ func rejectUnknownCandyTopLevelKeys(path string, body *yaml.Node) error {
 func rejectLegacyCandyKeys(path string, body *yaml.Node, vocab spec.CandyVocab) error {
 	for i := 0; i+1 < len(body.Content); i += 2 {
 		key := body.Content[i].Value
-		switch key {
-		case "depends":
-			return fmt.Errorf("%s: candy manifest uses the removed `depends:` field — rename it to `require:`", path)
-		case "directory":
-			return fmt.Errorf("%s: candy manifest uses the removed `directory:` field — the candy directory is implicit", path)
-		case "info":
-			return fmt.Errorf("%s: candy manifest uses the removed `info:` field — use `description:`", path)
-		case "version":
-			return fmt.Errorf("%s: candy manifest uses the removed `version:` field — the version stamp is retired (the ref that fetched the candy is its version of record); delete the key", path)
-		case "libvirt":
-			return fmt.Errorf("%s: candy manifest uses the removed candy-level `libvirt:` field — its raw-XML snippets are retired (a `kind: vm` entity's own `libvirt:` block is the live one); delete the key", path)
-		case "localpkg":
-			return fmt.Errorf("%s: candy manifest uses the removed `localpkg:` field — declare the native-package metadata under `packaging:`", path)
-		case "from":
-			return fmt.Errorf("%s: a candy BODY carries no `from:` — `from:` is a #Box (image) field; write the node form `<name>:` with `from:` under it for an image, or delete `from:` for a layer fragment", path)
+		if err := candyRetirement(path, key); err != nil {
+			return err
 		}
-		// A package-format family key (pac:/deb:/rpm:/aur:) or a per-distro tag section
-		// (`debian:`, `debian:13:`, `debian,ubuntu:`) at the candy ROOT belongs UNDER the `distro:`
-		// map. Both vocabularies come from the embedded build vocabulary.
+		// A package-format family key or a per-distro tag section at the candy ROOT belongs UNDER
+		// the `distro:` map. The vocabulary is the embedded build vocabulary.
 		if vocab.LooksLikeDistroOrFormatKey(key) {
-			return fmt.Errorf("%s: candy manifest places `%s:` at the top level — package-format and per-distro sections nest under the `distro:` map (e.g. `distro:\n  %s:\n    package: [...]`)", path, key, key)
+			return fmt.Errorf("%s: candy manifest places `%s:` at the top level — package-format and per-distro sections nest under the `distro:` map", path, key)
 		}
 	}
 	return nil

@@ -65,7 +65,6 @@ func TestScanRemoteCandy_SubPathNameUnchanged(t *testing.T) {
 	repoDir := t.TempDir()
 	body := `ripgrep:
     candy:
-        version: 2026.144.1443
         description: Fast recursive text search (rg)
 `
 	if err := os.MkdirAll(filepath.Join(repoDir, "candy", "ripgrep"), 0o755); err != nil {
@@ -267,7 +266,6 @@ func TestScanCandyFromLocal_SubPathBareDepStillEnqueued(t *testing.T) {
 	// repo root is a candy/ tree; the manifest is the plain node form.
 	body := `lib:
     candy:
-        version: 2026.229.1218
         require:
             - ripgrep
 `
@@ -284,7 +282,6 @@ func TestScanCandyFromLocal_SubPathBareDepStillEnqueued(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(repoDir, "candy", "ripgrep", "charly.yml"), []byte(`ripgrep:
     candy:
-        version: 2026.235.1000
         description: Fast recursive text search (rg)
 `), 0o644); err != nil {
 		t.Fatal(err)

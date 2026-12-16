@@ -18,7 +18,6 @@ func TestParseCandyManifest_StackedSkillNode(t *testing.T) {
 	path := filepath.Join(dir, "charly.yml")
 	body := `postgresql:
     candy:
-        version: 2026.218.1200
         description: Postgres 16 + contrib.
         step:
             - check: /usr/bin/postgres exists

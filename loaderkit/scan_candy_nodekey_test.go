@@ -21,7 +21,6 @@ func TestScanRepoCandyDir_NodeKeyNameOverride(t *testing.T) {
 	}
 	manifest := `versatiles-style:
     candy:
-        version: 2026.232.0520
         description: style bundle
 `
 	if err := os.WriteFile(filepath.Join(candyDir, spec.UnifiedFileName), []byte(manifest), 0o644); err != nil {

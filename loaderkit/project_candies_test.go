@@ -202,7 +202,6 @@ func TestProjectCandiesScanned_ImportedNamespaceCandyIsRemote(t *testing.T) {
 	}
 	manifest := `cachyos-base-check:
     candy:
-        version: 2026.300.1129
         description: a candy declared in the imported namespace, not in the importing project
 `
 	if err := os.WriteFile(filepath.Join(candyDir, spec.UnifiedFileName), []byte(manifest), 0o644); err != nil {
