@@ -1,8 +1,7 @@
 package deploykit
 
-// compile_service_steps.go — K5-A item 1 increment B (compile-seam ctx-threading):
-// an explicit ctx/exec-threaded service compile step; the old construct-step lowering
-// (compile_construct_step.go) is deleted with the verbs it served.
+// compile_service_steps.go — the service compile step: lowers a candy's init-neutral service map
+// into install steps, rendering a custom systemd entry's unit text through the init plugin.
 //
 // The services are one init-neutral entry per name (D-CANDY-3, spec/schema/candy.cue
 // #Service): a map keyed by the service's name, an entry WITHOUT `exec:` naming the unit the
@@ -84,10 +83,14 @@ func CompileServiceSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel
 		// init pipeline renders its own fragment — leave UnitText empty.
 		if initIsSystemd && hostCtx.ActiveInitName == "systemd" && hostCtx.ActiveInit != nil {
 			rendered, rerr := renderServiceViaSeam(ctx, ex, step.Name, &entry, hostCtx.ActiveInit, renderCtx, spec.Ref(hostCtx.ActiveInitName), map[string]spec.Resolved{})
-			if rerr == nil && rendered != nil {
-				step.UnitText = rendered.UnitText
-				step.UnitPath = rendered.UnitPath
+			if rerr != nil {
+				return nil, fmt.Errorf("candy %s: service %q: %w", layer.GetName(), name, rerr)
 			}
+			if rendered == nil || rendered.UnitText == "" {
+				return nil, fmt.Errorf("candy %s: service %q: the render returned no unit text", layer.GetName(), name)
+			}
+			step.UnitText = rendered.UnitText
+			step.UnitPath = rendered.UnitPath
 		}
 
 		out = append(out, step)
