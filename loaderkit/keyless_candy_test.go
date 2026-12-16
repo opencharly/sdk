@@ -69,3 +69,16 @@ func TestProjectFallbackTakesTheFieldGate(t *testing.T) {
 		t.Fatalf("the fallback route admitted a retired candy field: %v", err)
 	}
 }
+
+// TestFallbackBoxAdmitsFrom pins §14.1 on the ParseDoc-failure route: a scanned candy body whose
+// `from:` is the released box selector parses, as it does on the node-form route.
+func TestFallbackBoxAdmitsFrom(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "charly.yml")
+	body := "version: 2026.1.0000\nweb-image:\n    candy:\n        description: a built image\n        from: builder:fixture\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ParseCandyManifest(path, candyThreaded, spec.CandyVocab{}); err != nil {
+		t.Fatalf("the fallback route refused a box selector: %v", err)
+	}
+}

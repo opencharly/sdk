@@ -31,7 +31,6 @@ var retiredCandyBodyFields = map[string]string{
 	"version":  "the version stamp is retired",
 	"libvirt":  "raw-XML snippets are retired",
 	"localpkg": "declare the native-package metadata under `packaging:`",
-	"from":     "`from:` is a #Box (image) field",
 }
 
 // legacyCandyThreadeds are the two Threaded snapshots the gate must hold under: EMPTY (a resolver
