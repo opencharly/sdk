@@ -26,7 +26,7 @@ func writeRepoFiles(t *testing.T, files map[string]string) string {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte(keyless(t, body)), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

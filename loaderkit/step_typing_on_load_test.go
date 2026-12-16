@@ -26,7 +26,7 @@ import (
 func TestParseDocStream_TypesStepBodiesOnLoad(t *testing.T) {
 	seams, _ := streamSeams(t)
 	data := []byte("redis:\n  candy:\n    plan:\n      - run: 42\n")
-	_, _, _, err := ParseDocStream(data, "step-typing", "srcdir", seams)
+	_, _, _, err := ParseDocStream([]byte(keyless(t, string(data))), "step-typing", "srcdir", seams)
 	if err == nil {
 		t.Fatal("ParseDocStream accepted a run: step whose body the closed #Step does not admit")
 	}

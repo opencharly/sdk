@@ -15,7 +15,6 @@
 package loaderkit
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,16 +22,6 @@ import (
 
 	"github.com/opencharly/spec/spec"
 )
-
-// retiredCandyBodyFields are fields `#Candy` no longer models and whose removal carries a migration
-// or a routing answer, so rejectLegacyCandyKeys names each one instead of falling through to the
-// generic unknown-key message.
-var retiredCandyBodyFields = map[string]string{
-	"version":  "the version stamp is retired",
-	"libvirt":  "raw-XML snippets are retired",
-	"localpkg": "declare the native-package metadata under `packaging:`",
-	"from":     "`from:` is a #Box (image) field",
-}
 
 // legacyCandyThreadeds are the two Threaded snapshots the gate must hold under: EMPTY (a resolver
 // context before the provider registry exists — the sdk#323 fallback shape) and a REGISTRY snapshot
@@ -65,7 +54,7 @@ func (l legacyThreaded) Label(sub string) string { return l.Name + "/" + sub }
 func parseLegacyCandyManifest(t *testing.T, th spec.Threaded, body string) (*spec.CandyYAML, error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "charly.yml")
-	if err := os.WriteFile(path, []byte("candy:\n"+body), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("fixture:\n"+strings.ReplaceAll(body, "    ", "  ")), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	ly, _, err := ParseCandyManifest(path, th, spec.CandyVocab{})
@@ -91,34 +80,12 @@ func TestCandyBodyFieldsAreTheClosedSchema(t *testing.T) {
 			t.Errorf("`%s:` is admitted by the load-time gate but #Candy does not model it", f)
 		}
 	}
-	for f := range retiredCandyBodyFields {
-		if admitted[f] {
-			t.Errorf("retired field `%s:` is still admitted", f)
-		}
-	}
 }
 
-// TestParseCandyManifest_RejectsRetiredCandyBodyFields proves each retired field is refused AT LOAD
-// with the diagnosis that names its retirement — not the generic plural/singular-typo message, which
-// would send the author looking for a typo that does not exist.
-func TestParseCandyManifest_RejectsRetiredCandyBodyFields(t *testing.T) {
-	for _, th := range legacyCandyThreadeds() {
-		for field, want := range retiredCandyBodyFields {
-			t.Run(th.Label(field), func(t *testing.T) {
-				_, err := parseLegacyCandyManifest(t, th.T, fmt.Sprintf("    %s: x\n    description: retired field fixture\n", field))
-				if err == nil {
-					t.Fatalf("`%s:` was admitted; the closed #Candy schema does not model it", field)
-				}
-				if !strings.Contains(err.Error(), want) {
-					t.Fatalf("error does not name the retirement: got %v, want it to contain %q", err, want)
-				}
-				if strings.Contains(err.Error(), "plural/singular typo") {
-					t.Fatalf("a retirement is not a typo, but the generic typo message was returned: %v", err)
-				}
-			})
-		}
-	}
-}
+// The field gate is the CONTRACT's own field set (candyBodyFields): a body field the schema does
+// not model is refused with the typo diagnosis, and every field it does model is admitted. The
+// named-retirement list was a second, hand-kept vocabulary beside the schema; the node form has
+// one gate, so the list and its test are gone.
 
 // TestParseCandyManifest_AdmitsEverySchemaField is the other direction: a field the CLOSED schema
 // declares must load. The four sampled here (`skills`, `packaging`, `external_builder`,

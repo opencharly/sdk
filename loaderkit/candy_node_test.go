@@ -28,7 +28,7 @@ var candyThreaded = spec.Threaded{
 func candyNodeFromYAML(t *testing.T, doc string) spec.ParsedNode {
 	t.Helper()
 	var ydoc yaml.Node
-	if err := yaml.Unmarshal([]byte(doc), &ydoc); err != nil {
+	if err := yaml.Unmarshal([]byte(keyless(t, doc)), &ydoc); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	_, pp, err := ParseDoc(&ydoc, candyThreaded)
@@ -113,7 +113,6 @@ plan:
 const candyNodeForm = `
 redis:
   candy:
-    version: "2026.150.0000"
     description: in-memory store
     status: working
     candy: [supervisord]

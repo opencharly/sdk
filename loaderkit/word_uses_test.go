@@ -28,17 +28,16 @@ note:
 
 // wordsOfManifest is what wordCandyManifest writes, in document order.
 var wordsOfManifest = []spec.WordUse{
-	{Class: "kind", Word: "candy", Line: 2},
-	{Class: "verb", Word: "package", Line: 6},
-	{Class: "verb", Word: "command", Line: 8},
-	{Class: "kind", Word: "skill", Line: 10},
+	{Class: "verb", Word: "package", Line: 5},
+	{Class: "verb", Word: "command", Line: 7},
+	{Class: "kind", Word: "skill", Line: 9},
 }
 
 // TestParseDocReportsEachWordWithItsLine pins DESIGN D-PLUG-4: the parse reports every kind and verb
 // word a document writes with the line it is written on, in document order.
 func TestParseDocReportsEachWordWithItsLine(t *testing.T) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(wordCandyManifest), &doc); err != nil {
+	if err := yaml.Unmarshal([]byte(keyless(t, wordCandyManifest)), &doc); err != nil {
 		t.Fatal(err)
 	}
 	_, pp, err := ParseDoc(&doc, wordThreaded)
@@ -55,7 +54,7 @@ func TestParseDocReportsEachWordWithItsLine(t *testing.T) {
 func TestAScannedCandyCarriesItsManifestAndWords(t *testing.T) {
 	repo := t.TempDir()
 	manifest := filepath.Join(repo, "charly.yml")
-	if err := os.WriteFile(manifest, []byte(wordCandyManifest), 0o644); err != nil {
+	if err := os.WriteFile(manifest, []byte(keyless(t, wordCandyManifest)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	const ref = "github.com/opencharly/layer-demo"
@@ -77,21 +76,21 @@ func TestAScannedCandyCarriesItsManifestAndWords(t *testing.T) {
 // node parse cannot read it: the direct scan (no kind recognized) and the kind-keyed form.
 func TestEveryManifestRouteReportsTheCandyWord(t *testing.T) {
 	for name, body := range map[string]string{
-		"direct scan": "demo:\n    candy:\n        description: a candy\nother:\n    thing:\n        x: 1\n",
-		"kind-keyed":  "# a candy\ncandy:\n    description: a candy\n",
+		// A keyless candy writes NO kind word: the node carrying no kind key is the default, so
+		// there is none to report (D-PAT-3). Its fields' ver
+		"direct scan": "demo:\n    description: a candy\nother:\n    thing:\n        x: 1\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "charly.yml")
-			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte(keyless(t, body)), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			_, words, err := ParseCandyManifest(path, spec.Threaded{}, spec.CandyVocab{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []spec.WordUse{{Class: "kind", Word: "candy", Line: 2}}
-			if !reflect.DeepEqual(words, want) {
-				t.Errorf("words = %+v, want %+v", words, want)
+			if len(words) != 0 {
+				t.Errorf("a keyless candy reported kind words %+v, want none", words)
 			}
 		})
 	}
@@ -102,7 +101,7 @@ func TestEveryManifestRouteReportsTheCandyWord(t *testing.T) {
 func TestTheDirectScanReportsTheWordsBesideTheCandy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "charly.yml")
 	body := "version: \"2026.1.1\"\n" + wordCandyManifest
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(keyless(t, body)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, words, err := ParseCandyManifest(path, wordThreaded, spec.CandyVocab{})
