@@ -11,9 +11,8 @@ import (
 
 // TestAmbiguousShortNameIsTheSkipDecision drives the REAL resolver to its ambiguity error — two
 // untagged images of the same name in two repositories, the one shape electResolvedImage refuses —
-// and proves the live arm's decision recognises exactly that error. It is the regression arm the
-// fix needs: on the tree before the fix the package does not build (ambiguousShortName is absent),
-// so this test fails there and passes here.
+// and proves the live arm's decision recognises exactly that error and nothing else — the arm the
+// change needs, since a decision loosened to catch other errors fails here.
 func TestAmbiguousShortNameIsTheSkipDecision(t *testing.T) {
 	origList := container.ListLocalImages
 	origExists := container.LocalImageExists
