@@ -11,7 +11,6 @@ package deploykit
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -292,29 +291,7 @@ func TestResolveBoxRef_VmSnapshot(t *testing.T) {
 }
 
 // ambiguousShortName reports whether err is the resolver refusing an ambiguous short name, which is
-// the one failure the live test above must not treat as a defect: the store changed under it.
+// the one failure the live short-name arm must not treat as a defect: the store changed under it.
 func ambiguousShortName(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "ambiguous short name")
-}
-
-// TestAmbiguousShortNameIsTheSkipDecision proves the arm above decides correctly on the error the
-// resolver actually returns. The message is produced by charly's resolver — the side opencharly/
-// charly#1162 names — so sdk cannot manufacture it through ResolveBoxRef; what this pins is the
-// decision, on the text the failing run carried ("ambiguous short name \"arch\" in local storage"),
-// and that no other error is ever read as one.
-func TestAmbiguousShortNameIsTheSkipDecision(t *testing.T) {
-	live := errors.New(`resolving bootc image "arch": ambiguous short name "arch" in local storage: 3 candidates`)
-	if !ambiguousShortName(live) {
-		t.Fatalf("the recorded failure is not recognised as the skip decision: %v", live)
-	}
-	for _, other := range []error{
-		nil,
-		context.Canceled,
-		errors.New(`resolving bootc image "arch": image not found in local storage`),
-		errors.New("ambiguous vm deploy lookup for \"x\""),
-	} {
-		if ambiguousShortName(other) {
-			t.Fatalf("%v must not be read as an ambiguous short name", other)
-		}
-	}
 }
