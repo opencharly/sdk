@@ -16,10 +16,9 @@ import (
 
 // CandyIsImage reports whether a candy: node is a full IMAGE (a box): its authored JSON body
 // carries `from:` (DESIGN §14.1: a box is a candy with `from:` naming a source, box, pod or vm).
-// A LAYER fragment has no `from:`. This is the parsed-node restatement of the deleted genericNode
-// yaml-key scan (a JSON-body scan for from; genericNode.discValue's mapping content walk is gone).
-// The dedicated candy KindProvider calls it in-proc to pick uf.Box vs uf.Candy, and the
-// discovered-candy pre-check uses it to distinguish a lazy LAYER ref from an eager IMAGE decode.
+// A LAYER fragment has no `from:`. The dedicated candy KindProvider calls it in-proc to pick
+// uf.Box vs uf.Candy, and the discovered-candy pre-check uses it to distinguish a lazy LAYER ref
+// from an eager IMAGE decode.
 func CandyIsImage(pn spec.ParsedNode) bool {
 	var body map[string]json.RawMessage
 	if len(pn.Body) == 0 || json.Unmarshal([]byte(pn.Body), &body) != nil {
