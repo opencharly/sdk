@@ -82,10 +82,9 @@ func TestCandyBodyFieldsAreTheClosedSchema(t *testing.T) {
 	}
 }
 
-// The field gate is the CONTRACT's own field set (candyBodyFields): a body field the schema does
-// not model is refused with the typo diagnosis, and every field it does model is admitted. The
-// named-retirement list was a second, hand-kept vocabulary beside the schema; the node form has
-// one gate, so the list and its test are gone.
+// The field gate is ONE implementation on every route: candyBodyFields decides admission,
+// candyRetirement names a retired key and its replacement, and unknownCandyKeysError is the single
+// typo diagnosis. TestCandyRetirementDiagnosisRefused proves each retirement message.
 
 // TestParseCandyManifest_AdmitsEverySchemaField is the other direction: a field the CLOSED schema
 // declares must load. The four sampled here (`skills`, `packaging`, `external_builder`,

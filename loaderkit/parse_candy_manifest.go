@@ -176,9 +176,15 @@ func rejectCandyBodyKeysJSON(path string, body []byte) error {
 	}
 	if len(unknown) > 0 {
 		sort.Strings(unknown)
-		return fmt.Errorf("%s: candy has unknown top-level key(s) %v — almost always a plural/singular typo: use the SINGULAR form (task: not tasks:, var: not vars:, service: not services:), or remove the field; `charly candy params` prints the admitted set", path, unknown)
+		return unknownCandyKeysError(path, unknown)
 	}
 	return nil
+}
+
+// unknownCandyKeysError is the ONE unknown-key diagnosis: the typo remedy, shared by every route.
+func unknownCandyKeysError(path string, unknown []string) error {
+	sort.Strings(unknown)
+	return fmt.Errorf("%s: candy has unknown top-level key(s) %v — almost always a plural/singular typo: use the SINGULAR form (task: not tasks:, var: not vars:, service: not services:), or remove the field; `charly candy params` prints the admitted set", path, unknown)
 }
 
 // candyFromFlatScan is the ParseDoc-FAILURE fallback: a direct scan of the top-level mapping for a
@@ -330,7 +336,7 @@ func rejectUnknownCandyTopLevelKeys(path string, body *yaml.Node) error {
 	}
 	if len(unknown) > 0 {
 		sort.Strings(unknown)
-		return fmt.Errorf("%s: candy has unknown top-level key(s) %v — almost always a plural/singular typo: use the SINGULAR form (task: not tasks:, var: not vars:, service: not services:), or remove the field; `charly candy params` prints the admitted set", path, unknown)
+		return unknownCandyKeysError(path, unknown)
 	}
 	return nil
 }
