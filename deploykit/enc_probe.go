@@ -210,7 +210,13 @@ func encVolumes(dc *DeployConfig, boxName, instance string) ([]encVolume, error)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, encVolume{key, storage.DataDir, storage.EncryptedPlainDir})
+		// D-VOL-3: the cipher sits at the mount's `host` when one is written, at the data root's
+		// volume/<R> otherwise; the plaintext is always at the runtime root's volume/<R>.
+		cipherDir := storage.DataDir
+		if mount.Host != "" {
+			cipherDir = kit.ExpandHostHome(string(mount.Host))
+		}
+		out = append(out, encVolume{key, cipherDir, storage.EncryptedPlainDir})
 	}
 	return out, nil
 }

@@ -68,3 +68,34 @@ func TestDeploymentVolumeIdentity(t *testing.T) {
 		}
 	}
 }
+
+// An encrypted `mount:` entry with a `host` stores its cipher at that directory (D-VOL-3); its
+// plaintext stays at the runtime root's volume/<R>.
+func TestEncPlanForConfigEncryptedMountUsesItsHost(t *testing.T) {
+	data, run, host := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("CHARLY_DATA_HOME", data)
+	t.Setenv("CHARLY_RUNTIME_DIR", run)
+	dc := &DeployConfig{Deploy: map[string]spec.DeployNode{
+		DeployKey("app", "two"): {Mount: map[string]spec.Mount{
+			"db": {Type: VolumeBackingEncrypted, Host: spec.HostPath(host)},
+		}},
+	}}
+
+	plan, err := EncPlanForConfig(dc, "app", "two", "", "app-two")
+	if err != nil {
+		t.Fatalf("EncPlanForConfig: %v", err)
+	}
+	if len(plan) != 1 {
+		t.Fatalf("plan = %+v, want exactly the encrypted mount", plan)
+	}
+	got := plan[0]
+	want := spec.EncVolumePlan{
+		Name:      "db",
+		CipherDir: host,
+		PlainDir:  filepath.Join(run, "volume", "app--two--db"),
+		ScopeUnit: "charly-enc-app-two-db",
+	}
+	if got != want {
+		t.Errorf("plan[0] = %+v, want %+v", got, want)
+	}
+}
