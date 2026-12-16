@@ -158,63 +158,44 @@ func ScaffoldProject(dir string) error {
 	return nil
 }
 
-// AddBox writes a new box to its discovered per-box file box/<name>/charly.yml as a node-form IMAGE —
-// `<name>: {candy: {base: …, build: […]}}`. The base argument is the value of the image's `base:`
-// field (an external URL or the name of another box); build names the box's package formats, which
-// a box always states itself (D-DEF-2: a box's own fields are never defaulted). If layers is non-nil
-// it populates the image's `candy:` composition list. Errors if build is empty or if
-// box/<name>/charly.yml exists.
-func AddBox(dir, name, base string, build, layers []string) error {
+// AddBox writes a new box to its discovered per-box file box/<name>/charly.yml as a keyless candy
+// node — `<name>: {description, from: <source>, require: [...]}` — starting from the named source
+// node (DESIGN §14.1, §16.1): the source names its os, and the os fixes the package format. If
+// layers is non-nil it populates the box's `require:` composition list. Errors if source is empty
+// or if box/<name>/charly.yml exists.
+func AddBox(dir, name, source string, layers []string) error {
 	if name == "" {
 		return fmt.Errorf("box name must be specified")
 	}
-	if len(build) == 0 {
-		return fmt.Errorf("box %q: name its package formats (build), e.g. rpm", name)
+	if source == "" {
+		return fmt.Errorf("box %q: name the source node it starts from (from), e.g. arch-image", name)
 	}
 	dest := filepath.Join(dir, DefaultBoxDir, name, spec.UnifiedFileName)
 	if FileExists(dest) {
 		return fmt.Errorf("box %q already exists at %s", name, dest)
 	}
-	// The candy: value (the image body) — name is the NODE KEY, not a field.
 	inner := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	inner.Content = append(inner.Content,
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "base"},
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: base},
-	)
-	buildNode := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle}
-	for _, f := range build {
-		buildNode.Content = append(buildNode.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: f})
-	}
-	inner.Content = append(inner.Content,
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "build"},
-		buildNode,
+		yamlScalar("description"), yamlScalar("TODO: one-line purpose of the "+name+" box"),
+		yamlScalar("from"), yamlScalar(source),
 	)
 	if len(layers) > 0 {
-		candiesNode := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		reqNode := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 		for _, l := range layers {
-			candiesNode.Content = append(candiesNode.Content,
-				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: l},
-			)
+			reqNode.Content = append(reqNode.Content, yamlScalar(l))
 		}
-		inner.Content = append(inner.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "candy"},
-			candiesNode,
-		)
+		inner.Content = append(inner.Content, yamlScalar("require"), reqNode)
 	}
-	// node-form: <name>: {candy: <inner>}
-	candyDisc := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	candyDisc.Content = append(candyDisc.Content,
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "candy"},
-		inner,
-	)
 	wrapper := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	wrapper.Content = append(wrapper.Content,
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name},
-		candyDisc,
-	)
+	wrapper.Content = append(wrapper.Content, yamlScalar(name), inner)
 	doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{wrapper}}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return fmt.Errorf("creating box directory: %w", err)
 	}
 	return SaveYAMLNodeFile(dest, doc)
+}
+
+// yamlScalar is one `!!str` scalar YAML node of v.
+func yamlScalar(v string) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
 }

@@ -445,21 +445,20 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 			}
 			boxScopeRefs[scope] = append(boxScopeRefs[scope], candyRef)
 		}
-		// Follow the base edge, plus builder edges when this image actually builds (a candyless
-		// base needs no builder). A namespaced builder (e.g. charly.fedora-builder) is BUILT as an
-		// intermediate in the consumer's graph, so its candies (rpmfusion, yay, …) must be fetched
-		// here — dropping the builder edge under-collects them ("unknown layer"). The builder edge
-		// follows the EFFECTIVE builder (effectiveBuilderForBox → the canonical
-		// resolveEffectiveBuilder), NOT the raw per-image img.Builder: an image whose builder comes
-		// from defaults.builder / the distro-keyed default (e.g. bazzite/aurora ->
-		// charly.fedora-builder, with no per-image builder: block) has an EMPTY raw img.Builder, so
-		// reading it skipped the builder edge and under-collected its candies — the exact
-		// fetch/resolve lockstep break this walk exists to prevent. Qualified refs descend into the
-		// imported namespace; bare refs resolve within c; an external-URL/unknown base resolves to
-		// ok=false and is skipped.
+		// Follow the from: edge (a box; a source is not a box and is skipped), plus builder edges
+		// when this image actually builds (a candyless base needs no builder). A namespaced builder
+		// (e.g. charly.fedora-builder) is BUILT as an intermediate in the consumer's graph, so its
+		// candies (rpmfusion, yay, …) must be fetched here — dropping the builder edge
+		// under-collects them ("unknown layer"). The builder edge follows the EFFECTIVE builder
+		// (spec.EffectiveBuilderForBox: the box's build_with: overlaid on its origin chain's), NOT
+		// the raw per-image img.Build_with: an image whose builder comes from a `from:` box has an
+		// EMPTY own map, so reading it skipped the builder edge and under-collected its candies —
+		// the exact fetch/resolve lockstep break this walk exists to prevent. Qualified refs descend
+		// into the imported namespace; bare refs resolve within c; a source or unknown ref resolves
+		// to ok=false and is skipped.
 		edges := []string{}
-		if img.Base != "" {
-			edges = append(edges, img.Base)
+		if img.From != "" {
+			edges = append(edges, string(img.From))
 		}
 		if len(img.Require) > 0 {
 			edges = append(edges, spec.EffectiveBuilderForBox(c, name, img).AllBuilder()...)

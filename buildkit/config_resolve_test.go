@@ -20,14 +20,16 @@ func boxMapOf(m map[string]spec.BoxConfig) spec.BoxMap {
 }
 
 // A box states its own fields (DESIGN D-DEF-2); the document's `default:` supplies only the
-// registry it is published to (D-CANDY-10).
+// registry it is published to (D-CANDY-10). Its base, distro cascade and build format come from
+// the os of the source its from: chain ends at (D-SRC-2).
 func TestResolveBox_OwnFieldsAndDocumentRegistry(t *testing.T) {
 	cfg := &spec.Config{
 		Default: &spec.DocumentDefault{ImageRegistry: "ghcr.io/test"},
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"base":  {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Distro: []string{"fedora:43", "fedora"}, Require: []spec.CandyRef{}},
-			"nofmt": {Base: "quay.io/fedora/fedora:43", Require: []spec.CandyRef{}},
+			"base":  {From: "fedora-image", Require: []spec.CandyRef{}},
+			"nofmt": {Require: []spec.CandyRef{}},
 		}),
+		PluginKinds: fedoraKinds(),
 	}
 	resolved, err := ResolveBox(cfg, "base", "2026.045.1415", "", ResolveOpts{})
 	if err != nil {
@@ -37,10 +39,13 @@ func TestResolveBox_OwnFieldsAndDocumentRegistry(t *testing.T) {
 		t.Errorf("Base = %q, want quay.io/fedora/fedora:43", resolved.Base)
 	}
 	if !resolved.IsExternalBase {
-		t.Error("IsExternalBase = false, want true (external OCI base)")
+		t.Error("IsExternalBase = false, want true (the source's oci image)")
 	}
 	if resolved.Pkg != "rpm" {
-		t.Errorf("Pkg = %q, want rpm", resolved.Pkg)
+		t.Errorf("Pkg = %q, want rpm (dnf)", resolved.Pkg)
+	}
+	if got := resolved.Distro; len(got) != 2 || got[0] != "fedora:43" || got[1] != "fedora" {
+		t.Errorf("Distro = %v, want [fedora:43 fedora] from the os node", got)
 	}
 	if resolved.Tag != "2026.045.1415" {
 		t.Errorf("Tag = %q, want the calver (auto default)", resolved.Tag)
@@ -51,10 +56,10 @@ func TestResolveBox_OwnFieldsAndDocumentRegistry(t *testing.T) {
 	if resolved.Registry != "ghcr.io/test" || resolved.FullTag != "ghcr.io/test/base:2026.045.1415" {
 		t.Errorf("Registry/FullTag = %q / %q, want the document's default.image_registry", resolved.Registry, resolved.FullTag)
 	}
-	// No document-wide `build:` exists any more: a box that states none (and has no local base)
-	// is an error rather than a silently defaulted format.
+	// A box that starts from nothing (no from:, not a data image) is an error rather than a
+	// silently defaulted base.
 	if _, err := ResolveBox(cfg, "nofmt", "v1", "", ResolveOpts{}); err == nil {
-		t.Fatal("a box with no build formats must be an error (no document default exists)")
+		t.Fatal("a box with no from: must be an error (no default base exists)")
 	}
 }
 
@@ -62,16 +67,21 @@ func TestResolveBox_OwnFieldsAndDocumentRegistry(t *testing.T) {
 // else (DESIGN D-CANDY-10): a namespaced box takes its namespace's registry, and a document with
 // none publishes nothing — the box resolves with no registry and a bare local name.
 func TestResolveBox_RegistryIsTheOwningDocumentsImageRegistry(t *testing.T) {
-	box := spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{}}
+	box := spec.BoxConfig{From: "fedora-image", Require: []spec.CandyRef{}}
 	sub := &spec.Config{
-		Default: &spec.DocumentDefault{ImageRegistry: "ghcr.io/sub"},
-		Box:     boxMapOf(map[string]spec.BoxConfig{"widget": box}),
+		Default:     &spec.DocumentDefault{ImageRegistry: "ghcr.io/sub"},
+		Box:         boxMapOf(map[string]spec.BoxConfig{"widget": box}),
+		PluginKinds: fedoraKinds(),
 	}
-	bare := &spec.Config{Box: boxMapOf(map[string]spec.BoxConfig{"local": box})}
+	bare := &spec.Config{
+		Box:         boxMapOf(map[string]spec.BoxConfig{"local": box}),
+		PluginKinds: fedoraKinds(),
+	}
 	root := &spec.Config{
-		Default:    &spec.DocumentDefault{ImageRegistry: "ghcr.io/root"},
-		Box:        boxMapOf(map[string]spec.BoxConfig{"app": box}),
-		Namespaces: map[string]*spec.Config{"sub": sub, "bare": bare},
+		Default:     &spec.DocumentDefault{ImageRegistry: "ghcr.io/root"},
+		Box:         boxMapOf(map[string]spec.BoxConfig{"app": box}),
+		PluginKinds: fedoraKinds(),
+		Namespaces:  map[string]*spec.Config{"sub": sub, "bare": bare},
 	}
 	cases := []struct{ name, registry, fullTag string }{
 		{"app", "ghcr.io/root", "ghcr.io/root/app:v1"},
@@ -93,8 +103,9 @@ func TestResolveBox_NotFoundAndDisabled(t *testing.T) {
 	disabled := false
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"off": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Enabled: &disabled, Require: []spec.CandyRef{}},
+			"off": {From: "fedora-image", Enabled: &disabled, Require: []spec.CandyRef{}},
 		}),
+		PluginKinds: fedoraKinds(),
 	}
 	if _, err := ResolveBox(cfg, "nonexistent", "test", "", ResolveOpts{}); err == nil {
 		t.Error("ResolveBox(nonexistent) should error")
@@ -110,8 +121,9 @@ func TestResolveBox_NotFoundAndDisabled(t *testing.T) {
 func TestResolveBox_NamespaceDelegation(t *testing.T) {
 	sub := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"widget": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Distro: []string{"fedora"}, Require: []spec.CandyRef{}},
+			"widget": {From: "fedora-image", Require: []spec.CandyRef{}},
 		}),
+		PluginKinds: fedoraKinds(),
 	}
 	root := &spec.Config{
 		Namespaces: map[string]*spec.Config{"sub": sub},
@@ -129,15 +141,17 @@ func TestResolveAllBox_DisabledExcludedAndRequestedNamespacedTarget(t *testing.T
 	disabled := false
 	sub := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"widget": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{}},
+			"widget": {From: "fedora-image", Require: []spec.CandyRef{}},
 		}),
+		PluginKinds: fedoraKinds(),
 	}
 	root := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"app": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{}},
-			"off": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Enabled: &disabled, Require: []spec.CandyRef{}},
+			"app": {From: "fedora-image", Require: []spec.CandyRef{}},
+			"off": {From: "fedora-image", Enabled: &disabled, Require: []spec.CandyRef{}},
 		}),
-		Namespaces: map[string]*spec.Config{"sub": sub},
+		PluginKinds: fedoraKinds(),
+		Namespaces:  map[string]*spec.Config{"sub": sub},
 	}
 
 	all, err := ResolveAllBox(root, "test", "", ResolveOpts{})

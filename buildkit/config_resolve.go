@@ -2,6 +2,7 @@ package buildkit
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/opencharly/sdk/kit"
@@ -102,7 +103,8 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 		},
 	}
 
-	if err := resolveBase(cfg, resolved, img, name); err != nil {
+	src, err := resolveBase(cfg, resolved, img, name)
+	if err != nil {
 		return nil, err
 	}
 
@@ -118,9 +120,7 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 		resolved.Registry = string(cfg.Default.ImageRegistry)
 	}
 
-	resolveDistro(cfg, resolved, img)
-
-	if err := resolveBuild(cfg, resolved, img, name); err != nil {
+	if err := applyOrigin(resolved, img, src); err != nil {
 		return nil, err
 	}
 
@@ -154,11 +154,13 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 
 	// Builder resolution flows through the ONE canonical function so it can't diverge across
 	// commands (build/generate/inspect via ResolveBox, `charly deploy add`'s synthetic host/VM
-	// image, and the remote-ref fetch walk all call spec.ResolveEffectiveBuilder).
-	resolved.Builder = spec.ResolveEffectiveBuilder(cfg, name, resolved.Distro, resolved.Base, resolved.IsExternalBase, img.Builder)
+	// image, and the remote-ref fetch walk all call spec.ResolveEffectiveBuilder): the box's
+	// `build_with:` overlaid on its origin chain's (DESIGN D-IR-7).
+	resolved.Builder = spec.EffectiveBuilderForBox(cfg, name, img)
 
-	// BuilderCapabilities: image-specific capability declaration, NOT inherited.
-	resolved.BuilderCapabilities = img.Produce
+	// BuilderCapabilities: the build-time managers the image can build, the keys of its resolved
+	// builder map.
+	resolved.BuilderCapabilities = builderCapabilities(resolved.Builder)
 
 	// Schema v4: DNS / Tunnel / Engine no longer resolve from image config — they are
 	// deployment choices and flow through MergeDeployOntoMetadata → BoxMetadata directly.
@@ -189,23 +191,20 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	resolved.DistroConfig = opts.DistroCfg
 	resolved.BuilderConfig = opts.BuilderCfg
 	if opts.DistroCfg != nil {
-		// Expand the package-cascade chain with any inherit_packages: ancestor (cachyos → [cachyos,
-		// arch]) so an `arch:` candy block reaches cachyos. Idempotent when the box already
-		// authored the ancestor explicitly.
-		resolved.Distro = opts.DistroCfg.ExpandPackageInheritance(resolved.Distro)
 		resolved.DistroDef = opts.DistroCfg.ResolveDistro(resolved.Distro)
 	}
 
-	// Reconcile user_policy against the distro's base_user declaration. Must run after DistroDef
-	// is resolved. Updates resolved.User/UID/GID/Home when adopting so all downstream
+	// Reconcile user_policy against the base_user the os node of the box's source declares
+	// (DESIGN §16.4). Updates resolved.User/UID/GID/Home when adopting so all downstream
 	// substitution (${USER}, ${HOME}, COPY --chown, sudoers writes) sees the adopted identity.
 	policy := img.UserPolicy
 	if policy == "" {
 		policy = "auto"
 	}
 	var baseUser *spec.Name
-	if resolved.DistroDef != nil {
-		baseUser = resolved.DistroDef.BaseUser
+	if src != nil && src.Os.Base_user != "" {
+		bu := src.Os.Base_user
+		baseUser = &bu
 	}
 	adopt := func(name spec.Name) {
 		// base_user names the account the os adopts (DESIGN §16.4). The uid and gid keep the
@@ -223,7 +222,10 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	switch policy {
 	case "adopt":
 		if baseUser == nil {
-			return nil, fmt.Errorf("image %s: user_policy: adopt requires distro %v to declare base_user in the embedded vocabulary (charly/charly.yml)", name, resolved.Distro)
+			if src == nil {
+				return nil, fmt.Errorf("box %s: user_policy: adopt requires a source whose os node declares base_user", name)
+			}
+			return nil, fmt.Errorf("box %s: user_policy: adopt requires its os node %q to declare base_user", name, src.OsName)
 		}
 		adopt(*baseUser)
 	case "auto":
@@ -254,37 +256,55 @@ func firstDescriptionLine(d string) string {
 	return d
 }
 
-// resolveBase resolves a box's base image (from-builder, data-image, or base:) and
-// sets IsExternalBase.
-func resolveBase(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, name string) error {
-	switch {
-	case img.From != "":
-		if img.HasBaseFromConflict() {
-			return fmt.Errorf("image %s: from: and base: are mutually exclusive", name)
-		}
-		resolved.From = img.From
-		resolved.BootstrapBuilderImage = img.BootstrapBuilderImage
-		resolved.Base = "scratch"
-		resolved.IsExternalBase = true
-	case img.DataImage:
-		resolved.Base = "scratch"
-		resolved.IsExternalBase = true
-	default:
-		// Resolve base: image -> "quay.io/fedora/fedora:43"
-		resolved.Base = img.Base
-		if resolved.Base == "" {
-			resolved.Base = "quay.io/fedora/fedora:43"
-		}
-
-		// Check if base is internal (another enabled image — local OR resolved through an import
-		// namespace, e.g. `cachyos.cachyos`) or external.
-		if baseImg, _, isInternal := cfg.ResolveBoxRef(resolved.Base); isInternal && baseImg.IsEnabled() {
-			resolved.IsExternalBase = false
-		} else {
+// resolveBase resolves a box's starting point: its from: chain of boxes ends at a source, and
+// the source's origin fixes the base (DESIGN §14.1, §16.3). A data image starts from scratch.
+// It returns the resolved source (nil for a data image) so the caller can take its os.
+func resolveBase(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, name string) (*sourceOrigin, error) {
+	if string(img.From) == "" {
+		if img.DataImage {
+			resolved.Base = "scratch"
 			resolved.IsExternalBase = true
+			return nil, nil
 		}
+		return nil, fmt.Errorf("box %s: from: names no source or box (a data image sets data_image: true)", name)
 	}
-	return nil
+	terminal, tcfg, err := resolveFromChain(cfg, name)
+	if err != nil {
+		return nil, err
+	}
+	if terminal == "" {
+		return nil, fmt.Errorf("box %s: its from: chain ends at a box with no from", name)
+	}
+	src, ok, err := lookupSource(tcfg, terminal)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("box %s: from %q names neither a box nor a source of the project", name, terminal)
+	}
+	if direct := string(img.From); direct != terminal {
+		// The box starts from another box, which is built first: its image is the base. The os of
+		// the source at the end of the chain still gives the cascade and the format.
+		resolved.Base = direct
+		resolved.IsExternalBase = false
+		return &src, nil
+	}
+	switch src.Origin {
+	case sourceOriginOci:
+		resolved.Base = src.Oci
+		resolved.IsExternalBase = true
+	case sourceOriginBootstrap:
+		// A root filesystem bootstrapped from scratch by a builder node.
+		resolved.Base = "scratch"
+		resolved.From = "builder:" + src.BootstrapBuilder
+		resolved.BootstrapBuilderImage = src.BootstrapBuilder
+		resolved.IsExternalBase = true
+	case sourceOriginDisk, sourceOriginIso:
+		return nil, fmt.Errorf("box %s: from source %q is a %s origin; an image built from a disk or iso source is not resolved yet", name, terminal, src.Origin)
+	default:
+		return nil, fmt.Errorf("box %s: from source %q has origin %q", name, terminal, src.Origin)
+	}
+	return &src, nil
 }
 
 // resolvePlatforms resolves a box's target platforms (image -> linux/amd64+arm64).
@@ -307,29 +327,68 @@ func resolveTag(resolved *ResolvedBox, img spec.BoxConfig, calverTag string) {
 	}
 }
 
-// resolveDistro resolves a box's distro tags (image -> base-chain walk).
-func resolveDistro(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig) {
-	resolved.Distro = img.Distro
-	if len(resolved.Distro) == 0 {
-		resolved.Distro = cfg.WalkBaseChainDistro(resolved.Base)
+// resolveFromChain walks a box's from: chain through the document's enabled boxes (DESIGN §14.1:
+// a box starts from a box or a source). It returns the terminal ref and the config it lives in:
+// the empty ref for a box with no from:, a source's name, or a ref naming neither.
+func resolveFromChain(cfg *spec.Config, name string) (terminal string, tcfg *spec.Config, err error) {
+	type nodeKey struct {
+		cfg  *spec.Config
+		name string
+	}
+	seen := map[nodeKey]bool{}
+	curCfg, cur := cfg, name
+	for {
+		k := nodeKey{curCfg, cur}
+		if seen[k] {
+			return "", nil, fmt.Errorf("box %s: from: chain cycles at %q", name, cur)
+		}
+		seen[k] = true
+		img, ok := curCfg.BoxConfig(cur)
+		if !ok {
+			return "", nil, fmt.Errorf("box %s: %q is not a box", name, cur)
+		}
+		next := string(img.From)
+		if next == "" {
+			return "", curCfg, nil
+		}
+		b, sub, leaf, isBox := resolveBoxRef(curCfg, next)
+		if !isBox {
+			return next, curCfg, nil
+		}
+		if !b.IsEnabled() {
+			return "", nil, fmt.Errorf("box %s: from %q is a disabled box", name, next)
+		}
+		curCfg, cur = sub, leaf
 	}
 }
 
-// resolveBuild resolves a box's build formats (image -> base-chain walk; required unless a data
-// image) and the primary cache-mount format.
-func resolveBuild(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, name string) error {
-	buildFmts := img.Build
-	if len(buildFmts) == 0 {
-		buildFmts = cfg.WalkBaseChainBuild(resolved.Base)
+// applyOrigin sets the box's distro cascade levels and build format from the os of the source at
+// the end of its from: chain (DESIGN §14.2, D-SRC-2: the os fixes the package manager and the
+// os_override: keys that match). A data image has neither.
+func applyOrigin(resolved *ResolvedBox, img spec.BoxConfig, src *sourceOrigin) error {
+	if src == nil {
+		if !img.DataImage {
+			return fmt.Errorf("box %s: no source at the end of its from: chain", resolved.Name)
+		}
+		return nil
 	}
-	if len(buildFmts) == 0 && !img.DataImage {
-		return fmt.Errorf("image %s: build: field required (set in the image or its base)", name)
-	}
-	resolved.BuildFormats = buildFmts
-	if len(buildFmts) > 0 {
-		resolved.Pkg = buildFmts[0] // primary format for cache mounts
-	}
+	resolved.Distro = append([]string(nil), src.TagChain...)
+	resolved.BuildFormats = []string{src.Format}
+	resolved.Pkg = src.Format // primary format for cache mounts
 	return nil
+}
+
+// builderCapabilities returns the build-time managers a resolved builder map names, sorted.
+func builderCapabilities(b BuilderMap) []string {
+	if len(b) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(b))
+	for manager := range b {
+		out = append(out, manager)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ResolveAllBox resolves all enabled images in the config. opts.IncludeDisabled extends the

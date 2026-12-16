@@ -113,9 +113,9 @@ func TestInjectedCandyReachesCollectedVolumes(t *testing.T) {
 // box actually has — the services live on the base, the leaf just extends it.
 func TestInjectedCandyReachesBaseChainCollectors(t *testing.T) {
 	_, layers := collectSeamFixture()
-	cfg := &spec.Config{Box: spec.BoxMap{}}
-	cfg.SetBox("base-shell", spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{"sshd"}})
-	cfg.SetBox("leaf", spec.BoxConfig{Base: "base-shell", Build: []string{"rpm"}, Require: []spec.CandyRef{"ripgrep"}})
+	cfg := &spec.Config{Box: spec.BoxMap{}, PluginKinds: fedoraSourceKinds()}
+	cfg.SetBox("base-shell", spec.BoxConfig{From: "fedora-image", Require: []spec.CandyRef{"sshd"}})
+	cfg.SetBox("leaf", spec.BoxConfig{From: "base-shell", Require: []spec.CandyRef{"ripgrep"}})
 
 	InjectInitDependsCandy(cfg, layers, initVocabFixture())
 

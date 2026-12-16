@@ -90,12 +90,12 @@ func validateEntityRec(pn spec.ParsedNode, path string, candyBody bool) error {
 			return fmt.Errorf("%s: %s: assemble: %w", path, pn.Name, err)
 		}
 		// The concrete gate covers LAYER manifests only (the pre-cutover
-		// ValidateCandyManifestCUE scope): an IMAGE entity (base:/from:) mixes
-		// build fields that stay non-concrete until merge and is gated by the
-		// #NodeDoc structural pass + decode validation instead.
+		// ValidateCandyManifestCUE scope): an IMAGE entity (a candy with from:)
+		// mixes build fields that stay non-concrete until merge and is gated by
+		// the #NodeDoc structural pass + decode validation instead.
 		if m := spec.MappingRoot(body); m != nil {
 			for i := 0; i+1 < len(m.Content); i += 2 {
-				if k := m.Content[i].Value; k == "base" || k == "from" {
+				if m.Content[i].Value == "from" {
 					return nil
 				}
 			}
