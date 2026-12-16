@@ -1,8 +1,8 @@
 package deploykit
 
 // compile_service_steps.go — K5-A item 1 increment B (compile-seam ctx-threading):
-// replaces the core-init()-set deploykit.CompileServiceSteps func var with an explicit
-// ctx/exec-threaded function, mirroring compile_construct_step.go's constructOpStep.
+// an explicit ctx/exec-threaded service compile step; the old construct-step lowering
+// (compile_construct_step.go) is deleted with the verbs it served.
 //
 // The services are one init-neutral entry per name (D-CANDY-3, spec/schema/candy.cue
 // #Service): a map keyed by the service's name, an entry WITHOUT `exec:` naming the unit the

@@ -122,7 +122,7 @@ func emitRun(b *strings.Builder, step *spec.Step, layerStage string, img *buildk
 }
 
 // Build-mode Containerfile emit helpers, relocated verbatim from charly/tasks.go
-// (P8). Op = vmshared.Step; ResolvedBox = buildkit.ResolvedBox. Behaviour is
+// (P8). vmshared.Step = spec.Step; ResolvedBox = buildkit.ResolvedBox. Behaviour is
 // charly keeps thin var-alias shims (var buildArchExports = deploykit.BuildArchExports, …) so the
 // other build/check/deploy callers stay unchanged until they relocate.
 
