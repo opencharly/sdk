@@ -190,6 +190,13 @@ func TestResolveBoxRef_BoxShortName(t *testing.T) {
 
 	got, err := ResolveBoxRef(context.Background(), nil, short)
 	if err != nil {
+		// The resolver lists local storage ITSELF, so a box another job builds between this
+		// test's listing and the resolver's makes the name ambiguous after it was chosen — an
+		// environment precondition this test cannot own on a shared host. Skip visibly rather
+		// than fail on someone else's build; the deterministic arm above proves the contract.
+		if ambiguousShortName(err) {
+			t.Skipf("the local store gained a second image for %q while resolving it: %v", short, err)
+		}
 		t.Fatalf("ResolveBoxRef(%q) unexpected error: %v", short, err)
 	}
 	if got.SourceKind != BoxSourceBootc {
@@ -281,4 +288,10 @@ func TestResolveBoxRef_VmSnapshot(t *testing.T) {
 			t.Fatalf("error = %v, want it to refuse an internal snapshot", err)
 		}
 	})
+}
+
+// ambiguousShortName reports whether err is the resolver refusing an ambiguous short name, which is
+// the one failure the live short-name arm must not treat as a defect: the store changed under it.
+func ambiguousShortName(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "ambiguous short name")
 }
