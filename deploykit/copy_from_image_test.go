@@ -32,9 +32,10 @@ func TestProvisionFromRunnableImage_StagingEntryKeepsItsCommand(t *testing.T) {
 	}
 }
 
-// The script itself runs under a real POSIX shell: a source the image carries is copied without
-// overwriting, a source it does not carry copies nothing and succeeds for an optional copy, and the
-// same missing source is the error of a required copy. A path with shell metacharacters is data.
+// The merge script itself runs under a real POSIX shell: a source the image carries is copied
+// without overwriting, a source it does not carry copies nothing and succeeds for an optional
+// copy, and the same missing source is the error of a required copy. A path with shell
+// metacharacters is data.
 func TestCopyScript_RunsUnderPosixShell(t *testing.T) {
 	root := t.TempDir()
 	src := filepath.Join(root, "src dir; $(touch pwned)")
@@ -55,7 +56,7 @@ func TestCopyScript_RunsUnderPosixShell(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dest, "from-box"), []byte("operator"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(copyScript("cp -an", true), src+"/", dest); err != nil {
+	if err := run(mergeCopyScript("cp -a", true), src+"/", dest); err != nil {
 		t.Fatalf("copy of a present source: %v", err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dest, "from-box")); string(b) != "operator" {
@@ -66,10 +67,55 @@ func TestCopyScript_RunsUnderPosixShell(t *testing.T) {
 	}
 
 	empty := filepath.Join(root, "empty")
-	if err := run(copyScript("cp -an", true), filepath.Join(root, "absent")+"/", empty); err != nil {
+	if err := run(mergeCopyScript("cp -a", true), filepath.Join(root, "absent")+"/", empty); err != nil {
 		t.Errorf("an optional copy of an absent source: %v, want nil", err)
 	}
 	if err := run(copyScript("cp -a", false), filepath.Join(root, "absent")+"/", empty); err == nil {
 		t.Error("a required copy of an absent source succeeded, want its error")
+	}
+}
+
+// TestMergeCopyScript_RunsUnderPosixShell: the merge script adds every entry the destination
+// lacks at every depth — a new file, a new nested file, a dotted name, a symlink — and keeps
+// every entry already there (D-VOL-4).
+func TestMergeCopyScript_RunsUnderPosixShell(t *testing.T) {
+	root := t.TempDir()
+	src, dst := filepath.Join(root, "src"), filepath.Join(root, "dst")
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(src, "c.txt"), "new")
+	write(filepath.Join(src, "a", "b.txt"), "new-b")
+	write(filepath.Join(src, "a", "new.txt"), "new-a")
+	write(filepath.Join(src, "a", "sub", "new2.txt"), "new2")
+	write(filepath.Join(src, ".dotfile"), "dot")
+	write(filepath.Join(src, ".hidden", "h.txt"), "hidden")
+	write(filepath.Join(dst, "keep.txt"), "keep")
+	write(filepath.Join(dst, "a", "b.txt"), "old")
+	if err := os.Symlink("c.txt", filepath.Join(src, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("sh", "-c", mergeCopyScript("cp -a", false), "sh", src+"/", dst).Run(); err != nil {
+		t.Fatalf("merge copy: %v", err)
+	}
+	for path, want := range map[string]string{
+		"keep.txt": "keep", "a/b.txt": "old", "c.txt": "new", "a/new.txt": "new-a",
+		"a/sub/new2.txt": "new2", ".dotfile": "dot", ".hidden/h.txt": "hidden",
+	} {
+		if b, err := os.ReadFile(filepath.Join(dst, path)); err != nil || string(b) != want {
+			t.Errorf("%s = %q (%v), want %q", path, b, err, want)
+		}
+	}
+	if target, err := os.Readlink(filepath.Join(dst, "link")); err != nil || target != "c.txt" {
+		t.Errorf("link -> %q (%v), want the copied symlink to c.txt", target, err)
+	}
+	if err := exec.Command("sh", "-c", mergeCopyScript("cp -a", true), "sh", filepath.Join(root, "absent")+"/", filepath.Join(root, "out")).Run(); err != nil {
+		t.Errorf("an optional merge of an absent source: %v, want nil", err)
 	}
 }

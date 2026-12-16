@@ -206,8 +206,8 @@ func TestProvisionDataBindOnly_Merge(t *testing.T) {
 	if runCall == nil {
 		t.Fatal("expected podman run in merge mode")
 	}
-	if !runCall.containsSubstring("cp -an") {
-		t.Errorf("expected cp -an for merge mode, got args=%v", runCall.args)
+	if !runCall.containsSubstring(`cp -a "$p" "$2/$p"`) || !runCall.containsSubstring("find . -mindepth 1") {
+		t.Errorf("expected the per-entry merge copy for merge mode, got args=%v", runCall.args)
 	}
 }
 
@@ -292,8 +292,8 @@ func TestProvisionDataNamedOnly_Merge(t *testing.T) {
 	if runCall == nil {
 		t.Fatal("expected podman run in merge mode for named volume")
 	}
-	if !runCall.containsSubstring("cp -an") {
-		t.Errorf("expected cp -an, got args=%v", runCall.args)
+	if !runCall.containsSubstring(`cp -a "$p" "$2/$p"`) || !runCall.containsSubstring("find . -mindepth 1") {
+		t.Errorf("expected the per-entry merge copy, got args=%v", runCall.args)
 	}
 }
 
@@ -332,8 +332,8 @@ func TestProvisionDataSharedNamed_ForceDowngradesToMerge(t *testing.T) {
 	if !runCall.containsArg("charly-shared-app-models:/seed") {
 		t.Errorf("expected -v charly-shared-app-models:/seed, got args=%v", runCall.args)
 	}
-	if !runCall.containsSubstring("cp -an") {
-		t.Errorf("shared force seed must downgrade to merge (cp -an), got args=%v", runCall.args)
+	if !runCall.containsSubstring(`cp -a "$p" "$2/$p"`) {
+		t.Errorf("shared force seed must downgrade to the per-entry merge copy, got args=%v", runCall.args)
 	}
 }
 
@@ -470,8 +470,11 @@ func TestProvisionDataScratchImageNamedVolume(t *testing.T) {
 				if !c.containsArg("--userns=keep-id:uid=1000,gid=1000") || !c.containsArg("--user") || !c.containsArg("1000:1000") {
 					t.Errorf("scratch named-volume seed must run as the deploy user under keep-id: %v", c.args)
 				}
-				if !c.containsSubstring("cp -dRn /staging") || c.containsSubstring("cp -a") {
-					t.Errorf("scratch named-volume merge must copy without preserving ownership (cp -dRn): %v", c.args)
+				if !c.containsSubstring(`cp -dR "$p" "$2/$p"`) || !c.containsSubstring("find . -mindepth 1") || c.containsSubstring("cp -a") {
+					t.Errorf("scratch named-volume merge must be a per-entry copy without preserving ownership (cp -dR): %v", c.args)
+				}
+				if !c.containsArg("/staging/data/workspace/") || !c.containsArg("/seed") {
+					t.Errorf("scratch named-volume merge must pass the staging source and the destination as arguments: %v", c.args)
 				}
 			}
 			if !c.containsArg(SeederHelperImage) {
@@ -510,8 +513,11 @@ func TestProvisionDataScratchImageNamedVolumeInitial(t *testing.T) {
 		if !c.containsArg("--userns=keep-id:uid=1000,gid=1000") || !c.containsArg("--user") || !c.containsArg("1000:1000") {
 			t.Errorf("initial scratch named-volume seed must run as the deploy user under keep-id: %v", c.args)
 		}
-		if !c.containsSubstring("cp -dR /staging") || c.containsSubstring("cp -dRn") || c.containsSubstring("cp -a") {
-			t.Errorf("initial scratch named-volume seed must copy without preserving ownership and without no-clobber (cp -dR): %v", c.args)
+		if !c.containsSubstring(`cp -dR "$1". "$2"/`) || c.containsSubstring("find . -mindepth 1") || c.containsSubstring("cp -a") {
+			t.Errorf("initial scratch named-volume seed must copy the whole tree without preserving ownership (cp -dR): %v", c.args)
+		}
+		if !c.containsArg("/staging/data/workspace/") || !c.containsArg("/seed") {
+			t.Errorf("initial scratch named-volume seed must pass the staging source and the destination as arguments: %v", c.args)
 		}
 	}
 	if !sawSeed {
