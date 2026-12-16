@@ -149,6 +149,8 @@ func candyRetirement(path, key string) error {
 		return fmt.Errorf("%s: candy manifest uses the removed candy-level `libvirt:` field — its raw-XML snippets are retired (a `kind: vm` entity's own `libvirt:` block is the supported home)", path)
 	case "localpkg":
 		return fmt.Errorf("%s: candy manifest uses the removed `localpkg:` field — declare the native-package metadata under `packaging:`", path)
+	case "from":
+		return fmt.Errorf("%s: a candy manifest body carries no `from:` — the manifest scan decodes a candy, which has no starting point; an image is its own node in the node form (`<name>: {from: …}`), judged by the box contract", path)
 	}
 	return nil
 }
@@ -163,9 +165,7 @@ func rejectCandyBodyKeysJSON(path string, body []byte) error {
 	fields := candyBodyFields()
 	var unknown []string
 	for k := range m {
-		if fields[k] || k == "from" {
-			// `from:` is the box selector a node-form body carries (a box is a candy with
-			// `from:`), so the box contract, not this gate, judges it.
+		if fields[k] {
 			continue
 		}
 		if err := candyRetirement(path, k); err != nil {
@@ -358,9 +358,7 @@ func rejectUnknownCandyTopLevelKeys(path string, body *yaml.Node) error {
 	var unknown []string
 	for i := 0; i+1 < len(body.Content); i += 2 {
 		key := body.Content[i].Value
-		if fields[key] || key == "from" {
-			// `from:` is the box selector a box body carries (a box is a candy with `from:`,
-			// §14.1), so the box contract judges it, not the candy field gate.
+		if fields[key] {
 			continue
 		}
 		unknown = append(unknown, key)

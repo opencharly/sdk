@@ -44,15 +44,22 @@ func TestKeylessBodyTakesTheFieldGate(t *testing.T) {
 	}
 }
 
-// TestKeylessBoxAdmitsFrom pins §14.1 on the keyless route: a box is a candy with `from:`, so a
-// node-form body carrying the released selector parses instead of being refused as a candy field.
-func TestKeylessBoxAdmitsFrom(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "charly.yml")
-	if err := os.WriteFile(path, []byte("web-image:\n    description: a built image\n    from: builder:fixture\n"), 0o644); err != nil {
-		t.Fatal(err)
+// TestNodeFormBoxRetainsFrom pins §14.1 on the route that carries it: the load path keeps the
+// released selector in the node's body, where the box contract reads it.
+func TestNodeFormBoxRetainsFrom(t *testing.T) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte("web-image:\n    description: a built image\n    from: builder:fixture\n"), &doc); err != nil {
+		t.Fatalf("yaml: %v", err)
 	}
-	if _, _, err := ParseCandyManifest(path, candyThreaded, spec.CandyVocab{}); err != nil {
-		t.Fatalf("a keyless box whose from: is a released selector was refused: %v", err)
+	_, pp, err := ParseDoc(&doc, candyThreaded)
+	if err != nil {
+		t.Fatalf("a keyless box was refused: %v", err)
+	}
+	if len(pp.Nodes) != 1 || pp.Nodes[0].Disc != "candy" {
+		t.Fatalf("nodes = %+v, want one candy node", pp.Nodes)
+	}
+	if !strings.Contains(string(pp.Nodes[0].Body), `"from":"builder:fixture"`) {
+		t.Fatalf("the node body dropped the box selector: %s", pp.Nodes[0].Body)
 	}
 }
 
@@ -70,15 +77,17 @@ func TestProjectFallbackTakesTheFieldGate(t *testing.T) {
 	}
 }
 
-// TestFallbackBoxAdmitsFrom pins §14.1 on the ParseDoc-failure route: a scanned candy body whose
-// `from:` is the released box selector parses, as it does on the node-form route.
-func TestFallbackBoxAdmitsFrom(t *testing.T) {
+// TestFallbackRefusesFromNotDropsIt pins the fail-loud rule on the parse-failure route: the scan
+// decodes a candy, which has no starting point, so a `from:` there is refused by name rather than
+// accepted and thrown away.
+func TestFallbackRefusesFromNotDropsIt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "charly.yml")
 	body := "version: 2026.1.0000\nweb-image:\n    candy:\n        description: a built image\n        from: builder:fixture\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ParseCandyManifest(path, candyThreaded, spec.CandyVocab{}); err != nil {
-		t.Fatalf("the fallback route refused a box selector: %v", err)
+	_, _, err := ParseCandyManifest(path, candyThreaded, spec.CandyVocab{})
+	if err == nil || !strings.Contains(err.Error(), "carries no `from:`") {
+		t.Fatalf("the fallback route did not refuse the selector by name: %v", err)
 	}
 }
