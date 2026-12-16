@@ -57,7 +57,7 @@ func TestFillVolume_BoxContentIntoAnEmptyVolume(t *testing.T) {
 	if len(f.calls) != 2 || !strings.HasSuffix(f.calls[0], "example.invalid/box:1 ls -A /seed") {
 		t.Fatalf("calls = %q, want the listing and the copy", f.calls)
 	}
-	for _, want := range []string{"-v /srv/data:/seed", "--userns=keep-id:uid=1000,gid=1000", `cp -an "$1". "$2"/ 2>&1 sh /var/lib/app/ /seed`} {
+	for _, want := range []string{"-v /srv/data:/seed", "--userns=keep-id:uid=1000,gid=1000", `cp -a "$p" "$2/$p" 2>&1 || exit 1; fi; done sh /var/lib/app/ /seed`} {
 		if !strings.Contains(f.calls[1], want) {
 			t.Errorf("copy %q lacks %q", f.calls[1], want)
 		}
@@ -95,7 +95,7 @@ func TestFillVolume_AnUnfinishedFillIsEmptiedAndRepeated(t *testing.T) {
 	if err := FillVolume(boxFill(root)); err != nil {
 		t.Fatalf("FillVolume again: %v", err)
 	}
-	if len(f.calls) != 2 || !strings.HasSuffix(f.calls[0], "find /seed -mindepth 1 -delete") || !strings.Contains(f.calls[1], "cp -an") {
+	if len(f.calls) != 2 || !strings.HasSuffix(f.calls[0], "find /seed -mindepth 1 -delete") || !strings.Contains(f.calls[1], "find . -mindepth 1") {
 		t.Fatalf("calls = %q, want the emptying and the copy", f.calls)
 	}
 	if marked(t, root) {

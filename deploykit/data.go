@@ -299,6 +299,23 @@ func copyScript(cpFlag string, optional bool) string {
 	return script
 }
 
+// mergeCopyScript is the POSIX script a merge copy runs: $1 is the source directory, $2 the
+// destination directory. It copies every entry the destination lacks, at every depth, and never
+// overwrites an entry already there. A busybox `cp -n` skips an existing directory whole (and
+// `cp -n src/. dst/` copies nothing when dst exists), so the script walks the source with `find`
+// and copies one missing entry at a time; cpCmd is the copy command for one entry (`cp -a` from a
+// runnable image, `cp -dR` from the scratch-data helper).
+func mergeCopyScript(cpCmd string, optional bool) string {
+	script := `mkdir -p "$2" && cd "$1" && find . -mindepth 1 | while IFS= read -r p; do ` +
+		`if [ -d "$p" ] && [ ! -L "$p" ]; then mkdir -p "$2/$p" || exit 1; ` +
+		`elif [ ! -e "$2/$p" ] && [ ! -L "$2/$p" ]; then ` + cpCmd + ` "$p" "$2/$p" 2>&1 || exit 1; ` +
+		`fi; done`
+	if optional {
+		script = `[ -d "$1" ] || exit 0; ` + script
+	}
+	return script
+}
+
 // copyFromImagePath is the one command that copies a path of a runnable image into a mounted
 // directory. mountSource is the `-v` source (a host path or a volume name), srcPath the image's
 // path whose content is copied, and dest an optional subdirectory of the mount. With optional set
@@ -307,9 +324,9 @@ func copyScript(cpFlag string, optional bool) string {
 func copyFromImagePath(engine, imageRef string, meta *spec.BoxMetadata, srcPath, dest, mountSource string, mode DataProvisionMode, optional bool) error {
 	binary := kit.EngineBinary(engine)
 
-	cpFlag := "cp -a"
+	script := copyScript("cp -a", optional)
 	if mode == DataProvisionMerge {
-		cpFlag = "cp -an" // no-clobber: add new files, preserve existing
+		script = mergeCopyScript("cp -a", optional) // no-clobber: add missing entries, keep existing
 	}
 
 	// In-container destination. dest subdirs are made explicit via
@@ -332,7 +349,7 @@ func copyFromImagePath(engine, imageRef string, meta *spec.BoxMetadata, srcPath,
 	// busybox-based with no /bin/bash — the same assumption the Containerfile emitter
 	// was fixed for. The script is pure POSIX, and the two paths reach it as positional
 	// arguments ($1 the source, $2 the destination), never interpolated into its text.
-	args = append(args, imageRef, "sh", "-c", copyScript(cpFlag, optional), "sh", srcPath, contDest)
+	args = append(args, imageRef, "sh", "-c", script, "sh", srcPath, contDest)
 
 	return dataCmdRun(args[0], args[1:]...)
 }
@@ -369,15 +386,16 @@ func provisionFromScratchImage(engine string, imageRef string, meta *spec.BoxMet
 	// the deploy user, under the runtime's mapping, and every entry it creates is that user's;
 	// modes are kept (measured 755/644). Merge mode keeps the busybox `-n` it always had
 	// (opencharly/sdk#688 tracks that busybox `-n` skips a `src/.` tree).
-	cpFlag := "cp -dR"
+	script := copyScript("cp -dR", false)
 	if mode == DataProvisionMerge {
-		cpFlag = "cp -dRn"
+		script = mergeCopyScript("cp -dR", false)
 	}
 
 	contDest := "/seed"
 	if entry.Dest != "" {
 		contDest = "/seed/" + entry.Dest
 	}
+	src := "/staging" + strings.TrimRight(entry.Staging, "/") + "/"
 
 	args := []string{binary, "run", "--rm"}
 	args = append(args, seederUserNS(engine, meta)...)
@@ -387,8 +405,7 @@ func provisionFromScratchImage(engine string, imageRef string, meta *spec.BoxMet
 	args = append(args,
 		"-v", target.mountSource+":/seed",
 		"--mount", "type=image,src="+imageRef+",dst=/staging,rw=false",
-		SeederHelperImage, "sh", "-c",
-		fmt.Sprintf("mkdir -p %q && %s /staging%s. %q/ 2>&1", contDest, cpFlag, entry.Staging, contDest),
+		SeederHelperImage, "sh", "-c", script, "sh", src, contDest,
 	)
 
 	return dataCmdRun(args[0], args[1:]...)
