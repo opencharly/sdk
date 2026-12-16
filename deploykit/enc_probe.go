@@ -210,7 +210,14 @@ func encVolumes(dc *DeployConfig, boxName, instance string) ([]encVolume, error)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, encVolume{key, storage.DataDir, storage.EncryptedPlainDir})
+		// An encrypted mount is an implicit inner node configured by type and host (D-VOL-2): its
+		// cipher sits at the mount's `host` when one is written, at the data root's volume/<R>
+		// otherwise; its plaintext is at the runtime root's volume/<R> (D-VOL-3).
+		cipherDir := storage.DataDir
+		if mount.Host != "" {
+			cipherDir = kit.ExpandHostHome(string(mount.Host))
+		}
+		out = append(out, encVolume{key, cipherDir, storage.EncryptedPlainDir})
 	}
 	return out, nil
 }
