@@ -90,7 +90,7 @@ func ParseCandyManifest(path string, t spec.Threaded, vocab spec.CandyVocab) (*s
 		// (version/repo/import/discover + entity nodes) must still yield its candy nodes, so a
 		// direct scan replaces it (candyFromFlatScan).
 		if _, pp, perr := ParseDoc(inner, t); perr == nil {
-			if c, ok, derr := candyFromParsedNodes(path, pp); ok || derr != nil {
+			if c, ok, derr := candyFromParsedNodes(path, pp, vocab); ok || derr != nil {
 				return c, pp.Words, derr
 			}
 		} else {
@@ -116,12 +116,12 @@ func ParseCandyManifest(path string, t spec.Threaded, vocab spec.CandyVocab) (*s
 // into spec.CandyYAML (ok=false when the document carries no candy node). Decode-ONLY at load (fast,
 // runs on every invocation): the full closed-schema CUE validation (CalVer/enum/unknown-key checks)
 // runs at `charly box validate`, not here.
-func candyFromParsedNodes(path string, pp spec.ParsedProject) (*spec.CandyYAML, bool, error) {
+func candyFromParsedNodes(path string, pp spec.ParsedProject, vocab spec.CandyVocab) (*spec.CandyYAML, bool, error) {
 	for i := range pp.Nodes {
 		if pp.Nodes[i].Disc != "candy" {
 			continue
 		}
-		if err := rejectCandyBodyKeysJSON(path, pp.Nodes[i].Body); err != nil {
+		if err := rejectCandyBodyKeysJSON(path, pp.Nodes[i].Body, vocab); err != nil {
 			return nil, false, err
 		}
 		var c spec.CandyYAML
@@ -158,24 +158,37 @@ func candyRetirement(path, key string) error {
 
 // rejectCandyBodyKeysJSON applies the candy field gate to a parsed node's body. `from:` is the box
 // selector a keyless box body carries (§14.1), judged by the box contract rather than this gate.
-func rejectCandyBodyKeysJSON(path string, body []byte) error {
+func rejectCandyBodyKeysJSON(path string, body []byte, vocab spec.CandyVocab) error {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(body, &m); err != nil {
 		return fmt.Errorf("%s: candy body: %w", path, err)
 	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return classifyCandyKeys(path, keys, vocab)
+}
+
+// classifyCandyKeys is the ONE admission rule for a candy body, whatever route found it: an
+// admitted field passes, a retired key names its replacement, a package-format or per-distro root
+// key names the `distro:` map, and anything else is the typo diagnosis. Routes only collect keys.
+func classifyCandyKeys(path string, keys []string, vocab spec.CandyVocab) error {
 	fields := candyBodyFields()
 	var unknown []string
-	for k := range m {
-		if fields[k] || k == "from" {
+	for _, key := range keys {
+		if fields[key] || key == "from" {
 			continue
 		}
-		if err := candyRetirement(path, k); err != nil {
+		if err := candyRetirement(path, key); err != nil {
 			return err
 		}
-		unknown = append(unknown, k)
+		if vocab.LooksLikeDistroOrFormatKey(key) {
+			return fmt.Errorf("%s: candy manifest places `%s:` at the top level — package-format and per-distro sections nest under the `distro:` map", path, key)
+		}
+		unknown = append(unknown, key)
 	}
 	if len(unknown) > 0 {
-		sort.Strings(unknown)
 		return unknownCandyKeysError(path, unknown)
 	}
 	return nil
@@ -206,9 +219,6 @@ func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded, vocab spe
 		siblingWords(inner, i, t, words)
 		recordVerbWords(valNode, t, words)
 		if err := rejectLegacyCandyKeys(path, valNode, vocab); err != nil {
-			return nil, false, err
-		}
-		if err := rejectUnknownCandyTopLevelKeys(path, valNode); err != nil {
 			return nil, false, err
 		}
 		var c spec.CandyYAML
@@ -318,28 +328,6 @@ var candyBodyFields = sync.OnceValue(func() map[string]bool {
 // the schema dropped is refused here too and this gate has no vocabulary of its own; a REMOVED field
 // whose retirement has a migration gets a named diagnosis from rejectLegacyCandyKeys, which runs
 // first.
-func rejectUnknownCandyTopLevelKeys(path string, body *yaml.Node) error {
-	if body == nil || body.Kind != yaml.MappingNode {
-		return nil
-	}
-	fields := candyBodyFields()
-	var unknown []string
-	for i := 0; i+1 < len(body.Content); i += 2 {
-		key := body.Content[i].Value
-		if fields[key] || key == "from" {
-			continue
-		}
-		if err := candyRetirement(path, key); err != nil {
-			return err
-		}
-		unknown = append(unknown, key)
-	}
-	if len(unknown) > 0 {
-		sort.Strings(unknown)
-		return unknownCandyKeysError(path, unknown)
-	}
-	return nil
-}
 
 // rejectLegacyCandyKeys is the candy-manifest shape guard: a removed field name
 // (`depends`/`directory`/`info`/`version`/`libvirt`/`localpkg`, or `from:`, which is a #Box field)
@@ -353,16 +341,12 @@ func rejectUnknownCandyTopLevelKeys(path string, body *yaml.Node) error {
 // obvious from the key alone, so the generic unknown-key message would misdirect. Every other
 // retired field is refused by rejectUnknownCandyTopLevelKeys through the closed schema.
 func rejectLegacyCandyKeys(path string, body *yaml.Node, vocab spec.CandyVocab) error {
-	for i := 0; i+1 < len(body.Content); i += 2 {
-		key := body.Content[i].Value
-		if err := candyRetirement(path, key); err != nil {
-			return err
-		}
-		// A package-format family key or a per-distro tag section at the candy ROOT belongs UNDER
-		// the `distro:` map. The vocabulary is the embedded build vocabulary.
-		if vocab.LooksLikeDistroOrFormatKey(key) {
-			return fmt.Errorf("%s: candy manifest places `%s:` at the top level — package-format and per-distro sections nest under the `distro:` map", path, key)
-		}
+	if body == nil || body.Kind != yaml.MappingNode {
+		return nil
 	}
-	return nil
+	keys := make([]string, 0, len(body.Content)/2)
+	for i := 0; i+1 < len(body.Content); i += 2 {
+		keys = append(keys, body.Content[i].Value)
+	}
+	return classifyCandyKeys(path, keys, vocab)
 }

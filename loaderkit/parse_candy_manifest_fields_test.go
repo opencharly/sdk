@@ -149,3 +149,18 @@ func TestCandyRetirementDiagnosisRefused(t *testing.T) {
 		})
 	}
 }
+
+// TestDistroKeyDiagnosisOnBothRoutes proves the shared classifier names the `distro:` map for a
+// package-format root key on the parsed-node route as well as the scanned one — the divergence the
+// review found when the two routes carried their own admission loops.
+func TestDistroKeyDiagnosisOnBothRoutes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "charly.yml")
+	doc := "fixture:\n  description: distro fixture\n  pac: [x]\n"
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := ParseCandyManifest(path, candyThreaded, spec.CandyVocab{FormatNames: map[string]bool{"pac": true}})
+	if err == nil || !strings.Contains(err.Error(), "nest under the `distro:` map") {
+		t.Fatalf("the parsed route did not name the distro map: %v", err)
+	}
+}

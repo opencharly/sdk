@@ -7,10 +7,10 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// keyless migrates a fixture written in the RETIRED authored form to the keyless node the parser
-// takes: every `<name>: {candy: body}` becomes `<name>: body`, and a body without `description:`
-// gains one. Tests keep authoring the old document — that is what a migration produces — while the
-// parser accepts only the new form; TestAuthoredCandyWrapperIsRefused pins the refusal itself.
+// keyless migrates a fixture authored with a `candy:` wrapper to the keyless node the parser takes:
+// every `<name>: {candy: body}` becomes `<name>: body`, and a body without `description:` gains one.
+// A fixture written with the wrapper is what `charly migrate` rewrites; the parser itself accepts
+// only the keyless form, and TestAuthoredCandyWrapperIsRefused pins that refusal.
 func keyless(t *testing.T, doc string) string {
 	t.Helper()
 	if strings.Contains(doc, "\n---") {
