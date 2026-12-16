@@ -70,7 +70,7 @@ A busybox `cp -n` skips an existing directory whole: `cp -n src/. dst/` copies n
 
 ## An encrypted mount's host is its cipher store
 
-`deploykit.encVolumes` (`enc_probe.go`) lists a deployment's encrypted volumes for `verb:enc` (D-VOL-3): an encrypted `mount:` entry with `host` keeps its cipher at that host (`kit.ExpandHostHome`), or at `$CHARLY_DATA_HOME/volume/<R>` without one, and its plaintext always at `$CHARLY_RUNTIME_DIR/volume/<R>`. The container mounts the plaintext directory, never the cipher store.
+`deploykit.encVolumes` (`enc_probe.go`) lists a deployment's encrypted volumes for `verb:enc`. An encrypted `mount:` entry is an implicit inner node configured by `type` and `host` (D-VOL-2): with `host` it keeps its cipher at that host (`kit.ExpandHostHome`), or at `$CHARLY_DATA_HOME/volume/<R>` without one, and its plaintext is always at `$CHARLY_RUNTIME_DIR/volume/<R>` (D-VOL-3). The container mounts the plaintext directory, never the cipher store.
 
 ## Large staging lives in the staging store, never in `$TMPDIR`
 
