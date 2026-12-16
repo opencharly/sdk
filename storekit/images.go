@@ -228,48 +228,31 @@ func (s *ImageStore) List() ([]string, error) {
 	return refs, nil
 }
 
-// Add lands an exported OCI archive as ONE store entry, KEYED BY THE ARTIFACT'S DIGEST and
-// annotated with the reference it was built as.
-//
-// The order is the contract: blobs first, the entry LAST, so a reader never observes a key whose
-// payload is not yet published. Existing blobs are not rewritten (content-addressed bytes are the
-// same bytes), and the entry's payload is the archive's own `index.json` — the OCI layout's entry
-// point — so a single-platform and a multi-platform export are stored the same way and `Archive`
-// reproduces either.
-//
-// Nothing is DELETED here: a rebuild produces a different digest, hence a different key, hence a
-// new entry beside the old one — which stays reachable by its own digest until a sweep reclaims
-// it. That is what makes the reference an annotation rather than an identity: replacing the entry
-// for a name would have thrown away the previous artifact's address.
-//
-// The archive must ALREADY name ref with the export annotation, because the same file is what an
-// engine load reads; a caller that leaned on the store to supply the name would still be feeding
-// an unaddressable archive to that load. The payload is published with that annotation STRIPPED
-// (D-STORE-6: a payload carries no name and no timestamp); the ENTRY carries both, where the
-// store's own model puts a resolution record, and `Archive` re-applies the export annotation —
-// the one surface that crosses the engine boundary.
-func (s *ImageStore) Add(archivePath, ref string) error {
+// Add ingests an OCI image and returns the canonical StoreKit artifact
+// key of that publication. The key identifies the stored index, not a child
+// manifest or the current resolution of ref. A failed ingest returns no key.
+func (s *ImageStore) Add(archivePath, ref string) (string, error) {
 	if strings.TrimSpace(ref) == "" {
-		return fmt.Errorf("add an image to the %s store: no reference to key it by", ImageStoreName)
+		return "", fmt.Errorf("add an image to the %s store: no reference to key it by", ImageStoreName)
 	}
 	exported, err := readArchiveIndex(archivePath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(exported.Manifests) == 0 {
-		return fmt.Errorf("the OCI archive %s carries no image manifest", archivePath)
+		return "", fmt.Errorf("the OCI archive %s carries no image manifest", archivePath)
 	}
 	for i, d := range exported.Manifests {
 		named := d.Annotations[AnnotationImageName]
 		if named == "" {
-			return fmt.Errorf("the OCI archive %s carries no %s annotation on manifest %d: an archive without it lands unaddressable", archivePath, AnnotationImageName, i)
+			return "", fmt.Errorf("the OCI archive %s carries no %s annotation on manifest %d: an archive without it lands unaddressable", archivePath, AnnotationImageName, i)
 		}
 		if named != ref {
-			return fmt.Errorf("the OCI archive %s names %q but is being added as %q: the entry's key IS the reference the image was built as", archivePath, named, ref)
+			return "", fmt.Errorf("the OCI archive %s names %q but is being added as %q: the entry's key IS the reference the image was built as", archivePath, named, ref)
 		}
 	}
 	if err := s.copyArchiveBlobs(archivePath); err != nil {
-		return err
+		return "", err
 	}
 
 	// The PAYLOAD is the layout's entry point: the archive's `index.json`, stripped of the naming
@@ -281,11 +264,11 @@ func (s *ImageStore) Add(archivePath, ref string) error {
 		Manifests:     stripNamingAnnotations(exported.Manifests),
 	})
 	if err != nil {
-		return fmt.Errorf("render the artifact index of %s: %w", ref, err)
+		return "", fmt.Errorf("render the artifact index of %s: %w", ref, err)
 	}
 	payloadDigest, err := s.store.PutBlob(payload)
 	if err != nil {
-		return fmt.Errorf("publish the artifact index of %s: %w", ref, err)
+		return "", fmt.Errorf("publish the artifact index of %s: %w", ref, err)
 	}
 	// THE ENTRY: keyed by the digest the build produced, carrying the reference and the build time
 	// as annotations — the resolution record D-STORE-5 asks for, beside the key and outside the
@@ -312,9 +295,9 @@ func (s *ImageStore) Add(archivePath, ref string) error {
 		Payload:     payloadDigest,
 		Annotations: annotations,
 	}, mergeImageReferences); err != nil {
-		return fmt.Errorf("index %s in the %s store: %w", ref, ImageStoreName, err)
+		return "", fmt.Errorf("index %s in the %s store: %w", ref, ImageStoreName, err)
 	}
-	return nil
+	return payloadDigest, nil
 }
 
 // ImageReferences returns every reference an image store entry answers for, sorted and without

@@ -134,7 +134,7 @@ func addImage(t *testing.T, store *ImageStore, ref, layer string) imageParts {
 	t.Helper()
 	parts := newImageParts(t, layer)
 	path := writeImageArchive(t, filepath.Join(t.TempDir(), "export.tar"), ref, parts, true)
-	if err := store.Add(path, ref); err != nil {
+	if _, err := store.Add(path, ref); err != nil {
 		t.Fatalf("Add(%q): %v", ref, err)
 	}
 	return parts
@@ -476,7 +476,7 @@ func TestImageStoreAddRefusesAnUnnamedOrMismatchedArchive(t *testing.T) {
 	// export WITHOUT `name=` writes.
 	control := writeImageArchive(t, filepath.Join(t.TempDir(), "control.tar"),
 		"ghcr.io/opencharly/fedora:2026.296.1201", newImageParts(t, "layer-control"), false)
-	err = store.Add(control, "ghcr.io/opencharly/fedora:2026.296.1201")
+	_, err = store.Add(control, "ghcr.io/opencharly/fedora:2026.296.1201")
 	if err == nil {
 		t.Fatal("Add accepted an archive carrying no " + AnnotationImageName + " annotation")
 	}
@@ -486,7 +486,7 @@ func TestImageStoreAddRefusesAnUnnamedOrMismatchedArchive(t *testing.T) {
 
 	const named, added = "ghcr.io/opencharly/fedora:2026.296.1200", "ghcr.io/opencharly/fedora:2026.296.1299"
 	mismatched := writeImageArchive(t, filepath.Join(t.TempDir(), "mismatch.tar"), named, newImageParts(t, "layer-mismatch"), true)
-	err = store.Add(mismatched, added)
+	_, err = store.Add(mismatched, added)
 	if err == nil {
 		t.Fatalf("Add accepted an archive naming %q as %q", named, added)
 	}
@@ -520,7 +520,7 @@ func TestConcurrentImageStoreAddsKeepEveryReference(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs[i] = store.Add(paths[i], refs[i])
+			_, errs[i] = store.Add(paths[i], refs[i])
 		}()
 	}
 	wg.Wait()
@@ -567,7 +567,7 @@ func TestImageStoreIdenticalContentUnderTwoReferencesKeepsBoth(t *testing.T) {
 	parts := newImageParts(t, "identical-layer")
 	for _, ref := range []string{first, second} {
 		path := writeImageArchive(t, filepath.Join(t.TempDir(), "export.tar"), ref, parts, true)
-		if err := store.Add(path, ref); err != nil {
+		if _, err := store.Add(path, ref); err != nil {
 			t.Fatalf("Add(%q): %v", ref, err)
 		}
 	}
@@ -639,7 +639,7 @@ func TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference(t *testing
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs[i] = store.Add(paths[i], refs[i])
+			_, errs[i] = store.Add(paths[i], refs[i])
 		}()
 	}
 	wg.Wait()
@@ -836,7 +836,7 @@ func TestImageStoreRefusesAnUnsafeBlobPathInAnArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.Add(bad, ref); err == nil {
+	if _, err := store.Add(bad, ref); err == nil {
 		t.Fatal("Add accepted an archive carrying a blob path that escapes the store tree")
 	}
 	if _, err := os.Stat(filepath.Join(root, "escaped")); err == nil {

@@ -62,7 +62,7 @@ func seedImageStore(t *testing.T, ref string) {
 	if err != nil {
 		t.Fatalf("open the charly image store: %v", err)
 	}
-	if err := store.Add(archive, ref); err != nil {
+	if _, err := store.Add(archive, ref); err != nil {
 		t.Fatalf("seed the charly image store with %s: %v", ref, err)
 	}
 }
