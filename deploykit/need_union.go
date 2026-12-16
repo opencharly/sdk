@@ -19,8 +19,6 @@ func cloneNeed(n spec.Need) spec.Need {
 		Cpu:        cloneNeedMap(n.Cpu),
 		Memory:     cloneNeedMap(n.Memory),
 		Storage:    cloneNeedMap(n.Storage),
-		Mount:      cloneNeedMap(n.Mount),
-		Nesting:    cloneNeedMap(n.Nesting),
 		Isolation:  cloneNeedMap(n.Isolation),
 		Privilege:  cloneNeedMap(n.Privilege),
 		Driver_api: cloneNeedMap(n.Driver_api),
@@ -58,8 +56,6 @@ func unionNeed(a, b spec.Need) spec.Need {
 	a.Cpu = mergeNeedMap(a.Cpu, b.Cpu)
 	a.Memory = mergeNeedMap(a.Memory, b.Memory)
 	a.Storage = mergeNeedMap(a.Storage, b.Storage)
-	a.Mount = mergeNeedMap(a.Mount, b.Mount)
-	a.Nesting = mergeNeedMap(a.Nesting, b.Nesting)
 	a.Isolation = mergeNeedMap(a.Isolation, b.Isolation)
 	a.Privilege = mergeNeedMap(a.Privilege, b.Privilege)
 	a.Driver_api = mergeNeedMap(a.Driver_api, b.Driver_api)

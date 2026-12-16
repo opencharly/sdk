@@ -68,8 +68,9 @@ func candyTriggersInit(sc spec.ScannedCandy, def *spec.ResolvedInit) bool {
 		// Service crosses the IR as opaque bytes now, so decode before deciding. This runs BEFORE
 		// the adapter exists (init-trigger detection feeds the loader's own decisions), which is why
 		// it cannot go through deploykit's accessor.
-		for _, entry := range rawbody.Decode[spec.CandyService](sc.Model.Service, "service") {
-			if entry.IsPackaged() {
+		for _, entry := range rawbody.DecodeMap[spec.Service](sc.Model.Service, "service") {
+			// An entry without `exec:` is the unit the OS package ships.
+			if entry.Exec == "" {
 				if def.ServiceSchema != nil && def.ServiceSchema.SupportsPackaged {
 					return true
 				}

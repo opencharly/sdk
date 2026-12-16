@@ -156,7 +156,7 @@ func TestCachedDefaultBranchServesWithoutGit(t *testing.T) {
 func TestVersionlessRefRoutesThroughSeam(t *testing.T) {
 	cfg := &spec.Config{
 		Box: spec.BoxMap{
-			"test": json.RawMessage(`{"candy": ["@github.com/opencharly/plugin-deploy-vm"]}`),
+			"test": json.RawMessage(`{"require": ["@github.com/opencharly/plugin-deploy-vm"]}`),
 		},
 	}
 	called := false
@@ -184,7 +184,7 @@ func TestVersionlessRefFallbackUsesCachedClient(t *testing.T) {
 	// default branch with no raw git, and pins the resolved version to the warm value.
 	cfg := &spec.Config{
 		Box: spec.BoxMap{
-			"test": json.RawMessage(`{"candy": ["@github.com/opencharly/plugin-deploy-vm"]}`),
+			"test": json.RawMessage(`{"require": ["@github.com/opencharly/plugin-deploy-vm"]}`),
 		},
 	}
 	const repoPath = "github.com/opencharly/plugin-deploy-vm"

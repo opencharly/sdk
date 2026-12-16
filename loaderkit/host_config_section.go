@@ -82,17 +82,6 @@ func LoadHostCleanSectionViaExecutor(ctx context.Context, ex *sdk.Executor, dir 
 		// No per-host document at all — nothing authored. The consumer falls back.
 		return nil, nil
 	}
-	// The bootstrap phase, in the SAME order LoadUnified runs it (before the document is read as a
-	// document): a bootstrap plugin's rewrite must reach this reader too, or the section it sees
-	// could differ from the one the loader would.
-	seams := LoadSeamsFromExecutor(&executorLoaderExecutor{ctx: ctx, ex: ex})
-	if seams.RunBootstrapPhase != nil {
-		bootstrapped, berr := seams.RunBootstrapPhase(rootData)
-		if berr != nil {
-			return nil, fmt.Errorf("load host clean section: bootstrap phase: %w", berr)
-		}
-		rootData = bootstrapped
-	}
 	var uf spec.UnifiedFile
 	if uerr := yaml.Unmarshal(rootData, &uf); uerr != nil {
 		return nil, fmt.Errorf("load host clean section: decode %s: %w", filepath.Join(dir, spec.UnifiedFileName), uerr)

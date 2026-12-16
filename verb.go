@@ -1,24 +1,17 @@
 package sdk
 
-// verb.go carries the shared helpers every OUT-OF-PROCESS check-verb provider uses: the
-// {status,message} reply builder (ResultJSON, relocated to spec/ops) and the
-// required-modifier check (kept here — a verb-specific reflection helper). The
-// boilerplate the EXEC-based verb plugins (dbus/record/wl) formerly each carried,
-// hoisted so the transport-invisible verb-serving surface has ONE home (R3).
+// verb.go carries the shared helpers every check-verb provider uses: the
+// required-modifier check (a verb-specific reflection helper). The boilerplate the
+// EXEC-based verb plugins (dbus/record/wl) formerly each carried, hoisted so the
+// transport-invisible verb-serving surface has ONE home (R3).
 
 import (
 	"fmt"
 	"reflect"
 	"strings"
 
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
-
-// ResultJSON builds the InvokeReply an out-of-process check verb's Invoke returns — the SAME
-// {status,message} shape every verb plugin (and ServeCheckVerb) emits (R3). Relocated to
-// spec/ops; re-exported here so candy call sites compile UNCHANGED.
-var ResultJSON = ops.ResultJSON
 
 // OpModifierZero reports whether the modifier named `name` is absent (zero) on the step. A
 // verb's fields live in its input map; an unknown name is absent.

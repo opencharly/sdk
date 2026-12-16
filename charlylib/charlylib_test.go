@@ -11,16 +11,12 @@ import (
 	pb "github.com/opencharly/spec/proto"
 )
 
-type fakeProvider struct{ pb.UnimplementedProviderServer }
-type fakeMeta struct {
-	pb.UnimplementedPluginMetaServer
-}
+type fakeServer struct{ pb.UnimplementedCharlyServer }
 
 func fakePlugin(tag *string, label string) Plugin {
 	return Plugin{
-		Provider: func() pb.ProviderServer { *tag = label; return &fakeProvider{} },
-		Meta:     func() pb.PluginMetaServer { return &fakeMeta{} },
-		CLI:      func([]string) int { *tag = label; return 0 },
+		Server: func() pb.CharlyServer { *tag = label; return &fakeServer{} },
+		CLI:    func([]string) int { *tag = label; return 0 },
 	}
 }
 
@@ -44,9 +40,9 @@ func TestRunDispatchesByArgv0(t *testing.T) {
 		"plugin-b": fakePlugin(&ran, "plugin-b"),
 	}
 	// transport.Main would start a server; capture what Run selected instead.
-	pluginMain = func(p pb.ProviderServer, m pb.PluginMetaServer, cli func([]string) int) {
-		if p == nil || m == nil || cli == nil {
-			t.Fatal("Run passed a nil provider/meta/cli")
+	pluginMain = func(srv pb.CharlyServer, cli func([]string) int) {
+		if srv == nil || cli == nil {
+			t.Fatal("Run passed a nil server/cli")
 		}
 		_ = cli(nil)
 	}
@@ -70,7 +66,7 @@ func TestResolve(t *testing.T) {
 	if _, err := resolve(good, "plugin-nope"); err == nil || !strings.Contains(err.Error(), "known plugins") {
 		t.Errorf("resolve(unknown) = %v, want a known-plugins error", err)
 	}
-	bad := Registry{"plugin-b": {Provider: func() pb.ProviderServer { return &fakeProvider{} }}}
+	bad := Registry{"plugin-b": {Server: func() pb.CharlyServer { return &fakeServer{} }}}
 	if _, err := resolve(bad, "plugin-b"); err == nil || !strings.Contains(err.Error(), "nil") {
 		t.Errorf("resolve(nil-field) = %v, want a nil-field error", err)
 	}

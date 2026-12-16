@@ -98,7 +98,7 @@ package:
   - redis
   - redis-cli
 service:
-  - name: redis
+  redis:
     exec: /usr/bin/redis-server
 plan:
   - check: the binary exists
@@ -125,7 +125,7 @@ redis:
       - redis
       - redis-cli
     service:
-      - name: redis
+      redis:
         exec: /usr/bin/redis-server
     plan:
       - check: the binary exists

@@ -250,16 +250,10 @@ func walkShellSnippet(ctx context.Context, exec DeployExecutor, step spec.Instal
 	return step.ReverseOps, nil
 }
 
-// walkServicePackaged writes the optional drop-in and enables the packaged unit.
+// walkServicePackaged enables the packaged unit. An entry without `exec:` IS the
+// unit the OS package ships (spec/schema/candy.cue #Service), so there is no
+// per-entry override to write beside it.
 func walkServicePackaged(ctx context.Context, exec DeployExecutor, step spec.InstallStepView) ([]spec.ReverseOp, error) {
-	if step.OverridesText != "" && step.OverridesPath != "" {
-		if err := exec.PutFile(ctx, step.OverridesPath, []byte(step.OverridesText), 0o644, isSystem(step.TargetScope)); err != nil {
-			return nil, err
-		}
-		if err := ReloadDaemon(ctx, exec, step.TargetScope); err != nil {
-			return nil, err
-		}
-	}
 	if step.Enable {
 		if err := EnableUnit(ctx, exec, step.Unit, step.TargetScope); err != nil {
 			return nil, err

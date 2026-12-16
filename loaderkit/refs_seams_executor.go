@@ -89,7 +89,7 @@ func gitClient() *refs.GitClient {
 }
 
 // peerDownloader is the spec.RefsDownloader face of the registered refs BACKEND, reached over
-// InvokeProvider instead of a typed in-proc handle. The backend itself is unchanged and unaware:
+// a relayed resolve instead of a typed in-proc handle. The backend itself is unchanged and unaware:
 // candy/plugin-refs serves the same Download behind both its typed method and its OpResolve leg.
 // Swapping the refs plugin still swaps the backend — that is the whole point of the seam, and it
 // survives this move intact.
@@ -103,7 +103,7 @@ func (d peerDownloader) Download(repoPath, version string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("refs download: marshal input: %w", err)
 	}
-	resJSON, err := d.ex.InvokeProvider(d.ctx, "refs", "refs", sdk.OpResolve, params, nil, sdk.InvokeProviderOpts{})
+	resJSON, err := d.ex.Resolve(d.ctx, "kind:refs", params)
 	if err != nil {
 		return "", err
 	}
@@ -129,7 +129,7 @@ func migrateCacheViaPeer(ctx context.Context, ex *sdk.Executor, path string) err
 	if err != nil {
 		return err
 	}
-	_, err = ex.InvokeProvider(ctx, "command", "migrate", sdk.OpRun, params, nil, sdk.InvokeProviderOpts{})
+	_, err = ex.Migrate(ctx, "kind:migrate", path, params)
 	return err
 }
 

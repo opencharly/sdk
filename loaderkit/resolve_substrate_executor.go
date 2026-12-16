@@ -3,8 +3,8 @@ package loaderkit
 // resolve_substrate_executor.go — the ONE substrate/resource OpResolve envelope (parser
 // consolidation F1.1): every typed Resolve*ViaExecutor wrapper here and in
 // resolve_via_executor.go / resolve_kind_entity_via_executor.go, plus the refs seam's
-// resolveLocalViaPeer, dispatched the same reverse-channel InvokeProvider(kind:<word>,
-// OpResolve) call with a typed request envelope. The generic helper below is their single
+// resolveLocalViaPeer, dispatched the same reverse-channel `resolve` row on key kind:<word>
+// with a typed request envelope. The generic helper below is their single
 // implementation (R3 — the former 7 inline copies); the host twin (charly/substrate_template_
 // resolve.go) keeps its own registry-side invoke for the compiled-in path but speaks the SAME
 // SubstrateTemplateResolveRequest/Reply wire shape.
@@ -18,8 +18,7 @@ import (
 )
 
 // resolveSubstrateViaExecutor dispatches ONE substrate/resource template resolve over the plugin's
-// reverse channel: marshals the typed request envelope and InvokeProvider(kind, word, OpResolve)s
-// it — the same plugin↔plugin dispatch candy/plugin-build's resolve legs use in production. word
+// reverse channel: marshals the typed request envelope and relays the `resolve` row to kind:<word> — the same plugin↔plugin dispatch candy/plugin-build's resolve legs use in production. word
 // is the substrate word serving the resolve ("resource", or "local" — the substrate provider
 // serves all its words indistinguishably). The RAW reply bytes return so the caller decodes its
 // OWN typed reply — the per-kind reply envelope stays the caller's.
@@ -28,7 +27,7 @@ func resolveSubstrateViaExecutor(ctx context.Context, ex *sdk.Executor, word str
 	if err != nil {
 		return nil, fmt.Errorf("%s resolve: marshal input: %w", word, err)
 	}
-	return ex.InvokeProvider(ctx, "kind", word, sdk.OpResolve, params, nil, sdk.InvokeProviderOpts{})
+	return ex.Resolve(ctx, "kind:"+word, params)
 }
 
 // decodeResolveReply decodes a non-empty OpResolve reply into the typed reply envelope — the

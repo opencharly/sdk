@@ -63,7 +63,7 @@ func TestInitConfigDetectCandyInit(t *testing.T) {
 				ServiceSchema: &spec.InitServiceSchema{ServiceTemplate: "tmpl"}, // no SupportsPackaged
 			},
 		}}
-		ly := &spec.CandyYAML{Service: []spec.CandyService{{Name: "web", UsePackaged: "nginx"}}}
+		ly := &spec.CandyYAML{Service: map[string]spec.Service{"nginx": {}}}
 		got := ic.DetectCandyInit(ly, "/tmp")
 		if len(got) != 1 || got[0] != "systemd" {
 			t.Errorf("DetectCandyInit(packaged service) = %v, want [systemd]", got)
@@ -81,7 +81,7 @@ func TestInitConfigDetectCandyInit(t *testing.T) {
 				ServiceSchema: &spec.InitServiceSchema{ServiceTemplate: "tmpl"},
 			},
 		}}
-		ly := &spec.CandyYAML{Service: []spec.CandyService{{Name: "web", Exec: "/usr/bin/web"}}}
+		ly := &spec.CandyYAML{Service: map[string]spec.Service{"web": {Exec: "/usr/bin/web"}}}
 		got := ic.DetectCandyInit(ly, "/tmp")
 		if len(got) != 1 || got[0] != "supervisord" {
 			t.Errorf("DetectCandyInit(exec service) = %v, want [supervisord]", got)
@@ -96,7 +96,7 @@ func TestInitConfigDetectCandyInit(t *testing.T) {
 				ServiceSchema: &spec.InitServiceSchema{SupportsPackaged: true},
 			},
 		}}
-		ly := &spec.CandyYAML{Service: []spec.CandyService{{Name: "web", UsePackaged: "nginx"}}}
+		ly := &spec.CandyYAML{Service: map[string]spec.Service{"nginx": {}}}
 		if got := ic.DetectCandyInit(ly, "/tmp"); len(got) != 0 {
 			t.Errorf("DetectCandyInit without candy_field gate = %v, want empty", got)
 		}

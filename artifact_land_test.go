@@ -2,36 +2,93 @@ package sdk
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"image/color"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/opencharly/spec/proto"
+	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 // fakeExecutorClient is a REAL GetFile over a temp "venue" dir: it embeds the
-// generated gRPC client interface (satisfying the full ExecutorServiceClient
-// shape) and overrides GetFile to read the requested file straight from the
-// host filesystem under the venue dir — the same read the host's executor
-// reverse-server performs for a venue file. Wrapped in NewInProcExecutor it
-// yields a fully functional *Executor for LandArtifact's pull path without any
-// sockets or servers.
+// generated Charly client interface and answers the `exec` terminal row by reading the
+// requested file straight from the host filesystem under the venue dir — the same read
+// the host's executor performs for a venue file. Wrapped in NewInProcExecutor it yields
+// a fully functional *Executor for LandArtifact's pull path without any sockets or servers.
 type fakeExecutorClient struct {
-	proto.ExecutorServiceClient
+	pb.CharlyClient
 	venueDir string
 }
 
-func (f *fakeExecutorClient) GetFile(ctx context.Context, in *proto.GetFileRequest, opts ...grpc.CallOption) (*proto.GetFileReply, error) {
-	data, err := os.ReadFile(filepath.Join(f.venueDir, in.GetPath()))
-	if err != nil {
-		return &proto.GetFileReply{Error: err.Error()}, nil
-	}
-	return &proto.GetFileReply{Content: data}, nil
+func (f *fakeExecutorClient) Exec(ctx context.Context, _ ...grpc.CallOption) (pb.Charly_ExecClient, error) {
+	return &fakeExecStream{ctx: ctx, venueDir: f.venueDir}, nil
 }
+
+// fakeExecStream answers the one script GetFile sends (`base64 < <path>`): the
+// command's stdout is the base64 TEXT of the file, which the #Stream arm carries as bytes.
+type fakeExecStream struct {
+	grpc.ClientStream
+	ctx      context.Context
+	venueDir string
+	input    []byte
+	frames   []*pb.TerminalFrame
+	computed bool
+}
+
+func (s *fakeExecStream) Send(f *pb.TerminalFrame) error { s.input = f.GetInputJson(); return nil }
+
+func (s *fakeExecStream) Recv() (*pb.TerminalFrame, error) {
+	if !s.computed {
+		s.computed = true
+		var in struct {
+			Command []string `json:"command"`
+		}
+		_ = json.Unmarshal(s.input, &in)
+		var path string
+		if len(in.Command) == 3 {
+			path = strings.Trim(strings.TrimSpace(strings.TrimPrefix(in.Command[2], "base64 < ")), "'")
+		}
+		data, err := os.ReadFile(filepath.Join(s.venueDir, path))
+		exit := 0
+		var frames []*pb.TerminalFrame
+		if err != nil {
+			exit = 1
+			stderr, _ := json.Marshal(map[string]any{"chunk": map[string]any{
+				"stream": "stderr", "data": []byte(err.Error()),
+			}})
+			frames = append(frames, &pb.TerminalFrame{StreamJson: stderr})
+		} else {
+			stdout := base64.StdEncoding.EncodeToString(data)
+			chunk, _ := json.Marshal(map[string]any{"chunk": map[string]any{
+				"stream": "stdout", "data": []byte(stdout),
+			}})
+			frames = append(frames, &pb.TerminalFrame{StreamJson: chunk})
+		}
+		done, _ := json.Marshal(map[string]any{"exit": map[string]any{"exit_status": exit}})
+		frames = append(frames, &pb.TerminalFrame{StreamJson: done})
+		s.frames = frames
+	}
+	if len(s.frames) == 0 {
+		return nil, io.EOF
+	}
+	f := s.frames[0]
+	s.frames = s.frames[1:]
+	return f, nil
+}
+
+func (s *fakeExecStream) CloseSend() error             { return nil }
+func (s *fakeExecStream) Context() context.Context     { return s.ctx }
+func (s *fakeExecStream) Header() (metadata.MD, error) { return nil, nil }
+func (s *fakeExecStream) Trailer() metadata.MD         { return nil }
+func (s *fakeExecStream) SendMsg(any) error            { return nil }
+func (s *fakeExecStream) RecvMsg(any) error            { return nil }
 
 // TestLandArtifact_VenuePull proves the venue-side path: bytes are pulled via
 // the (fake) executor's GetFile, written to the host artifact path (creating
@@ -45,7 +102,7 @@ func TestLandArtifact_VenuePull(t *testing.T) {
 	hostDir := t.TempDir()
 	hostPath := filepath.Join(hostDir, "nested", "capture.png") // nested dir must be created
 
-	ex := NewInProcExecutor(&fakeExecutorClient{venueDir: venueDir})
+	ex := NewInProcExecutor(&fakeExecutorClient{venueDir: venueDir}, "test")
 	op := &spec.Step{Input: map[string]any{
 		"artifact":             hostPath,
 		"artifact_min_bytes":   100,
@@ -112,7 +169,7 @@ func TestLandArtifact_HostSideNoPull(t *testing.T) {
 
 	t.Run("executor-with-blank-venue-path-validates-existing", func(t *testing.T) {
 		// ex != nil AND venuePath == "" → no pull, validate-only.
-		ex := NewInProcExecutor(&fakeExecutorClient{venueDir: t.TempDir()})
+		ex := NewInProcExecutor(&fakeExecutorClient{venueDir: t.TempDir()}, "test")
 		if err := LandArtifact(context.Background(), ex, "", hostPath, opOk); err != nil {
 			t.Fatalf("blank venue path: want nil, got %v", err)
 		}
@@ -129,7 +186,7 @@ func TestLandArtifact_ErrorPropagation(t *testing.T) {
 		hostDir := t.TempDir()
 		hostPath := filepath.Join(hostDir, "out.png")
 
-		ex := NewInProcExecutor(&fakeExecutorClient{venueDir: venueDir})
+		ex := NewInProcExecutor(&fakeExecutorClient{venueDir: venueDir}, "test")
 		op := &spec.Step{Input: map[string]any{
 			"artifact":           hostPath,
 			"artifact_min_bytes": 1,
@@ -157,7 +214,7 @@ func TestLandArtifact_ErrorPropagation(t *testing.T) {
 		hostDir := t.TempDir()
 		hostPath := filepath.Join(hostDir, "tiny.png")
 
-		ex := NewInProcExecutor(&fakeExecutorClient{venueDir: venueDir})
+		ex := NewInProcExecutor(&fakeExecutorClient{venueDir: venueDir}, "test")
 		op := &spec.Step{Input: map[string]any{
 			"artifact":           hostPath,
 			"artifact_min_bytes": 100, // 4-byte venue file can never pass

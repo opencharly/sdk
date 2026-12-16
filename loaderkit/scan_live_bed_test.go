@@ -190,8 +190,8 @@ func TestLiveBedCrossBoxDifferenceIsSilent(t *testing.T) {
 	liveBedFixtureAvailable(t)
 	layers := liveBedLayers()
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"box-older":  []byte(`{"candy": ["layer-older"]}`),
-		"box-newest": []byte(`{"candy": ["layer-newest"]}`),
+		"box-older":  []byte(`{"require": ["layer-older"]}`),
+		"box-newest": []byte(`{"require": ["layer-newest"]}`),
 	}}
 	var levels []spec.DiagLevel
 	var msgs []string
@@ -219,7 +219,7 @@ func TestLiveBedSameBoxConflictIsInfo(t *testing.T) {
 	liveBedFixtureAvailable(t)
 	layers := liveBedLayers()
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"one-box": []byte(`{"candy": ["layer-older", "layer-newest"]}`),
+		"one-box": []byte(`{"require": ["layer-older", "layer-newest"]}`),
 	}}
 	var levels []spec.DiagLevel
 	var msgs []string
@@ -335,22 +335,22 @@ func TestLiveBedInjectionResolvesTheSeedsRealMaterialization(t *testing.T) {
 	}
 
 	// The REAL injection pass, over the REAL scanned set, with the REAL ref-shaped depends_candy.
-	cfg := &spec.Config{Box: spec.BoxMap{"svcbox": []byte(`{"candy": ["svc"]}`)}}
+	cfg := &spec.Config{Box: spec.BoxMap{"svcbox": []byte(`{"require": ["svc"]}`)}}
 	deploykit.InjectInitDependsCandy(cfg, scanned, supervisordInitCfg())
 	img, ok := cfg.BoxConfig("svcbox")
 	if !ok {
 		t.Fatal("box svcbox must survive the injection pass")
 	}
-	if len(img.Candy) == 0 || img.Candy[0] != initRuntimeRef {
+	if len(img.Require) == 0 || img.Require[0] != initRuntimeRef {
 		t.Fatalf("the ref-shaped depends_candy must inject the REAL scanned key %q, got %v",
-			initRuntimeRef, img.Candy)
+			initRuntimeRef, img.Require)
 	}
 
 	// The REAL machine-venue prune, over the order the injection just produced.
-	pruned := deploykit.PruneContainerInitForSystemd(img.Candy, deploykit.HostContext{MachineVenue: true})
+	pruned := deploykit.PruneContainerInitForSystemd(img.Require, deploykit.HostContext{MachineVenue: true})
 	if len(pruned) != 1 || pruned[0] != "svc" {
 		t.Fatalf("the REAL ref-keyed init candy must be pruned on a machine venue, got %v", pruned)
 	}
 	t.Logf("LIVE init injection: scanned set carries %s (name %q); injected order %v; machine-venue prune -> %v",
-		initRuntimeRef, scanned[initRuntimeRef].GetName(), img.Candy, pruned)
+		initRuntimeRef, scanned[initRuntimeRef].GetName(), img.Require, pruned)
 }

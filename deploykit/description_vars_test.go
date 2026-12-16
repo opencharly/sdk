@@ -29,7 +29,7 @@ func TestCollectDescriptions_CarriesCandyVars(t *testing.T) {
 		),
 	}
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"x-box": spec.EncodeBox(spec.BoxConfig{Candy: []string{"plugin-x"}}),
+		"x-box": spec.EncodeBox(spec.BoxConfig{Require: []spec.CandyRef{"plugin-x"}}),
 	}}
 
 	set := CollectDescriptions(cfg, layers, "x-box")
@@ -60,7 +60,7 @@ func TestCollectDescriptions_VarsAloneStillCollects(t *testing.T) {
 		),
 	}
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"v-box": spec.EncodeBox(spec.BoxConfig{Candy: []string{"vars-only"}}),
+		"v-box": spec.EncodeBox(spec.BoxConfig{Require: []spec.CandyRef{"vars-only"}}),
 	}}
 
 	set := CollectDescriptions(cfg, layers, "v-box")

@@ -26,7 +26,7 @@ func TestSpecCandyAdapter_HasInit_PerInitLookup(t *testing.T) {
 		// ServiceFiles empty (no bundled *.service file — the unit ships in the OS
 		// package), Service carries ONE packaged-only entry — the exact shape that
 		// fooled the old fake.
-		Service: rawbody.Encode([]spec.CandyService{{Name: "qemu-guest-agent", UsePackaged: "qemu-guest-agent.service"}}, "service"),
+		Service: rawbody.Encode(map[string]spec.Service{"qemu-guest-agent.service": {}}, "service"),
 	}
 	v := spec.CandyView{
 		Name: "qemu-guest-agent-like",

@@ -29,7 +29,7 @@ import (
 // ComputeIntermediates/GlobalCandyOrder) constructs this value and wires the
 // seams from the existing core functions; the podman orchestration
 // (runBoxBuild/runBoxGenerate/push/retry/manifest) lives in candy/plugin-build
-// and drives the build, calling back HostBuild for this host-side render.
+// and drives the build through the plugin's rows for this host-side render.
 type Generator struct {
 	Dir            string
 	Candies        map[string]CandyModel
@@ -71,7 +71,7 @@ type Generator struct {
 	InitConfig *buildkit.InitConfig
 
 	// Content is how render-prep asks the content kinds what their owned nodes contribute to a box
-	// (ops.OpContent; owned_content.go). The plugin driving the build wires Ask to InvokeProvider and
+	// (the content row; owned_content.go). The plugin driving the build wires Ask to the relay and
 	// Kinds to the envelope's content_kinds; empty Kinds means no kind contributes.
 	Content OwnedContentSource
 
@@ -95,7 +95,7 @@ type Generator struct {
 	// ValidateEgress gates a hand-built config (traefik routes, …) against the
 	// egress CUE schemas before it is written into the build context — mode "bytes".
 	// NewRenderGeneratorFromProject wires this to renderSeamCaller.validateEgress
-	// (render_generator_from_project.go), a direct verb:egress InvokeProvider peer
+	// (render_generator_from_project.go), a direct kind:egress validate relay
 	// dispatch — verb:egress is compiled-in, no host round-trip needed.
 	ValidateEgress func(kind, label string, data []byte) error
 
@@ -106,16 +106,16 @@ type Generator struct {
 	// as ValidateEgress above, just the "text" mode.
 	ValidateTextEgress func(label, text string) error
 
-	// RenderService materializes a ServiceEntry into a RenderedService via
-	// candy/plugin-init's OpResolve (the init-system template knowledge lives in
+	// RenderService materializes one named #Service entry into a RenderedService via
+	// candy/plugin-init's service-render row (the init-system template knowledge lives in
 	// the plugin) and egress-gates the unit text. NewRenderGeneratorFromProject wires
 	// this to renderSeamCaller.renderService (render_generator_from_project.go) — direct
-	// kind:init + verb:egress InvokeProvider peer dispatch, no host round-trip (both are
-	// compiled-in). compile_service_steps.go's renderServiceViaSeam reuses THIS SAME
+	// kind:init + verb:egress dispatch, no host round-trip (both are
+	// connected-in). compile_service_steps.go's renderServiceViaSeam reuses THIS SAME
 	// renderSeamCaller.renderService now, so both the build-time (this field) and
 	// deploy-time paths share one implementation. Used by GenerateInitFragments
 	// (fragment_assembly model).
-	RenderService func(entry *spec.ServiceEntry, def *spec.ResolvedInit, ctx spec.ServiceRenderContext) (*spec.RenderedService, error)
+	RenderService func(name string, entry *spec.Service, def *spec.ResolvedInit, ctx spec.ServiceRenderContext) (*spec.RenderedService, error)
 
 	// RewriteHeaderCopyForRemote rewrites a stage_header_copy COPY line so its
 	// source points at a materialized remote build-config asset (host fs write).
@@ -139,7 +139,7 @@ type Generator struct {
 	// ResolveInlineBuilder OpResolves an externalized INLINE builder and returns its in-candy
 	// fragment (C10 InlineFragment) — plugin-side peer-dispatch since K-wave 2 cone R1, sharing the
 	// ONE resolveBuilderStage its detection/external siblings below use (R3). The builder plugin is
-	// connected on demand by that Invoke itself (ops.InvokeProviderOpts.ExtraRef), which is why no
+	// connected from its declared manifest, which is why no
 	// separate EnsureBuildersConnected seam sits beside it any more. Used by WriteCandySteps.
 	ResolveInlineBuilder func(candyName, builderName string, bDef *buildkit.BuilderDef, ctx *spec.BuildStageContext, img *spec.ResolvedBox) (inlineFragment string, err error)
 

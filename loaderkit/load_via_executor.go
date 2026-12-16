@@ -24,107 +24,37 @@ import (
 // pr-validator: "an sdk kit is EXACTLY the mechanism this project uses to share code across plugin
 // module boundaries."
 //
-// The four core legs dispatch each registry-/host-coupled loader step over sdk.Executor.HostBuild to
-// charly's "loader-*" host legs (charly/host_build_loader_floor.go); the two capability validators
-// self-serve plugin-side over the same-package Resolve*ViaExecutor InvokeProvider callbacks. Pure
+// Core resolves the project: the plugin asks the `project` host row (sdk.Executor.Project) for the
+// merged project, and the two capability validators self-serve plugin-side over the same-package
+// Resolve*ViaExecutor callbacks. Pure
 // consolidation — byte-identical to the per-candy copies (same seam kinds, same nil/degradation
 // contract). candy/plugin-deploy-pod's deploy-key→box project fallback and candy/plugin-box (K3-W2)
 // use this helper too.
 
-// executorLoaderExecutor implements LoaderExecutor by dispatching each registry-coupled loader step
-// over sdk.Executor.HostBuild to charly's "loader-*" host legs.
-type executorLoaderExecutor struct {
-	ctx context.Context
-	ex  *sdk.Executor
-}
-
-// LoaderThreaded returns the CURRENT registry snapshot (∅ → spec.Threaded). No error return in the
-// interface: a (never-observed) HostBuild error degrades to the zero snapshot, matching the host's
-// own empty-registry semantics.
-func (e *executorLoaderExecutor) LoaderThreaded() spec.Threaded {
-	var t spec.Threaded
-	if out, err := e.ex.HostBuild(e.ctx, "loader-threaded", nil); err == nil {
-		_ = json.Unmarshal(out, &t)
-	}
-	return t
-}
-
-// RunBootstrapPhase runs the host's bootstrap-phase plugins over the raw root bytes via the
-// "loader-bootstrap" HostBuild seam. A reverse-channel/IPC failure here used to fall back silently
-// to the raw, un-bootstrapped bytes — a genuine defect: LoadUnified would then proceed on an
-// un-bootstrapped root with zero visible signal (root-caused during the K-wave terminus RCA,
-// #20 — the confirmed regression in e0edc38d's vmPrepareVenue self-load swap). Every sibling
-// LoaderExecutor leg (WalkProject, MaterializeLoadedProject, ValidatePreemptible) already
-// propagates a HostBuild failure as a hard error; this leg now matches
-// that contract instead of being the one silent exception.
-func (e *executorLoaderExecutor) RunBootstrapPhase(data []byte) ([]byte, error) {
-	out, err := e.ex.HostBuild(e.ctx, "loader-bootstrap", data)
-	if err != nil {
-		return nil, fmt.Errorf("loader-bootstrap: %w", err)
-	}
-	return out, nil
-}
-
-// WalkProject runs the host's kind-blind import/discover/namespace walk (spec.LoaderWalkRequest →
-// spec.LoadedProject).
-func (e *executorLoaderExecutor) WalkProject(dir string, rootData []byte) (spec.LoadedProject, error) {
-	reqJSON, err := json.Marshal(spec.LoaderWalkRequest{Dir: dir, RootData: rootData})
-	if err != nil {
-		return spec.LoadedProject{}, err
-	}
-	out, err := e.ex.HostBuild(e.ctx, "loader-walk", reqJSON)
-	if err != nil {
-		return spec.LoadedProject{}, err
-	}
-	var lp spec.LoadedProject
-	if err := json.Unmarshal(out, &lp); err != nil {
-		return spec.LoadedProject{}, fmt.Errorf("loader-walk: decode reply: %w", err)
-	}
-	return lp, nil
-}
-
-// MaterializeLoadedProject runs the host MATERIALIZE + root-wins MERGE (spec.LoadedProject → the
-// merged spec.UnifiedFile). The host leg owns its OWN byID scratch; the plugin passes none and
-// decodes the reply into merged via UnmarshalMaterialized (the PluginKinds json:"-" out-of-band
-// carry, so the reconstructed merged is byte-identical to host-side).
-func (e *executorLoaderExecutor) MaterializeLoadedProject(lp *spec.LoadedProject, merged *spec.UnifiedFile, _ map[int64]*spec.UnifiedFile) error {
-	reqJSON, err := json.Marshal(lp)
-	if err != nil {
-		return err
-	}
-	out, err := e.ex.HostBuild(e.ctx, "loader-materialize", reqJSON)
-	if err != nil {
-		return err
-	}
-	if err := UnmarshalMaterialized(out, merged); err != nil {
-		return fmt.Errorf("loader-materialize: decode reply: %w", err)
-	}
-	return nil
-}
-
-// ValidatePreemptible runs the preemptible/requires_exclusive/requires_shared validator PLUGIN-SIDE,
-// threading the resource/vm resolve callbacks over InvokeProvider(kind, OpResolve) — no host round-trip.
-func (e *executorLoaderExecutor) ValidatePreemptible(uf *spec.UnifiedFile) error {
-	return ValidatePreemptible(uf, ResolveResourceViaExecutor(e.ctx, e.ex), ResolveVmViaExecutor(e.ctx, e.ex))
-}
-
-// LoaderThreadedViaExecutor returns the CURRENT registry snapshot (∅ → spec.Threaded) over the
-// reverse channel — the standalone form of executorLoaderExecutor.LoaderThreaded for a caller that
-// needs just the registry-derived D-facts without driving a full LoadUnified.
-func LoaderThreadedViaExecutor(ctx context.Context, ex *sdk.Executor) spec.Threaded {
-	return (&executorLoaderExecutor{ctx: ctx, ex: ex}).LoaderThreaded()
-}
-
-// LoadUnifiedViaExecutor drives LoadUnified PLUGIN-SIDE over the reverse channel: the PURE LOAD-half
-// seams run in-plugin and the registry-/host-coupled legs dispatch to charly's "loader-*" host legs
-// via ex.HostBuild. dir is the project directory (a plugin obtains it from the
-// "deploy-plugins-connect" host seam's DeployPluginsConnectReply.Dir). Returns the fully-merged,
-// validated project the SAME way the compiled-in host loader (charly.LoadUnified) does.
+// LoadUnifiedViaExecutor asks core for the `project` host row (D-PROTO-13): core resolves the
+// project for the given identity and answers the merged #Resolved value, the SAME resolved project
+// the compiled-in host loader produces. dir is the project identity core resolves (a plugin obtains
+// it from its call, or passes the deployment's project ref).
 func LoadUnifiedViaExecutor(ctx context.Context, ex *sdk.Executor, dir string) (*spec.UnifiedFile, bool, error) {
 	if ex == nil {
 		return nil, false, fmt.Errorf("load unified via executor: no host reverse channel (command not compiled-in?)")
 	}
-	return LoadUnified(dir, LoadSeamsFromExecutor(&executorLoaderExecutor{ctx: ctx, ex: ex}))
+	resolved, err := ex.Project(ctx, dir)
+	if err != nil {
+		return nil, false, err
+	}
+	if resolved.Value == nil {
+		return nil, false, nil
+	}
+	body, err := json.Marshal(resolved.Value)
+	if err != nil {
+		return nil, false, fmt.Errorf("project: encode resolved value: %w", err)
+	}
+	var uf spec.UnifiedFile
+	if err := UnmarshalMaterialized(body, &uf); err != nil {
+		return nil, false, fmt.Errorf("project: decode resolved project: %w", err)
+	}
+	return &uf, true, nil
 }
 
 // ResolveMergedTreeViaExecutor is THE executor-driven merged deploy-node tree resolver: the merged

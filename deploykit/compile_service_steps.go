@@ -4,51 +4,37 @@ package deploykit
 // replaces the core-init()-set deploykit.CompileServiceSteps func var with an explicit
 // ctx/exec-threaded function, mirroring compile_construct_step.go's constructOpStep.
 //
-// The filtering/scope/packaged-vs-custom decision logic is FULLY PORTABLE (a pure
-// function of the candy's service: list + the target distro/init) and lives here
-// directly. Rendering a systemd CUSTOM entry's unit text needs no host round trip: kind:init's
-// OpResolve and verb:egress's OpValidate are BOTH compiled-in (charly.yml), so any connected plugin
-// reaches them via a direct InvokeProvider peer-dispatch call. renderServiceViaSeam below is a THIN
-// wrapper over render_generator_from_project.go's renderSeamCaller.renderService -- that caller
-// already implements this EXACT InvokeProvider sequence for the build-time init-assembly path, so
-// this deploy-time call site reuses it rather than duplicating the marshal/dispatch/decode
-// boilerplate a second time in the same package. R8 proof:
-// render_service_seam_roundtrip_test.go drives this SAME rendering sequence against REAL
-// compiled-in candy/plugin-init + candy/plugin-egress providers (not canned replies), and
-// check-local-vm independently re-verifies the live end-to-end path.
-//
-// There is no LoadBuildConfigForBox fallback (a per-call lazy lookup "for a caller that compiles
-// outside the deploy-compile seam"): candy/plugin-fleet's compileDeployPlans always receives
-// hostCtx.ActiveInit pre-resolved by charly/deploy_compile_seam.go's preresolveActiveInitInto
-// BEFORE calling BuildDeployPlan, so such a fallback would be dead in production. Every test exercising
-// it relied on it FAILING (an empty temp dir with no charly.yml) — never on it
-// succeeding. Preferring the preresolved ActiveInit is therefore the ONLY path now,
-// matching what production always did.
+// The services are one init-neutral entry per name (D-CANDY-3, spec/schema/candy.cue
+// #Service): a map keyed by the service's name, an entry WITHOUT `exec:` naming the unit the
+// OS package ships, and an entry WITH `exec:` a custom service the init system's template
+// renders. The filtering/scope decision below is a pure function of that map and the target
+// venue. Rendering a systemd CUSTOM entry's unit text needs no host round trip: kind:init's
+// resolve row is reachable through the connected-plugin dispatch, so renderServiceViaSeam is
+// a THIN wrapper over render_generator_from_project.go's renderSeamCaller.renderService —
+// that caller already implements the EXACT service-render sequence for the build-time
+// init-assembly path, so this deploy-time call site reuses it rather than duplicating the
+// marshal/dispatch/decode boilerplate a second time in the same package.
 
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/spec"
 )
 
-// CompileServiceSteps lowers a candy's service: list into install steps.
+// CompileServiceSteps lowers a candy's services map into install steps.
 func CompileServiceSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel, img *ResolvedBox, hostCtx HostContext) ([]InstallStep, error) {
 	var out []InstallStep
 	initIsSystemd := hostCtx.MachineVenue
-	distros := ServiceRenderDistros(img, hostCtx)
 
-	// Detect mixed-entry pairs: which names have a use_packaged form? Only
-	// entries that APPLY to this target's distro count — a Fedora/Arch-only
-	// packaged form must not suppress a Debian/Ubuntu exec sibling of the same
-	// name (see ServiceEntryAppliesToDistro).
-	namesWithPackaged := map[string]bool{}
-	for i := range layer.Service() {
-		if layer.Service()[i].IsPackaged() && ServiceEntryAppliesToDistro(&layer.Service()[i], distros) {
-			namesWithPackaged[layer.Service()[i].Name] = true
-		}
+	services := layer.Service()
+	names := make([]string, 0, len(services))
+	for name := range services {
+		names = append(names, name)
 	}
+	sort.Strings(names)
 
 	// Service home, like shell-snippet home, must be the DESTINATION user's home —
 	// not the build host's. For host/vm deploys defer it via the {{.Home}} token
@@ -64,60 +50,32 @@ func CompileServiceSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel
 		renderCtx.UserUnitDir = svcHome + "/.config/systemd/user"
 	}
 
-	for i := range layer.Service() {
-		entry := &layer.Service()[i]
-		// Per-distro filter: an entry with a distro: list renders only on the
-		// named distros (see ServiceEntryAppliesToDistro).
-		if !ServiceEntryAppliesToDistro(entry, distros) {
-			continue
-		}
+	for _, name := range names {
+		entry := services[name]
 		scope := spec.ScopeSystem
 		if entry.EffectiveScope() == "user" {
 			scope = spec.ScopeUser
 		}
 
-		if entry.IsPackaged() {
+		// An entry without `exec:` is the unit the OS package ships.
+		if entry.Exec == "" {
 			// supervisord can't consume systemd packaged units.
 			if !initIsSystemd {
 				continue
 			}
-			step := &ServicePackagedStep{
-				Unit:        EnsureServiceSuffix(entry.UsePackaged),
+			out = append(out, &ServicePackagedStep{
+				Unit:        EnsureServiceSuffix(name),
 				TargetScope: scope,
-				Enable:      entry.Enable,
+				Enable:      true,
 				CandyName:   layer.GetName(),
-			}
-			// The entry's overrides (exec/env/after) materialize as a systemd
-			// drop-in on the PACKAGED unit — a runtime ExecStart/env/ordering
-			// override that leaves the shipped unit untouched. Render it through
-			// the SAME init-provider seam the custom-exec path uses (R3):
-			// BuildServiceRenderContext precomputes PackagedUnit + RenderDropin,
-			// the init provider's OpResolve emits the drop-in text + path, and
-			// the executor (walkServicePackaged) writes it + daemon-reloads
-			// BEFORE enable --now, so the service starts with the override.
-			if entry.Overrides != nil && hostCtx.ActiveInitName == "systemd" && hostCtx.ActiveInit != nil {
-				entryClone := *entry
-				rendered, rerr := renderServiceViaSeam(ctx, ex, &entryClone, hostCtx.ActiveInit, renderCtx)
-				if rerr == nil && rendered != nil {
-					step.OverridesText = rendered.DropinText
-					step.OverridesPath = rendered.DropinPath
-				}
-			}
-			out = append(out, step)
-			continue
-		}
-
-		// Custom-exec entry. On systemd targets, if a same-name use_packaged
-		// sibling exists, the packaged form wins — skip the custom entry
-		// entirely (mixed-pair polymorphism).
-		if initIsSystemd && namesWithPackaged[entry.Name] {
+			})
 			continue
 		}
 
 		step := &ServiceCustomStep{
-			Name:        fmt.Sprintf("charly-%s-%s", layer.GetName(), entry.Name),
+			Name:        fmt.Sprintf("charly-%s-%s", layer.GetName(), name),
 			TargetScope: scope,
-			Enable:      entry.Enable,
+			Enable:      true,
 			CandyName:   layer.GetName(),
 		}
 
@@ -125,9 +83,7 @@ func CompileServiceSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel
 		// doesn't need a lazy fallback. On supervisord targets, the supervisord
 		// init pipeline renders its own fragment — leave UnitText empty.
 		if initIsSystemd && hostCtx.ActiveInitName == "systemd" && hostCtx.ActiveInit != nil {
-			entryClone := *entry
-			entryClone.Name = step.Name
-			rendered, rerr := renderServiceViaSeam(ctx, ex, &entryClone, hostCtx.ActiveInit, renderCtx)
+			rendered, rerr := renderServiceViaSeam(ctx, ex, step.Name, &entry, hostCtx.ActiveInit, renderCtx)
 			if rerr == nil && rendered != nil {
 				step.UnitText = rendered.UnitText
 				step.UnitPath = rendered.UnitPath
@@ -139,19 +95,14 @@ func CompileServiceSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel
 	return out, nil
 }
 
-// renderServiceViaSeam renders a ServiceEntry into a RenderedService (#55 W3 B4 — no host
-// round-trip, no HostBuild CLI-reentry). It is a THIN wrapper over renderSeamCaller.renderService
-// (render_generator_from_project.go) — the R3 discovery that made this cutover a clean win rather
-// than a second copy: that caller ALREADY implements this EXACT sequence (kind:init's OpResolve
-// via direct InvokeProvider, then verb:egress's OpValidate on the rendered unit text) for the
-// build-time init-assembly path (K3 render-seam production move); this deploy-time call site
-// reuses it verbatim instead of duplicating the marshal/dispatch/decode boilerplate a second time
-// in the same package. A nil def or nil ex is a caller bug (CompileServiceSteps only calls this
-// when both are already known non-nil) — renderSeamCaller.renderService returns a clear error
-// rather than panicking either way.
-func renderServiceViaSeam(ctx context.Context, ex *sdk.Executor, entry *spec.ServiceEntry, def *spec.ResolvedInit, rctx spec.ServiceRenderContext) (*spec.RenderedService, error) {
+// renderServiceViaSeam renders one entry into a RenderedService. It is a THIN wrapper over
+// renderSeamCaller.renderService (render_generator_from_project.go) — the build-time
+// init-assembly path's own service-render sequence, reused verbatim instead of duplicating
+// it. A nil ex is a caller bug (CompileServiceSteps only calls this when it is already known
+// non-nil) — renderSeamCaller.renderService returns a clear error rather than panicking.
+func renderServiceViaSeam(ctx context.Context, ex *sdk.Executor, name string, entry *spec.Service, def *spec.ResolvedInit, rctx spec.ServiceRenderContext) (*spec.RenderedService, error) {
 	if ex == nil {
 		return nil, fmt.Errorf("render-service: no host reverse channel (command not compiled-in?)")
 	}
-	return renderSeamCaller{ctx: ctx, ex: ex}.renderService(entry, def, rctx)
+	return renderSeamCaller{ctx: ctx, ex: ex}.renderService(name, entry, def, rctx)
 }

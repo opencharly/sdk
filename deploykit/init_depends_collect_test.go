@@ -114,8 +114,8 @@ func TestInjectedCandyReachesCollectedVolumes(t *testing.T) {
 func TestInjectedCandyReachesBaseChainCollectors(t *testing.T) {
 	_, layers := collectSeamFixture()
 	cfg := &spec.Config{Box: spec.BoxMap{}}
-	cfg.SetBox("base-shell", spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Candy: []string{"sshd"}})
-	cfg.SetBox("leaf", spec.BoxConfig{Base: "base-shell", Build: []string{"rpm"}, Candy: []string{"ripgrep"}})
+	cfg.SetBox("base-shell", spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{"sshd"}})
+	cfg.SetBox("leaf", spec.BoxConfig{Base: "base-shell", Build: []string{"rpm"}, Require: []spec.CandyRef{"ripgrep"}})
 
 	InjectInitDependsCandy(cfg, layers, initVocabFixture())
 

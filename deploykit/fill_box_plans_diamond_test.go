@@ -17,7 +17,7 @@ func TestFillBoxPlans_DiamondRecordsAllPaths(t *testing.T) {
 	// One shared namespace config `c` owning box `app`, mounted at both `a.c` and `b.c`.
 	shared := &spec.Config{Box: spec.BoxMap{
 		"app": spec.EncodeBox(spec.BoxConfig{
-			Candy:       []string{"redis"},
+			Require:     []spec.CandyRef{"redis"},
 			Description: "the app box",
 			Step:        []spec.Step{{Check: "the app answers", Verb: "port", Input: map[string]any{"port": 6379}}},
 		}),

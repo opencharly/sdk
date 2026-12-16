@@ -191,8 +191,8 @@ func TestScanScopeEndToEndWiresRealCollector(t *testing.T) {
 		}),
 	}
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"demo-box": json.RawMessage(`{"candy": ["layer-a"]}`),
-		"versa":    json.RawMessage(`{"candy": ["layer-b"]}`),
+		"demo-box": json.RawMessage(`{"require": ["layer-a"]}`),
+		"versa":    json.RawMessage(`{"require": ["layer-b"]}`),
 	}}
 
 	collect := func(_ map[string]spec.ScannedCandy) ([]spec.RemoteDownload, error) {
@@ -227,7 +227,7 @@ func TestScanScopeEndToEndWiresRealCollector(t *testing.T) {
 	}
 
 	// Now put BOTH layers in ONE box — a genuine same-box conflict → exactly one INFO.
-	cfg.Box = spec.BoxMap{"one-box": json.RawMessage(`{"candy": ["layer-a", "layer-b"]}`)}
+	cfg.Box = spec.BoxMap{"one-box": json.RawMessage(`{"require": ["layer-a", "layer-b"]}`)}
 	levels = nil
 	got, err = ScanCandyFromLocal(nil, nil, seams)
 	if err != nil {

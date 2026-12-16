@@ -130,8 +130,8 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 
 	// Candies are not inherited, they're image-specific.
 	// Strip @ prefix and :version suffixes — candy map keys use bare refs.
-	resolved.Candy = make([]string, len(img.Candy))
-	for i, ref := range img.Candy {
+	resolved.Candy = make([]string, len(img.Require))
+	for i, ref := range img.Require {
 		resolved.Candy[i] = spec.BareCandyRef(ref)
 	}
 

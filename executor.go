@@ -1,60 +1,74 @@
 package sdk
 
-// executor.go — re-exports of the plugin-side Executor handle to the host's live
-// DeployExecutor over the E3b reverse channel, relocated to
-// github.com/opencharly/spec/exec (#55 import-purity). The Executor type, its
-// transport-invisible accessors (ExecutorFromInvoke/NewInProcExecutor/
-// ContextWithExecutor/ExecutorFromContext/ExecutorForInvoke), and every
-// venue/host-step method (Venue/RunSystem/RunUser/PutFile/RunCapture/
-// RunInteractive/RunStream/Venue*/GetFile/RunHostStep/InvokeProvider/HostBuild/
-// DescribeProvider) live once in spec/exec; the sdk root re-exports them so candy
-// call sites compile UNCHANGED. InvokeProviderOpts is re-exported from spec/ops.
-//
-// StepContract: the SDK-facing authoring form (string Scope / int Venue / string
-// Gate, in schema.go) is NOT re-exported here — it stays the authoring shape candies
-// construct. spec/exec.Executor.DescribeProvider returns *spec.StepContract (the
-// TYPED form), which charly core already uses directly; candy callers that read the
-// returned contract touch only .Emits (bool), which is field-identical across both
-// forms, so the alias is call-site-compatible. The string→typed boundary conversion
-// lives in spec/exec.DescribeProvider via spec.ScopeFromName/spec.Venue/spec.Gate.
+// executor.go — the plugin-side handle to the host's rows of the one method-table service
+// (D-PROTO-1, D-PROTO-13). Executor embeds spec/exec.Executor (the venue and store rows) and keeps
+// the host client it dials, so a plugin can also reach the rows another key owns through core's
+// relay (D-ROLE-3) with the Resolve/Validate/Call/Migrate helpers in relay.go.
 
 import (
+	"context"
+	"errors"
+
 	"github.com/opencharly/spec/exec"
-	"github.com/opencharly/spec/ops"
+	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/transport"
 )
 
-// Executor is the plugin-side handle to the host's live DeployExecutor over the E3b
-// reverse channel. An out-of-process deploy/step/builder plugin runs shell/SSH ops on
-// the real venue by calling these; the host executes them with the executor it stood
-// up on the broker for this Invoke. The plugin never holds the (unmarshallable)
-// executor itself.
-type Executor = exec.Executor
+// Executor is the plugin-side handle to the host's rows over the reverse channel. An
+// out-of-process deploy/step/builder plugin runs shell/SSH ops on the real venue and reaches the
+// stores by calling these; the plugin never holds the executor itself.
+type Executor struct {
+	*exec.Executor
+	client pb.CharlyClient
+}
 
-// ExecutorFromInvoke dials the host's ExecutorService using the broker id the host
-// passed in InvokeRequest.executor_broker_id. Errors if this plugin was not served
-// over go-plugin (no broker) or the id is 0 (no executor attached — a verb/kind op,
-// or a deploy op the host ran in-proc).
-var ExecutorFromInvoke = exec.ExecutorFromInvoke
+// ExecutorFromInvoke dials the host's Charly service using the broker id the host passed with the
+// call. Errors if this plugin was not served over go-plugin (no broker) or the id is 0 (no host
+// service attached — a call the host ran in-proc).
+func ExecutorFromInvoke(brokerID uint32, identity string) (*Executor, error) {
+	if transport.ServedBroker == nil {
+		return nil, errors.New("sdk: no go-plugin broker (plugin not served over go-plugin)")
+	}
+	if brokerID == 0 {
+		return nil, errors.New("sdk: no host service attached (executor_broker_id=0)")
+	}
+	conn, err := transport.ServedBroker.Dial(brokerID)
+	if err != nil {
+		return nil, err
+	}
+	client := pb.NewCharlyClient(conn)
+	return &Executor{Executor: exec.NewInProcExecutor(client, identity), client: client}, nil
+}
 
-// NewInProcExecutor wraps an in-proc pb.ExecutorServiceClient (an adapter delegating
-// DIRECTLY to the host's executorReverseServer, no socket) as an *Executor — the
-// IN-PROCESS twin of the go-plugin broker path in ExecutorFromInvoke.
-var NewInProcExecutor = exec.NewInProcExecutor
+// NewInProcExecutor wraps an in-proc pb.CharlyClient (no socket) as an *Executor — the
+// IN-PROCESS twin of the broker path in ExecutorFromInvoke.
+func NewInProcExecutor(client pb.CharlyClient, identity string) *Executor {
+	return &Executor{Executor: exec.NewInProcExecutor(client, identity), client: client}
+}
 
-// ContextWithExecutor returns ctx carrying an in-proc *Executor. The host's in-proc
-// dispatch calls this before invoking a compiled-in plugin so the plugin's
-// ExecutorForInvoke can reach the reverse channel without a broker.
-var ContextWithExecutor = exec.ContextWithExecutor
+// executorCtxKey keys the in-proc *Executor carried on the call context.
+type executorCtxKey struct{}
+
+// ContextWithExecutor returns ctx carrying an in-proc *Executor. The host's in-proc dispatch calls
+// this before invoking a compiled-in plugin so the plugin's ExecutorForInvoke can reach the host
+// rows without a broker.
+func ContextWithExecutor(ctx context.Context, e *Executor) context.Context {
+	return context.WithValue(ctx, executorCtxKey{}, e)
+}
 
 // ExecutorFromContext returns the in-proc *Executor carried on ctx, if any. The public
 // counterpart to ContextWithExecutor.
-var ExecutorFromContext = exec.ExecutorFromContext
+func ExecutorFromContext(ctx context.Context) (*Executor, bool) {
+	e, ok := ctx.Value(executorCtxKey{}).(*Executor)
+	return e, ok && e != nil
+}
 
-// ExecutorForInvoke resolves the host executor for a plugin's Invoke, transport-invisibly:
-// an IN-PROC compiled-in plugin gets it from the context (ContextWithExecutor); an
-// OUT-OF-PROCESS plugin falls back to the go-plugin broker id in its InvokeRequest.
-var ExecutorForInvoke = exec.ExecutorForInvoke
-
-// InvokeProviderOpts carries the OPTIONAL extras to an InvokeProvider peer-dispatch call.
-// The zero value is byte-identical to the pre-S1 behavior.
-type InvokeProviderOpts = ops.InvokeProviderOpts
+// ExecutorForInvoke resolves the host executor for a plugin's call, transport-invisibly:
+// an IN-PROC compiled-in plugin gets it from the context; an OUT-OF-PROCESS plugin falls back to
+// the go-plugin broker id the host passed.
+func ExecutorForInvoke(ctx context.Context, brokerID uint32, identity string) (*Executor, error) {
+	if e, ok := ExecutorFromContext(ctx); ok {
+		return e, nil
+	}
+	return ExecutorFromInvoke(brokerID, identity)
+}

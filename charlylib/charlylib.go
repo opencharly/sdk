@@ -1,8 +1,7 @@
 // Package charlylib is the generic, plugin-AGNOSTIC multi-call host for
 // out-of-process charly plugins.
 //
-// A charly plugin's cmd/serve is a one-liner: sdk.Main(NewProvider(), NewMeta(),
-// CliMain). Built one-per-plugin, every such binary statically links the whole
+// A charly plugin's cmd/serve is a one-liner: sdk.Main(NewServer(), CliMain). Built one-per-plugin, every such binary statically links the whole
 // shared SDK/spec transport closure — and because Go has no runtime shared
 // library for this (buildmode=shared needs cgo + a writable GOROOT and fails
 // across module roots; buildmode=plugin needs cgo and in-process loading), N
@@ -32,13 +31,12 @@ import (
 	"github.com/opencharly/spec/transport"
 )
 
-// Plugin is one welded plugin a shared host binary serves. Its three fields are
+// Plugin is one welded plugin a shared host binary serves. Its two fields are
 // exactly the arguments of a per-plugin cmd/serve's sdk.Main call.
 type Plugin struct {
-	// Provider constructs the plugin's pb.ProviderServer.
-	Provider func() pb.ProviderServer
-	// Meta constructs the plugin's pb.PluginMetaServer.
-	Meta func() pb.PluginMetaServer
+	// Server constructs the plugin's pb.CharlyServer — its rows of the one
+	// method-table service.
+	Server func() pb.CharlyServer
 	// CLI runs the plugin's command-mode work with os.Args[1:]; its int return is
 	// the process exit code.
 	CLI func(args []string) int
@@ -66,7 +64,7 @@ func Run(reg Registry) {
 		fmt.Fprintln(os.Stderr, "charly-lib: "+err.Error())
 		os.Exit(2)
 	}
-	pluginMain(p.Provider(), p.Meta(), p.CLI)
+	pluginMain(p.Server(), p.CLI)
 }
 
 // resolve selects the registry entry for name, failing loudly for an unknown name
@@ -77,8 +75,8 @@ func resolve(reg Registry, name string) (Plugin, error) {
 	if !ok {
 		return Plugin{}, fmt.Errorf("invoked as %q; known plugins: %v", name, reg.Names())
 	}
-	if p.Provider == nil || p.Meta == nil || p.CLI == nil {
-		return Plugin{}, fmt.Errorf("plugin %q is registered with a nil Provider/Meta/CLI", name)
+	if p.Server == nil || p.CLI == nil {
+		return Plugin{}, fmt.Errorf("plugin %q is registered with a nil Server/CLI", name)
 	}
 	return p, nil
 }

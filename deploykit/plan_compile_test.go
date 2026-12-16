@@ -38,45 +38,45 @@ import (
 // fedora/rpm ResolvedBox) are already package-level test helpers — graph_shim_relocated_test.go
 // and tasks_emit_test.go respectively — reused here as-is (R3: no second copy).
 
-// stubExecutorClient is a minimal, per-test-configurable pb.ExecutorServiceClient double. Every
-// method other than HostBuild/InvokeProvider is left on the nil embedded interface, so calling
-// one panics loudly — none of the tests below drive Venue/RunSystem/RunUser/etc., only the
-// host-reaching seams each compiler function has (construct-step / render-service). This proves
-// the compiler's OWN request-marshal / reply-decode plumbing in isolation from whatever the real
-// provider registry would decide (that decision is charly-core territory, covered by charly's own
-// install_act_test.go against the REAL construct-step host builder, and — for render-service
-// specifically, #55 W3 B4 — render_service_seam_roundtrip_test.go's REAL-provider round trip).
+// stubExecutorClient is a minimal, per-test-configurable pb.CharlyClient double. Every method
+// other than Resolve/Validate is left on the nil embedded interface, so calling one panics loudly —
+// none of the tests below drive the venue/store rows, only the render-service relay legs.
 type stubExecutorClient struct {
-	pb.ExecutorServiceClient
-	hostBuild      func(*pb.HostBuildRequest) (*pb.HostBuildReply, error)
-	invokeProvider func(*pb.InvokeProviderRequest) (*pb.InvokeReply, error)
+	pb.CharlyClient
+	resolve  func(*pb.ResolveInput) (*pb.ResolveOutput, error)
+	validate func(*pb.ValidateInput) (*pb.ValidateOutput, error)
 }
 
-func (s stubExecutorClient) HostBuild(_ context.Context, in *pb.HostBuildRequest, _ ...grpc.CallOption) (*pb.HostBuildReply, error) {
-	if s.hostBuild == nil {
-		return nil, fmt.Errorf("stubExecutorClient: unexpected HostBuild(%q) — no hostBuild func configured", in.GetKind())
+func (s stubExecutorClient) Resolve(_ context.Context, in *pb.ResolveInput, _ ...grpc.CallOption) (*pb.ResolveOutput, error) {
+	if s.resolve == nil {
+		return nil, fmt.Errorf("stubExecutorClient: unexpected resolve — no resolve func configured")
 	}
-	return s.hostBuild(in)
+	return s.resolve(in)
 }
 
-func (s stubExecutorClient) InvokeProvider(_ context.Context, in *pb.InvokeProviderRequest, _ ...grpc.CallOption) (*pb.InvokeReply, error) {
-	if s.invokeProvider == nil {
-		return nil, fmt.Errorf("stubExecutorClient: unexpected InvokeProvider(%s,%s) — no invokeProvider func configured", in.GetClass(), in.GetReserved())
+func (s stubExecutorClient) Validate(_ context.Context, in *pb.ValidateInput, _ ...grpc.CallOption) (*pb.ValidateOutput, error) {
+	if s.validate == nil {
+		return nil, fmt.Errorf("stubExecutorClient: unexpected validate — no validate func configured")
 	}
-	return s.invokeProvider(in)
+	return s.validate(in)
 }
 
 // testExecutor returns a background context and an *sdk.Executor whose stub fails every call:
 // the compiler under test dials nothing.
 func testExecutor() (context.Context, *sdk.Executor) {
-	return context.Background(), sdk.NewInProcExecutor(stubExecutorClient{})
+	return sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`)), sdk.NewInProcExecutor(stubExecutorClient{}, "test")
 }
 
-// testExecutorInvoke returns a background context + an *sdk.Executor backed by stubExecutorClient,
-// wired for InvokeProvider instead of HostBuild (#55 W3 B4 — the render-service seam moved off
-// HostBuild onto direct peer dispatch).
-func testExecutorInvoke(invokeProvider func(*pb.InvokeProviderRequest) (*pb.InvokeReply, error)) (context.Context, *sdk.Executor) {
-	return context.Background(), sdk.NewInProcExecutor(stubExecutorClient{invokeProvider: invokeProvider})
+// nodeInput decodes the relayed #NodeInput payload (identity + body).
+func nodeInput(t *testing.T, raw []byte) string {
+	t.Helper()
+	var in struct {
+		Identity string `json:"identity"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		t.Fatalf("decode node input: %v", err)
+	}
+	return in.Identity
 }
 
 // ---------------------------------------------------------------------------
@@ -96,8 +96,8 @@ func testServiceImg(distro ...string) *ResolvedBox {
 // on a MachineVenue compile (a host/vm deploy with a real systemd init) — the container-image
 // compile case is covered by the sibling test below.
 func TestCompileServiceSteps_PackagedOnMachineVenue(t *testing.T) {
-	layer := testCandy("x", spec.CandyModel{Service: rawbody.Encode([]spec.ServiceEntry{
-		{Name: "redis", UsePackaged: "redis", Scope: "system", Enable: true},
+	layer := testCandy("x", spec.CandyModel{Service: rawbody.Encode(map[string]spec.Service{
+		"redis": {Scope: "system"},
 	}, "service")}, spec.CandyView{})
 	img := testServiceImg("fedora:43", "fedora")
 
@@ -126,8 +126,8 @@ func TestCompileServiceSteps_PackagedOnMachineVenue(t *testing.T) {
 // MachineVenue=false) — a supervisord-driven pod image cannot consume a systemd packaged unit
 // (compileServiceSteps's own documented invariant).
 func TestCompileServiceSteps_PackagedSkippedOnContainerCompile(t *testing.T) {
-	layer := testCandy("x", spec.CandyModel{Service: rawbody.Encode([]spec.ServiceEntry{
-		{Name: "redis", UsePackaged: "redis", Enable: true},
+	layer := testCandy("x", spec.CandyModel{Service: rawbody.Encode(map[string]spec.Service{
+		"redis": {},
 	}, "service")}, spec.CandyView{})
 	img := testServiceImg("fedora:43", "fedora")
 
@@ -146,8 +146,8 @@ func TestCompileServiceSteps_PackagedSkippedOnContainerCompile(t *testing.T) {
 // TargetScope/Enable carried through — and, absent a resolved systemd ActiveInit, UnitText stays
 // empty rather than dialing render-service speculatively.
 func TestCompileServiceSteps_CustomWithoutPackagedSibling(t *testing.T) {
-	layer := testCandy("myapp", spec.CandyModel{Service: rawbody.Encode([]spec.ServiceEntry{
-		{Name: "worker", Exec: "/usr/bin/myapp-worker", Scope: "user", Enable: true},
+	layer := testCandy("myapp", spec.CandyModel{Service: rawbody.Encode(map[string]spec.Service{
+		"worker": {Exec: "/usr/bin/myapp-worker", Scope: "user"},
 	}, "service")}, spec.CandyView{})
 	img := testServiceImg("fedora:43", "fedora")
 
@@ -171,59 +171,6 @@ func TestCompileServiceSteps_CustomWithoutPackagedSibling(t *testing.T) {
 	}
 	if sc.UnitText != "" {
 		t.Errorf("UnitText = %q, want empty (no ActiveInit resolved)", sc.UnitText)
-	}
-}
-
-// TestCompileServiceSteps_MixedPairPackagedWinsOnSystemd proves the mixed-entry polymorphism
-// (AGENTS.md "Init-system polymorphism"): when the SAME name carries both a use_packaged: form
-// and an exec: form, the packaged form wins on a systemd machine venue — the custom entry is
-// skipped entirely, never emitted alongside it.
-func TestCompileServiceSteps_MixedPairPackagedWinsOnSystemd(t *testing.T) {
-	layer := testCandy("x", spec.CandyModel{Service: rawbody.Encode([]spec.ServiceEntry{
-		{Name: "libvirtd", UsePackaged: "libvirtd", Enable: true},
-		{Name: "libvirtd", Exec: "/usr/sbin/libvirtd", Enable: true},
-	}, "service")}, spec.CandyView{})
-	img := testServiceImg("fedora:43", "fedora")
-
-	ctx, ex := testExecutor()
-	steps, err := CompileServiceSteps(ctx, ex, layer, img, HostContext{MachineVenue: true})
-	if err != nil {
-		t.Fatalf("CompileServiceSteps: %v", err)
-	}
-	if len(steps) != 1 {
-		t.Fatalf("len(steps) = %d, want 1 (packaged must win, custom must be suppressed); got %#v", len(steps), steps)
-	}
-	if _, ok := steps[0].(*ServicePackagedStep); !ok {
-		t.Fatalf("steps[0] = %#v, want *ServicePackagedStep (the packaged sibling)", steps[0])
-	}
-}
-
-// TestCompileServiceSteps_PerDistroFilter proves ServiceEntryAppliesToDistro gates rendering: an
-// entry restricted to "debian" is skipped when the image's distro chain is fedora-only, and
-// renders when the chain matches (either the bare name or a versioned tag).
-func TestCompileServiceSteps_PerDistroFilter(t *testing.T) {
-	layer := testCandy("x", spec.CandyModel{Service: rawbody.Encode([]spec.ServiceEntry{
-		{Name: "apt-only", UsePackaged: "apt-only", Distro: []string{"debian"}},
-	}, "service")}, spec.CandyView{})
-
-	ctx, ex := testExecutor()
-
-	fedoraImg := testServiceImg("fedora:43", "fedora")
-	steps, err := CompileServiceSteps(ctx, ex, layer, fedoraImg, HostContext{MachineVenue: true})
-	if err != nil {
-		t.Fatalf("CompileServiceSteps (fedora): %v", err)
-	}
-	if len(steps) != 0 {
-		t.Fatalf("fedora: len(steps) = %d, want 0 (debian-only entry must not apply)", len(steps))
-	}
-
-	debianImg := testServiceImg("debian:13", "debian")
-	steps, err = CompileServiceSteps(ctx, ex, layer, debianImg, HostContext{MachineVenue: true})
-	if err != nil {
-		t.Fatalf("CompileServiceSteps (debian): %v", err)
-	}
-	if len(steps) != 1 {
-		t.Fatalf("debian: len(steps) = %d, want 1 (debian-only entry must apply on a debian chain)", len(steps))
 	}
 }
 
@@ -295,34 +242,37 @@ func TestCompileExtractSteps_NoEntriesEmitsNothing(t *testing.T) {
 // (no canned replies) is covered separately by render_service_seam_roundtrip_test.go.
 func TestCompileServiceSteps_RendersCustomUnitViaSeamOnSystemd(t *testing.T) {
 	var initCalls, egressCalls int
-	layer := testCandy("myapp", spec.CandyModel{Service: rawbody.Encode([]spec.ServiceEntry{
-		{Name: "worker", Exec: "/usr/bin/myapp-worker", Enable: true},
+	layer := testCandy("myapp", spec.CandyModel{Service: rawbody.Encode(map[string]spec.Service{
+		"worker": {Exec: "/usr/bin/myapp-worker"},
 	}, "service")}, spec.CandyView{})
 	img := testServiceImg("fedora:43", "fedora")
 
-	ctx, ex := testExecutorInvoke(func(in *pb.InvokeProviderRequest) (*pb.InvokeReply, error) {
-		switch {
-		case in.GetClass() == "kind" && in.GetReserved() == "init":
+	ctx := sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`))
+	ex := sdk.NewInProcExecutor(stubExecutorClient{
+		resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
+			key := nodeInput(t, in.GetResolve())
+			if key != "kind:init" {
+				return nil, fmt.Errorf("unexpected resolve key %q", key)
+			}
 			initCalls++
-			reply, err := json.Marshal(spec.ServiceRenderReply{Rendered: &spec.RenderedService{
+			reply, err := json.Marshal(map[string]any{"value": spec.ServiceRenderReply{Rendered: &spec.RenderedService{
 				UnitText: "[Unit]\nDescription=worker\n",
 				UnitPath: "/etc/systemd/system/charly-myapp-worker.service",
-			}})
+			}}})
 			if err != nil {
 				return nil, err
 			}
-			return &pb.InvokeReply{ResultJson: reply}, nil
-		case in.GetClass() == "verb" && in.GetReserved() == "egress":
+			return &pb.ResolveOutput{Resolve: reply}, nil
+		},
+		validate: func(in *pb.ValidateInput) (*pb.ValidateOutput, error) {
+			key := nodeInput(t, in.GetValidate())
+			if key != "kind:egress" {
+				return nil, fmt.Errorf("unexpected validate key %q", key)
+			}
 			egressCalls++
-			reply, err := json.Marshal(map[string]string{"error": ""})
-			if err != nil {
-				return nil, err
-			}
-			return &pb.InvokeReply{ResultJson: reply}, nil
-		default:
-			return nil, fmt.Errorf("unexpected InvokeProvider(%s,%s)", in.GetClass(), in.GetReserved())
-		}
-	})
+			return &pb.ValidateOutput{Validate: []byte(`{"diagnostic":[]}`)}, nil
+		},
+	}, "test")
 	steps, err := CompileServiceSteps(ctx, ex, layer, img, HostContext{
 		MachineVenue:   true,
 		ActiveInitName: "systemd",
@@ -332,10 +282,10 @@ func TestCompileServiceSteps_RendersCustomUnitViaSeamOnSystemd(t *testing.T) {
 		t.Fatalf("CompileServiceSteps: %v", err)
 	}
 	if initCalls != 1 {
-		t.Fatalf("InvokeProvider(kind,init) called %d times, want exactly 1", initCalls)
+		t.Fatalf("resolve(kind:init) called %d times, want exactly 1", initCalls)
 	}
 	if egressCalls != 1 {
-		t.Fatalf("InvokeProvider(verb,egress) called %d times, want exactly 1", egressCalls)
+		t.Fatalf("validate(kind:egress) called %d times, want exactly 1", egressCalls)
 	}
 	if len(steps) != 1 {
 		t.Fatalf("len(steps) = %d, want 1", len(steps))

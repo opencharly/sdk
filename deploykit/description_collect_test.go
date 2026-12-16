@@ -26,7 +26,7 @@ func TestCollectDescriptions_BakesPluginFileCheck(t *testing.T) {
 		),
 	}
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"redis-box": spec.EncodeBox(spec.BoxConfig{Candy: []string{"redis"}}),
+		"redis-box": spec.EncodeBox(spec.BoxConfig{Require: []spec.CandyRef{"redis"}}),
 	}}
 
 	set := CollectDescriptions(cfg, layers, "redis-box")

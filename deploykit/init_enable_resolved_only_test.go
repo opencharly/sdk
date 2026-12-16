@@ -47,8 +47,8 @@ func TestEmitInitAssemblyEnablesOnlyResolvedInit(t *testing.T) {
 		Candies: map[string]CandyModel{
 			"virt": NewSpecCandyModel(spec.CandyModel{
 				Name: "virt",
-				Service: rawbody.Encode([]spec.ServiceEntry{
-					{Name: "virtqemud", UsePackaged: "virtqemud.socket", Scope: "system"},
+				Service: rawbody.Encode(map[string]spec.Service{
+					"virtqemud.socket": {Scope: "system"},
 				}, "service"),
 			}, spec.CandyView{}),
 		},
@@ -112,8 +112,8 @@ func TestEmitInitAssemblyKeepsPostAssemblyPerInit(t *testing.T) {
 		Candies: map[string]CandyModel{
 			"virt": NewSpecCandyModel(spec.CandyModel{
 				Name: "virt",
-				Service: rawbody.Encode([]spec.ServiceEntry{
-					{Name: "virtqemud", UsePackaged: "virtqemud.socket", Scope: "system"},
+				Service: rawbody.Encode(map[string]spec.Service{
+					"virtqemud.socket": {Scope: "system"},
 				}, "service"),
 			}, spec.CandyView{}),
 		},

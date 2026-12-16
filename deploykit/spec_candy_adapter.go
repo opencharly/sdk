@@ -93,9 +93,9 @@ func (a *specCandyAdapter) HasRoute() bool                 { return a.m.Route !=
 func (a *specCandyAdapter) Route() (*RouteConfig, error)   { return a.m.Route, nil }
 func (a *specCandyAdapter) Shell() *ShellConfig            { return a.m.Shell }
 
-// Service decodes the IR's opaque service list through the shared crossing.
-func (a *specCandyAdapter) Service() []ServiceEntry {
-	return decodeOpaque[ServiceEntry](a.m.Service, "service")
+// Service decodes the IR's opaque services map through the shared crossing.
+func (a *specCandyAdapter) Service() map[string]Service {
+	return decodeOpaqueMap[Service](a.m.Service, "service")
 }
 
 // graph refs (spec.CandyRef is a bare-string alias -> deploykit.CandyRef)

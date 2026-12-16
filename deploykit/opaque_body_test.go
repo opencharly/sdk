@@ -70,17 +70,17 @@ func TestOpaqueBodiesDecodeAndRejectCorruptInput(t *testing.T) {
 			},
 		},
 		{
-			name:    "service (decodeOpaque)",
-			body:    spec.RawBody(`[{"name":"web","exec":"/usr/bin/web"}]`),
-			decode:  func(b spec.RawBody) any { return decodeOpaque[ServiceEntry](b, "service") },
+			name:    "service (decodeOpaqueMap)",
+			body:    spec.RawBody(`{"web":{"exec":"/usr/bin/web"}}`),
+			decode:  func(b spec.RawBody) any { return decodeOpaqueMap[Service](b, "service") },
 			badJSON: spec.RawBody(`not json`),
 			check: func(t *testing.T, got any) {
-				svc, ok := got.([]ServiceEntry)
+				svc, ok := got.(map[string]Service)
 				if !ok || len(svc) != 1 {
-					t.Fatalf("decoded %T of len %d, want one ServiceEntry", got, len(svc))
+					t.Fatalf("decoded %T of len %d, want one service entry", got, len(svc))
 				}
-				if svc[0].Name != "web" || svc[0].Exec != "/usr/bin/web" {
-					t.Fatalf("decoded %+v, want the authored service values", svc[0])
+				if svc["web"].Exec != "/usr/bin/web" {
+					t.Fatalf("decoded %+v, want the authored service values", svc["web"])
 				}
 			},
 		},

@@ -47,10 +47,10 @@ const GraderDefaultTimeout = 5 * time.Minute
 // AgentGrader is the production StepGrader: it drives the configured
 // `kind: agent` CLI against a live deployment.
 type AgentGrader struct {
-	Agent    *spec.AgentExecSpec // the resolved kind:agent exec spec (how to launch the CLI)
-	Target   string              // the deployment name the agent probes (e.g. "check-pod")
-	Instance string              // optional deploy instance
-	Timeout  string              // optional Go-duration override (from --timeout)
+	Agent    *spec.Harness // the resolved kind:agent harness (how to launch the CLI)
+	Target   string        // the deployment name the agent probes (e.g. "check-pod")
+	Instance string        // optional deploy instance
+	Timeout  string        // optional Go-duration override (from --timeout)
 }
 
 // Grade builds the grader prompt, runs the AI once, and parses its verdict.
@@ -167,12 +167,15 @@ func buildGraderPrompt(req GraderRequest, target, instance string) string {
 // and of LocalCaptureVersion (candy/plugin-check/agent.go) — same host-exec shape, no iteration
 // directories, no plateau state. ${PROMPT} in the AI's command argv (and a
 // PromptVia: file temp file) is substituted with the prompt text.
-func RunAgentOnce(ctx context.Context, ai *spec.AgentExecSpec, prompt string, timeout time.Duration) (string, string, error) {
-	if ai == nil || len(ai.Command) == 0 {
+func RunAgentOnce(ctx context.Context, ai *spec.Harness, prompt string, timeout time.Duration) (string, string, error) {
+	if ai == nil || len(ai.Argv) == 0 {
 		return "", "", fmt.Errorf("ai entry has no command")
 	}
 
-	argv := append([]string(nil), ai.Command...)
+	argv := make([]string, len(ai.Argv))
+	for i, a := range ai.Argv {
+		argv[i] = string(a)
+	}
 	if ai.PromptVia == "file" {
 		f, release, err := proc.CreateTempHeld("", "charly-grader-prompt-*.md")
 		if err != nil {
@@ -204,7 +207,7 @@ func RunAgentOnce(ctx context.Context, ai *spec.AgentExecSpec, prompt string, ti
 	if len(ai.Env) > 0 {
 		env := os.Environ()
 		for k, v := range ai.Env {
-			env = append(env, k+"="+v)
+			env = append(env, k+"="+string(v))
 		}
 		cmd.Env = env
 	}

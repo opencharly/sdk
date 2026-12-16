@@ -28,11 +28,11 @@ import (
 func nsFixture() (*spec.Config, map[string]CandyModel) {
 	sub := &spec.Config{Box: spec.BoxMap{
 		"base": spec.EncodeBox(spec.BoxConfig{
-			Candy: []string{"sshd"},
+			Require: []spec.CandyRef{"sshd"},
 		}),
 		"app": spec.EncodeBox(spec.BoxConfig{
 			Base:        "base",
-			Candy:       []string{"redis"},
+			Require:     []spec.CandyRef{"redis"},
 			Description: "the app box",
 			Step:        []spec.Step{{Check: "the app answers", Verb: "port", Input: map[string]any{"port": 6379}}},
 			Alias:       []spec.BoxAlias{{Name: "app", Command: "/usr/bin/app"}},

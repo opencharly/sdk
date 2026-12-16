@@ -23,9 +23,9 @@ import (
 // ensure-builders -- is PURE registry resolve+Invoke dispatch, or pure data plus host-fs I/O over
 // the CandyModel envelope, or a direct call: LocalPkg's caller builds the step from dg.Candies/dg.Boxes,
 // and the inline resolve is the SAME OpResolve peer-dispatch resolveBuilderStage runs for the
-// detection and external legs. The connect is ops.InvokeProviderOpts.ExtraRef (the host's generic
+// detection and external legs. The connect is the plugin's declared manifest (the host's generic
 // connectPluginByWordRef Pass-2), which every plugin can request. So there is no
-// renderSeamCaller.hostBuild and no HostBuild("render-seam") kind; only InvokeProvider peer-dispatch
+// renderSeamCaller.hostBuild and no host-side render seam; only the relayed resolve/validate rows
 // remains.
 
 // renderSeamCaller holds the two dispatch primitives every wired seam needs (the venue executor
@@ -36,73 +36,52 @@ type renderSeamCaller struct {
 	ex  *sdk.Executor
 }
 
-// invoke marshals params, InvokeProvider's (class, word, op) directly (peer-dispatch — no
-// HostBuild round-trip), and decodes the reply into out. Used by the seams that are pure
-// providerRegistry.resolve+Invoke dispatch — proven to need no host callback at all.
-func (c renderSeamCaller) invoke(class, word, op string, params, out any) error {
-	pj, err := json.Marshal(params)
+// validateEgress dispatches the egress `validate` row over the relay and turns its error-severity
+// diagnostics into an error (D-PROTO-6: the answer is judged at receipt).
+func (c renderSeamCaller) validateEgress(kind, label, mode, data string) error {
+	params, err := json.Marshal(map[string]string{"kind": kind, "label": label, "mode": mode, "data": data})
 	if err != nil {
-		return fmt.Errorf("invoke %s:%s %s: marshal params: %w", class, word, op, err)
+		return fmt.Errorf("validate egress %s: marshal params: %w", label, err)
 	}
-	resJSON, err := c.ex.InvokeProvider(c.ctx, class, word, op, pj, nil, sdk.InvokeProviderOpts{})
+	resJSON, err := c.ex.Validate(c.ctx, "kind:egress", params)
 	if err != nil {
-		return fmt.Errorf("invoke %s:%s %s: %w", class, word, op, err)
+		return fmt.Errorf("validate egress %s: %w", label, err)
 	}
-	if out != nil && len(resJSON) > 0 {
-		if err := json.Unmarshal(resJSON, out); err != nil {
-			return fmt.Errorf("invoke %s:%s %s: decode reply: %w", class, word, op, err)
+	var reply struct {
+		Diagnostic []spec.Diagnostic `json:"diagnostic"`
+	}
+	if len(resJSON) > 0 {
+		if uerr := json.Unmarshal(resJSON, &reply); uerr != nil {
+			return fmt.Errorf("validate egress %s: decode reply: %w", label, uerr)
+		}
+	}
+	for _, d := range reply.Diagnostic {
+		if d.Severity == "error" {
+			return fmt.Errorf("%s", d.Message)
 		}
 	}
 	return nil
 }
 
-// validateEgress peer-dispatches to verb:egress's OpValidate.
-func (c renderSeamCaller) validateEgress(kind, label, mode, data string) error {
-	var reply struct {
-		Error string `json:"error"`
-	}
-	if err := c.invoke("verb", "egress", sdk.OpValidate,
-		map[string]string{"kind": kind, "label": label, "mode": mode, "data": data}, &reply); err != nil {
-		return err
-	}
-	if reply.Error != "" {
-		return fmt.Errorf("%s", reply.Error)
-	}
-	return nil
-}
-
-// resolveBuilderStage is the SHARED OpResolve Invoke+decode for the builder BUILDER leg (R3),
-// direct peer-dispatch: marshal the render context as
-// params + a spec.BuildEnv descriptor as env, InvokeProvider the builder's OpResolve, decode the
-// reply UNVALIDATED — the caller enforces the emptiness rule appropriate to its path. It serves ALL
-// THREE builder legs: detection, external_builder:, and inline.
-//
-// ExtraRef carries the builder's canonical plugin-candy ref so the host's InvokeProvider falls back
-// to connectPluginByWordRef's Pass-2 fetch for a build whose own candy closure vendors the plugin
-// nowhere -- a box/<distro> submodule that triggers a builder purely by DETECTION. It takes the
-// place of a host ensure-builders round-trip: connect is on-demand per word at the moment of first
-// use, and idempotent thereafter (the host resolves the registry before re-scanning), so no second
-// copy of the ScanAllCandyWithConfigOpts + loadProjectPlugins machinery is needed (R3).
+// resolveBuilderStage is the SHARED resolve+decode for a builder node leg (R3): marshal the render
+// context as the node body, relay the `resolve` row to `kind:<word>`, decode the reply UNVALIDATED
+// — the caller enforces the emptiness rule appropriate to its path. It serves ALL THREE builder
+// legs: detection, external_builder:, and inline.
 func (c renderSeamCaller) resolveBuilderStage(word string, in spec.BuilderResolveInput, img *spec.ResolvedBox) (spec.BuilderResolveReply, error) {
 	var reply spec.BuilderResolveReply
-	env, err := json.Marshal(spec.BuildEnv{Distros: img.Tags, Image: img.Name})
-	if err != nil {
-		return reply, fmt.Errorf("marshal build env: %w", err)
-	}
-	params, err := json.Marshal(in)
+	params, err := json.Marshal(struct {
+		Input spec.BuilderResolveInput `json:"input"`
+		Env   spec.BuildEnv            `json:"env"`
+	}{Input: in, Env: spec.BuildEnv{Distros: img.Tags, Image: img.Name}})
 	if err != nil {
 		return reply, fmt.Errorf("marshal builder resolve input: %w", err)
 	}
-	opts := sdk.InvokeProviderOpts{}
-	if ref, ok := spec.ExternalBuilderPluginRef(word); ok {
-		opts.ExtraRef = ref
-	}
-	resJSON, ierr := c.ex.InvokeProvider(c.ctx, "builder", word, sdk.OpResolve, params, env, opts)
+	resJSON, ierr := c.ex.Resolve(c.ctx, "kind:"+word, params)
 	if ierr != nil {
 		return reply, ierr
 	}
 	if uerr := json.Unmarshal(resJSON, &reply); uerr != nil {
-		return reply, fmt.Errorf("decode OpResolve reply: %w", uerr)
+		return reply, fmt.Errorf("decode resolve reply: %w", uerr)
 	}
 	// DESIGN §4.4 / D-PROTO-6: the answer is judged against its definition at receipt, so a
 	// plugin built against an older reply contract fails HERE, naming the field — never coerced.
@@ -112,29 +91,38 @@ func (c renderSeamCaller) resolveBuilderStage(word string, in spec.BuilderResolv
 	return reply, nil
 }
 
-// renderService materializes a ServiceEntry via candy/plugin-init's OpResolve + egress-gates it —
-// direct peer-dispatch. BuildServiceRenderContext is the SAME pure projection
+// renderService materializes one named #Service via candy/plugin-init's service-render row +
+// egress-gates it — direct dispatch. BuildServiceRenderContext is the SAME pure projection
 // compile_service_steps.go's deploy-time renderServiceViaSeam uses — that call site is now a
 // THIN wrapper delegating HERE.
-func (c renderSeamCaller) renderService(entry *spec.ServiceEntry, def *spec.ResolvedInit, ctx spec.ServiceRenderContext) (*spec.RenderedService, error) {
+func (c renderSeamCaller) renderService(name string, entry *spec.Service, def *spec.ResolvedInit, ctx spec.ServiceRenderContext) (*spec.RenderedService, error) {
 	if entry == nil {
 		return nil, fmt.Errorf("RenderService: nil entry")
 	}
 	if def == nil || def.ServiceSchema == nil {
 		return nil, fmt.Errorf("RenderService: init system has no service_schema")
 	}
-	ctx = spec.BuildServiceRenderContext(entry, ctx)
-	var reply spec.ServiceRenderReply
-	if err := c.invoke("kind", "init", sdk.OpResolve,
-		spec.InitResolveRequest{Render: &spec.ServiceRenderInput{Init: def.Raw, Ctx: ctx}}, &reply); err != nil {
+	ctx = spec.BuildServiceRenderContext(name, entry, ctx)
+	params, err := json.Marshal(spec.InitResolveRequest{Render: &spec.ServiceRenderInput{Init: def.Raw, Ctx: ctx}})
+	if err != nil {
 		return nil, err
+	}
+	resJSON, err := c.ex.Resolve(c.ctx, "kind:init", params)
+	if err != nil {
+		return nil, err
+	}
+	var reply spec.ServiceRenderReply
+	if len(resJSON) > 0 {
+		if uerr := json.Unmarshal(resJSON, &reply); uerr != nil {
+			return nil, fmt.Errorf("resolve service %s: decode reply: %w", name, uerr)
+		}
 	}
 	rendered := reply.Rendered
 	if rendered == nil {
 		rendered = &spec.RenderedService{}
 	}
 	if rendered.UnitText != "" {
-		if err := c.validateEgress("rendered_text", "service-unit:"+entry.Name, "text", rendered.UnitText); err != nil {
+		if err := c.validateEgress("rendered_text", "service-unit:"+name, "text", rendered.UnitText); err != nil {
 			return nil, err
 		}
 	}
@@ -265,7 +253,7 @@ func NewRenderGeneratorFromProject(ctx context.Context, ex *sdk.Executor, rp *sp
 
 	// EmitBakedPlugins: direct call — the build is
 	// 100% pure os/exec (proven by the already-moved ensureCharlyBinaryFresh), so this needs no
-	// host round-trip at all; there is no "bake-plugins" HostBuild seam.
+	// host round-trip at all; there is no host-side "bake-plugins" seam.
 	dg.EmitBakedPlugins = func(b *strings.Builder, boxName string, candyOrder []string) error {
 		return EmitBakedPlugins(ctx, b, dg.BuildDir, boxName, candyOrder, dg.Candies)
 	}

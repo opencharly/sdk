@@ -2,7 +2,7 @@ package loaderkit
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,27 +17,27 @@ import (
 	"google.golang.org/grpc"
 )
 
-// configProjectionClient supplies the registry-coupled loader legs while the
-// real loader reads the per-host file and applies its projection contract.
+// configProjectionClient answers the `project` host row with the test's materialized
+// project while the real loader reads the per-host file and applies its projection contract.
 type configProjectionClient struct {
-	pb.ExecutorServiceClient
+	pb.CharlyClient
 	materialized *spec.UnifiedFile
 }
 
-func (c configProjectionClient) HostBuild(_ context.Context, in *pb.HostBuildRequest, _ ...grpc.CallOption) (*pb.HostBuildReply, error) {
-	var out []byte
-	var err error
-	switch in.GetKind() {
-	case "loader-bootstrap":
-		out = in.GetSpecJson()
-	case "loader-walk", "loader-threaded":
-		out = []byte(`{}`)
-	case "loader-materialize":
-		out, err = MarshalMaterialized(c.materialized)
-	default:
-		return nil, fmt.Errorf("unexpected host build: %s", in.GetKind())
+func (c configProjectionClient) Project(_ context.Context, _ *pb.ProjectInput, _ ...grpc.CallOption) (*pb.ProjectOutput, error) {
+	raw, err := MarshalMaterialized(c.materialized)
+	if err != nil {
+		return nil, err
 	}
-	return &pb.HostBuildReply{ResultJson: out}, err
+	var v map[string]any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+	out, err := json.Marshal(spec.Resolved{Value: v})
+	if err != nil {
+		return nil, err
+	}
+	return &pb.ProjectOutput{Project: out}, nil
 }
 
 func TestLoadDeployConfigViaExecutorCacheOnly(t *testing.T) {
@@ -46,8 +46,8 @@ func TestLoadDeployConfigViaExecutorCacheOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, spec.UnifiedFileName), []byte("cache:\n  git: {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ex := sdk.NewInProcExecutor(configProjectionClient{materialized: &spec.UnifiedFile{}})
-	dc, err := LoadDeployConfigViaExecutor(context.Background(), ex, dir)
+	ex := sdk.NewInProcExecutor(configProjectionClient{materialized: &spec.UnifiedFile{}}, "test")
+	dc, err := LoadDeployConfigViaExecutor(sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`)), ex, dir)
 	if err != nil {
 		t.Fatalf("load cache-only overlay: %v", err)
 	}
@@ -76,8 +76,8 @@ func TestLoadDeployConfigViaExecutorSavesOwnDeploymentsOnly(t *testing.T) {
 		Namespaces: map[string]*spec.UnifiedFile{
 			"other": {Deploy: map[string]spec.DeployNode{"check-theirs": {Target: "pod", Image: "b"}}},
 		},
-	}})
-	ctx := context.Background()
+	}}, "test")
+	ctx := sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`))
 	load := func() (*deploykit.DeployConfig, error) { return LoadDeployConfigViaExecutor(ctx, ex, dir) }
 	dc, err := load()
 	if err != nil {

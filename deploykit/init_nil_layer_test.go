@@ -23,7 +23,7 @@ func TestGenerateInitFragments_NilLayerInOrder(t *testing.T) {
 		Candies: map[string]CandyModel{
 			"svc": NewSpecCandyModel(spec.CandyModel{
 				Name:    "svc",
-				Service: rawbody.Encode([]spec.ServiceEntry{{Name: "svc", Exec: "svc serve"}}, "service"),
+				Service: rawbody.Encode(map[string]spec.Service{"svc": {Exec: "svc serve"}}, "service"),
 			}, spec.CandyView{}),
 		},
 		RenderService: fakeRenderService,

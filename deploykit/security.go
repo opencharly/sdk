@@ -282,7 +282,7 @@ func CollectSecurity(cfg *spec.Config, layers map[string]CandyModel, boxName str
 	// resolution error, as before.
 	allCandies, err := BoxDirectCandies(cfg, layers, boxName)
 	if err != nil {
-		allCandies = img.Candy
+		allCandies = img.Require
 	}
 
 	candies := make([]CandyModel, 0, len(allCandies))

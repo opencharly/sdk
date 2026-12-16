@@ -88,7 +88,7 @@ func TestUnsatisfiedInitDependsIsReported(t *testing.T) {
 	unsatisfiedInitDependsSeen = sync.Map{} // package state; keep the case independent
 
 	cfg := &spec.Config{}
-	cfg.SetBox("lonely", spec.Box{Candy: []string{"app"}})
+	cfg.SetBox("lonely", spec.Box{Require: []spec.CandyRef{"app"}})
 	// The candy TRIGGERS supervisord (so the init resolves) but the `supervisord`
 	// candy that init depends on is NOT in the scanned set — the exact shape a
 	// standalone candy repo or spike project has.
@@ -177,8 +177,8 @@ func TestUnsatisfiedInitDependsIgnoresBoxesThatComposeTheWrapperRepo(t *testing.
 	unsatisfiedInitDependsSeen = sync.Map{}
 
 	cfg := &spec.Config{}
-	cfg.SetBox("has-it", spec.Box{Candy: []string{"app", "github.com/opencharly/layer-supervisord"}})
-	cfg.SetBox("lacks-it", spec.Box{Candy: []string{"app"}})
+	cfg.SetBox("has-it", spec.Box{Require: []spec.CandyRef{"app", "github.com/opencharly/layer-supervisord"}})
+	cfg.SetBox("lacks-it", spec.Box{Require: []spec.CandyRef{"app"}})
 	layers := map[string]CandyModel{
 		"app": serviceCandy("app", "supervisord"),
 		"github.com/opencharly/layer-supervisord": NewSpecCandyModel(

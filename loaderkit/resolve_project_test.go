@@ -34,9 +34,9 @@ func TestProjectResolvedProject_InjectsInitDependsCandy(t *testing.T) {
 	cfg := &spec.Config{
 		Box: spec.BoxMap{
 			"tutorial-shell": spec.EncodeBox(spec.BoxConfig{
-				Base:  "quay.io/fedora/fedora:43",
-				Build: []string{"rpm"},
-				Candy: []string{"sshd"},
+				Base:    "quay.io/fedora/fedora:43",
+				Build:   []string{"rpm"},
+				Require: []spec.CandyRef{"sshd"},
 			}),
 		},
 	}

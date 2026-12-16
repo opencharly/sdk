@@ -2,7 +2,6 @@ package loaderkit
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/opencharly/sdk"
@@ -18,36 +17,6 @@ import (
 // plugins call it, deleting their copies (opencharly/sdk#338). THIS DOCSTRING IS THE SOURCE OF
 // TRUTH for the mechanism — a caller's comment should point here, never restate it.
 
-// ProjectDirViaExecutor resolves the project directory over the "deploy-plugins-connect" host
-// seam — the same preamble `command:deploy`'s own resolveTreeViaLoader runs host-side: it returns
-// the host's os.Getwd() and connects the deployment's plugins. A plugin-side leg with no
-// dispatch-threaded directory of its own (a post-provision handler, a command leaf) uses it to
-// feed the self-load helpers (LoadUnifiedViaExecutor, ResolveMergedTreeViaExecutor,
-// Resolve{Kubernetes,Vm}EntityViaExecutor). deployName names the deployment whose plugins
-// the host connects; "" asks for the CURRENT project.
-//
-// Every failure is a real error — a missing host reverse channel, a failed seam call, or an
-// undecodable reply — because an empty directory silently resolved here would make every caller
-// load the wrong project.
-func ProjectDirViaExecutor(ctx context.Context, ex *sdk.Executor, deployName string) (string, error) {
-	if ex == nil {
-		return "", fmt.Errorf("deploy-plugins-connect: no host reverse channel (an out-of-process plugin needs one; a host-resident caller has the seam in-proc)")
-	}
-	reqJSON, err := json.Marshal(spec.DeployPluginsConnectRequest{Path: deployName})
-	if err != nil {
-		return "", fmt.Errorf("deploy-plugins-connect: encode request: %w", err)
-	}
-	resJSON, err := ex.HostBuild(ctx, "deploy-plugins-connect", reqJSON)
-	if err != nil {
-		return "", fmt.Errorf("deploy-plugins-connect: %w", err)
-	}
-	var reply spec.DeployPluginsConnectReply
-	if err := json.Unmarshal(resJSON, &reply); err != nil {
-		return "", fmt.Errorf("deploy-plugins-connect: decode reply: %w", err)
-	}
-	return reply.Dir, nil
-}
-
 // resolveCluster is ResolveClusterViaExecutor's body, with the kind:kubernetes resolve leg as a
 // parameter so every arm is testable without a live host (the seam a plugin's own package-var
 // could only reach from its side). Production callers go through the exported wrapper, which
@@ -61,11 +30,7 @@ func resolveCluster(
 	if ex == nil {
 		return nil, fmt.Errorf("resolving cluster %q: no executor available", cluster)
 	}
-	dir, err := ProjectDirViaExecutor(ctx, ex, "")
-	if err != nil {
-		return nil, fmt.Errorf("resolving the project dir to resolve cluster %q: %w", cluster, err)
-	}
-	view, err := resolveKubernetes(ctx, ex, dir, cluster)
+	view, err := resolveKubernetes(ctx, ex, "", cluster)
 	if err != nil {
 		return nil, fmt.Errorf("resolving cluster %q: %w", cluster, err)
 	}

@@ -304,7 +304,7 @@ func TestResolveCandyOrderWithComposition(t *testing.T) {
 		"pixi":        testCandy("pixi", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{}),
 		"python":      testCandy("python", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{Require: []string{"pixi"}}),
 		"supervisord": testCandy("supervisord", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{Require: []string{"python"}}),
-		"svc-stack":   testCandy("svc-stack", spec.CandyModel{}, spec.CandyView{IncludedCandy: []string{"python", "supervisord"}}),
+		"svc-stack":   testCandy("svc-stack", spec.CandyModel{}, spec.CandyView{IncludedCandy: []spec.CandyRef{"python", "supervisord"}}),
 	}
 
 	order, err := ResolveCandyOrder([]string{"svc-stack"}, layers, nil)
@@ -322,7 +322,7 @@ func TestDependsOnComposingCandy(t *testing.T) {
 	layers := map[string]spec.CandyReader{
 		"pipewire":     testCandy("pipewire", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{}),
 		"wayvnc":       testCandy("wayvnc", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{}),
-		"sway-desktop": testCandy("sway-desktop", spec.CandyModel{}, spec.CandyView{IncludedCandy: []string{"pipewire", "wayvnc"}}),
+		"sway-desktop": testCandy("sway-desktop", spec.CandyModel{}, spec.CandyView{IncludedCandy: []spec.CandyRef{"pipewire", "wayvnc"}}),
 		"myapp":        testCandy("myapp", spec.CandyModel{Step: []spec.Step{cmdOp()}}, spec.CandyView{Require: []string{"sway-desktop"}}),
 	}
 
@@ -343,7 +343,7 @@ func TestComposingCandyWithPlanEntersOrder(t *testing.T) {
 	// label (ADE). It contributes nothing to the build.
 	layers := map[string]spec.CandyReader{
 		"charly": testCandy("charly", spec.CandyModel{Step: []spec.Step{{Check: "the charly binary resolves", Verb: "command", Input: "true"}}}, spec.CandyView{}),
-		"snap":   testCandy("snap", spec.CandyModel{Step: []spec.Step{{Check: "the snapshot command is registered", Verb: "command", Input: "true"}}}, spec.CandyView{IncludedCandy: []string{"charly"}}),
+		"snap":   testCandy("snap", spec.CandyModel{Step: []spec.Step{{Check: "the snapshot command is registered", Verb: "command", Input: "true"}}}, spec.CandyView{IncludedCandy: []spec.CandyRef{"charly"}}),
 	}
 
 	order, err := ResolveCandyOrder([]string{"snap"}, layers, nil)
@@ -370,7 +370,7 @@ func TestComposingCandyWithOnlyDescriptionIsOmitted(t *testing.T) {
 	// exercises admission also carries a plan.
 	layers := map[string]spec.CandyReader{
 		"charly": testCandy("charly", spec.CandyModel{Step: []spec.Step{{Check: "the charly binary resolves", Verb: "command", Input: "true"}}}, spec.CandyView{}),
-		"group":  testCandy("group", spec.CandyModel{}, spec.CandyView{IncludedCandy: []string{"charly"}, Description: "a pure grouping node — no content, no plan"}),
+		"group":  testCandy("group", spec.CandyModel{}, spec.CandyView{IncludedCandy: []spec.CandyRef{"charly"}, Description: "a pure grouping node — no content, no plan"}),
 	}
 
 	order, err := ResolveCandyOrder([]string{"group"}, layers, nil)

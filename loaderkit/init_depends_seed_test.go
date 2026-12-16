@@ -57,7 +57,7 @@ func scannedServiceCandy(name, sourceDir string) spec.ScannedCandy {
 		Model: spec.CandyModel{
 			Name:      name,
 			SourceDir: sourceDir,
-			Service:   rawbody.Encode([]spec.CandyService{{Exec: "/usr/local/bin/sshd-wrapper"}}, "service"),
+			Service:   rawbody.Encode(map[string]spec.Service{"sshd": {Exec: "/usr/local/bin/sshd-wrapper"}}, "service"),
 		},
 		View: spec.CandyView{Name: name},
 	}
@@ -222,7 +222,7 @@ func TestInitDependsSeeds_PackagedServiceDoesNotTriggerSupervisord(t *testing.T)
 		Model: spec.CandyModel{
 			Name:      "svc",
 			SourceDir: t.TempDir(),
-			Service:   rawbody.Encode([]spec.CandyService{{UsePackaged: "openssh-server"}}, "service"),
+			Service:   rawbody.Encode(map[string]spec.Service{"openssh-server.service": {}}, "service"),
 		},
 		View: spec.CandyView{Name: "svc"},
 	}

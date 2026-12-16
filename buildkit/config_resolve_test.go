@@ -25,8 +25,8 @@ func TestResolveBox_OwnFieldsAndDocumentRegistry(t *testing.T) {
 	cfg := &spec.Config{
 		Default: &spec.DocumentDefault{ImageRegistry: "ghcr.io/test"},
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"base":  {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Distro: []string{"fedora:43", "fedora"}, Candy: []string{}},
-			"nofmt": {Base: "quay.io/fedora/fedora:43", Candy: []string{}},
+			"base":  {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Distro: []string{"fedora:43", "fedora"}, Require: []spec.CandyRef{}},
+			"nofmt": {Base: "quay.io/fedora/fedora:43", Require: []spec.CandyRef{}},
 		}),
 	}
 	resolved, err := ResolveBox(cfg, "base", "2026.045.1415", "", ResolveOpts{})
@@ -62,7 +62,7 @@ func TestResolveBox_OwnFieldsAndDocumentRegistry(t *testing.T) {
 // else (DESIGN D-CANDY-10): a namespaced box takes its namespace's registry, and a document with
 // none publishes nothing — the box resolves with no registry and a bare local name.
 func TestResolveBox_RegistryIsTheOwningDocumentsImageRegistry(t *testing.T) {
-	box := spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Candy: []string{}}
+	box := spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{}}
 	sub := &spec.Config{
 		Default: &spec.DocumentDefault{ImageRegistry: "ghcr.io/sub"},
 		Box:     boxMapOf(map[string]spec.BoxConfig{"widget": box}),
@@ -93,7 +93,7 @@ func TestResolveBox_NotFoundAndDisabled(t *testing.T) {
 	disabled := false
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"off": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Enabled: &disabled, Candy: []string{}},
+			"off": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Enabled: &disabled, Require: []spec.CandyRef{}},
 		}),
 	}
 	if _, err := ResolveBox(cfg, "nonexistent", "test", "", ResolveOpts{}); err == nil {
@@ -110,7 +110,7 @@ func TestResolveBox_NotFoundAndDisabled(t *testing.T) {
 func TestResolveBox_NamespaceDelegation(t *testing.T) {
 	sub := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"widget": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Distro: []string{"fedora"}, Candy: []string{}},
+			"widget": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Distro: []string{"fedora"}, Require: []spec.CandyRef{}},
 		}),
 	}
 	root := &spec.Config{
@@ -129,13 +129,13 @@ func TestResolveAllBox_DisabledExcludedAndRequestedNamespacedTarget(t *testing.T
 	disabled := false
 	sub := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"widget": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Candy: []string{}},
+			"widget": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{}},
 		}),
 	}
 	root := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"app": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Candy: []string{}},
-			"off": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Enabled: &disabled, Candy: []string{}},
+			"app": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{}},
+			"off": {Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Enabled: &disabled, Require: []spec.CandyRef{}},
 		}),
 		Namespaces: map[string]*spec.Config{"sub": sub},
 	}

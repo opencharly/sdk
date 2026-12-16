@@ -279,7 +279,7 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 	}
 
 	require := spec.ToCandyRefEntries(ly.Require)
-	includedCandy := spec.ToCandyRefEntries(ly.Candy)
+	includedCandy := spec.ToCandyRefEntries(ly.Require)
 	bakePlugin := spec.ToCandyRefEntries(ly.BakePlugin)
 
 	// `bake_plugin: <ref>` IMPLIES `require: <ref>` (see charly/unified.go's pre-move comment for
@@ -300,11 +300,11 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 		}
 	}
 
-	if hasOpaqueSlice(ly.Service) {
-		m.Service = marshalOpaque(ly.Service, "the candy service list")
+	if hasOpaqueMap(ly.Service) {
+		m.Service = marshalOpaque(ly.Service, "the candy services")
 	}
-	for _, s := range ly.Service {
-		v.ServiceNames = append(v.ServiceNames, s.Name)
+	for name := range ly.Service {
+		v.ServiceNames = append(v.ServiceNames, name)
 	}
 
 	if len(ly.Package) > 0 || len(ly.Distro) > 0 {

@@ -65,7 +65,7 @@ func BoxCandyChain(cfg *spec.Config, layers map[string]CandyModel, boxName strin
 		return nil, nil
 	}
 	for _, node := range owner.WalkBaseChain(leaf) {
-		resolved, err := ResolveCandyOrder(node.Img.Candy, layers, nil)
+		resolved, err := ResolveCandyOrder(node.Img.Require, layers, nil)
 		if err != nil {
 			return out, err
 		}
@@ -89,5 +89,5 @@ func BoxDirectCandies(cfg *spec.Config, layers map[string]CandyModel, boxName st
 	if !ok {
 		return nil, fmt.Errorf("box %q not found in charly.yml", boxName)
 	}
-	return ResolveCandyOrder(img.Candy, layers, nil)
+	return ResolveCandyOrder(img.Require, layers, nil)
 }

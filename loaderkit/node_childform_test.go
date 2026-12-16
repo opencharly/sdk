@@ -48,7 +48,7 @@ func TestChildForm_ParseAssemble(t *testing.T) {
 	nodeform := "redis:\n" +
 		"  candy:\n" +
 		"    status: working\n" +
-		"    candy: [supervisord]\n" +
+		"    require: [supervisord]\n" +
 		"    package: [redis, redis-cli]\n" +
 		"    env: {REDIS_PORT: \"6379\"}\n" +
 		"    step:\n" +
@@ -72,8 +72,8 @@ func TestChildForm_ParseAssemble(t *testing.T) {
 	if len(c.Package) != 2 {
 		t.Errorf("inline package collection not folded: %v", c.Package)
 	}
-	if len(c.Candy) != 1 {
-		t.Errorf("inline composition not folded: %v", c.Candy)
+	if len(c.Require) != 1 {
+		t.Errorf("inline composition not folded: %v", c.Require)
 	}
 	if c.Env["REDIS_PORT"] != "6379" {
 		t.Errorf("inline env map not folded: %v", c.Env)
