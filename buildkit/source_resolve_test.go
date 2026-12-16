@@ -20,9 +20,9 @@ func osFixtureKinds(extra map[string]map[string]json.RawMessage) map[string]map[
 			"arch-image":   json.RawMessage(`{"description":"Arch base image","oci":"docker.io/library/archlinux:base","os":"arch"}`),
 		},
 		"os": {
-			"fedora-43": json.RawMessage(`{"description":"Fedora Linux 43","family":"fedora","version":"43","package_manager":"dnf","inherit":["fedora"],"base_user":"user","init":{"container":"supervisord","system":"systemd"}}`),
-			"fedora":    json.RawMessage(`{"description":"Fedora Linux","family":"fedora","package_manager":"dnf","init":{"container":"supervisord","system":"systemd"}}`),
-			"arch":      json.RawMessage(`{"description":"Arch Linux","family":"arch","package_manager":"pacman","base_user":"arch","init":{"container":"supervisord","system":"systemd"}}`),
+			"fedora-43":  json.RawMessage(`{"description":"Fedora Linux 43","family":"fedora","version":"43","package_manager":"dnf","inherit":["fedora"],"base_user":"user","init":{"container":"supervisord","system":"systemd"}}`),
+			"arch":       json.RawMessage(`{"description":"Arch Linux","family":"arch","package_manager":"pacman","base_user":"arch","init":{"container":"supervisord","system":"systemd"}}`),
+			"cachyos-os": json.RawMessage(`{"description":"CachyOS","family":"cachyos","package_manager":"pacman","inherit":["arch"],"init":{"container":"supervisord","system":"systemd"}}`),
 		},
 	}
 	for k, v := range extra {
@@ -186,5 +186,55 @@ func TestResolveBox_DataImage(t *testing.T) {
 	if rb.Base != "scratch" || !rb.IsExternalBase || len(rb.BuildFormats) != 0 || len(rb.Distro) != 0 {
 		t.Errorf("data image = Base %q external %v formats %v distro %v, want scratch, true, empty, empty",
 			rb.Base, rb.IsExternalBase, rb.BuildFormats, rb.Distro)
+	}
+}
+
+// An os node's inherit word is a vocabulary word (DESIGN §16.4), not a node reference: it gives
+// its cascade level even when no os node of that name exists (fedora-43 inherits `fedora` with no
+// fedora node), and inheriting a family whose node is absent is not an error.
+func TestResolveBox_InheritWordNeedNotBeAnOsNode(t *testing.T) {
+	cfg := &spec.Config{
+		Box: boxMapOf(map[string]spec.BoxConfig{
+			"app": {From: "fedora-image", Require: []spec.CandyRef{}},
+		}),
+		PluginKinds: osFixtureKinds(nil),
+	}
+	rb, err := ResolveBox(cfg, "app", "v1", "", ResolveOpts{})
+	if err != nil {
+		t.Fatalf("ResolveBox: %v", err)
+	}
+	want := []string{"fedora-43", "fedora:43", "fedora"}
+	if len(rb.Distro) != len(want) {
+		t.Fatalf("Distro = %v, want %v", rb.Distro, want)
+	}
+	for i := range want {
+		if rb.Distro[i] != want[i] {
+			t.Errorf("Distro[%d] = %q, want %q", i, rb.Distro[i], want[i])
+		}
+	}
+}
+
+// An os node whose inherit word names no os node still yields the word's own cascade level.
+func TestResolveBox_InheritWordAddsItsLevel(t *testing.T) {
+	kinds := map[string]map[string]json.RawMessage{
+		"source": {"cachyos-image": json.RawMessage(`{"description":"CachyOS image","oci":"docker.io/cachyos/cachyos-v3:latest","os":"cachyos-os"}`)},
+		"os":     {"cachyos-os": json.RawMessage(`{"description":"CachyOS","family":"cachyos","package_manager":"pacman","inherit":["arch"],"init":{"container":"supervisord","system":"systemd"}}`)},
+	}
+	cfg := &spec.Config{
+		Box:         boxMapOf(map[string]spec.BoxConfig{"cachy": {From: "cachyos-image", Require: []spec.CandyRef{}}}),
+		PluginKinds: kinds,
+	}
+	rb, err := ResolveBox(cfg, "cachy", "v1", "", ResolveOpts{})
+	if err != nil {
+		t.Fatalf("ResolveBox: %v", err)
+	}
+	want := []string{"cachyos-os", "cachyos", "arch"}
+	if len(rb.Distro) != len(want) {
+		t.Fatalf("Distro = %v, want %v", rb.Distro, want)
+	}
+	for i := range want {
+		if rb.Distro[i] != want[i] {
+			t.Errorf("Distro[%d] = %q, want %q", i, rb.Distro[i], want[i])
+		}
 	}
 }

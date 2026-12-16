@@ -190,13 +190,20 @@ func osTagChain(cfg *spec.Config, name string, os *spec.Os) ([]string, error) {
 			add(string(os.Family))
 		}
 		for _, inh := range os.Inherit {
-			icfg, leaf, ok := resolveRefContext(cfg, string(inh))
+			// DESIGN §16.4: `inherit` names the os WORDS whose vocabulary this os extends (e.g.
+			// fedora-43 inherits `fedora`), not node references — an inherited word need not be
+			// an os node. When an os node of that name exists its levels follow; otherwise the
+			// word itself is the less-specific cascade level.
+			word := string(inh)
+			icfg, leaf, ok := resolveRefContext(cfg, word)
 			if !ok {
-				return fmt.Errorf("os %q: inherit %q: namespace not found", name, inh)
+				add(word)
+				continue
 			}
-			raw, ok := icfg.PluginKinds["os"][leaf]
-			if !ok {
-				return fmt.Errorf("os %q: inherit %q is not an os node", name, inh)
+			raw, exists := icfg.PluginKinds["os"][leaf]
+			if !exists {
+				add(word)
+				continue
 			}
 			var ios spec.Os
 			if err := json.Unmarshal(raw, &ios); err != nil {
