@@ -1,6 +1,7 @@
 package buildkit
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
@@ -11,23 +12,22 @@ import (
 // while the uid and gid stay the image's facts (the box config's values, which this box
 // takes from the image config and never from the authored side).
 func TestResolveBox_AdoptsTheBaseUserName(t *testing.T) {
-	name := spec.Name("fedora")
+	kinds := map[string]map[string]json.RawMessage{
+		"source": {"fedora-image": json.RawMessage(`{"description":"Fedora base image","oci":"quay.io/fedora/fedora:43","os":"fedora"}`)},
+		"os":     {"fedora": json.RawMessage(`{"description":"Fedora Linux 43","family":"fedora","version":"43","package_manager":"dnf","base_user":"fedora","init":{"container":"supervisord","system":"systemd"}}`)},
+	}
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"box": {
-				Base:       "quay.io/fedora/fedora:43",
-				Build:      []string{"rpm"},
-				Distro:     []string{"fedora"},
+				From:       "fedora-image",
 				Require:    []spec.CandyRef{},
 				UserPolicy: "adopt",
 			},
 		}),
+		PluginKinds: kinds,
 	}
-	opts := ResolveOpts{DistroCfg: &spec.DistroConfig{
-		Distro: map[string]*spec.ResolvedDistro{"fedora": {BaseUser: &name}},
-	}}
 
-	resolved, err := ResolveBox(cfg, "box", "v1", "", opts)
+	resolved, err := ResolveBox(cfg, "box", "v1", "", ResolveOpts{})
 	if err != nil {
 		t.Fatalf("ResolveBox() error = %v", err)
 	}

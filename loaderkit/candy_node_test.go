@@ -41,17 +41,17 @@ func candyNodeFromYAML(t *testing.T, doc string) spec.ParsedNode {
 	return pp.Nodes[0]
 }
 
-// TestCandyIsImage_BaseFromScan is the parsed-node restatement of the yaml-key scan: a candy
-// body carrying `base:` (full IMAGE) or `from:` (builder-ref IMAGE) reports image; a LAYER
-// fragment (neither), an EMPTY body and a non-mapping body do not.
-func TestCandyIsImage_BaseFromScan(t *testing.T) {
+// TestCandyIsImage_FromScan is the parsed-node restatement of the yaml-key scan: a candy body
+// carrying `from:` reports image (a box); a body carrying `base:` (not a starting point), a
+// LAYER fragment, an EMPTY body and a non-mapping body do not.
+func TestCandyIsImage_FromScan(t *testing.T) {
 	cases := []struct {
 		name string
 		body string
 		want bool
 	}{
-		{"base marker", `{"base":"fedora","version":"2026.150.0000"}`, true},
-		{"from marker", `{"from":"builder","description":"x"}`, true},
+		{"from marker", `{"from":"fedora-image","description":"x"}`, true},
+		{"base is not a starting point", `{"base":"fedora","version":"2026.150.0000"}`, false},
 		{"layer fragment", `{"version":"2026.150.0000","package":["git"]}`, false},
 		{"empty body", ``, false},
 		{"non-mapping body", `"a scalar cross-ref"`, false},

@@ -26,12 +26,13 @@ import (
 // local names or full remote refs — never namespace-qualified, which is why a namespace-relative
 // candy ref resolves against the SAME map).
 func nsFixture() (*spec.Config, map[string]CandyModel) {
-	sub := &spec.Config{Box: spec.BoxMap{
+	sub := &spec.Config{PluginKinds: fedoraSourceKinds(), Box: spec.BoxMap{
 		"base": spec.EncodeBox(spec.BoxConfig{
+			From:    "fedora-image",
 			Require: []spec.CandyRef{"sshd"},
 		}),
 		"app": spec.EncodeBox(spec.BoxConfig{
-			Base:        "base",
+			From:        "base",
 			Require:     []spec.CandyRef{"redis"},
 			Description: "the app box",
 			Step:        []spec.Step{{Check: "the app answers", Verb: "port", Input: map[string]any{"port": 6379}}},
@@ -41,8 +42,9 @@ func nsFixture() (*spec.Config, map[string]CandyModel) {
 		}),
 	}}
 	root := &spec.Config{
-		Box:        spec.BoxMap{"root-only": spec.EncodeBox(spec.BoxConfig{})},
-		Namespaces: map[string]*spec.Config{"distro": sub},
+		Box:         spec.BoxMap{"root-only": spec.EncodeBox(spec.BoxConfig{From: "fedora-image"})},
+		PluginKinds: fedoraSourceKinds(),
+		Namespaces:  map[string]*spec.Config{"distro": sub},
 	}
 	layers := map[string]CandyModel{
 		"sshd": NewSpecCandyModel(

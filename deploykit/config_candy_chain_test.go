@@ -17,7 +17,7 @@ func TestBoxCandyChain_InheritsBaseChain(t *testing.T) {
 	cfg := &spec.Config{
 		Box: spec.BoxMap{
 			"base":  spec.EncodeBox(spec.BoxConfig{Require: []spec.CandyRef{"sshd"}}),
-			"child": spec.EncodeBox(spec.BoxConfig{Base: "base", Require: []spec.CandyRef{"cdp"}}),
+			"child": spec.EncodeBox(spec.BoxConfig{From: "base", Require: []spec.CandyRef{"cdp"}}),
 		},
 	}
 	layers := map[string]CandyModel{
@@ -43,7 +43,7 @@ func TestBoxCandyChain_DedupesFirstOccurrenceWins(t *testing.T) {
 	cfg := &spec.Config{
 		Box: spec.BoxMap{
 			"base":  spec.EncodeBox(spec.BoxConfig{Require: []spec.CandyRef{"sshd"}}),
-			"child": spec.EncodeBox(spec.BoxConfig{Base: "base", Require: []spec.CandyRef{"sshd"}}),
+			"child": spec.EncodeBox(spec.BoxConfig{From: "base", Require: []spec.CandyRef{"sshd"}}),
 		},
 	}
 	layers := map[string]CandyModel{"sshd": testCandyModel("sshd")}
@@ -60,7 +60,7 @@ func TestBoxDirectCandies_NoBaseChainTraversal(t *testing.T) {
 	cfg := &spec.Config{
 		Box: spec.BoxMap{
 			"base":  spec.EncodeBox(spec.BoxConfig{Require: []spec.CandyRef{"sshd"}}),
-			"child": spec.EncodeBox(spec.BoxConfig{Base: "base", Require: []spec.CandyRef{"cdp"}}),
+			"child": spec.EncodeBox(spec.BoxConfig{From: "base", Require: []spec.CandyRef{"cdp"}}),
 		},
 	}
 	layers := map[string]CandyModel{

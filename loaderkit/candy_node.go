@@ -14,13 +14,11 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// CandyIsImage reports whether a candy: node is a full IMAGE (the former box:): its authored
-// JSON body carries the box base⊻from marker — `base:` (an external base) or `from:` (a
-// builder ref). A LAYER fragment has neither. This is the parsed-node restatement of the deleted
-// genericNode yaml-key scan (a JSON-body scan for base/from; genericNode.discValue's mapping
-// content walk is gone). The dedicated candy KindProvider calls it in-proc to pick uf.Box vs
-// uf.Candy, and the discovered-candy pre-check uses it to distinguish a lazy LAYER ref from an
-// eager IMAGE decode.
+// CandyIsImage reports whether a candy: node is a full IMAGE (a box): its authored JSON body
+// carries `from:` (DESIGN §14.1: a box is a candy with `from:` naming a source, box, pod or vm).
+// A LAYER fragment has no `from:`. The dedicated candy KindProvider calls it in-proc to pick
+// uf.Box vs uf.Candy, and the discovered-candy pre-check uses it to distinguish a lazy LAYER ref
+// from an eager IMAGE decode.
 func CandyIsImage(pn spec.ParsedNode) bool {
 	var body map[string]json.RawMessage
 	if len(pn.Body) == 0 || json.Unmarshal([]byte(pn.Body), &body) != nil {
@@ -28,12 +26,8 @@ func CandyIsImage(pn spec.ParsedNode) bool {
 		// construction — matches the old nil/non-mapping discValue arm.
 		return false
 	}
-	for _, marker := range []string{"base", "from"} {
-		if _, ok := body[marker]; ok {
-			return true
-		}
-	}
-	return false
+	_, ok := body["from"]
+	return ok
 }
 
 // BuildCandy turns a candy-discriminator parsed node into an InlineCandy — decoded via the SAME

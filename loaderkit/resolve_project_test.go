@@ -34,11 +34,11 @@ func TestProjectResolvedProject_InjectsInitDependsCandy(t *testing.T) {
 	cfg := &spec.Config{
 		Box: spec.BoxMap{
 			"tutorial-shell": spec.EncodeBox(spec.BoxConfig{
-				Base:    "quay.io/fedora/fedora:43",
-				Build:   []string{"rpm"},
+				From:    "fedora-image",
 				Require: []spec.CandyRef{"sshd"},
 			}),
 		},
+		PluginKinds: fedoraSourceKinds(),
 	}
 	layers := map[string]spec.CandyReader{
 		// A service candy triggers supervisord (the InitSystems map is what scan-time

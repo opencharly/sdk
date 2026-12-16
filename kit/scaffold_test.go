@@ -62,7 +62,7 @@ func TestAddBox(t *testing.T) {
 	if err := ScaffoldProject(dir); err != nil {
 		t.Fatalf("ScaffoldProject: %v", err)
 	}
-	if err := AddBox(dir, "hello", "quay.io/fedora/fedora:43", []string{"rpm"}, []string{"sshd"}); err != nil {
+	if err := AddBox(dir, "hello", "fedora-image", []string{"sshd"}); err != nil {
 		t.Fatalf("AddBox: %v", err)
 	}
 	boxFile := filepath.Join(dir, DefaultBoxDir, "hello", spec.UnifiedFileName)
@@ -70,11 +70,11 @@ func TestAddBox(t *testing.T) {
 		t.Errorf("AddBox did not create %s: %v", boxFile, err)
 	}
 	// A second AddBox for the same name errors (don't-clobber).
-	if err := AddBox(dir, "hello", "fedora", []string{"rpm"}, nil); err == nil {
+	if err := AddBox(dir, "hello", "fedora-image", nil); err == nil {
 		t.Error("AddBox on an existing box should error")
 	}
-	// A box names its package formats: AddBox refuses an empty build list.
-	if err := AddBox(dir, "noformat", "quay.io/fedora/fedora:43", nil, nil); err == nil {
-		t.Error("AddBox with no build formats should error")
+	// A box names the source it starts from: AddBox refuses an empty source.
+	if err := AddBox(dir, "nosource", "", nil); err == nil {
+		t.Error("AddBox with no source should error")
 	}
 }

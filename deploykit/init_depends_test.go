@@ -69,9 +69,9 @@ func bootcCandy(name string) CandyModel {
 
 // boxCfg builds a one-or-more-box *spec.Config from name → authored candy list.
 func boxCfg(boxes map[string][]string) *spec.Config {
-	cfg := &spec.Config{Box: spec.BoxMap{}}
+	cfg := &spec.Config{Box: spec.BoxMap{}, PluginKinds: fedoraSourceKinds()}
 	for name, candies := range boxes {
-		cfg.SetBox(name, spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: candies})
+		cfg.SetBox(name, spec.BoxConfig{From: "fedora-image", Require: candies})
 	}
 	return cfg
 }
@@ -272,8 +272,9 @@ func TestInjectInitDependsCandy_NilConfig(t *testing.T) {
 func TestFillNamespaceBoxViews_InjectsInitDependsCandy(t *testing.T) {
 	sub := &spec.Config{
 		Box: spec.BoxMap{
-			"nsbox": spec.EncodeBox(spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{"sshd"}}),
+			"nsbox": spec.EncodeBox(spec.BoxConfig{From: "fedora-image", Require: []spec.CandyRef{"sshd"}}),
 		},
+		PluginKinds: fedoraSourceKinds(),
 	}
 	nsLayers := map[string]spec.CandyReader{
 		"sshd":        serviceCandy("sshd", "supervisord"),

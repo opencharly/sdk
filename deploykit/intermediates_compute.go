@@ -13,20 +13,14 @@ import (
 
 // intermediates_compute.go -- the config-consuming half of the auto-intermediate-image
 // subsystem: ComputeIntermediates, processSiblingGroup, walkTrieScoped,
-// pickAutoName, createIntermediate, resolvePlatforms, and distroBuilderMap. It is a PURE
+// pickAutoName, createIntermediate and resolvePlatforms. It is a PURE
 // function of the resolved boxes, the candy models and the registry its intermediates are
 // published to (no *Config, no loader/registry access). A box's own fields are never defaulted by
 // its document (DESIGN D-DEF-2), so an intermediate takes its values from its parent and its
 // consumers, and the registry from the document's effective `default.image_registry`
 // (D-CANDY-10), which the caller resolves (core's linker, D-DEF-3).
 // Behaviour is byte-identical to charly's own intermediates.go (kit.SortStrings is the SAME
-// lexicographic sort core aliased as sortStrings). distroBuilderMap is a pure function over the
-// SAME `boxes`/`origBoxes` map ComputeIntermediates/createIntermediate already receive, rather
-// than *Config.allBoxNames()+BoxConfig -- RDD-spiked equivalent on real box/cachyos production
-// data (25 resolved boxes, 8 distro-tag sequences including the two real sequences ["arch"] and
-// ["cachyos","arch"], zero mismatches), skipping dotted namespaced-pull names the same way the
-// sibling-group grouping below does: a base's namespace-relative builder map must NOT be
-// copied across a namespace boundary.
+// lexicographic sort core aliased as sortStrings).
 
 // ComputeIntermediates analyzes all images, groups them by (Base, UID),
 // builds prefix tries of relative candy sequences within each sibling group,
@@ -358,7 +352,7 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 		gid = 1000
 	}
 
-	// Builder map: the distro-keyed builder as the base, then the PARENT, then the CONSUMERS win.
+	// Builder map: the PARENT's map, then the CONSUMERS' win.
 	// The hoisted candies belong to the consumers, so the consumers' builder map is
 	// authoritative for them. In the flat case the consumers inherit the parent's
 	// builder (so they agree — consumer-wins is a no-op vs parent-wins). In the
@@ -369,12 +363,6 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 	// lets the hoisted AUR candy (chrome's google-chrome) find its builder instead
 	// of failing with "needs builder aur but no builders.aur configured".
 	builderMap := make(buildkit.BuilderMap)
-	// Distro-keyed default — the SAME mechanism ResolveBox /
-	// resolveEffectiveBuilder use: a cachyos/Arch intermediate seeds
-	// arch-builder from the root-namespace distro image, so it never falls back
-	// to the Fedora default even before the consumer-wins merge below (which
-	// remains authoritative for the hoisted candies).
-	maps.Copy(builderMap, distroBuilderMap(origBoxes, inheritedDistro))
 	if parent, ok := result[parentName]; ok {
 		maps.Copy(builderMap, parent.Builder)
 	}
@@ -439,55 +427,4 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 // buildkit.ResolveBox applies); an intermediate narrows it to its parent's.
 func fallbackPlatforms() []string {
 	return []string{"linux/amd64", "linux/arm64"}
-}
-
-// distroBuilderMap returns the builder map of the root-namespace image that
-// owns the given distro — the distro-keyed builder default. This is what lets
-// a cachyos/Arch image auto-select `arch-builder` (and a Fedora image
-// `fedora-builder`) WITHOUT a per-image `builder:` declaration: the matching
-// source image (e.g. base.yml's `arch`, distro [arch], builder arch-builder)
-// lives in the SAME resolved `boxes` set, so its builder map is found here —
-// unlike a base's namespace-relative builder map, which must NOT be copied
-// across an import-namespace boundary (hence the dotted-name skip below).
-//
-// distroTags is the image's resolved distro in priority order (most-specific
-// first, e.g. ["cachyos","arch"] or ["fedora:43","fedora"]); the first tag with
-// a matching root image wins, so a cachyos image with no root `cachyos` image
-// correctly falls through to its `arch` tag → arch-builder. Only root images
-// that actually declare a non-empty builder map are considered. Root-image
-// iteration is name-sorted so the result is deterministic when more than one
-// image shares a distro tag.
-//
-// Pure over `boxes` rather than *Config.allBoxNames()+BoxConfig: boxes already carries the SAME
-// Distro/Builder fields per resolved box, so no data is missing — this is the
-// SAME "already have the data, just not using it that way" pattern this wave
-// already found elsewhere. RDD-spiked equivalent against real box/cachyos
-// production data (25 resolved boxes, 8 distro-tag sequences incl. the two
-// real sequences ["arch"] and ["cachyos","arch"]): zero mismatches. Dotted
-// (namespace-qualified pull) names are skipped — the SAME exclusion the
-// sibling-group grouping in ComputeIntermediates already applies, matching
-// this function's own "must NOT be copied across a namespace boundary" rule.
-//
-// The lookup itself is the shared spec.PickDistroBuilder (R3): spec's OWN
-// distroBuilderMap (still serving spec.ResolveEffectiveBuilder, which runs BEFORE
-// any ResolvedBox exists — see spec.DistroBuilderCandidate's doc comment) adapts
-// the SAME algorithm over its unresolved-config data source instead of this
-// function being reimplemented a second time. The candidate type + PickDistroBuilder
-// moved to spec/spec (builder_resolve.go) as pure-value CONTRACT computation; this
-// deploykit half adapts its already-resolved boxes map into spec.DistroBuilderCandidate.
-func distroBuilderMap(boxes map[string]*buildkit.ResolvedBox, distroTags []string) buildkit.BuilderMap {
-	names := make([]string, 0, len(boxes))
-	for name := range boxes {
-		if strings.Contains(name, ".") {
-			continue
-		}
-		names = append(names, name)
-	}
-	kit.SortStrings(names)
-	candidates := make([]spec.DistroBuilderCandidate, 0, len(names))
-	for _, name := range names {
-		img := boxes[name]
-		candidates = append(candidates, spec.DistroBuilderCandidate{Name: name, Distro: img.Distro, Builder: img.Builder})
-	}
-	return spec.PickDistroBuilder(candidates, distroTags)
 }

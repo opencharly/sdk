@@ -162,8 +162,8 @@ func TestCollectScopesDeployAddCandyCarriesItsBoxNeverAConstant(t *testing.T) {
 }
 
 // A namespaced box is scoped by its QUALIFIED name, so two same-leaf boxes in different namespaces
-// are distinct scopes (they are independent compositions). Proven via a base edge: the root box's
-// base is the namespace's box, so the namespace box IS walked and its candy ref is scoped
+// are distinct scopes (they are independent compositions). Proven via a from edge: the root box
+// starts from the namespace's box, so the namespace box IS walked and its candy ref is scoped
 // "box=cachyos.cachyos" — NOT the bare leaf "cachyos" (which would collide with another
 // namespace's same-leaf box).
 func TestCollectScopesNamespaceBoxIsQualified(t *testing.T) {
@@ -172,7 +172,7 @@ func TestCollectScopesNamespaceBoxIsQualified(t *testing.T) {
 		"cachyos": json.RawMessage(`{"require": ["` + ref + `"]}`),
 	}}
 	cfg := &spec.Config{
-		Box:        spec.BoxMap{"main": json.RawMessage(`{"base": "cachyos.cachyos"}`)},
+		Box:        spec.BoxMap{"main": json.RawMessage(`{"from": "cachyos.cachyos"}`)},
 		Namespaces: map[string]*spec.Config{"cachyos": nsBox},
 	}
 	downloads, err := CollectRemoteRefsOpts(cfg, nil, spec.ResolveOpts{}, spec.RefsCollectSeams{})

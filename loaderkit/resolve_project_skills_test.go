@@ -60,11 +60,11 @@ func TestProjectResolvedProject_FillsOwnedSkillsOntoTheWireModel(t *testing.T) {
 	cfg := &spec.Config{
 		Box: spec.BoxMap{
 			"skills-box": spec.EncodeBox(spec.BoxConfig{
-				Base:    "quay.io/fedora/fedora:43",
-				Build:   []string{"rpm"},
+				From:    "fedora-image",
 				Require: []spec.CandyRef{"charly-internals"},
 			}),
 		},
+		PluginKinds: fedoraSourceKinds(),
 	}
 	layers := map[string]spec.CandyReader{
 		"charly-internals": deploykit.NewSpecCandyModel(
