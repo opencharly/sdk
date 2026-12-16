@@ -36,7 +36,7 @@ func streamSeams(t *testing.T) (spec.WalkSeams, *[]string) {
 func TestParseDocStream_MultiDocStream(t *testing.T) {
 	seams, gated := streamSeams(t)
 	data := []byte("redis:\n  candy:\n    status: working\n---\n---\nweb:\n  pod:\n    from: img\n")
-	docs, imports, specs, err := ParseDocStream(data, "stream-test", "srcdir", seams)
+	docs, imports, specs, err := ParseDocStream([]byte(keyless(t, string(data))), "stream-test", "srcdir", seams)
 	if err != nil {
 		t.Fatalf("ParseDocStream: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestParseDocStream_MultiDocStream(t *testing.T) {
 func TestParseDocStream_DirectivesCollected(t *testing.T) {
 	seams, _ := streamSeams(t)
 	data := []byte("repo: github.com/opencharly/charly\nimport:\n  - base.yml\ndiscover:\n  - path: candy\n    recursive: true\nfoo:\n  pod:\n    image: x\n")
-	docs, imports, specs, err := ParseDocStream(data, "dir-test", "/proj", seams)
+	docs, imports, specs, err := ParseDocStream([]byte(keyless(t, string(data))), "dir-test", "/proj", seams)
 	if err != nil {
 		t.Fatalf("ParseDocStream: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestParseDocStream_GateFailPropagates(t *testing.T) {
 		Threaded: func() spec.Threaded { return candyThreaded },
 		GateDoc:  func(label string, raw []byte) error { return errors.New("gate rejected the doc") },
 	}
-	_, _, _, err := ParseDocStream([]byte("a:\n  candy: {}\n"), "gate-test", "", seams)
+	_, _, _, err := ParseDocStream([]byte(keyless(t, "a:\n  candy: {}\n")), "gate-test", "", seams)
 	if err == nil {
 		t.Fatal("expected the gate failure to propagate")
 	}

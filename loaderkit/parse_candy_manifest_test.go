@@ -18,7 +18,6 @@ func TestParseCandyManifest_StackedSkillNode(t *testing.T) {
 	path := filepath.Join(dir, "charly.yml")
 	body := `postgresql:
     candy:
-        version: 2026.218.1200
         description: Postgres 16 + contrib.
         step:
             - check: /usr/bin/postgres exists
@@ -33,7 +32,7 @@ postgresql-skill:
             # Postgresql
             body
 `
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(keyless(t, body)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	th := spec.Threaded{Kinds: map[string]bool{
@@ -60,10 +59,9 @@ func TestParseCandyManifest_MarketplaceOnlyRejected(t *testing.T) {
 	body := `marketplace:
     marketplace:
         name: charly-plugins
-        version: 3.2.0
         families: {}
 `
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(keyless(t, body)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	th := spec.Threaded{Kinds: map[string]bool{"marketplace": true}}

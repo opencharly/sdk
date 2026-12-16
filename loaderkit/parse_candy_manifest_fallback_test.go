@@ -27,12 +27,11 @@ check-some-bed:
         disposable: true
 example-candy:
     candy:
-        version: 2026.232.0001
         description: a candy node in a project file
         package:
             - example
 `
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(keyless(t, body)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// Empty Threaded — ParseDoc fails, the fallback must find the candy node.

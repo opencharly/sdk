@@ -31,8 +31,8 @@ func writeLayer(t *testing.T, dir, name, content string) string {
 func TestConfigStack_LaterWins(t *testing.T) {
 	tmp := t.TempDir()
 	project := t.TempDir()
-	system := writeLayer(t, tmp, "system.yml", "version: 2026.249.2125\nalpha:\n    candy:\n        version: 2026.249.2125\n        description: system-alpha\n")
-	writeLayer(t, project, spec.UnifiedFileName, "version: 2026.249.2125\nalpha:\n    candy:\n        version: 2026.249.2125\n        description: project-alpha\nbeta:\n    candy:\n        version: 2026.249.2125\n        description: project-beta\n")
+	system := writeLayer(t, tmp, "system.yml", "version: 2026.249.2125\nalpha:\n    candy:\n        description: system-alpha\n")
+	writeLayer(t, project, spec.UnifiedFileName, "version: 2026.249.2125\nalpha:\n    candy:\n        description: project-alpha\nbeta:\n    candy:\n        description: project-beta\n")
 	t.Setenv(SystemConfigEnv, system)
 
 	data, ok, err := readConfigStack(project)
@@ -65,7 +65,7 @@ func TestConfigStack_LaterWins(t *testing.T) {
 func TestConfigStack_SystemLayerFormsProject(t *testing.T) {
 	tmp := t.TempDir()
 	project := t.TempDir() // no charly.yml in the project dir
-	system := writeLayer(t, tmp, "system.yml", "version: 2026.249.2125\nalpha:\n    candy:\n        version: 2026.249.2125\n        description: system-alpha\n")
+	system := writeLayer(t, tmp, "system.yml", "version: 2026.249.2125\nalpha:\n    candy:\n        description: system-alpha\n")
 	t.Setenv(SystemConfigEnv, system)
 
 	data, ok, err := readConfigStack(project)
@@ -91,7 +91,7 @@ func TestConfigStack_RetiredSystemVersionIsDropped(t *testing.T) {
 	project := t.TempDir()
 	system := writeLayer(t, tmp, "system.yml", "version: 2026.249.2125\n")
 	writeLayer(t, project, spec.UnifiedFileName,
-		"alpha:\n    candy:\n        version: 2026.249.2125\n        description: project-alpha\n")
+		"alpha:\n    candy:\n        description: project-alpha\n")
 	t.Setenv(SystemConfigEnv, system)
 
 	data, ok, err := readConfigStack(project)
@@ -108,12 +108,12 @@ func TestConfigStack_RetiredSystemVersionIsDropped(t *testing.T) {
 	if v, leaked := merged["version"]; leaked {
 		t.Fatalf("the retired system-layer `version:` stamp leaked into the merged document (%v) — on a host carrying it the closed #NodeDoc rejects every project", v)
 	}
-	// Only the TOP-LEVEL key is retired: a candy node's own nested version is a
-	// different field and must survive the strip untouched.
+	// `version:` is not a candy field at all under the current contract, so a nested stamp is
+	// refused at load rather than carried; the strip drops the top-level key and the node form
+	// never holds one.
 	alpha, _ := merged["alpha"].(map[string]any)
-	candy, _ := alpha["candy"].(map[string]any)
-	if got := candy["version"]; got != "2026.249.2125" {
-		t.Errorf("alpha.candy.version = %v, want 2026.249.2125 — the strip must drop only the top-level key: %s", got, data)
+	if got, present := alpha["version"]; present {
+		t.Errorf("alpha.version = %v — a candy body carries no version stamp: %s", got, data)
 	}
 }
 
@@ -231,7 +231,7 @@ func TestConfigStack_DeployOverlayIsNotALayer(t *testing.T) {
 // opaque candy bodies the typed UnifiedFile parse drops (the P1 proof).
 func TestMergeRaw_PreservesCandyNodes(t *testing.T) {
 	layers := [][]byte{
-		[]byte("version: 2026.249.2125\ncharly-mcp:\n    candy:\n        version: 2026.249.2125\n        description: system\n        bake_plugin:\n            - '@github.com/opencharly/plugin-mcp/candy/plugin-mcp:v1'\n"),
+		[]byte("version: 2026.249.2125\ncharly-mcp:\n    candy:\n        description: system\n        bake_plugin:\n            - '@github.com/opencharly/plugin-mcp/candy/plugin-mcp:v1'\n"),
 	}
 	merged, err := mergeConfigStackRaw(layers)
 	if err != nil {
