@@ -136,8 +136,8 @@ func candyFromParsedNodes(path string, pp spec.ParsedProject, vocab spec.CandyVo
 	return nil, false, nil
 }
 
-// candyRetirement is the named-retirement diagnosis for a key a candy body no longer carries,
-// shared by every manifest route so a retired field reads the same wherever it is found.
+// candyRetirement is the named diagnosis for a key the candy body does not carry: the field's
+// replacement, for every manifest route alike.
 func candyRetirement(path, key string) error {
 	switch key {
 	case "depends":

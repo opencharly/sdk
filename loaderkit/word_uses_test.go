@@ -72,12 +72,13 @@ func TestAScannedCandyCarriesItsManifestAndWords(t *testing.T) {
 	}
 }
 
-// TestEveryManifestRouteReportsTheCandyWord pins the same for the routes a manifest takes when the
-// node parse cannot read it: the direct scan (no kind recognized) and the kind-keyed form.
-func TestEveryManifestRouteReportsTheCandyWord(t *testing.T) {
+// TestKeylessCandyReportsNoKindWord pins that a keyless candy writes no kind word — the node with
+// no kind key is the default (D-PAT-3), so none exists to report, while its steps' verb words are
+// still recorded.
+func TestKeylessCandyReportsNoKindWord(t *testing.T) {
 	for name, body := range map[string]string{
 		// A keyless candy writes NO kind word: the node carrying no kind key is the default, so
-		// there is none to report (D-PAT-3). Its fields' ver
+		// none exists to report (D-PAT-3); its steps still report their verb words.
 		"direct scan": "demo:\n    description: a candy\nother:\n    thing:\n        x: 1\n",
 	} {
 		t.Run(name, func(t *testing.T) {

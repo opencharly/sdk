@@ -154,13 +154,21 @@ func TestCandyRetirementDiagnosisRefused(t *testing.T) {
 // package-format root key on the parsed-node route as well as the scanned one — the divergence the
 // review found when the two routes carried their own admission loops.
 func TestDistroKeyDiagnosisOnBothRoutes(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "charly.yml")
-	doc := "fixture:\n  description: distro fixture\n  pac: [x]\n"
-	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err := ParseCandyManifest(path, candyThreaded, spec.CandyVocab{FormatNames: map[string]bool{"pac": true}})
-	if err == nil || !strings.Contains(err.Error(), "nest under the `distro:` map") {
-		t.Fatalf("the parsed route did not name the distro map: %v", err)
+	for name, doc := range map[string]string{
+		"parsed route": "fixture:\n  description: distro fixture\n  pac: [x]\n",
+		// A top-level scalar the keyless document does not model makes ParseDoc fail as a whole, so
+		// this fixture reaches the scan.
+		"scanned route": "version: 2026.1.0000\nfixture:\n  description: distro fixture\n  pac: [x]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "charly.yml")
+			if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err := ParseCandyManifest(path, candyThreaded, spec.CandyVocab{FormatNames: map[string]bool{"pac": true}})
+			if err == nil || !strings.Contains(err.Error(), "nest under the `distro:` map") {
+				t.Fatalf("route %q did not name the distro map: %v", name, err)
+			}
+		})
 	}
 }
