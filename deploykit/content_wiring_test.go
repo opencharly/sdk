@@ -232,7 +232,11 @@ func TestBuildBakedMetadata_OSOverrideContentPerImage(t *testing.T) {
 		g.Config = boxCfg(map[string][]string{box: {"wiring"}})
 		g.Candies = map[string]CandyModel{"wiring": wiringCandy()}
 		g.InitConfig = &spec.InitConfig{Init: map[string]*spec.ResolvedInit{
-			"supervisord": {CandyFields: []string{"service"}, LabelKey: "ai.opencharly.service"},
+			"supervisord": {
+				CandyFields:   []string{"service"},
+				LabelKey:      "ai.opencharly.service",
+				ServiceSchema: &spec.InitServiceSchema{ServiceTemplate: "[program:{{.Name}}]"},
+			},
 		}}
 		g.Boxes = map[string]*buildkit.ResolvedBox{box: wiringImage(box, distros...)}
 		return g

@@ -3,6 +3,7 @@ package deploykit
 import (
 	"slices"
 
+	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -92,7 +93,16 @@ func InjectInitDependsCandy(cfg *spec.Config, layers map[string]CandyModel, init
 		if err != nil {
 			continue
 		}
-		initName, def := initCfg.ResolveInitSystem(layers, order, img.Init)
+		// A box whose image cannot resolve is SKIPPED, as one whose candy chain does not
+		// resolve: its image tag chain is unknown, so no init is selected for it (never one
+		// read from base-only content); the validator and GlobalCandyOrder report the broken
+		// box with better context.
+		scopeImg, err := boxInitScopeImage(cfg, name)
+		if err != nil {
+			continue
+		}
+		scoped := imageScopedLayers(layers, initCfg.Init, scopeImg)
+		initName, def := initCfg.ResolveInitSystem(scoped, order, img.Init)
 		if def == nil || def.DependsCandy == "" {
 			continue
 		}
@@ -144,6 +154,13 @@ func InjectInitDependsCandy(cfg *spec.Config, layers map[string]CandyModel, init
 		img.Require = append([]spec.CandyRef{key}, img.Require...)
 		cfg.SetBox(name, img)
 	}
+}
+
+// boxInitScopeImage resolves the box's image fields (distro tag chain and package format) from
+// its from: chain, so init selection reads each candy's #Content for that image. The error is
+// returned to the caller, which skips the box instead of selecting an init from base-only content.
+func boxInitScopeImage(cfg *spec.Config, name string) (*ResolvedBox, error) {
+	return buildkit.ResolveBox(cfg, name, "", "", buildkit.ResolveOpts{IncludeDisabled: true})
 }
 
 // candyKeyForName finds the candy-map KEY for a bare candy name. A LOCAL candy is keyed by its bare

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/opencharly/sdk/rawbody"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -37,15 +38,18 @@ func initVocabFixture() *spec.InitConfig {
 	}
 }
 
-// serviceCandy is a candy that triggers the named init systems — the InitSystems map is exactly what
-// loaderkit.PopulateCandyInitSystem fills at scan time and what CandyReader.HasInit reads.
+// serviceCandy is a candy declaring a base exec service (the shape every init-runtime schema
+// renders) and the scan-time InitSystems map loaderkit.PopulateCandyInitSystem fills.
 func serviceCandy(name string, inits ...string) CandyModel {
 	triggers := map[string]bool{}
 	for _, i := range inits {
 		triggers[i] = true
 	}
 	return NewSpecCandyModel(
-		spec.CandyModel{Name: name},
+		spec.CandyModel{
+			Name:    name,
+			Service: rawbody.Encode(map[string]spec.Service{name + "-svc": {Exec: spec.InitNeutral("/usr/bin/" + name)}}, "service"),
+		},
 		spec.CandyView{Name: name, InitSystems: triggers},
 	)
 }
@@ -183,7 +187,10 @@ func TestInjectInitDependsCandy_TransitiveRequireSatisfies(t *testing.T) {
 	layers := map[string]CandyModel{
 		"supervisord": plainCandy("supervisord"),
 		"web-stack": NewSpecCandyModel(
-			spec.CandyModel{Name: "web-stack"},
+			spec.CandyModel{
+				Name:    "web-stack",
+				Service: rawbody.Encode(map[string]spec.Service{"web-stack-svc": {Exec: "/usr/bin/web-stack"}}, "service"),
+			},
 			spec.CandyView{Name: "web-stack", InitSystems: map[string]bool{"supervisord": true}, Require: []string{"supervisord"}},
 		),
 	}

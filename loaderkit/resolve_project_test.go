@@ -6,6 +6,7 @@ import (
 
 	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/sdk/deploykit"
+	"github.com/opencharly/sdk/rawbody"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -44,7 +45,10 @@ func TestProjectResolvedProject_InjectsInitDependsCandy(t *testing.T) {
 		// A service candy triggers supervisord (the InitSystems map is what scan-time
 		// PopulateCandyInitSystem fills and CandyReader.HasInit reads) but installs nothing.
 		"sshd": deploykit.NewSpecCandyModel(
-			spec.CandyModel{Name: "sshd"},
+			spec.CandyModel{
+				Name:    "sshd",
+				Service: rawbody.Encode(map[string]spec.Service{"sshd-svc": {Exec: "/usr/sbin/sshd"}}, "service"),
+			},
 			spec.CandyView{Name: "sshd", InitSystems: map[string]bool{"supervisord": true}},
 		),
 		// The init's own candy — present in the project's scanned set, absent from the box.
