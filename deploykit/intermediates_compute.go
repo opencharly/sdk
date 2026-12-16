@@ -13,20 +13,14 @@ import (
 
 // intermediates_compute.go -- the config-consuming half of the auto-intermediate-image
 // subsystem: ComputeIntermediates, processSiblingGroup, walkTrieScoped,
-// pickAutoName, createIntermediate, resolvePlatforms, and distroBuilderMap. It is a PURE
+// pickAutoName, createIntermediate and resolvePlatforms. It is a PURE
 // function of the resolved boxes, the candy models and the registry its intermediates are
 // published to (no *Config, no loader/registry access). A box's own fields are never defaulted by
 // its document (DESIGN D-DEF-2), so an intermediate takes its values from its parent and its
 // consumers, and the registry from the document's effective `default.image_registry`
 // (D-CANDY-10), which the caller resolves (core's linker, D-DEF-3).
 // Behaviour is byte-identical to charly's own intermediates.go (kit.SortStrings is the SAME
-// lexicographic sort core aliased as sortStrings). distroBuilderMap is a pure function over the
-// SAME `boxes`/`origBoxes` map ComputeIntermediates/createIntermediate already receive, rather
-// than *Config.allBoxNames()+BoxConfig -- RDD-spiked equivalent on real box/cachyos production
-// data (25 resolved boxes, 8 distro-tag sequences including the two real sequences ["arch"] and
-// ["cachyos","arch"], zero mismatches), skipping dotted namespaced-pull names the same way the
-// sibling-group grouping below does: a base's namespace-relative builder map must NOT be
-// copied across a namespace boundary.
+// lexicographic sort core aliased as sortStrings).
 
 // ComputeIntermediates analyzes all images, groups them by (Base, UID),
 // builds prefix tries of relative candy sequences within each sibling group,

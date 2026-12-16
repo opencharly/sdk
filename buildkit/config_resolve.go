@@ -17,12 +17,10 @@ import (
 // CUE-sourced spec types), so they cannot be methods on spec.Config (spec is the bottom of the sdk
 // dependency graph and must never import buildkit).
 //
-// The builder-map VALUE-PRIMITIVE cluster (ResolveEffectiveBuilder/EffectiveBuilderForBox/
-// distroBuilderMap/PickDistroBuilder + the DistroBuilderCandidate type) was ALSO here by proximity
-// to ResolveBox, but it is pure value over spec types + stdlib (maps/slices) with NO *ResolvedBox
-// touch — so it moved to spec/spec (builder_resolve.go) as CONTRACT-layer computation (plan Rule 2
-// + step 3: the resolve-cluster VALUE TYPES move to spec first). ResolveBox/ResolveAllBox below
-// call spec.ResolveEffectiveBuilder for the builder-map leg.
+// Builder resolution (ResolveEffectiveBuilder/EffectiveBuilderForBox) is pure value over spec
+// types + stdlib (maps/slices) with NO *ResolvedBox touch, so it lives in spec
+// (spec/builder_resolve.go) as CONTRACT-layer computation. ResolveBox/ResolveAllBox below call
+// spec.EffectiveBuilderForBox for the builder-map leg.
 //
 // Charly's own config.go keeps THIN WRAPPER free functions named identically (ResolveBox /
 // ResolveAllBox) that fill the ONE LoadUnified-coupled fallback (loading the project's
@@ -154,7 +152,7 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 
 	// Builder resolution flows through the ONE canonical function so it can't diverge across
 	// commands (build/generate/inspect via ResolveBox, `charly deploy add`'s synthetic host/VM
-	// image, and the remote-ref fetch walk all call spec.ResolveEffectiveBuilder): the box's
+	// image, and the remote-ref fetch walk all call spec.EffectiveBuilderForBox): the box's
 	// `build_with:` overlaid on its origin chain's (DESIGN D-IR-7).
 	resolved.Builder = spec.EffectiveBuilderForBox(cfg, name, img)
 
