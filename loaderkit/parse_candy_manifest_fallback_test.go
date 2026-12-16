@@ -43,7 +43,7 @@ example-candy:
 	if ly.Name != "example-candy" {
 		t.Errorf("name = %q, want example-candy", ly.Name)
 	}
-	if len(ly.Package) == 0 || ly.Package[0].Name != "example" {
+	if len(ly.Package) == 0 || ly.Package[0].Name() != "example" {
 		t.Errorf("package = %v, want [example]", ly.Package)
 	}
 }

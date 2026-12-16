@@ -168,16 +168,21 @@ func (g *Generator) requireBuilders(boxName string, img *buildkit.ResolvedBox, c
 func declaredManagers(layer CandyModel, img *buildkit.ResolvedBox) []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, tag := range CascadeTagChain(img) {
-		cfg := layer.TagSection(tag)
-		if cfg == nil {
-			continue
-		}
+	collect := func(cfg *TagPkgConfig) {
 		for manager, ms := range cfg.Managers {
 			if len(ms.Packages) > 0 && !seen[manager] {
 				seen[manager] = true
 				out = append(out, manager)
 			}
+		}
+	}
+	// The candy-level base is the least-specific level, like the OS package cascade.
+	if base := layer.TagSection(PackageBaseSection); base != nil {
+		collect(base)
+	}
+	for _, tag := range CascadeTagChain(img) {
+		if cfg := layer.TagSection(tag); cfg != nil {
+			collect(cfg)
 		}
 	}
 	sort.Strings(out)

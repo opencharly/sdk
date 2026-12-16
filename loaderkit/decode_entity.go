@@ -81,7 +81,6 @@ type shorthandExpander func(node *yaml.Node) error
 // cueShorthandExpanders maps a canonical Go type to the expander that
 // canonicalizes its shorthand wire forms. Keyed by the value type (not pointer).
 var cueShorthandExpanders = map[reflect.Type]shorthandExpander{
-	reflect.TypeOf(spec.PackageItem{}):       expandPackageItemNode,
 	reflect.TypeOf(spec.PreemptibleConfig{}): expandPreemptibleNode,
 	reflect.TypeOf(spec.TunnelYAML{}):        expandTunnelNode,
 }
@@ -255,16 +254,6 @@ func forceStringTag(node *yaml.Node) {
 
 // --- expanders (port the canonical mapping from the deleted UnmarshalYAML) ---
 
-// expandPackageItemNode: a bare scalar `nginx` → `{name: nginx}` (PackageItem).
-func expandPackageItemNode(node *yaml.Node) error {
-	if node.Kind != yaml.ScalarNode {
-		return nil // already mapping form
-	}
-	nameVal := cloneScalar(node)
-	*node = *mappingNodes("name", nameVal)
-	return nil
-}
-
 // expandPreemptibleNode: the token-list shorthand `[a, b]` → {holds: [a, b]}
 // (PreemptibleConfig); a mapping is already canonical.
 func expandPreemptibleNode(node *yaml.Node) error {
@@ -296,11 +285,6 @@ func expandTunnelNode(node *yaml.Node) error {
 }
 
 // --- yaml.Node construction helpers ---
-
-func cloneScalar(n *yaml.Node) *yaml.Node {
-	c := *n
-	return &c
-}
 
 func mappingNodes(kv ...any) *yaml.Node {
 	m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
