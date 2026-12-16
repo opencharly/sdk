@@ -69,8 +69,9 @@ func TestDeploymentVolumeIdentity(t *testing.T) {
 	}
 }
 
-// An encrypted `mount:` entry with a `host` stores its cipher at that directory (D-VOL-3); its
-// plaintext stays at the runtime root's volume/<R>.
+// An encrypted `mount:` entry is an implicit inner node configured by `type` and `host` (D-VOL-2):
+// with a `host`, its cipher is stored at that directory; its plaintext stays at the runtime root's
+// volume/<R> (D-VOL-3).
 func TestEncPlanForConfigEncryptedMountUsesItsHost(t *testing.T) {
 	data, run, host := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("CHARLY_DATA_HOME", data)
