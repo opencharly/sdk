@@ -182,3 +182,26 @@ os_override:
 		t.Errorf("resolved aur packages = %v, want [demo]", got)
 	}
 }
+
+// An authored `os_override:` key is always an ordinary os key: a key spelled `all` lands under
+// "all" and is never mistaken for the candy-level base section, whose internal key cannot be an
+// authored #Name.
+func TestScanInlineCandy_AuthoredAllStaysAnOSKey(t *testing.T) {
+	const document = `name: all-candy
+description: fixture
+os_override:
+  all:
+    package: [universal]
+`
+	var ly spec.CandyYAML
+	if err := yaml.Unmarshal([]byte(document), &ly); err != nil {
+		t.Fatal(err)
+	}
+	m, _, _ := ScanInlineCandy("all-candy", t.TempDir(), &ly)
+	if _, ok := m.TagSections[deploykit.PackageBaseSection]; ok {
+		t.Fatalf("an authored `all:` override populated the internal base section %q", deploykit.PackageBaseSection)
+	}
+	if got := m.TagSections["all"].Package; len(got) != 1 || got[0] != "universal" {
+		t.Fatalf("TagSections[all] = %#v, want the authored override", m.TagSections["all"])
+	}
+}

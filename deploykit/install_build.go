@@ -681,8 +681,9 @@ func CascadeTagChain(img *ResolvedBox) []string {
 // It is the LEAST-specific level of the package cascade — an exact os node section beats its
 // family section, and both beat this base (DESIGN.md §16.1, D-SRC-2). It is deliberately not
 // part of CascadeTagChain: that chain is the image's own distro/format lineage, while this key
-// names the level every image shares.
-const PackageBaseSection = "all"
+// names the level every image shares. The key is NOT an authored `#Name`: "@" cannot appear in one,
+// so an `os_override:` written `all:` is an ordinary os key and can never be mistaken for the base.
+const PackageBaseSection = "@base"
 
 // ResolveBedPackages is ResolveCascadePackages for a compile that knows whether it is a check
 // instance's: devPackaging is the charly-packaging node then (D-CHK-4), nil otherwise. The package
