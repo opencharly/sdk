@@ -187,6 +187,8 @@ github.com/opencharly/spec v0.2026350.511 h1:NTO6ASFFVJCyel4McoUpH4Bj6fJL/G/Nj8o
 github.com/opencharly/spec v0.2026350.511/go.mod h1:GC3ocXoUMTXkedHzroAAi/+IxeOpaWjGGhz1f4aZaJo=
 github.com/opencharly/spec v0.2026350.532 h1:E2LACdCR+Us7wamVIeWKPhppYCHG/dnSLNmt7GjYeMw=
 github.com/opencharly/spec v0.2026350.532/go.mod h1:GC3ocXoUMTXkedHzroAAi/+IxeOpaWjGGhz1f4aZaJo=
+github.com/opencharly/spec v0.2026350.915 h1:fg3ym/C0shFPq5CFbcYM3I7+tqrmsRhnVXOT/0TYLhk=
+github.com/opencharly/spec v0.2026350.915/go.mod h1:GC3ocXoUMTXkedHzroAAi/+IxeOpaWjGGhz1f4aZaJo=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 h1:c50vdnxjrjIROnn9BNSSyW0Ip/yb7QTOSB9DCCtfP4s=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247/go.mod h1:RqnyioA3pIEZMkSbOIcrw32YSgETfn/VrLuEikEdPNU=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=

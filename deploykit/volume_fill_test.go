@@ -6,7 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -136,5 +139,66 @@ func TestFillVolume_RefusesWhatItCannotFill(t *testing.T) {
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("a refused fill ran the engine: %q", f.calls)
+	}
+}
+
+// holdFillLock takes the volume's node lock the way a running fill holds it, and returns its
+// release.
+func holdFillLock(t *testing.T, root string) func() {
+	t.Helper()
+	path := filepath.Join(root, "volume", kit.SanitizeDeployName("charly-web-data")+".lock")
+	release, err := lock.AcquireFileLock(path, false)
+	if err != nil {
+		t.Fatalf("holding the node lock: %v", err)
+	}
+	return func() { _ = release() }
+}
+
+// TestFillVolume_NothingToSeedDoesNotWaitOnTheNodeLock: a volume that already holds content has
+// nothing to seed, so FillVolume does not wait on the node lock a running fill holds (D-VOL-4).
+func TestFillVolume_NothingToSeedDoesNotWaitOnTheNodeLock(t *testing.T) {
+	f, root := &fillEngine{listed: "operator.db\n"}, t.TempDir()
+	f.install(t)
+	release := holdFillLock(t, root)
+	defer release()
+	done := make(chan error, 1)
+	go func() { done <- FillVolume(boxFill(root)) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("FillVolume: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("FillVolume waited on the node lock with nothing to seed")
+	}
+	if len(f.calls) != 1 {
+		t.Fatalf("calls = %q, want the listing alone", f.calls)
+	}
+}
+
+// TestFillVolume_SeedThatIsNeededStillWaitsForTheNodeLock: an empty volume is seeded, so the fill
+// waits for the node lock the running fill holds and copies only after it is released (D-VOL-4).
+func TestFillVolume_SeedThatIsNeededStillWaitsForTheNodeLock(t *testing.T) {
+	f, root := &fillEngine{}, t.TempDir()
+	f.install(t)
+	release := holdFillLock(t, root)
+	done := make(chan error, 1)
+	go func() { done <- FillVolume(boxFill(root)) }()
+	select {
+	case err := <-done:
+		t.Fatalf("FillVolume ran while another fill held the node lock (err %v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("FillVolume: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("FillVolume never ran after the node lock was released")
+	}
+	if len(f.calls) == 0 || !strings.Contains(f.calls[len(f.calls)-1], "cp -an") {
+		t.Fatalf("calls = %q, want the copy after the wait", f.calls)
 	}
 }
