@@ -126,3 +126,27 @@ func TestParseCandyManifest_UnknownKeyStaysATypoMessage(t *testing.T) {
 		}
 	}
 }
+
+// TestCandyRetirementDiagnosisRefused proves every named retirement is refused at load through the
+// one shared gate, with the diagnosis that names its replacement — the test the gate needs so the
+// list cannot drift from the messages again.
+func TestCandyRetirementDiagnosisRefused(t *testing.T) {
+	for field, want := range map[string]string{
+		"depends":   "rename it to `require:`",
+		"directory": "the candy directory is implicit",
+		"info":      "use `description:`",
+		"version":   "the version stamp is retired",
+		"libvirt":   "its raw-XML snippets are retired",
+		"localpkg":  "declare the native-package metadata under `packaging:`",
+	} {
+		t.Run(field, func(t *testing.T) {
+			_, err := parseLegacyCandyManifest(t, spec.Threaded{}, "    description: retirement fixture\n    "+field+": x\n")
+			if err == nil {
+				t.Fatalf("`%s:` was admitted by the gate", field)
+			}
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error does not name the replacement %q: %v", want, err)
+			}
+		})
+	}
+}

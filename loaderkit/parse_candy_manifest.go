@@ -320,13 +320,17 @@ func rejectUnknownCandyTopLevelKeys(path string, body *yaml.Node) error {
 	var unknown []string
 	for i := 0; i+1 < len(body.Content); i += 2 {
 		key := body.Content[i].Value
-		if fields[key] {
+		if fields[key] || key == "from" {
 			continue
+		}
+		if err := candyRetirement(path, key); err != nil {
+			return err
 		}
 		unknown = append(unknown, key)
 	}
 	if len(unknown) > 0 {
-		return fmt.Errorf("%s: candy has unknown top-level key(s) %v — almost always a plural/singular typo: use the SINGULAR form (task: not tasks:, var: not vars:, candy: not layers:, env_provide: not env_provides:); a package format (rpm:/deb:/pac:/aur:) nests under the `distro:` map, never at the candy root", path, unknown)
+		sort.Strings(unknown)
+		return fmt.Errorf("%s: candy has unknown top-level key(s) %v — almost always a plural/singular typo: use the SINGULAR form (task: not tasks:, var: not vars:, service: not services:), or remove the field; `charly candy params` prints the admitted set", path, unknown)
 	}
 	return nil
 }
@@ -345,27 +349,13 @@ func rejectUnknownCandyTopLevelKeys(path string, body *yaml.Node) error {
 func rejectLegacyCandyKeys(path string, body *yaml.Node, vocab spec.CandyVocab) error {
 	for i := 0; i+1 < len(body.Content); i += 2 {
 		key := body.Content[i].Value
-		switch key {
-		case "depends":
-			return fmt.Errorf("%s: candy manifest uses the removed `depends:` field — rename it to `require:`", path)
-		case "directory":
-			return fmt.Errorf("%s: candy manifest uses the removed `directory:` field — the candy directory is implicit", path)
-		case "info":
-			return fmt.Errorf("%s: candy manifest uses the removed `info:` field — use `description:`", path)
-		case "version":
-			return fmt.Errorf("%s: candy manifest uses the removed `version:` field — the version stamp is retired (the ref that fetched the candy is its version of record); delete the key", path)
-		case "libvirt":
-			return fmt.Errorf("%s: candy manifest uses the removed candy-level `libvirt:` field — its raw-XML snippets are retired (a `kind: vm` entity's own `libvirt:` block is the live one); delete the key", path)
-		case "localpkg":
-			return fmt.Errorf("%s: candy manifest uses the removed `localpkg:` field — declare the native-package metadata under `packaging:`", path)
-		case "from":
-			return fmt.Errorf("%s: a candy BODY carries no `from:` — `from:` is a #Box (image) field; write the node form `<name>:` with `from:` under it for an image, or delete `from:` for a layer fragment", path)
+		if err := candyRetirement(path, key); err != nil {
+			return err
 		}
-		// A package-format family key (pac:/deb:/rpm:/aur:) or a per-distro tag section
-		// (`debian:`, `debian:13:`, `debian,ubuntu:`) at the candy ROOT belongs UNDER the `distro:`
-		// map. Both vocabularies come from the embedded build vocabulary.
+		// A package-format family key or a per-distro tag section at the candy ROOT belongs UNDER
+		// the `distro:` map. The vocabulary is the embedded build vocabulary.
 		if vocab.LooksLikeDistroOrFormatKey(key) {
-			return fmt.Errorf("%s: candy manifest places `%s:` at the top level — package-format and per-distro sections nest under the `distro:` map (e.g. `distro:\n  %s:\n    package: [...]`)", path, key, key)
+			return fmt.Errorf("%s: candy manifest places `%s:` at the top level — package-format and per-distro sections nest under the `distro:` map", path, key)
 		}
 	}
 	return nil
