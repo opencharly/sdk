@@ -250,8 +250,7 @@ func TestCompileExtractSteps_NoEntriesEmitsNothing(t *testing.T) {
 // round trip (#55 W3 B4 — moved off HostBuild onto direct InvokeProvider): a custom exec: entry on
 // a MachineVenue compile with a resolved systemd ActiveInit InvokeProviders kind:init's OpResolve
 // exactly once, then verb:egress's OpValidate exactly once on the rendered unit text, and carries
-// the returned UnitText/UnitPath into the ServiceCustomStep verbatim. The REAL provider round trip
-// (no canned replies) is covered separately by render_service_seam_roundtrip_test.go.
+// the returned UnitText/UnitPath into the ServiceCustomStep verbatim.
 func TestCompileServiceSteps_RendersCustomUnitViaSeamOnSystemd(t *testing.T) {
 	var initCalls, egressCalls int
 	layer := testCandy("myapp", spec.CandyModel{Service: rawbody.Encode(map[string]spec.Service{
