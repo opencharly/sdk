@@ -22,8 +22,7 @@ func TestAddReturnsTheArtifactPublishedByThatCall(t *testing.T) {
 		t.Fatalf("Add returned %q, %v; want the stored index key, not %q", original, err, first.digest)
 	}
 
-	// Retag via the old exported API: it must still publish and resolve exactly
-	// as before. No calls on this path need the new return value.
+	// Reusing the reference publishes the second image without changing the first receipt.
 	next := addImage(t, images, ref, "a different publisher's image")
 	current, found, err := images.Lookup(ref)
 	if err != nil || !found || current == original {
