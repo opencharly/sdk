@@ -7,7 +7,6 @@ package loaderkit
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -15,68 +14,13 @@ import (
 	"github.com/opencharly/sdk"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"google.golang.org/grpc"
 )
 
-// stubClusterExecutorClient is a minimal pb.ExecutorServiceClient double: it EMBEDS the generated
-// client interface (nil) so only HostBuild needs a body — the pattern
-// loaderkit/resolve_retention_defaults_test.go established, kept here so the SDK never needs a
-// package-var seam for this mechanism (R3).
+// stubClusterExecutorClient is a minimal pb.CharlyClient double. The resolver no longer
+// dispatches a project-dir host leg (the `project` row owns resolution), so the double is only a
+// non-nil executor witness for the injected resolve funcs below.
 type stubClusterExecutorClient struct {
-	pb.ExecutorServiceClient
-	projectDir string
-	connectErr error
-	raw        []byte
-}
-
-func (s stubClusterExecutorClient) HostBuild(_ context.Context, in *pb.HostBuildRequest, _ ...grpc.CallOption) (*pb.HostBuildReply, error) {
-	if in.GetKind() != "deploy-plugins-connect" {
-		panic("stubClusterExecutorClient: unexpected host-build kind " + in.GetKind())
-	}
-	if s.connectErr != nil {
-		return nil, s.connectErr
-	}
-	if s.raw != nil {
-		return &pb.HostBuildReply{ResultJson: s.raw}, nil
-	}
-	b, err := json.Marshal(spec.DeployPluginsConnectReply{Dir: s.projectDir})
-	if err != nil {
-		return nil, err
-	}
-	return &pb.HostBuildReply{ResultJson: b}, nil
-}
-
-func TestProjectDirViaExecutorResolvesTheSeam(t *testing.T) {
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{projectDir: "/proj"})
-	dir, err := ProjectDirViaExecutor(context.Background(), ex, "")
-	if err != nil {
-		t.Fatalf("ProjectDirViaExecutor: %v", err)
-	}
-	if dir != "/proj" {
-		t.Fatalf("dir = %q, want /proj", dir)
-	}
-}
-
-func TestProjectDirViaExecutorNilExecutorIsLoud(t *testing.T) {
-	if _, err := ProjectDirViaExecutor(context.Background(), nil, ""); err == nil {
-		t.Fatal("want an error for a nil executor, got nil")
-	} else if !strings.Contains(err.Error(), "deploy-plugins-connect") {
-		t.Fatalf("the failure does not name the seam: %v", err)
-	}
-}
-
-func TestProjectDirViaExecutorConnectFailureIsLoud(t *testing.T) {
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{connectErr: errors.New("host seam down")})
-	if _, err := ProjectDirViaExecutor(context.Background(), ex, ""); err == nil {
-		t.Fatal("want an error when the seam fails, got nil (the silent-swallow class)")
-	}
-}
-
-func TestProjectDirViaExecutorUndecodableReplyIsLoud(t *testing.T) {
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{raw: []byte("not json")})
-	if _, err := ProjectDirViaExecutor(context.Background(), ex, ""); err == nil {
-		t.Fatal("want an error for an undecodable reply, got nil")
-	}
+	pb.CharlyClient
 }
 
 func TestResolveClusterContextNilExecutorErrorsLoudly(t *testing.T) {
@@ -92,22 +36,8 @@ func TestResolveClusterContextNilExecutorErrorsLoudly(t *testing.T) {
 	}
 }
 
-func TestResolveClusterContextProjectDirResolveFailsErrorsLoudly(t *testing.T) {
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{connectErr: errors.New("host seam down")})
-	kctx, err := ResolveClusterContextViaExecutor(context.Background(), ex, "check-k3s-vm-ctx")
-	if err == nil {
-		t.Fatal("want an error when the project-dir resolve fails, got nil (the silent-swallow class)")
-	}
-	if !strings.Contains(err.Error(), "check-k3s-vm-ctx") {
-		t.Fatalf("error must name the cluster, got: %v", err)
-	}
-	if kctx != "" {
-		t.Fatalf("want an empty context on failure, got %q", kctx)
-	}
-}
-
 func TestResolveClusterContextEntityResolveFailsErrorsLoudly(t *testing.T) {
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{projectDir: "/proj"})
+	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{}, "test")
 	resolve := func(context.Context, *sdk.Executor, string, string) (*spec.ResolvedKubernetes, error) {
 		return nil, errors.New("resolve boom")
 	}
@@ -123,7 +53,7 @@ func TestResolveClusterContextEntityResolveFailsErrorsLoudly(t *testing.T) {
 // Turning it into a hard failure would break every bed that names a cluster without pinning a
 // context.
 func TestResolveClusterContextResolvedButEmptyContextFallsBack(t *testing.T) {
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{projectDir: "/proj"})
+	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{}, "test")
 	resolve := func(context.Context, *sdk.Executor, string, string) (*spec.ResolvedKubernetes, error) {
 		return &spec.ResolvedKubernetes{}, nil
 	}
@@ -143,11 +73,11 @@ func TestResolveClusterContextResolvedButEmptyContextFallsBack(t *testing.T) {
 	}
 }
 
-// TestResolveClusterContextPassesTheProjectDirAndReturnsTheContext proves the two legs are wired
-// together: the resolved project directory reaches the entity resolve, and the entity's
-// KubeconfigContext is what comes back.
+// TestResolveClusterContextPassesTheClusterAndReturnsTheContext proves the two legs are wired
+// together: the cluster name reaches the entity resolve (core resolves the project, so the
+// resolver passes no directory), and the entity's KubeconfigContext is what comes back.
 func TestResolveClusterContextPassesTheProjectDirAndReturnsTheContext(t *testing.T) {
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{projectDir: "/proj"})
+	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{}, "test")
 	var gotDir, gotName string
 	resolve := func(_ context.Context, _ *sdk.Executor, dir, name string) (*spec.ResolvedKubernetes, error) {
 		gotDir, gotName = dir, name
@@ -157,8 +87,8 @@ func TestResolveClusterContextPassesTheProjectDirAndReturnsTheContext(t *testing
 	if err != nil {
 		t.Fatalf("resolveClusterContext: %v", err)
 	}
-	if gotDir != "/proj" || gotName != "check-k3s-vm-ctx" {
-		t.Fatalf("resolve saw (dir=%q, name=%q), want (/proj, check-k3s-vm-ctx)", gotDir, gotName)
+	if gotDir != "" || gotName != "check-k3s-vm-ctx" {
+		t.Fatalf("resolve saw (dir=%q, name=%q), want (\"\", check-k3s-vm-ctx)", gotDir, gotName)
 	}
 	if kctx != "k3s-check" {
 		t.Fatalf("kctx = %q, want k3s-check", kctx)
@@ -170,7 +100,7 @@ func TestResolveClusterContextPassesTheProjectDirAndReturnsTheContext(t *testing
 // sees the context NAME is structurally unable to honour it, so the file must ride through the
 // same resolve, unchanged and un-truncated.
 func TestResolveClusterCarriesTheKubeconfigFileBesideTheContext(t *testing.T) {
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{projectDir: "/proj"})
+	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{}, "test")
 	resolve := func(context.Context, *sdk.Executor, string, string) (*spec.ResolvedKubernetes, error) {
 		return &spec.ResolvedKubernetes{
 			Kubeconfig:        "/home/op/.kube/quant-dev.conf",
@@ -195,7 +125,7 @@ func TestResolveClusterCarriesTheKubeconfigFileBesideTheContext(t *testing.T) {
 // TestResolveClusterNilViewIsAMissNotAFailure pins the miss semantics: a project that declares no
 // such entity yields (nil, nil), which the verbs read as "no cluster profile named".
 func TestResolveClusterNilViewIsAMissNotAFailure(t *testing.T) {
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{projectDir: "/proj"})
+	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{}, "test")
 	resolve := func(context.Context, *sdk.Executor, string, string) (*spec.ResolvedKubernetes, error) {
 		return nil, nil
 	}
@@ -217,12 +147,7 @@ func TestResolveClusterFailuresAreLoud(t *testing.T) {
 		t.Fatalf("error must name the cluster, got: %v", err)
 	}
 
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{connectErr: errors.New("host seam down")})
-	if view, err := resolveCluster(context.Background(), ex, "quant-dev", nil); err == nil || view != nil {
-		t.Fatalf("failing project-dir seam -> (%+v, %v), want (nil, loud error)", view, err)
-	}
-
-	ex = sdk.NewInProcExecutor(stubClusterExecutorClient{projectDir: "/proj"})
+	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{}, "test")
 	boom := func(context.Context, *sdk.Executor, string, string) (*spec.ResolvedKubernetes, error) {
 		return nil, errors.New("entity resolve boom")
 	}
@@ -237,7 +162,7 @@ func TestResolveClusterFailuresAreLoud(t *testing.T) {
 // context-only wrapper reports exactly what the full view carries, so no caller's behaviour can
 // differ based on which of the two it was written against.
 func TestResolveClusterContextViewAgreesWithTheFullView(t *testing.T) {
-	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{projectDir: "/proj"})
+	ex := sdk.NewInProcExecutor(stubClusterExecutorClient{}, "test")
 	resolve := func(context.Context, *sdk.Executor, string, string) (*spec.ResolvedKubernetes, error) {
 		return &spec.ResolvedKubernetes{
 			Kubeconfig:        "/etc/kubernetes/admin.conf",

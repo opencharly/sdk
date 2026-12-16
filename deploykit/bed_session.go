@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/opencharly/spec/deploy"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // bed_session.go -- the check-bed helpers. candy/plugin-check/bed_persist.go is the sole caller of

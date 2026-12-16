@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/lock"
@@ -139,7 +139,8 @@ func DecodePull(p spec.Pull) (spec.PullAlt, PullArm, error) {
 		if alt.Command.Command == "" {
 			return spec.PullAlt{}, "", fmt.Errorf("pull: the command arm names no command")
 		}
-		if _, _, err := decodeGuard(alt.Command.Guard); err != nil {
+		if (alt.Command.Guard.Creates == "") == (alt.Command.Guard.Unless == "") {
+			err := fmt.Errorf("guard names exactly one of creates or unless (D-IR-2)")
 			return spec.PullAlt{}, "", fmt.Errorf("pull command %q: %w", alt.Command.Command, err)
 		}
 		if alt.Command.Timeout == "" {
@@ -484,10 +485,7 @@ func (e *pullExecutor) pullSource(ctx context.Context, alt spec.PullAlt) error {
 }
 
 func (e *pullExecutor) pullCommand(ctx context.Context, alt spec.PullAlt) error {
-	creates, unless, err := decodeGuard(alt.Command.Guard)
-	if err != nil {
-		return fmt.Errorf("pull command %q: %w", alt.Command.Command, err)
-	}
+	creates, unless := alt.Command.Guard.Creates, alt.Command.Guard.Unless
 	timeout, err := time.ParseDuration(alt.Command.Timeout)
 	if err != nil {
 		return fmt.Errorf("pull command %q: timeout %q: %w", alt.Command.Command, alt.Command.Timeout, err)
@@ -767,31 +765,6 @@ func fileExists(p string) (bool, error) {
 		return false, nil
 	}
 	return false, err
-}
-
-// decodeGuard splits a pull command's #Guard (D-IR-2's idempotence pair).
-func decodeGuard(g spec.Guard) (creates, unless string, err error) {
-	if len(g) != 1 {
-		return "", "", fmt.Errorf("guard must name exactly one of creates or unless (got %d keys)", len(g))
-	}
-	for key, value := range g {
-		s, ok := value.(string)
-		if !ok {
-			return "", "", fmt.Errorf("guard %q must be a string, got %T", key, value)
-		}
-		switch key {
-		case "creates":
-			creates = s
-		case "unless":
-			unless = s
-		default:
-			return "", "", fmt.Errorf("guard has unknown key %q (want creates or unless)", key)
-		}
-	}
-	if creates == "" && unless == "" {
-		return "", "", fmt.Errorf("guard is empty")
-	}
-	return creates, unless, nil
 }
 
 func isSHA256(s string) bool {

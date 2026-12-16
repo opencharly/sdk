@@ -1,6 +1,6 @@
 package kit
 
-// migrate_helpers.go — small generic yaml.v3 / path helpers shared by charly core
+// migrate_helpers.go — small generic yaml v4 / path helpers shared by charly core
 // AND out-of-tree plugin candies via the importable kit (a separate module that
 // cannot import package main). Core aliases each via `var x = kit.X` (so core call sites are unchanged);
 // the candy aliases them in aliases.go. ONE copy each (R3).
@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // FileExists / DirExists relocated to sdk/spec (FLOOR-SLIM axis-A, see
@@ -176,7 +176,7 @@ func NodeShapedValue(val *yaml.Node) bool {
 // import-purity — charly core's refs.go inlines spec.FirstYAMLVersionLine, dropping its
 // sdk/kit import). This var keeps the existing kit.FirstYAMLVersionLine plugin call sites
 // (candy/plugin-migrate/engine.go) unchanged; new charly-core consumers reference spec.*
-// directly. Pure string parsing (strings.SplitSeq + CutPrefix + TrimSpace), no yaml.v3.
+// directly. Pure string parsing (strings.SplitSeq + CutPrefix + TrimSpace), no yaml v4.
 var FirstYAMLVersionLine = spec.FirstYAMLVersionLine
 
 // IsGitSubmoduleDir reports whether p (≠ root) contains a .git entry (a nested

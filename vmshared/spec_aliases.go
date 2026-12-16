@@ -4,7 +4,7 @@
 // Go type alias onto charly/spec — the generated (cue exp gengotypes) types plus
 // the hand-written union/state types, exposed under their charly names via
 // spec/charly_names.go. The hand struct DEFINITIONS were deleted; these aliases
-// keep every existing reference (`BoxConfig{…}`, `[]ServiceEntry`, …) compiling
+// keep every existing reference (`BoxConfig{…}`, `map[string]Service`, …) compiling
 // against the single CUE source of truth. Pure methods moved INTO package spec;
 // methods that reach package-main internals are free functions here taking a
 // *spec.X.
@@ -38,11 +38,9 @@ type (
 	CandyCapabilities        = spec.CandyCapabilities
 	CandyPluginDecl          = spec.Plugin
 	CandyYAML                = spec.CandyYAML
-	CredentialMount          = spec.CredentialMount
 	DataYAML                 = spec.DataYAML
 	DebootstrapRepo          = spec.DebootstrapRepo
 	DeployExpose             = spec.DeployExpose
-	DeployProbes             = spec.DeployProbes
 	DeployResources          = spec.DeployResources
 	DeployStorage            = spec.DeployStorage
 	DistroDef                = spec.ResolvedDistro
@@ -118,10 +116,8 @@ type (
 	LibvirtVsock             = spec.LibvirtVsock
 	LibvirtWatchdog          = spec.LibvirtWatchdog
 	Matcher                  = spec.Matcher
-	MatcherList              = spec.MatcherList
 	MCPServerYAML            = spec.MCPServerYAML
 	MergeConfig              = spec.MergeConfig
-	Op                       = spec.Op
 	PackageItem              = spec.PackageItem
 	PacstrapRepo             = spec.PacstrapRepo
 	PhaseSet                 = spec.PhaseSet
@@ -133,7 +129,7 @@ type (
 	RouteYAML                = spec.RouteYAML
 	SecretYAML               = spec.SecretYAML
 	SecurityConfig           = spec.SecurityConfig
-	ServiceEntry             = spec.ServiceEntry
+	Service                  = spec.Service
 	ShellSpec                = spec.ShellSpec
 	SidecarDef               = spec.SidecarDef
 	SidecarSecret            = spec.SidecarSecret
@@ -160,12 +156,10 @@ type (
 	MountYAML                = spec.ResolvedCandyMount
 
 	// --- nested types renamed in spec (charly name != cue-def name) ---
-	AgentConfig            = spec.Agent
 	AURPackages            = spec.AUR
 	BaseUserDef            = spec.BaseUser
 	BootloaderDef          = spec.Bootloader
 	BootstrapDef           = spec.Bootstrap
-	ServiceOverrides       = spec.CandyServiceOverrides
 	DebootstrapDef         = spec.Debootstrap
 	DeploySecretConfig     = spec.DeploySecret
 	DeployVolumeConfig     = spec.DeployVolume

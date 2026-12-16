@@ -39,7 +39,7 @@ import (
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/refs"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // spec.RefsCollectSeams (loader_seam.go) carries the host-supplied callbacks this mechanism needs
@@ -439,7 +439,7 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 		if !ok {
 			return nil // external OCI base or unknown name — no candies to collect
 		}
-		for _, candyRef := range img.Candy {
+		for _, candyRef := range img.Require {
 			if err := addRef(candyRef, scope); err != nil {
 				return err
 			}
@@ -461,7 +461,7 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 		if img.Base != "" {
 			edges = append(edges, img.Base)
 		}
-		if len(img.Candy) > 0 {
+		if len(img.Require) > 0 {
 			edges = append(edges, spec.EffectiveBuilderForBox(c, name, img).AllBuilder()...)
 		}
 		for _, ref := range edges {

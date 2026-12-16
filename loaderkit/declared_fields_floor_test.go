@@ -26,7 +26,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // degradedExecutorThreaded mirrors the Threaded an executor loader leg delivers when the
@@ -49,7 +49,7 @@ func hostPopulatedThreaded() spec.Threaded {
 	t := degradedExecutorThreaded()
 	t.DeployDeclaredFields = map[string]map[string]bool{
 		"pod": {
-			"iterate": true, "plan": true, "disposable": true, "description": true,
+			"iterate": true, "step": true, "disposable": true, "description": true,
 			"agent_provisioned": true, "image": true, "box": true, "lifecycle": true,
 		},
 	}
@@ -149,7 +149,7 @@ func TestParse_DeclaredFieldsContractFloor_Parity(t *testing.T) {
 func TestParse_DeclaredFieldsThreadedWins(t *testing.T) {
 	tight := degradedExecutorThreaded()
 	tight.DeployDeclaredFields = map[string]map[string]bool{
-		"pod": {"plan": true}, // deliberately NOT iterate — the served def is authoritative
+		"pod": {"step": true}, // deliberately NOT iterate — the served def is authoritative
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(convertedTree), &doc); err != nil {
@@ -208,7 +208,7 @@ func TestContractDeclaredFields_Floor(t *testing.T) {
 		}
 	}
 	pod := contractDeclaredFields("pod")
-	for _, want := range []string{"iterate", "plan", "description", "agent_provisioned", "disposable"} {
+	for _, want := range []string{"iterate", "step", "description", "agent_provisioned", "disposable"} {
 		if !pod[want] {
 			t.Fatalf("contract floor for pod lacks declared field %q (set: %v)", want, pod)
 		}

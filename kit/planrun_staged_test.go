@@ -9,13 +9,13 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// --- Cutover C tasks 5-7: the STAGE-GROUPED + CONCURRENT bed-member walk ---
+// --- the bed-member walk ---
 //
-// TDD coverage for kit.RunPlanStaged: stage grouping (first-seen order),
-// within-stage member concurrency on INDEPENDENT Runners (A4), same-member
-// authored order, `parallel:` whole-member concurrency, deterministic
-// venue-keyed result order, mutex-serialized collection (race-safe), and the
-// drain semantics (a member failure never stops other members).
+// TDD coverage for kit.RunPlanStaged: authored member order, each member on
+// its OWN Runner (A4), `parallel:` whole-member concurrency, same-member
+// authored order, deterministic venue-keyed result order, mutex-serialized
+// collection (race-safe), and the drain semantics (a member failure never
+// stops other members).
 
 // recordingResolver records every dispatched verb's keyword with a barrier that
 // lets a test prove concurrency: when barrier != nil, the resolver signals
@@ -29,8 +29,8 @@ type recordingResolver struct {
 	delay   time.Duration
 }
 
-func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Op) (spec.CheckResult, bool) {
-	kind, _ := op.Kind()
+func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
+	kind := VerbOf(op)
 	f.mu.Lock()
 	f.started = append(f.started, kind)
 	f.mu.Unlock()
@@ -45,12 +45,9 @@ func (f *recordingResolver) RunVerb(_ context.Context, op *spec.Op) (spec.CheckR
 	f.ended = append(f.ended, kind)
 	f.mu.Unlock()
 	if f.fail[kind] {
-		return spec.CheckResult{Status: StatusFail, Message: "forced fail " + kind}, true
+		return spec.CheckOutput{ExitStatus: 1, Stderr: "forced fail " + kind}, true, nil
 	}
-	return spec.CheckResult{Status: StatusPass, Message: "ok " + kind}, true
-}
-func (f *recordingResolver) RunProvisionAct(_ context.Context, _ *spec.Op, verb string) (spec.CheckResult, bool) {
-	return spec.CheckResult{Status: StatusPass, Message: "acted " + verb}, true
+	return spec.CheckOutput{Stdout: "ok " + kind}, true, nil
 }
 
 // newRecordingPC builds an independent fake PlanContext with its own resolver.
@@ -58,73 +55,12 @@ func newRecordingPC(r *recordingResolver) *fakePlanContext {
 	return &fakePlanContext{env: map[string]string{}, verbs: r}
 }
 
-// stagedStep builds a run: step whose Op carries the plugin VERB discriminator
-// (Kind() resolves) plus the stage modifier under test.
-func stagedStep(text, stage string) spec.Step {
-	return spec.Step{Run: text, Op: spec.Op{Stage: stage, Plugin: "p"}}
+// memberStep builds a member's check step.
+func memberStep(text string) spec.Step {
+	return spec.Step{Check: text, Phase: "deployment", Verb: "p"}
 }
 
-// TestRunPlanStaged_StageGroupsFirstSeenOrder — stages execute in FIRST-SEEN
-// order across members (authored order): member A declares stage s2 before s1,
-// member B declares s1, so first-seen order is s2, s1 and s2 runs first.
-func TestRunPlanStaged_StageGroupsFirstSeenOrder(t *testing.T) {
-	r := &recordingResolver{}
-	members := []MemberRun{
-		{Origin: "deploy:a", Runner: newRecordingPC(r), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
-			Origin: "deploy:a",
-			Plan:   []spec.Step{stagedStep("a2", "s2"), stagedStep("a1", "s1")},
-		}}}},
-		{Origin: "deploy:b", Runner: newRecordingPC(r), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
-			Origin: "deploy:b",
-			Plan:   []spec.Step{stagedStep("b1", "s1")},
-		}}}},
-	}
-	out := RunPlanStaged(context.Background(), members, false, false)
-
-	if len(out) != 3 {
-		t.Fatalf("RunPlanStaged -> %d results, want 3", len(out))
-	}
-	// FIRST-SEEN stage order is [s2, s1]: member a's authored steps are
-	// [a2(s2), a1(s1)], so the s2 group runs before the s1 group. Within
-	// member a's slice the stage-grouped order must be a2 then a1; member b
-	// (s1 only) follows in venue-keyed member order.
-	want := []string{"a2", "a1", "b1"}
-	for i, w := range want {
-		if out[i].Text != w {
-			t.Errorf("result %d = %q, want %q (first-seen stage order s2 then s1)", i, out[i].Text, w)
-		}
-	}
-}
-
-// TestRunPlanStaged_SameMemberStepsKeepAuthoredOrder — within a member and a
-// stage, steps keep authored order (no reordering); stage grouping only moves
-// whole stages.
-func TestRunPlanStaged_SameMemberStepsKeepAuthoredOrder(t *testing.T) {
-	r := &recordingResolver{}
-	pc := newRecordingPC(r)
-	set := &LabelDescriptionSet{Deploy: []LabeledDescription{{
-		Origin: "deploy:a",
-		Plan: []spec.Step{
-			stagedStep("a-s1-first", "s1"),
-			stagedStep("a-s2-first", "s2"),
-			stagedStep("a-s1-second", "s1"),
-			stagedStep("a-s2-second", "s2"),
-		},
-	}}}
-	out := RunPlanStaged(context.Background(), []MemberRun{{Origin: "deploy:a", Runner: pc, Set: set}}, false, false)
-	if len(out) != 4 {
-		t.Fatalf("got %d results, want 4", len(out))
-	}
-	// Result order must be: s1 steps in authored order, then s2 steps.
-	want := []string{"a-s1-first", "a-s1-second", "a-s2-first", "a-s2-second"}
-	for i, w := range want {
-		if out[i].Text != w {
-			t.Errorf("result %d = %q, want %q", i, out[i].Text, w)
-		}
-	}
-}
-
-// TestRunPlanStaged_MemberStepsConcurrentIndependentRunners — within ONE stage,
+// TestRunPlanStaged_MemberStepsConcurrentIndependentRunners — within one walk,
 // steps of DIFFERENT members run CONCURRENTLY on their own independent Runners.
 // The barrier proves both members entered before either finished (concurrency),
 // and separate fakePlanContext instances prove independent Runners (A4).
@@ -147,15 +83,15 @@ func TestRunPlanStaged_MemberStepsConcurrentIndependentRunners(t *testing.T) {
 	members := []MemberRun{
 		{Origin: "deploy:a", Runner: pcA, Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
 			Origin: "deploy:a",
-			Plan:   []spec.Step{stagedStep("a-step", "s1")},
+			Step:   []spec.Step{memberStep("a-step")},
 		}}}},
 		{Origin: "deploy:b", Runner: pcB, Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
 			Origin: "deploy:b",
-			Plan:   []spec.Step{stagedStep("b-step", "s1")},
+			Step:   []spec.Step{memberStep("b-step")},
 		}}}},
 	}
 	done := make(chan []StepResult, 1)
-	go func() { done <- RunPlanStaged(context.Background(), members, false, false) }()
+	go func() { done <- RunPlanStaged(context.Background(), members, true, false) }()
 
 	select {
 	case <-done:
@@ -164,20 +100,19 @@ func TestRunPlanStaged_MemberStepsConcurrentIndependentRunners(t *testing.T) {
 	}
 }
 
-// TestRunPlanStaged_StageDrainOnMemberFailure — a member step failure does NOT
-// stop other members (task 7): member a fails; member b's step in the SAME
-// stage still runs; the next stage still runs for both.
-func TestRunPlanStaged_StageDrainOnMemberFailure(t *testing.T) {
-	ra := &recordingResolver{fail: map[string]bool{"plugin": true}}
+// TestRunPlanStaged_MemberFailureDrains — a member's failing step does not stop the other
+// members: every step of every member is reported.
+func TestRunPlanStaged_MemberFailureDrains(t *testing.T) {
+	ra := &recordingResolver{fail: map[string]bool{"p": true}}
 	rb := &recordingResolver{}
 	members := []MemberRun{
 		{Origin: "deploy:a", Runner: newRecordingPC(ra), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
 			Origin: "deploy:a",
-			Plan:   []spec.Step{stagedStep("a-s1", "s1")},
+			Step:   []spec.Step{memberStep("a-s1")},
 		}}}},
 		{Origin: "deploy:b", Runner: newRecordingPC(rb), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
 			Origin: "deploy:b",
-			Plan:   []spec.Step{stagedStep("b-s1", "s1"), stagedStep("b-s2", "s2")},
+			Step:   []spec.Step{memberStep("b-s1"), memberStep("b-s2")},
 		}}}},
 	}
 	out := RunPlanStaged(context.Background(), members, false, false)
@@ -191,13 +126,12 @@ func TestRunPlanStaged_StageDrainOnMemberFailure(t *testing.T) {
 		t.Errorf("member b s1 -> %v, want StatusPass (failure of a must not stop b)", out[1].Result.Status)
 	}
 	if out[2].Result.Status != StatusPass {
-		t.Errorf("member b s2 -> %v, want StatusPass (next stage still runs)", out[2].Result.Status)
+		t.Errorf("member b s2 -> %v, want StatusPass", out[2].Result.Status)
 	}
 }
 
-// TestRunPlanStaged_ParallelWholeMemberPlans — WITHOUT stages, `parallel:true`
-// runs whole-member plans concurrently (barrier proves both members entered
-// before either finished).
+// TestRunPlanStaged_ParallelWholeMemberPlans — `parallel:true` runs whole-member
+// plans concurrently (barrier proves both members entered before either finished).
 func TestRunPlanStaged_ParallelWholeMemberPlans(t *testing.T) {
 	ra := &recordingResolver{barrier: make(chan struct{})}
 	rb := &recordingResolver{barrier: make(chan struct{})}
@@ -212,11 +146,11 @@ func TestRunPlanStaged_ParallelWholeMemberPlans(t *testing.T) {
 	members := []MemberRun{
 		{Origin: "deploy:a", Runner: pcA, Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
 			Origin: "deploy:a",
-			Plan:   []spec.Step{stagedStep("a-step", "")},
+			Step:   []spec.Step{memberStep("a-step")},
 		}}}},
 		{Origin: "deploy:b", Runner: pcB, Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
 			Origin: "deploy:b",
-			Plan:   []spec.Step{stagedStep("b-step", "")},
+			Step:   []spec.Step{memberStep("b-step")},
 		}}}},
 	}
 	done := make(chan []StepResult, 1)
@@ -228,7 +162,7 @@ func TestRunPlanStaged_ParallelWholeMemberPlans(t *testing.T) {
 	}
 }
 
-// TestRunPlanStaged_SequentialWithoutParallel — WITHOUT stages and WITHOUT
+// TestRunPlanStaged_SequentialWithoutParallel — without `parallel` and without
 // parallel, today's sequential per-member walk: member order preserved, no
 // concurrency (barrier would deadlock => use ordered completion instead).
 func TestRunPlanStaged_SequentialWithoutParallel(t *testing.T) {
@@ -237,11 +171,11 @@ func TestRunPlanStaged_SequentialWithoutParallel(t *testing.T) {
 	members := []MemberRun{
 		{Origin: "deploy:a", Runner: newRecordingPC(ra), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
 			Origin: "deploy:a",
-			Plan:   []spec.Step{stagedStep("a1", "")},
+			Step:   []spec.Step{memberStep("a1")},
 		}}}},
 		{Origin: "deploy:b", Runner: newRecordingPC(rb), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
 			Origin: "deploy:b",
-			Plan:   []spec.Step{stagedStep("b1", "")},
+			Step:   []spec.Step{memberStep("b1")},
 		}}}},
 	}
 	out := RunPlanStaged(context.Background(), members, false, false)
@@ -263,11 +197,11 @@ func TestRunPlanStaged_DeterministicVenueKeyedOrder(t *testing.T) {
 		return []MemberRun{
 			{Origin: "deploy:a", Runner: newRecordingPC(ra), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
 				Origin: "deploy:a",
-				Plan:   []spec.Step{stagedStep("a1", "s1"), stagedStep("a2", "s2")},
+				Step:   []spec.Step{memberStep("a1"), memberStep("a2")},
 			}}}},
 			{Origin: "deploy:b", Runner: newRecordingPC(rb), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
 				Origin: "deploy:b",
-				Plan:   []spec.Step{stagedStep("b1", "s1"), stagedStep("b2", "s2")},
+				Step:   []spec.Step{memberStep("b1"), memberStep("b2")},
 			}}}},
 		}
 	}
@@ -298,46 +232,23 @@ func TestRunPlanStaged_DeterministicVenueKeyedOrder(t *testing.T) {
 	}
 }
 
-// TestRunPlanStaged_RunPlanDelegatesStageAware — RunPlan itself is stage-aware:
-// a single-member plan with stages runs stage groups in first-seen order.
-func TestRunPlanStaged_RunPlanDelegatesStageAware(t *testing.T) {
+// TestRunPlanStaged_EveryStepRuns — every step a member's set carries
+// executes in authored position, never dropped.
+func TestRunPlanStaged_EveryStepRuns(t *testing.T) {
 	r := &recordingResolver{}
 	pc := newRecordingPC(r)
 	set := &LabelDescriptionSet{Deploy: []LabeledDescription{{
 		Origin: "deploy:a",
-		Plan: []spec.Step{
-			stagedStep("second", "s2"),
-			stagedStep("first", "s1"),
-		},
-	}}}
-	out := RunPlan(context.Background(), pc, set, false)
-	// Authored order is [s2 step, s1 step]; first-seen stage order is s2 then s1,
-	// so the stage-grouped run executes the s2 step first.
-	want := []string{"second", "first"}
-	for i, w := range want {
-		if out[i].Text != w {
-			t.Errorf("RunPlan stage-grouped result %d = %q, want %q", i, out[i].Text, w)
-		}
-	}
-}
-
-// TestRunPlanStaged_NoStageStepsStillRun — an unstaged step in a staged bed
-// still executes (first stage group, authored position — never dropped).
-func TestRunPlanStaged_NoStageStepsStillRun(t *testing.T) {
-	r := &recordingResolver{}
-	pc := newRecordingPC(r)
-	set := &LabelDescriptionSet{Deploy: []LabeledDescription{{
-		Origin: "deploy:a",
-		Plan: []spec.Step{
-			stagedStep("unstaged", ""),
-			stagedStep("staged", "s1"),
+		Step: []spec.Step{
+			memberStep("first"),
+			memberStep("second"),
 		},
 	}}}
 	out := RunPlanStaged(context.Background(), []MemberRun{{Origin: "deploy:a", Runner: pc, Set: set}}, false, false)
 	if len(out) != 2 {
-		t.Fatalf("got %d results, want 2 (unstaged step must not be dropped)", len(out))
+		t.Fatalf("got %d results, want 2 (every step must run)", len(out))
 	}
-	if out[0].Text != "unstaged" || out[1].Text != "staged" {
-		t.Errorf("order = [%q %q], want [unstaged staged]", out[0].Text, out[1].Text)
+	if out[0].Text != "first" || out[1].Text != "second" {
+		t.Errorf("order = [%q %q], want [first second]", out[0].Text, out[1].Text)
 	}
 }

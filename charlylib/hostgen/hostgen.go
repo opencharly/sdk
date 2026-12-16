@@ -140,7 +140,7 @@ func RenderMain(pinsPath string, pins []Pin) []byte {
 	fmt.Fprintf(&b, "\tcharlylib.Run(charlylib.Registry{\n")
 	for _, p := range pins {
 		a := importAlias(p.Name)
-		fmt.Fprintf(&b, "\t\t%q: {Provider: %s.NewProvider, Meta: %s.NewMeta, CLI: %s.CliMain},\n", p.Name, a, a, a)
+		fmt.Fprintf(&b, "\t\t%q: {Server: %s.NewServer, CLI: %s.CliMain},\n", p.Name, a, a)
 	}
 	fmt.Fprintf(&b, "\t})\n")
 	fmt.Fprintf(&b, "}\n")

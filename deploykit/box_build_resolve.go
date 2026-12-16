@@ -78,7 +78,7 @@ func ResolveBoxEngine(cfg *spec.Config, layers map[string]spec.CandyReader, boxN
 	if !ok {
 		return globalRunEngine
 	}
-	resolved, err := ResolveCandyOrder(img.Candy, layers, nil)
+	resolved, err := ResolveCandyOrder(img.Require, layers, nil)
 	if err == nil {
 		for _, candyName := range resolved {
 			if layer, ok := layers[candyName]; ok && layer.Engine() != "" {

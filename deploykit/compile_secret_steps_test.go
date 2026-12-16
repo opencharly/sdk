@@ -7,7 +7,7 @@ package deploykit
 // is exactly the failure mode a unit test on the compiler alone cannot see.
 //
 // The values in these fixtures are HOST PATHS, and no test asserts on bytes: the contract's whole
-// point (D-SEC-1) is that the step carries `{Source, Dest, Mode}` and nothing that could hold the
+// point (D-SEC-1) is that the step carries `{Dest, File}` and nothing that could hold the
 // value. `kit.walkFile` is what reads the source at realize.
 
 import (
@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/opencharly/spec/spec"
 )
@@ -81,11 +81,11 @@ use:
 		t.Fatalf("steps are not in entry-NAME order: %q then %q", got[0].Dest, got[1].Dest)
 	}
 	for _, s := range got {
-		if s.Source != src {
-			t.Errorf("step source = %q, want the host path %q", s.Source, src)
+		if s.File.Copy != src {
+			t.Errorf("step source = %q, want the host path %q", s.File.Copy, src)
 		}
-		if s.Mode != 0o600 {
-			t.Errorf("step mode = %#o, want 0600 — a secret delivered world-readable is not delivered", s.Mode)
+		if s.File.Mode != "0600" {
+			t.Errorf("step mode = %q, want 0600 — a secret delivered world-readable is not delivered", s.File.Mode)
 		}
 		if s.CandyName != "lab-signing" {
 			t.Errorf("step candy = %q, want lab-signing (the ledger's key)", s.CandyName)
@@ -167,7 +167,7 @@ use:
       src: `+src+`
       dst: /run/lab/id_ed25519
 `)
-	ctx, ex := testExecutor(nil)
+	ctx, ex := testExecutor()
 	plan, err := BuildDeployPlan(ctx, ex, candy, testResolvedBox(), HostContext{})
 	if err != nil {
 		t.Fatalf("BuildDeployPlan: %v", err)
@@ -176,8 +176,8 @@ use:
 	if len(got) != 1 {
 		t.Fatalf("the plan carries %d file steps, want 1 — the secret delivery never reached the plan", len(got))
 	}
-	if got[0].Dest != "/run/lab/id_ed25519" || got[0].Source != src {
-		t.Fatalf("the delivered step carries %q -> %q, want %q -> %q", got[0].Source, got[0].Dest, src, "/run/lab/id_ed25519")
+	if got[0].Dest != "/run/lab/id_ed25519" || got[0].File.Copy != src {
+		t.Fatalf("the delivered step carries %q -> %q, want %q -> %q", got[0].File.Copy, got[0].Dest, src, "/run/lab/id_ed25519")
 	}
 	// Ordering: the delivery precedes every step the candy's own plan contributes, so a task that
 	// reads `dst` (DESIGN.md:735's check) finds the file already in place.
@@ -186,7 +186,7 @@ use:
 		if _, ok := s.(*FileStep); ok && fileAt < 0 {
 			fileAt = i
 		}
-		if s.Kind() == StepKindOp && opAt < 0 {
+		if s.Kind() == StepKindRun && opAt < 0 {
 			opAt = i
 		}
 	}
@@ -194,7 +194,7 @@ use:
 		t.Fatal("no FileStep in the plan")
 	}
 	if opAt >= 0 && fileAt > opAt {
-		t.Fatalf("the secret delivery is at step %d, after the first op step at %d — a task would read `dst` before it lands", fileAt, opAt)
+		t.Fatalf("the secret delivery is at step %d, after the first run step at %d — a task would read `dst` before it lands", fileAt, opAt)
 	}
 }
 

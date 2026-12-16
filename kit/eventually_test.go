@@ -12,7 +12,7 @@ import (
 // bounded number of times in the single-shot (no `eventually:`) path — so a transient
 // host-load spike that starves ONE probe does not spuriously fail the check. A probe that
 // RAN and failed is NOT retried; a probe killed on EVERY attempt fails loudly after the cap.
-func TestRunWithEventually_RetriesKilledProbe(t *testing.T) {
+func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 	orig := killedProbeRetryInterval
 	killedProbeRetryInterval = time.Millisecond // don't wall-clock-block the test
 	defer func() { killedProbeRetryInterval = orig }()
@@ -87,7 +87,7 @@ func TestRunWithEventually_RetriesKilledProbe(t *testing.T) {
 	})
 }
 
-// runWithEventuallyNoSleep drives RunWithEventually with an already-cancelled-on-interval
+// runWithEventuallyNoSleep drives RunWithRetry with an already-cancelled-on-interval
 // context so the bounded retry loop does not actually sleep in the test. The retry loop's
 // select fires on time.After(killedProbeRetryInterval) OR ctx.Done(); we want it to take
 // the time.After branch (retry) but not wall-clock-block, so we pass a background ctx and
@@ -95,5 +95,5 @@ func TestRunWithEventually_RetriesKilledProbe(t *testing.T) {
 func runWithEventuallyNoSleep(t *testing.T, h func() CheckResult) CheckResult {
 	t.Helper()
 	// No `eventually:` → single-shot path (the one carrying the infra-kill retry).
-	return RunWithEventually(context.Background(), &spec.Op{}, h)
+	return RunWithRetry(context.Background(), &spec.Step{}, h)
 }

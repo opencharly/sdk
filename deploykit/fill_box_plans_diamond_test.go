@@ -17,11 +17,9 @@ func TestFillBoxPlans_DiamondRecordsAllPaths(t *testing.T) {
 	// One shared namespace config `c` owning box `app`, mounted at both `a.c` and `b.c`.
 	shared := &spec.Config{Box: spec.BoxMap{
 		"app": spec.EncodeBox(spec.BoxConfig{
-			Candy:       []string{"redis"},
+			Require:     []spec.CandyRef{"redis"},
 			Description: "the app box",
-			Plan: []spec.Step{{Check: "the app answers", Op: spec.Op{
-				Plugin: "port", PluginInput: map[string]any{"port": 6379},
-			}}},
+			Step:        []spec.Step{{Check: "the app answers", Verb: "port", Input: map[string]any{"port": 6379}}},
 		}),
 	}}
 	cfg := &spec.Config{
@@ -32,9 +30,7 @@ func TestFillBoxPlans_DiamondRecordsAllPaths(t *testing.T) {
 	}
 	layers := map[string]CandyModel{
 		"redis": NewSpecCandyModel(
-			spec.CandyModel{Plan: []spec.Step{{Check: "redis listens", Op: spec.Op{
-				Plugin: "port", PluginInput: map[string]any{"port": 6379},
-			}}}},
+			spec.CandyModel{Step: []spec.Step{{Check: "redis listens", Verb: "port", Input: map[string]any{"port": 6379}}}},
 			spec.CandyView{Name: "redis", Description: "redis server"},
 		),
 	}

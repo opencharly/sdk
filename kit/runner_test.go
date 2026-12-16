@@ -2,7 +2,6 @@ package kit
 
 import (
 	"context"
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -66,14 +65,14 @@ func TestProbeNeverHang_HonorsAuthorTimeout(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := r.ProbeNeverHang(&spec.Op{Timeout: tc.timeout})
+			got := r.ProbeNeverHang(&spec.Step{Timeout: tc.timeout})
 			if got != tc.want {
 				t.Errorf("ProbeNeverHang(timeout=%q) = %s, want %s", tc.timeout, got, tc.want)
 			}
 		})
 	}
 	// A zero-value RunnerConfig falls back to the kit-internal defensive const.
-	if got := NewRunner(RunnerConfig{}).ProbeNeverHang(&spec.Op{}); got != runnerProbeNeverHangFallback {
+	if got := NewRunner(RunnerConfig{}).ProbeNeverHang(&spec.Step{}); got != runnerProbeNeverHangFallback {
 		t.Errorf("zero-value ProbeTimeout: got %s, want the kit fallback %s", got, runnerProbeNeverHangFallback)
 	}
 }
@@ -108,19 +107,10 @@ func (b *blockingExecutor) Kind() string { return "fake" }
 // (the actual mechanism under test), not in test-only plumbing.
 type commandVerbResolver struct{ exec Executor }
 
-func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Op) (spec.CheckResult, bool) {
-	cmd, _ := op.PluginInput["command"].(string)
-	stdout, _, exit, err := c.exec.RunCapture(ctx, cmd)
-	if err != nil {
-		return spec.CheckResult{Status: StatusFail, Message: err.Error()}, true
-	}
-	if exit != 0 {
-		return spec.CheckResult{Status: StatusFail, Message: fmt.Sprintf("exit=%d", exit)}, true
-	}
-	return spec.CheckResult{Status: StatusPass, Message: stdout}, true
-}
-func (c *commandVerbResolver) RunProvisionAct(context.Context, *spec.Op, string) (spec.CheckResult, bool) {
-	return spec.CheckResult{}, false
+func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
+	cmd, _ := op.Input.(map[string]any)["command"].(string)
+	stdout, stderr, exit, err := c.exec.RunCapture(ctx, cmd)
+	return spec.CheckOutput{ExitStatus: exit, Stdout: stdout, Stderr: stderr}, true, err
 }
 
 // TestRunner_PerProbeNeverHang: relocated from charly's poll_probe_neverhang_test.go (#55
@@ -137,9 +127,9 @@ func TestRunner_PerProbeNeverHang(t *testing.T) {
 		Verbs: &commandVerbResolver{exec: be},
 	})
 
-	checks := []spec.Op{
-		{Plugin: "command", PluginInput: map[string]any{"command": "WEDGEPROBE check"}}, // wedges → must be cancelled at ProbeTimeout
-		{Plugin: "command", PluginInput: map[string]any{"command": "echo healthy"}},     // must still run after the wedge
+	checks := []spec.Step{
+		{Verb: "command", Input: map[string]any{"command": "WEDGEPROBE check"}}, // wedges → must be cancelled at ProbeTimeout
+		{Verb: "command", Input: map[string]any{"command": "echo healthy"}},     // must still run after the wedge
 	}
 
 	done := make(chan []CheckResult, 1)

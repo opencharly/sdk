@@ -139,11 +139,10 @@ func (g *Generator) EmitInitAssembly(b *strings.Builder, img *buildkit.ResolvedB
 				if layer == nil {
 					continue
 				}
-				for i := range layer.Service() {
-					entry := &layer.Service()[i]
-					if entry.IsPackaged() && entry.EffectiveScope() == "system" &&
-						ServiceEntryAppliesToDistro(entry, img.Distro) {
-						systemUnits = append(systemUnits, entry.UsePackaged)
+				for name, entry := range layer.Service() {
+					// An entry without `exec:` is the unit the OS package ships.
+					if entry.Exec == "" && entry.EffectiveScope() == "system" {
+						systemUnits = append(systemUnits, name)
 					}
 				}
 			}
@@ -286,16 +285,10 @@ func (g *Generator) GenerateInitFragments(boxName, initName string, def *spec.Re
 			// into ONE fragment file per candy, matching the Containerfile's
 			// stage_fragment_copy naming convention (NN-<candy>.conf).
 			var candyBuf strings.Builder
-			for j := range layer.Service() {
-				entry := &layer.Service()[j]
-				// Per-distro filter: skip entries whose distro: list excludes
-				// this box's distro (the modular virtqemud/virtnetworkd vs
-				// monolithic libvirtd split — see ServiceEntryAppliesToDistro).
-				if img != nil && !ServiceEntryAppliesToDistro(entry, img.Distro) {
-					continue
-				}
+			for name, entry := range layer.Service() {
 				// Per-entry routing: only render entries this init can handle.
-				if entry.IsPackaged() {
+				// An entry without `exec:` is the unit the OS package ships.
+				if entry.Exec == "" {
 					if def.ServiceSchema == nil || !def.ServiceSchema.SupportsPackaged {
 						continue
 					}
@@ -318,14 +311,11 @@ func (g *Generator) GenerateInitFragments(boxName, initName string, def *spec.Re
 				// and without the unit dirs a scope: user unit has nowhere to land.
 				// Mirrors compile_service_steps.go's deploy-time context exactly.
 				ctx := fragmentRenderContext(candyName, img)
-				rendered, err := g.RenderService(entry, def, ctx)
+				rendered, err := g.RenderService(name, &entry, def, ctx)
 				if err != nil {
-					return fmt.Errorf("rendering service %s/%s/%s: %w", initName, candyName, entry.Name, err)
+					return fmt.Errorf("rendering service %s/%s/%s: %w", initName, candyName, name, err)
 				}
 				content := rendered.UnitText
-				if content == "" {
-					content = rendered.DropinText
-				}
 				if content == "" {
 					continue
 				}

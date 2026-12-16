@@ -2,7 +2,9 @@ package deploykit
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/opencharly/sdk/buildkit"
@@ -129,24 +131,13 @@ func (g *Generator) emitScratchStage(b *strings.Builder, candyName string, layer
 }
 
 // stageConsumed reports whether any rendering step reads from a candy's scratch stage: a
-// `copy:` step (EmitCopy), a `command:` step (EmitCmd mounts `from=<candy>` for its `/ctx`),
-// or a data declaration (WriteDataStaging). `COPY --from=` elsewhere names a BUILDER stage
-// (`<candy>-<builder>-build`) or an init FRAGMENT stage, never a candy's scratch stage.
-//
-// A `command:` step counting here is load-bearing (opencharly/sdk#635): a command-only candy
-// (layer-nodejs / layer-yay in arch-builder) mounts a stage it would otherwise never emit, so
-// BuildKit resolves the mount source as `docker.io/library/<candy>:latest`. A PLUGIN verb
-// counts too: `plugin: command` carries its command in PluginInput (not Command) and every
-// other plugin verb may render an act shell through the same EmitCmd (tasks_render.go's
-// `plugin` case), so it mounts the stage as well — measured on arch-builder with the first
-// fix, whose regenerated Containerfile still lacked BOTH stages and whose failure surfaced
-// on `yay`.
+// `file:` copy: entry, a run: step (its /ctx mount), or a data declaration.
 func stageConsumed(layer CandyModel) bool {
-	if layer.HasData() {
+	if layer.HasData() || len(layer.RunOps()) > 0 {
 		return true
 	}
-	for _, op := range layer.RunOps() {
-		if op.Copy != "" || strings.TrimSpace(op.Command) != "" || op.Plugin != "" {
+	for _, entry := range layer.File() {
+		if entry.Copy != "" {
 			return true
 		}
 	}
@@ -154,9 +145,9 @@ func stageConsumed(layer CandyModel) bool {
 }
 
 // stageSources returns the build-context paths a root-inline candy's stage must carry: the
-// `copy:` sources and the `data:` sources its plan names, deduplicated in plan order. Absolute,
-// escaping and empty paths are skipped — none of them can be a build-context path, and the
-// consumer fails loudly on them rather than being silently served something else.
+// `file:` copy: sources and the `data:` sources, deduplicated and sorted. Absolute, escaping
+// and empty paths are skipped — none of them can be a build-context path, and the consumer
+// fails loudly on them rather than being silently served something else.
 func stageSources(layer CandyModel) []string {
 	seen := make(map[string]bool)
 	var out []string
@@ -168,8 +159,9 @@ func stageSources(layer CandyModel) []string {
 		seen[p] = true
 		out = append(out, p)
 	}
-	for _, op := range layer.RunOps() {
-		add(op.Copy)
+	files := layer.File()
+	for _, dest := range slices.Sorted(maps.Keys(files)) {
+		add(files[dest].Copy)
 	}
 	for _, d := range layer.Data() {
 		add(d.Src)

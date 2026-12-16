@@ -17,9 +17,9 @@ import (
 // the venue ever learned where the delivered tree was — and a plugin verb in a plan step failed
 // there as an unknown command, exit=2, with the loader printing "plugin env: unset".
 func TestShellHookCarriesPluginsWithoutAnyEnv(t *testing.T) {
-	adapter := NewSpecCandyModel(spec.CandyModel{Name: "plugin-deploy-firecracker"}, spec.CandyView{
-		Name:            "plugin-deploy-firecracker",
-		PluginProviders: []string{"deploy:firecracker"},
+	adapter := NewSpecCandyModel(spec.CandyModel{Name: "plugin-deploy-example"}, spec.CandyView{
+		Name:            "plugin-deploy-example",
+		PluginProviders: []string{"deploy:example"},
 	})
 
 	hook := CompileShellHookStep(adapter, nil)

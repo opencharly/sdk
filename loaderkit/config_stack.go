@@ -41,7 +41,7 @@ import (
 
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // SystemConfigEnv overrides the system config layer's path (tests, alternate

@@ -34,7 +34,7 @@ type CycleError struct {
 // current tree: 23 composing candies, 9 pure-composition-with-plan, and ZERO
 // that a description term would admit which the plan term does not.
 func layerEntersOrder(layer CandyModel) bool {
-	return layer.HasContent() || len(layer.PlanSteps()) > 0
+	return layer.HasContent() || len(layer.Steps()) > 0
 }
 
 func (e *CycleError) Error() string {

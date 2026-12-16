@@ -1,61 +1,34 @@
 package sdk
 
-// verb.go carries the shared helpers every OUT-OF-PROCESS check-verb provider uses: the
-// {status,message} reply builder (ResultJSON, relocated to spec/ops) and the
-// required-modifier check (kept here — a verb-specific reflection helper). The
-// boilerplate the EXEC-based verb plugins (dbus/record/wl) formerly each carried,
-// hoisted so the transport-invisible verb-serving surface has ONE home (R3).
+// verb.go carries the shared helpers every check-verb provider uses: the
+// required-modifier check (a verb-specific reflection helper). The boilerplate the
+// EXEC-based verb plugins (dbus/record/wl) formerly each carried, hoisted so the
+// transport-invisible verb-serving surface has ONE home (R3).
 
 import (
 	"fmt"
 	"reflect"
 	"strings"
 
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
-// ResultJSON builds the InvokeReply an out-of-process check verb's Invoke returns — the SAME
-// {status,message} shape every verb plugin (and ServeCheckVerb) emits (R3). Relocated to
-// spec/ops; re-exported here so candy call sites compile UNCHANGED.
-var ResultJSON = ops.ResultJSON
-
-// OpModifierZero reports whether the modifier named `name` is absent (zero) on
-// the step. Since the schema-compaction cutover a verb's per-method fields live
-// in the desugared plugin INPUT map (op.PluginInput), so the lookup is map-first:
-// a key present in the input with a non-zero value is present. The handful of
-// genuinely SHARED #Op fields a method contract may still name (target, caps)
-// fall back to reflection over spec.Op's yaml tags. An unknown name is treated
-// as absent. Asserted by TestOpModifierZeroMatchesFields.
-func OpModifierZero(op *spec.Op, name string) bool {
+// OpModifierZero reports whether the modifier named `name` is absent (zero) on the step. A
+// verb's fields live in its input map; an unknown name is absent.
+func OpModifierZero(op *spec.Step, name string) bool {
 	if op == nil {
 		return true
 	}
-	if op.PluginInput != nil {
-		if v, ok := op.PluginInput[name]; ok {
-			rv := reflect.ValueOf(v)
-			return !rv.IsValid() || rv.IsZero()
-		}
-	}
-	v := reflect.ValueOf(*op)
-	t := v.Type()
-	for i := 0; i < t.NumField(); i++ {
-		key := t.Field(i).Tag.Get("yaml")
-		if idx := strings.IndexByte(key, ','); idx >= 0 {
-			key = key[:idx]
-		}
-		if key == name {
-			return v.Field(i).IsZero()
-		}
-	}
-	return true
+	fields, _ := op.Input.(map[string]any)
+	rv := reflect.ValueOf(fields[name])
+	return !rv.IsValid() || rv.IsZero()
 }
 
 // RequireModifiers verifies every modifier a method requires is present on op, using the
 // generic OpModifierZero — so a plugin keeps ONLY its requiredModifiers map (genuinely per-verb
 // data) and drops both its copy-pasted modifierZero func and the CheckRequiredModifiers wrapper
 // call (R3). It is CheckRequiredModifiers bound to OpModifierZero.
-func RequireModifiers(method string, op *spec.Op, required map[string][]string) error {
+func RequireModifiers(method string, op *spec.Step, required map[string][]string) error {
 	return CheckRequiredModifiers(method, op, required, OpModifierZero)
 }
 
@@ -64,7 +37,7 @@ func RequireModifiers(method string, op *spec.Op, required map[string][]string) 
 // name to its required modifier field names, and isZero reports whether a named modifier is
 // absent (zero) on op. RequireModifiers binds isZero to the generic OpModifierZero; this lower
 // form stays for a verb whose zero-semantics genuinely differ from plain reflection (R3).
-func CheckRequiredModifiers(method string, op *spec.Op, required map[string][]string, isZero func(op *spec.Op, name string) bool) error {
+func CheckRequiredModifiers(method string, op *spec.Step, required map[string][]string, isZero func(op *spec.Step, name string) bool) error {
 	var missing []string
 	for _, f := range required[method] {
 		if isZero(op, f) {

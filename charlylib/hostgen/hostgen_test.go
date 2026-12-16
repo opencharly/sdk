@@ -106,7 +106,7 @@ func TestRenderDeterministic(t *testing.T) {
 	for _, want := range []string{
 		`plugin_clean "github.com/opencharly/plugin-clean/candy/plugin-clean"`,
 		`"github.com/opencharly/sdk/charlylib"`,
-		`"plugin-clean": {Provider: plugin_clean.NewProvider, Meta: plugin_clean.NewMeta, CLI: plugin_clean.CliMain}`,
+		`"plugin-clean": {Server: plugin_clean.NewServer, CLI: plugin_clean.CliMain}`,
 	} {
 		if !strings.Contains(mainS, want) {
 			t.Errorf("main.go missing %q\n%s", want, mainS)

@@ -45,7 +45,7 @@ import (
 // then invokes this as the post-run validation pipeline. RunArtifactValidators
 // is the bare validation core for the rare caller that has already landed the
 // file host-side itself.
-func RunArtifactValidators(op *spec.Op) error {
+func RunArtifactValidators(op *spec.Step) error {
 	artifact := inputString(op, "artifact")
 	if n := inputInt(op, "artifact_min_bytes"); n > 0 {
 		info, err := os.Stat(artifact)
@@ -97,7 +97,7 @@ func RunArtifactValidators(op *spec.Op) error {
 // declares (artifact_min_bytes / artifact_min_dimensions / artifact_not_uniform
 // / artifact_min_cast_events / artifact_contains_text) and its result is
 // returned. A pull failure returns a descriptive error naming BOTH paths.
-func LandArtifact(ctx context.Context, ex *Executor, venuePath, artifact string, op *spec.Op) error {
+func LandArtifact(ctx context.Context, ex *Executor, venuePath, artifact string, op *spec.Step) error {
 	if ex != nil && venuePath != "" {
 		data, err := ex.GetFile(ctx, venuePath, false)
 		if err != nil {
@@ -115,22 +115,21 @@ func LandArtifact(ctx context.Context, ex *Executor, venuePath, artifact string,
 	return RunArtifactValidators(op)
 }
 
-// inputString / inputInt / inputBool read typed values from the desugared
-// plugin input map. Numbers tolerate the int/float64 split a JSON round-trip
-// introduces (the Op crosses the plugin boundary as JSON).
-func inputString(op *spec.Op, key string) string {
-	if op.PluginInput == nil {
-		return ""
-	}
-	s, _ := op.PluginInput[key].(string)
+// inputString / inputInt / inputBool read typed values from a check verb's input map.
+// Numbers tolerate the int/float64 split a JSON round-trip introduces (the step crosses the
+// plugin boundary as JSON).
+func inputValue(op *spec.Step, key string) any {
+	fields, _ := op.Input.(map[string]any)
+	return fields[key]
+}
+
+func inputString(op *spec.Step, key string) string {
+	s, _ := inputValue(op, key).(string)
 	return s
 }
 
-func inputInt(op *spec.Op, key string) int {
-	if op.PluginInput == nil {
-		return 0
-	}
-	switch v := op.PluginInput[key].(type) {
+func inputInt(op *spec.Step, key string) int {
+	switch v := inputValue(op, key).(type) {
 	case int:
 		return v
 	case int64:
@@ -144,11 +143,8 @@ func inputInt(op *spec.Op, key string) int {
 	return 0
 }
 
-func inputBool(op *spec.Op, key string) bool {
-	if op.PluginInput == nil {
-		return false
-	}
-	b, _ := op.PluginInput[key].(bool)
+func inputBool(op *spec.Step, key string) bool {
+	b, _ := inputValue(op, key).(bool)
 	return b
 }
 

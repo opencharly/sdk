@@ -57,7 +57,7 @@ func vmRepo(t *testing.T) string {
 }
 
 func TestScanCandyFromLocal_FetchedCandyResolvesItsImports(t *testing.T) {
-	node := "charly:\n    candy:\n        description: node\n        candy:\n            - vm.virtualization\n"
+	node := "charly:\n    candy:\n        description: node\n        require:\n            - vm.virtualization\n"
 	imports := "import:\n    - vm: '@" + nsVMRepo + ":v2026.001.0002'\n"
 	for name, files := range map[string]map[string]string{
 		"the candy's own document imports":  {"packaging/charly.yml": imports + node},
@@ -84,7 +84,7 @@ func TestScanCandyFromLocal_FetchedCandyResolvesItsImports(t *testing.T) {
 }
 
 func TestScanCandyFromLocal_FetchedCandyNamesAMissingImportedCandy(t *testing.T) {
-	node := "import:\n    - vm: '@" + nsVMRepo + ":v2026.001.0002'\ncharly:\n    candy:\n        description: node\n        candy:\n            - vm.absent\n"
+	node := "import:\n    - vm: '@" + nsVMRepo + ":v2026.001.0002'\ncharly:\n    candy:\n        description: node\n        require:\n            - vm.absent\n"
 	_, err := ScanCandyFromLocal(map[string]spec.ScannedCandy{}, nil, fetchedNamespaceSeams(map[string]string{
 		nsConsumerRepo: writeRepoFiles(t, map[string]string{"packaging/charly.yml": node}), nsVMRepo: vmRepo(t),
 	}))

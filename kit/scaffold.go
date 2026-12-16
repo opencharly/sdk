@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // scaffold.go — the project/candy/box authoring ENGINE (the `charly box new` machinery), relocated
 // from charly core so BOTH the core CLI (`charly box new`) AND the Wave-2 command:box plugin drive
-// ONE shared authoring library (R3). Pure fs + yaml.v3; the only charly-layout knowledge is the
+// ONE shared authoring library (R3). Pure fs + yaml v4; the only charly-layout knowledge is the
 // canonical manifest name spec.UnifiedFileName (moved to spec in #55 Phase B) plus the kit layout
 // constants DefaultCandyDir/DefaultBoxDir. The functions do the filesystem work and return; the
 // CALLER owns user-facing output (so kit stays presentation-free).

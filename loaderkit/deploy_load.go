@@ -47,7 +47,7 @@ var (
 //        - a step under a sibling MEMBER M                  → "M"            (bare)
 //        - a step under a NESTED child C of parent path P   → "P.C"         (dotted)
 //   2. HOISTS every member/child step into the ROOT deploy's flat Plan (and clears the
-//      member/child Plan), because both runner entry points read the root node.Plan.
+//      member/child Plan), because both runner entry points read the root node.Step.
 //
 // A direct step under a pure GROUP root (no workload container) is a hard error — a group has no
 // venue of its own; place the step under a member.
@@ -77,11 +77,11 @@ func flattenDeployOne(root *spec.DeployNode, rootName string) error {
 	// 1. Root's OWN direct steps run on the root's own venue (its container / host). A pure GROUP
 	//    root (no cross-ref → empty Target) has no container, so a direct scored/run step there
 	//    has nowhere to run.
-	if root.Target == "" && len(root.Plan) > 0 {
-		return fmt.Errorf("deploy %q is a group (no workload cross-ref) but carries %d direct plan step(s) — a group has no venue; place each step under a member/nested resource node", rootName, len(root.Plan))
+	if root.Target == "" && len(root.Step) > 0 {
+		return fmt.Errorf("deploy %q is a group (no workload cross-ref) but carries %d direct plan step(s) — a group has no venue; place each step under a member/nested resource node", rootName, len(root.Step))
 	}
-	for i := range root.Plan {
-		root.Plan[i].Venue = rootName
+	for i := range root.Step {
+		root.Step[i].Venue = rootName
 	}
 	// 2. DEPLOY-LEVEL members (siblings of the kind key) are addressed by their BARE name
 	//    (FoldMembers promotes them to top-level; an agent-provisioned member resolves via
@@ -98,20 +98,20 @@ func flattenDeployOne(root *spec.DeployNode, rootName string) error {
 	return nil
 }
 
-// hoistVenueSubtree stamps venuePath onto every step of `node`, appends those steps to root.Plan,
-// clears node.Plan (so the steps run once, from the root plan), and recurses into node's nested
+// hoistVenueSubtree stamps venuePath onto every step of `node`, appends those steps to root.Step,
+// clears node.Step (so the steps run once, from the root plan), and recurses into node's nested
 // children (dotted) and any sub-members (bare). venuePath is the dotted address the plugin scorer's
 // chain resolver / ResolveDeployChain resolve.
 func hoistVenueSubtree(root, node *spec.DeployNode, venuePath string) {
 	if node == nil {
 		return
 	}
-	for i := range node.Plan {
-		s := node.Plan[i]
+	for i := range node.Step {
+		s := node.Step[i]
 		s.Venue = venuePath
-		root.Plan = append(root.Plan, s)
+		root.Step = append(root.Step, s)
 	}
-	node.Plan = nil
+	node.Step = nil
 	for _, m := range node.InSubstrateMembers() {
 		hoistVenueSubtree(root, m.Node, venuePath+"."+m.Name)
 	}

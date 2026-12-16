@@ -25,8 +25,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/opencharly/spec/spec"
@@ -65,6 +63,11 @@ type WalkOpts struct {
 	// the venue honours the flags the deploy was started with — --dev-local-pkg among them.
 	// Zero options are what a walk without a deploy behind it passes.
 	Emit spec.EmitOpts
+	// Render is the host's document renderer for a `render:` run step: the host resolves the
+	// step's `schema:` from the project's loaded CUE context (or fills its `skeleton:` from
+	// `${name}` placeholders) and returns the bytes the walk writes to `out:`. A walk with no
+	// renderer refuses such a step loudly.
+	Render RenderSeam
 }
 
 // scope mirrors spec.ScopeSystem for the system-vs-user privilege decision.
@@ -109,7 +112,7 @@ func WalkPlans(ctx context.Context, exec DeployExecutor, plans []spec.InstallPla
 	}
 	for _, p := range plans {
 		for _, step := range p.Steps {
-			ops, err := walkStep(ctx, exec, step, hostOpts)
+			ops, err := walkStep(ctx, exec, step, hostOpts, opts)
 			if err != nil {
 				return nil, fmt.Errorf("walk step %q (candy=%s): %w", step.Kind, step.CandyName, err)
 			}
@@ -131,7 +134,7 @@ func WalkPlans(ctx context.Context, exec DeployExecutor, plans []spec.InstallPla
 }
 
 // walkStep executes ONE step view on the venue and returns its teardown ops.
-func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepView, hostOpts []byte) ([]spec.ReverseOp, error) {
+func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepView, hostOpts []byte, opts WalkOpts) ([]spec.ReverseOp, error) {
 	switch step.Kind {
 	// ---- HOST-ENGINE kinds → RunHostStep (the host runs the in-core machinery). ----
 	case "Builder", "LocalPkgInstall", "SystemPackages", "Extract":
@@ -145,14 +148,8 @@ func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepVie
 		// it reboots a charly-owned VM guest but skip-and-notes a host venue (target:local),
 		// so this routing is uniform while the reboot policy stays host-side. No teardown op.
 		return exec.RunHostStep(ctx, step, hostOpts)
-	case "Op":
-		// An act-verb Op (a builtin ProvisionActor: Plugin set and not the `command` verb)
-		// needs the in-proc registry — route to RunHostStep. Every other Op variant is
-		// plugin-renderable below.
-		if step.Op != nil && step.Op.Plugin != "" && step.Op.Plugin != "command" {
-			return exec.RunHostStep(ctx, step, hostOpts)
-		}
-		return walkOp(ctx, exec, step)
+	case "Run":
+		return walkRun(ctx, exec, step, opts)
 
 	// ---- PLUGIN-RENDERABLE kinds → executed here via the F2 legs; echo view.ReverseOps. ----
 	case "File":
@@ -180,72 +177,34 @@ func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepVie
 	}
 }
 
-// walkOp renders + runs a plugin-renderable Op. copy stages a candy file via PutFile;
-// every other structured verb renders to a shell command run by scope. Echoes the
-// host-computed reverse ops.
-func walkOp(ctx context.Context, exec DeployExecutor, step spec.InstallStepView) ([]spec.ReverseOp, error) {
-	op := step.Op
+// walkRun runs a run step's command on the venue and echoes the host-computed reverse ops. A
+// `render:` step writes the document the host's RenderSeam produced to its out: path.
+func walkRun(ctx context.Context, exec DeployExecutor, step spec.InstallStepView, opts WalkOpts) ([]spec.ReverseOp, error) {
+	op := step.Step
 	if op == nil {
 		return nil, nil
 	}
-	if op.Copy != "" {
-		src := filepath.Join(step.CandyDir, op.Copy)
-		dst := step.To
-		if dst == "" {
-			dst = op.To
+	if op.Render != nil {
+		if opts.Render == nil {
+			return nil, fmt.Errorf("run step %q renders a document; this host supplies no renderer (opencharly/sdk#868)", op.Run)
 		}
-		if dst == "" {
-			dst = op.Copy
-		}
-		content, err := os.ReadFile(src)
+		body, err := opts.Render.RenderStep(ctx, op)
 		if err != nil {
-			return nil, fmt.Errorf("read copy source %s: %w", src, err)
+			return nil, fmt.Errorf("run step %q: render: %w", op.Run, err)
 		}
-		if err := exec.PutFile(ctx, dst, content, ParseTaskMode(op.Mode, 0o644), isSystem(step.Scope)); err != nil {
-			return nil, err
+		if err := exec.PutFile(ctx, string(op.Render.Out), body, 0o644, isSystem(step.Scope)); err != nil {
+			return nil, fmt.Errorf("run step %q: write %s: %w", op.Run, string(op.Render.Out), err)
 		}
 		return step.ReverseOps, nil
 	}
-	cmd, handled := RenderOpCommand(op, step.CtxPath, step.CandyVars)
-	if !handled {
-		return nil, fmt.Errorf("op has no plugin-renderable verb (an act-`plugin:` verb must route to RunHostStep): %+v", op)
+	if op.Command == "" {
+		return nil, fmt.Errorf("run step %q carries neither a command nor a render block", op.Run)
 	}
-	if cmd == "" {
-		return step.ReverseOps, nil
+	script := RenderRunCommand(op, step.CtxPath, step.CandyVars)
+	if op.Background {
+		script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
 	}
-	// `unless_exists` is a capability GATE: when the named path already exists, skip the
-	// step. The container build emitter honours it (deploykit.EmitDownload/EmitCmd via
-	// kit.WrapUnlessExists*), but the host/machine-venue renderer did NOT — so a
-	// `download:` step guarded by `unless_exists:` ran unconditionally on a host where
-	// the tool was already installed (RCA 2026-09-26: layer-kubernetes' helm step, guarded
-	// on /usr/bin/helm, re-ran and failed on Arch where the package already provides it).
-	//
-	// The host venue runs the rendered command as a SCRIPT (RunSystem/RunUser), not a
-	// Containerfile RUN line, so the Block form (newline-terminated `{ list; }`) is always
-	// correct here — and is REQUIRED for the multi-line payloads (a `download:` script, a
-	// `write:` heredoc, a multi-line `run:` command). The inline `;` form is only safe for a
-	// complete single simple command and would corrupt a payload with a trailing newline
-	// (`…{ : ; <script>\n; }; fi` → `syntax error near unexpected token ';'`).
-	if guard := strings.TrimSpace(op.UnlessExists); guard != "" {
-		cmd = WrapUnlessExistsBlock(cmd, guard, "step")
-	}
-	if err := runByScope(ctx, exec, step.Scope, cmd); err != nil {
-		return nil, err
-	}
-	return step.ReverseOps, nil
-}
-
-// walkFile reads the source file on the host and places it on the venue.
-func walkFile(ctx context.Context, exec DeployExecutor, step spec.InstallStepView) ([]spec.ReverseOp, error) {
-	content, err := os.ReadFile(step.Source)
-	if err != nil {
-		return nil, fmt.Errorf("read file source %s: %w", step.Source, err)
-	}
-	mode := step.Mode
-	if mode == 0 {
-		mode = 0o644
-	}
-	if err := exec.PutFile(ctx, step.Dest, content, mode, isSystem(step.Scope)); err != nil {
+	if err := runByScope(ctx, exec, step.Scope, script); err != nil {
 		return nil, err
 	}
 	return step.ReverseOps, nil
@@ -291,16 +250,10 @@ func walkShellSnippet(ctx context.Context, exec DeployExecutor, step spec.Instal
 	return step.ReverseOps, nil
 }
 
-// walkServicePackaged writes the optional drop-in and enables the packaged unit.
+// walkServicePackaged enables the packaged unit. An entry without `exec:` IS the
+// unit the OS package ships (spec/schema/candy.cue #Service), so there is no
+// per-entry override to write beside it.
 func walkServicePackaged(ctx context.Context, exec DeployExecutor, step spec.InstallStepView) ([]spec.ReverseOp, error) {
-	if step.OverridesText != "" && step.OverridesPath != "" {
-		if err := exec.PutFile(ctx, step.OverridesPath, []byte(step.OverridesText), 0o644, isSystem(step.TargetScope)); err != nil {
-			return nil, err
-		}
-		if err := ReloadDaemon(ctx, exec, step.TargetScope); err != nil {
-			return nil, err
-		}
-	}
 	if step.Enable {
 		if err := EnableUnit(ctx, exec, step.Unit, step.TargetScope); err != nil {
 			return nil, err
@@ -477,7 +430,6 @@ func resolveStepHome(step *spec.InstallStepView, home string) {
 // kept in one place so stepCarriesHomeToken and resolveStepHome cannot drift apart.
 func homeBearingFields(step *spec.InstallStepView) []*string {
 	return []*string{
-		&step.To,          // OpStep copy/download destination — the charly#460 defect
 		&step.Dest,        // FileStep destination
 		&step.ExtractDest, // Extract destination
 		&step.UnitPath,    // ServiceCustom unit install path (user scope lives under HOME)

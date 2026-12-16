@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func sha256Hex(b []byte) string {
@@ -139,7 +139,7 @@ func TestDecodePull_AuthoredFlatShape(t *testing.T) {
 		t.Fatalf("command arm: %v", err)
 	}
 	if arm != PullCommand || string(alt.Command.Command) != "ollama pull llama3" ||
-		alt.Command.Guard["unless"] != "test -d /data/llama3" || len(alt.Command.After) != 1 ||
+		alt.Command.Guard.Unless != "test -d /data/llama3" || len(alt.Command.After) != 1 ||
 		string(alt.Command.After[0]) != "ollama" || !alt.Command.Background ||
 		alt.Command.Timeout != "10m" || string(alt.Command.Run_as) != "ollama" {
 		t.Fatalf("command arm = %q %+v", arm, alt.Command)

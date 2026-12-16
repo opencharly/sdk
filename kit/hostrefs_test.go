@@ -31,14 +31,14 @@ func TestSplitHostKey(t *testing.T) {
 // TestCollectHostRefs scans every check string field for ${HOST:…} refs and
 // returns exactly those (not other parameterized vars like ${HOST_PORT}).
 func TestCollectHostRefs(t *testing.T) {
-	checks := []spec.Op{
-		{Plugin: "cdp", PluginInput: map[string]any{"method": "open", "url": "http://${HOST:web}:8080"}},
-		{Plugin: "command", PluginInput: map[string]any{"command": "curl http://${HOST:web:8080}/health"}},
-		// addr/http are plugin verbs now — their refs live in plugin_input (CollectHostRefs
+	checks := []spec.Step{
+		{Verb: "cdp", Input: map[string]any{"method": "open", "url": "http://${HOST:web}:8080"}},
+		{Verb: "command", Input: map[string]any{"command": "curl http://${HOST:web:8080}/health"}},
+		// addr/http are plugin verbs now — their refs live in Input (CollectHostRefs
 		// scans it via CollectAnyStrings). The addr HOST_PORT is NOT a cross-member ref; the
 		// http ${HOST:web} is a duplicate of the cdp one.
-		{Plugin: "addr", PluginInput: map[string]any{"addr": "127.0.0.1:${HOST_PORT:8080}"}},
-		{Plugin: "http", PluginInput: map[string]any{"http": "http://${HOST:web}/"}},
+		{Verb: "addr", Input: map[string]any{"addr": "127.0.0.1:${HOST_PORT:8080}"}},
+		{Verb: "http", Input: map[string]any{"http": "http://${HOST:web}/"}},
 	}
 	got := CollectHostRefs(checks)
 	sort.Strings(got)

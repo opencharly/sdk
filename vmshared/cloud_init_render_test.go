@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Golden/behavior coverage for the cloud-init renderer (cloud_init_render.go).

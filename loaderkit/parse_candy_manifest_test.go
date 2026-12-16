@@ -20,8 +20,9 @@ func TestParseCandyManifest_StackedSkillNode(t *testing.T) {
     candy:
         version: 2026.218.1200
         description: Postgres 16 + contrib.
-        plan:
+        step:
             - check: /usr/bin/postgres exists
+              file: {path: /usr/bin/postgres}
 postgresql-skill:
     skill:
         name: postgresql
@@ -45,7 +46,7 @@ postgresql-skill:
 	if got.Name != "postgresql" {
 		t.Fatalf("candy name = %q, want postgresql (the node key, not the skill entity)", got.Name)
 	}
-	if got.Description != "Postgres 16 + contrib." || len(got.Plan) != 1 {
+	if got.Description != "Postgres 16 + contrib." || len(got.Step) != 1 {
 		t.Fatalf("candy body not decoded from the stacked manifest: %+v", got)
 	}
 }

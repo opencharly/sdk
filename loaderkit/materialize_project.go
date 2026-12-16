@@ -15,7 +15,7 @@ import (
 
 	"github.com/opencharly/spec/merge"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // MaterializeProjectSeams is DEFINED in the dedicated spec module (spec/spec/materialize_project_seams.go,

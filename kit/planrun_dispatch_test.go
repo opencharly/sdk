@@ -20,7 +20,7 @@ import (
 // op.Kind()'s error, before any dispatch — relocated from charly's TestRunner_EmptyCheck.
 func TestRunOne_EmptyOpFails(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{}}
-	r := RunOne(context.Background(), pc, &spec.Op{})
+	r := RunOne(context.Background(), pc, &spec.Step{})
 	if r.Status != StatusFail || !strings.Contains(r.Message, "no verb") {
 		t.Fatalf("empty op → %v %q, want StatusFail mentioning 'no verb'", r.Status, r.Message)
 	}
@@ -31,22 +31,22 @@ func TestRunOne_EmptyOpFails(t *testing.T) {
 // from charly's TestRunner_VariableExpansion.
 func TestRunOne_VariableExpansion(t *testing.T) {
 	t.Run("expanded", func(t *testing.T) {
-		vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+		vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 		pc := &fakePlanContext{env: map[string]string{"HOST_PORT:6379": "16379"}, verbs: vr}
-		op := &spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
+		op := &spec.Step{Verb: "command", Input: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
 		r := RunOne(context.Background(), pc, op)
 		if r.Status != StatusPass {
 			t.Fatalf("expected pass, got %+v", r)
 		}
-		if vr.lastOp == nil || vr.lastOp.PluginInput["command"] != "redis-cli -p 16379" {
+		if vr.lastOp == nil || vr.lastOp.Input.(map[string]any)["command"] != "redis-cli -p 16379" {
 			t.Fatalf("var not expanded before dispatch: %+v", vr.lastOp)
 		}
 	})
 
 	t.Run("unresolved → skip", func(t *testing.T) {
-		vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+		vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 		pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
-		op := &spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
+		op := &spec.Step{Verb: "command", Input: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
 		r := RunOne(context.Background(), pc, op)
 		if r.Status != StatusSkip || !strings.Contains(r.Message, "unresolved") {
 			t.Fatalf("expected skip with unresolved, got %+v", r)
@@ -60,14 +60,14 @@ func TestRunOne_VariableExpansion(t *testing.T) {
 // check_members_test.go TestRunOne_UnresolvedHostVarFails (the command itself is never
 // executed — the var-resolution gate returns before any dispatch).
 func TestRunOne_UnresolvedHostVarFails(t *testing.T) {
-	vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 
-	hostOp := &spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "curl -fsS http://${HOST:absent:80}/"}}
+	hostOp := &spec.Step{Verb: "command", Input: map[string]any{"command": "curl -fsS http://${HOST:absent:80}/"}}
 	if r := RunOne(context.Background(), pc, hostOp); r.Status != StatusFail {
 		t.Errorf("unresolved ${HOST:…} → status %v (%q), want StatusFail", r.Status, r.Message)
 	}
-	otherOp := &spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "echo ${SOME_UNSET_VAR}"}}
+	otherOp := &spec.Step{Verb: "command", Input: map[string]any{"command": "echo ${SOME_UNSET_VAR}"}}
 	if r := RunOne(context.Background(), pc, otherOp); r.Status != StatusSkip {
 		t.Errorf("unresolved non-host var → status %v (%q), want StatusSkip", r.Status, r.Message)
 	}
@@ -75,19 +75,19 @@ func TestRunOne_UnresolvedHostVarFails(t *testing.T) {
 
 // TestRunPlan_SkipDeterministicRunSkipsInstall: SkipDeterministicRun (the `charly check
 // feature run` ADE-acceptance mode) skips DETERMINISTIC run: install steps, still runs
-// check: steps, and does NOT sweep up agent-run: as a deterministic install (it reaches the
-// agent/no-grader path instead). Relocated from charly's plan_unify_test.go
+// check: steps, and does NOT sweep up harness_run: as a deterministic install (it reaches the
+// grader path instead). Relocated from charly's plan_unify_test.go
 // TestPlanUnify_SkipDeterministicRunSkipsInstall — regression for #16 (feature-run re-ran
 // run: steps against a live pod where /ctx no longer exists).
 func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
-	vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, skipRun: true, verbs: vr}
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
 		Origin: "candy:x",
-		Plan: []spec.Step{
-			{Run: "pip install /ctx/pkg", Op: spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "false"}}}, // would FAIL if executed
-			{Check: "the marker resolves", Op: spec.Op{Plugin: "matching", PluginInput: map[string]any{"matching": "m", "contains": map[string]any{"contains": "m"}}}},
-			{AgentRun: "an agent drives the UI", Op: spec.Op{}}, // agent step, NOT a deterministic install
+		Step: []spec.Step{
+			{Run: "pip install /ctx/pkg", Command: "false"}, // would FAIL if executed
+			{Check: "the marker resolves", Phase: "deployment", Verb: "matching", Input: map[string]any{"matching": "m", "contains": map[string]any{"contains": "m"}}},
+			{HarnessRun: "a harness drives the UI"}, // a harness step, NOT a deterministic install
 		},
 	}}}
 	res := RunPlan(context.Background(), pc, set, false)
@@ -104,7 +104,7 @@ func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 		t.Errorf("check: step should run, got keyword=%q status=%v", res[1].Keyword, res[1].Result.Status)
 	}
 	if strings.Contains(res[2].Result.Message, "install-timeline") {
-		t.Errorf("agent-run: must NOT be skipped as a deterministic install step, got %q", res[2].Result.Message)
+		t.Errorf("harness_run: must NOT be skipped as a deterministic install step, got %q", res[2].Result.Message)
 	}
 }
 
@@ -116,14 +116,14 @@ func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 // assert the stamping directly via the resolver's captured Op rather than round-tripping
 // through a stub external provider + a scan-error sentinel message.
 func TestRunPlan_StampsStepOrigin(t *testing.T) {
-	vr := &fakeVerbResolver{known: true, result: spec.CheckResult{Status: StatusPass}}
+	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 	const wantOrigin = "candy:github.com/owner/repo/candy/example-apps"
 	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
 		Origin:      wantOrigin,
 		Description: "example apps install",
-		Plan: []spec.Step{{
-			Op: spec.Op{ID: "example-install-app", Plugin: "example", PluginInput: map[string]any{"method": "install", "file": "./tests/data/app.bin"}, Context: []string{"runtime"}},
+		Step: []spec.Step{{
+			Check: "the app installs", Phase: "deployment", ID: "example-install-app", Verb: "example", Input: map[string]any{"method": "install", "file": "./tests/data/app.bin"},
 		}},
 	}}}
 	res := RunPlan(context.Background(), pc, set, false)

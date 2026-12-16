@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // parseDocNodes parses a node-form YAML doc to its parsed nodes via the production parse.
@@ -42,19 +42,18 @@ func parseDocNodesErr(t *testing.T, nodeform string) error {
 }
 
 // TestChildForm_ParseAssemble: a compact-form candy with scalars + composition +
-// collections + an inline plan parses as ONE node and BuildCandy folds the
-// COMPLETE Candy. The plan step's `file:` sugar key is desugared at parse time
-// into the internal plugin/plugin_input envelope.
+// collections + inline steps parses as ONE node and BuildCandy folds the
+// COMPLETE Candy.
 func TestChildForm_ParseAssemble(t *testing.T) {
 	nodeform := "redis:\n" +
 		"  candy:\n" +
 		"    status: working\n" +
-		"    candy: [supervisord]\n" +
+		"    require: [supervisord]\n" +
 		"    package: [redis, redis-cli]\n" +
 		"    env: {REDIS_PORT: \"6379\"}\n" +
-		"    plan:\n" +
+		"    step:\n" +
 		"      - check: binary exists\n" +
-		"        file: /usr/bin/redis-server\n"
+		"        file: {path: /usr/bin/redis-server}\n"
 	nodes := parseDocNodes(t, nodeform)
 	if len(nodes) != 1 || nodes[0].Disc != "candy" {
 		t.Fatalf("want one candy node, got %d (disc %q)", len(nodes), nodes[0].Disc)
@@ -73,22 +72,20 @@ func TestChildForm_ParseAssemble(t *testing.T) {
 	if len(c.Package) != 2 {
 		t.Errorf("inline package collection not folded: %v", c.Package)
 	}
-	if len(c.Candy) != 1 {
-		t.Errorf("inline composition not folded: %v", c.Candy)
+	if len(c.Require) != 1 {
+		t.Errorf("inline composition not folded: %v", c.Require)
 	}
 	if c.Env["REDIS_PORT"] != "6379" {
 		t.Errorf("inline env map not folded: %v", c.Env)
 	}
-	if len(c.Plan) != 1 {
-		t.Fatalf("inline plan step not folded: %d", len(c.Plan))
+	if len(c.Step) != 1 {
+		t.Fatalf("inline plan step not folded: %d", len(c.Step))
 	}
-	// The parse-time desugar rewrote the `file:` sugar into the internal envelope.
-	op := c.Plan[0].Op
-	if op.Plugin != "file" {
-		t.Errorf("step sugar not desugared: plugin=%q, want file", op.Plugin)
-	}
-	if op.PluginInput["file"] != "/usr/bin/redis-server" {
-		t.Errorf("scalar shorthand not folded onto the primary: %v", op.PluginInput)
+	// The step reaches the model as it is written: its verb and that verb's body.
+	step := c.Step[0]
+	input, _ := step.Input.(map[string]any)
+	if step.Verb != "file" || input["path"] != "/usr/bin/redis-server" {
+		t.Errorf("step = verb %q input %v, want the authored file check", step.Verb, step.Input)
 	}
 }
 

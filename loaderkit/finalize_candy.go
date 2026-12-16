@@ -68,8 +68,9 @@ func candyTriggersInit(sc spec.ScannedCandy, def *spec.ResolvedInit) bool {
 		// Service crosses the IR as opaque bytes now, so decode before deciding. This runs BEFORE
 		// the adapter exists (init-trigger detection feeds the loader's own decisions), which is why
 		// it cannot go through deploykit's accessor.
-		for _, entry := range rawbody.Decode[spec.CandyService](sc.Model.Service, "service") {
-			if entry.IsPackaged() {
+		for _, entry := range rawbody.DecodeMap[spec.Service](sc.Model.Service, "service") {
+			// An entry without `exec:` is the unit the OS package ships.
+			if entry.Exec == "" {
 				if def.ServiceSchema != nil && def.ServiceSchema.SupportsPackaged {
 					return true
 				}
@@ -99,17 +100,13 @@ func candyTriggersInit(sc spec.ScannedCandy, def *spec.ResolvedInit) bool {
 // (Model, View) pair, before FinalizeCandyRefs+NewSpecCandyModel (a spec.CandyReader is read-only
 // after that).
 func CompleteCandyRunOps(m *spec.CandyModel, v *spec.CandyView) {
-	for i := range m.Plan {
-		step := &m.Plan[i]
+	for i := range m.Step {
+		step := &m.Step[i]
 		kw, err := step.StepKind()
 		if err != nil || kw != kit.KwRun {
 			continue
 		}
-		op := step.Op
-		if spec.OpInContext(&op, spec.CtxRuntime) && !spec.OpInContext(&op, spec.CtxBuild) && !spec.OpInContext(&op, spec.CtxDeploy) {
-			continue
-		}
-		m.RunOps = append(m.RunOps, op)
+		m.RunOps = append(m.RunOps, *step)
 	}
 	hasAnyInit := false
 	for _, triggers := range v.InitSystems {
@@ -118,7 +115,7 @@ func CompleteCandyRunOps(m *spec.CandyModel, v *spec.CandyView) {
 			break
 		}
 	}
-	m.HasInstallFiles = m.HasInstallFiles || len(m.RunOps) > 0
+	m.HasInstallFiles = m.HasInstallFiles || len(m.RunOps) > 0 || len(m.File) > 0
 	m.HasContent = m.HasContent || m.HasInstallFiles || hasAnyInit
 }
 

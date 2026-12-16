@@ -15,7 +15,7 @@ import (
 
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // RunDiscover is the STANDALONE discover-only entry point (K1 keystone, task #24 unit 3):

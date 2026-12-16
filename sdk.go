@@ -1,7 +1,7 @@
 // Package sdk is the importable surface an out-of-tree charly plugin builds
-// against. An external plugin implements the proto Provider + PluginMeta services
-// (github.com/opencharly/spec/proto) and calls sdk.Serve from its main; charly
-// connects to it through the SAME handshake + dispense key. The handshake/glue
+// against. An external plugin serves the rows of the ONE Charly service
+// (github.com/opencharly/spec/proto) it provides and calls sdk.Main or sdk.Serve
+// from its main; charly connects to it through the SAME handshake + dispense key. The handshake/glue
 // live in spec/transport (NOT in charly's package main) so both charly and an
 // external plugin share ONE definition — no drift, no duplication (R3).
 //
@@ -20,7 +20,7 @@ import (
 )
 
 // DispenseKey is the single go-plugin plugin name; charly serves/dispenses ONE
-// gRPC plugin exposing the uniform Provider + PluginMeta services.
+// gRPC plugin exposing the one method-table Charly service.
 const DispenseKey = transport.DispenseKey
 
 // Handshake is the magic-cookie handshake charly and every plugin MUST share. A
@@ -35,23 +35,23 @@ var Handshake = transport.Handshake
 var IsServeMode = transport.IsServeMode
 
 // Main is the dual-mode entry point a plugin's main() delegates to. In SERVE mode
-// (charly launched it over go-plugin gRPC) it serves the plugin's Provider + PluginMeta
-// (its verb/kind/deploy/step/builder capabilities). Otherwise the plugin was fork/exec'd
+// (charly launched it over go-plugin gRPC) it serves the plugin's rows of the one
+// Charly service (its verb/kind/deploy/step/builder capabilities). Otherwise the plugin was fork/exec'd
 // by charly's COMMAND dispatch (or run by hand) and owns real terminal stdio/TTY: cli
 // runs the command's work with os.Args[1:], its int return becoming the process exit code.
 //
-//	func main() { sdk.Main(&provider{}, &meta{}, cliMain) }
+//	func main() { sdk.Main(NewServer(), cliMain) }
 var Main = transport.Main
 
-// Serve exposes a plugin's Provider + PluginMeta services over go-plugin gRPC and
+// Serve exposes a plugin's rows of the one Charly service over go-plugin gRPC and
 // blocks serving. The serve half of Main (a verb/kind/deploy/step/builder plugin with
 // no CLI mode may call it directly):
 //
-//	func main() { sdk.Serve(&myProvider{}, &myMeta{}) }
+//	func main() { sdk.Serve(NewServer()) }
 var Serve = transport.Serve
 
 // PluginMap builds the go-plugin PluginSet for the dispense key. Server side passes
-// the two service impls; the client side (charly connecting) passes nil,nil and
+// the one service impl; the client side (charly connecting) passes nil and
 // receives a *Conn from the dispense.
 var PluginMap = transport.PluginMap
 

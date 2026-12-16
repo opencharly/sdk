@@ -1,7 +1,7 @@
 package packagekit
 
 // packaging.go — parse the `packaging:` section from a charly.yml into the
-// spec.Packaging type (yaml.v3 into the CUE-generated struct — no hand-transcribed
+// spec.Packaging type (yaml v4 into the CUE-generated struct — no hand-transcribed
 // copy). The packaging section is the SINGLE source of truth for all distro-specific
 // package metadata (name, description, maintainer, per-format deps, variants); the
 // generate-packages plugin reads ONLY this file, never a deps table or PKGBUILD/spec/
@@ -12,7 +12,7 @@ import (
 	"os"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // LoadPackaging reads the `packaging:` section from a charly.yml on disk.

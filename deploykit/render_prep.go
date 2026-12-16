@@ -238,30 +238,28 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 			var capServices []spec.CapabilityService
 			for _, candyName := range candyOrder {
 				layer := g.Candies[candyName]
-				for i := range layer.Service() {
-					e := &layer.Service()[i]
+				for name, e := range layer.Service() {
+					// An entry without `exec:` is the unit the OS package ships.
+					usePackaged := ""
+					if e.Exec == "" {
+						usePackaged = name
+					}
+					after := make([]string, len(e.After))
+					for i, a := range e.After {
+						after[i] = string(a)
+					}
 					capServices = append(capServices, spec.CapabilityService{
-						Name:             e.Name,
+						Name:             name,
 						Scope:            e.EffectiveScope(),
-						Enable:           e.Enable,
-						UsePackaged:      e.UsePackaged,
-						Exec:             e.Exec,
+						Enable:           true,
+						UsePackaged:      usePackaged,
+						Exec:             string(e.Exec),
 						Env:              e.Env,
-						Restart:          e.Restart,
-						WorkingDirectory: e.WorkingDirectory,
-						User:             e.User,
-						After:            e.After,
-						Before:           e.Before,
-						Stdout:           e.Stdout,
+						Restart:          e.EffectiveRestart(),
+						WorkingDirectory: string(e.WorkingDir),
+						User:             string(e.User),
+						After:            after,
 						StopTimeout:      e.StopTimeout,
-						Kind:             e.Kind,
-						Events:           e.Events,
-						AutoStart:        e.AutoStart,
-						StartRetries:     e.StartRetries,
-						StartSec:         e.StartSecs,
-						StopSignal:       e.StopSignal,
-						ExitCode:         e.ExitCode,
-						Priority:         e.Priority,
 						Init:             labelInitSystem,
 						Candy:            candyName,
 					})

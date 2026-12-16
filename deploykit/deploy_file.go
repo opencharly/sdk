@@ -11,7 +11,7 @@ import (
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/perhost"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // deploy_file.go -- the deploy STATE-MODEL load/save/merge/export body. It holds the PURE helpers

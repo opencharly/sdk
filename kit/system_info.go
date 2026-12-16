@@ -21,7 +21,7 @@ import (
 	"github.com/opencharly/spec/hostenv"
 	"github.com/opencharly/spec/perhost"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // detectSystemInfo probes the host and returns the identity snapshot. Every

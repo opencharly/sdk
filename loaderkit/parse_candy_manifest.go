@@ -12,7 +12,7 @@ import (
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // parse_candy_manifest.go — the candy-MANIFEST parse MECHANISM (K-wave 2 cone R1, A2 unit 2),
@@ -148,9 +148,7 @@ func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded, words *wo
 		}
 		siblingWords(inner, i, t, words)
 		words.add("kind", candyKey)
-		if derr := desugarEntityPlan(nameNode.Value, candyBody, t, words); derr != nil {
-			return nil, false, fmt.Errorf("%s: %w", path, derr)
-		}
+		recordVerbWords(candyBody, t, words)
 		var c spec.CandyYAML
 		if derr := DecodeEntityViaCUE(candyBody, reflect.TypeOf(spec.CandyYAML{}), &c, path); derr != nil {
 			return nil, false, fmt.Errorf("%s: %w", path, derr)
@@ -216,13 +214,7 @@ func candyFromKindKeyedForm(path string, inner *yaml.Node, t spec.Threaded, voca
 		if err := rejectUnknownCandyTopLevelKeys(path, body); err != nil {
 			return nil, err
 		}
-		// THE SAME ONE DESUGAR STEP as the node-form and fallback paths above (sdk#323): this branch
-		// is reachable only when ParseDoc failed AND no node-form candy node was found, so nothing has
-		// desugared this body yet. Idempotent — a body that already carries the internal
-		// plugin/plugin_input pair has no sugar key left to rewrite.
-		if err := desugarEntityPlan("candy", body, t, words); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
+		recordVerbWords(body, t, words)
 	}
 	var ly spec.CandyYAML
 	if err := DecodeEntityViaCUE(body, reflect.TypeOf(spec.CandyYAML{}), &ly, path); err != nil {

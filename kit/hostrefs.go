@@ -7,8 +7,8 @@ import (
 )
 
 // hostrefs.go — P12a follow-up: CloseHostCleanups, CollectHostRefs, and
-// SplitHostKey relocated from charly/check_members.go. Pure over spec.Op
-// (StringFields/PluginInput) + the already-kit-native TestVarRefs/
+// SplitHostKey relocated from charly/check_members.go. Pure over spec.Step
+// (StringFields/Input) + the already-kit-native TestVarRefs/
 // CollectAnyStrings/HostVar — zero core state. charly core's callers
 // (resolveHostVarsForChecks, resolveHostVars, check_cmd.go, check_runner_live.go)
 // are themselves GATED (they drive live venue resolution), so they stay core
@@ -27,7 +27,7 @@ func CloseHostCleanups(cleanups []func()) {
 // CollectHostRefs returns the distinct ${HOST:<member>} variable keys referenced
 // across every string field of every check (keys in the "NAME:arg" form used
 // by ExpandTestVars).
-func CollectHostRefs(checks []spec.Op) []string {
+func CollectHostRefs(checks []spec.Step) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(s string) {
@@ -51,10 +51,8 @@ func CollectHostRefs(checks []spec.Op) []string {
 				add(*p)
 			}
 		}
-		// A plugin verb (http/addr/…) carries its authored fields in PluginInput, not
-		// StringFields, so ${HOST:…} cross-member refs there (an http URL targeting a
-		// sibling member) are collected here too — the map analogue of the StringFields scan.
-		for _, s := range CollectAnyStrings(checks[i].PluginInput) {
+		// A check's verb carries its authored fields in Input, not in StringFields.
+		for _, s := range CollectAnyStrings(checks[i].Input) {
 			add(s)
 		}
 	}

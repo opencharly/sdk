@@ -20,7 +20,7 @@
 // loader's EnsureRepoDownloaded), and walks each fetched repo's candy dir (or repo-root
 // charly.yml for config candies) — fix-pointing until no new refs surface, the same transitive
 // closure the runtime scan materialises. The seam keeps this kit import-free: candywalk itself
-// still carries NO charly or sdk import — only the stdlib + yaml.v3.
+// still carries NO charly or sdk import — only the stdlib + yaml v4.
 //
 // The package carries only the CONTRACT module + the pure kit (github.com/opencharly/spec for
 // ParseRemoteRef (F4.3), github.com/opencharly/sdk/kit for RepoLayoutDirs (F4.4)) — never charly,
@@ -40,7 +40,7 @@ import (
 
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // UnifiedFileName is the one entity filename (the project rulebook's "one filename charly.yml").
@@ -55,7 +55,7 @@ type Root struct {
 // Entity is one top-level node of a discovered charly.yml, regardless of kind. The value node is
 // the node's kind value (the body under `<name>: {<kind>: …}`).
 //
-// Value is a VALUE yaml.Node, not a pointer: yaml.v3's decode into
+// Value is a VALUE yaml.Node, not a pointer: yaml v4's decode into
 // `map[string]map[string]*yaml.Node` silently drops nested structs when the caller then Decodes
 // the leaf (a plugin-fleet candy's `plugin:` block came back nil), while the value-node decode
 // round-trips faithfully. The value-node form is what the original plugin-docs walk used.
@@ -561,7 +561,7 @@ func acceptedRef(ref string) string {
 }
 
 // manifestRoot parses raw as a charly entity file and returns its root MAPPING node, or nil when the
-// content is not one — prose, a multi-document bed, a shape yaml.v3 rejects. A nil answer is not an
+// content is not one — prose, a multi-document bed, a shape yaml v4 rejects. A nil answer is not an
 // error: the caller falls back to the text scan rather than failing a corpus walk over a comment.
 func manifestRoot(raw []byte) *yaml.Node {
 	var doc yaml.Node

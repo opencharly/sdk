@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // skillfile.go — the authored FILE sources: the ONE reader of a `skill:` node's prose.

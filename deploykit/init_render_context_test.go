@@ -21,8 +21,8 @@ import (
 // unit dirs a `scope: user` unit has nowhere to land.
 func TestGenerateInitFragmentsRenderContextIsNotDoubleSeeded(t *testing.T) {
 	var seen []spec.ServiceRenderContext
-	capture := func(entry *spec.ServiceEntry, def *spec.ResolvedInit, ctx spec.ServiceRenderContext) (*spec.RenderedService, error) {
-		ctx = spec.BuildServiceRenderContext(entry, ctx)
+	capture := func(name string, entry *spec.Service, def *spec.ResolvedInit, ctx spec.ServiceRenderContext) (*spec.RenderedService, error) {
+		ctx = spec.BuildServiceRenderContext(name, entry, ctx)
 		seen = append(seen, ctx)
 		return &spec.RenderedService{UnitText: "[program:" + ctx.Name + "]\n"}, nil
 	}
@@ -33,12 +33,12 @@ func TestGenerateInitFragmentsRenderContextIsNotDoubleSeeded(t *testing.T) {
 		Candies: map[string]CandyModel{
 			"svc": NewSpecCandyModel(spec.CandyModel{
 				Name: "svc",
-				Service: rawbody.Encode([]spec.ServiceEntry{{
-					Name:   "svc",
-					Exec:   "%(ENV_HOME)s/.local/bin/svc",
-					After:  []string{"network.target"},
-					Before: []string{"shutdown.target"},
-				}}, "service"),
+				Service: rawbody.Encode(map[string]spec.Service{
+					"svc": {
+						Exec:  "~/.local/bin/svc",
+						After: []spec.Name{"network.target"},
+					},
+				}, "service"),
 			}, spec.CandyView{}),
 		},
 		Boxes: map[string]*ResolvedBox{
@@ -65,9 +65,6 @@ func TestGenerateInitFragmentsRenderContextIsNotDoubleSeeded(t *testing.T) {
 	if got := len(ctx.After); got != 1 {
 		t.Errorf("After double-listed: got %d entries %v, want exactly 1 — the caller "+
 			"seeded a field BuildServiceRenderContext appends to", got, ctx.After)
-	}
-	if got := len(ctx.Before); got != 1 {
-		t.Errorf("Before double-listed: got %d entries %v, want exactly 1", got, ctx.Before)
 	}
 
 	// The other half: the context must carry what the entry cannot supply.

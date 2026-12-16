@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/sdk/kit"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 const volumeNodeDoc = `web:

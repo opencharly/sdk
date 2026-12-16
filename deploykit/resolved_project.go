@@ -128,7 +128,7 @@ func ProjectCandy(r spec.CandyReader, name string, skills map[string]json.RawMes
 // the pre-resolved (build-prep), fresh-resolve (validate), and auto-intermediate passes (R3).
 func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, name string, resolved *buildkit.ResolvedBox, view *spec.ResolvedBoxView) error {
 	if _, _, img, ok := BoxOwner(cfg, name); ok {
-		view.Plan = img.Plan
+		view.Step = img.Step
 		view.AuthoredAliases = img.Alias
 		// K5-Unit-1 (#67 keystone): the box-AUTHORED deploy-overlay surfaces ExportAllBox reads
 		// off the envelope instead of the live *Config graph. description is the RAW authored
@@ -190,7 +190,7 @@ func FillBoxPlans(cfg *spec.Config, layers map[string]spec.CandyReader, prefix s
 		var steps []spec.Step
 		for _, sec := range [][]kit.LabeledDescription{set.Candy, set.Box, set.Deploy} {
 			for _, ld := range sec {
-				steps = append(steps, ld.Plan...)
+				steps = append(steps, ld.Step...)
 			}
 		}
 		if len(steps) > 0 {

@@ -1,9 +1,11 @@
 package deploykit
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/opencharly/sdk"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -75,14 +77,16 @@ func TestValidateBuilderResolveReply(t *testing.T) {
 // refuse an old-style reply there. Deleting the validation call makes this test fail — which is
 // the point (R10: the changed path must execute).
 func TestResolveBuilderStageRefusesAnOldStyleReply(t *testing.T) {
-	ctx, ex := testExecutorInvoke(func(in *pb.InvokeProviderRequest) (*pb.InvokeReply, error) {
-		if in.GetClass() != "builder" || in.GetReserved() != "aur" {
-			t.Fatalf("unexpected dispatch: class=%q word=%q", in.GetClass(), in.GetReserved())
+	ctx := sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`))
+	ex := sdk.NewInProcExecutor(stubExecutorClient{resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
+		key := nodeInput(t, in.GetResolve())
+		if key != "kind:aur" {
+			t.Fatalf("unexpected dispatch key: %q", key)
 		}
 		// exactly what plugin-builder-aur:v2026.271.2317 answered: a stage and payload copies,
 		// no output discriminator, no package.
-		return &pb.InvokeReply{ResultJson: []byte(`{"stage":"FROM arch-builder AS c-aur-build","copy_artifacts":["COPY --from=c-aur-build /tmp/aur-pkgs/ /tmp/aur-pkgs/"]}`)}, nil
-	})
+		return &pb.ResolveOutput{Resolve: []byte(`{"value":{"stage":"FROM arch-builder AS c-aur-build","copy_artifacts":["COPY --from=c-aur-build /tmp/aur-pkgs/ /tmp/aur-pkgs/"]}}`)}, nil
+	}}, "test")
 	c := renderSeamCaller{ctx: ctx, ex: ex}
 	img := &spec.ResolvedBox{Name: "b"}
 	_, err := c.resolveBuilderStage("aur", spec.BuilderResolveInput{Candy: "c"}, img)
@@ -96,9 +100,10 @@ func TestResolveBuilderStageRefusesAnOldStyleReply(t *testing.T) {
 
 // And the same seam accepts a modern reply, so the check is not simply refusing everything.
 func TestResolveBuilderStageAcceptsAModernReply(t *testing.T) {
-	ctx, ex := testExecutorInvoke(func(in *pb.InvokeProviderRequest) (*pb.InvokeReply, error) {
-		return &pb.InvokeReply{ResultJson: []byte(`{"output":"files","stage":"FROM node:20 AS c-npm-build","copy_artifacts":["COPY --from=c-npm-build /usr/local/lib/node_modules /usr/local/lib/node_modules"]}`)}, nil
-	})
+	ctx := sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`))
+	ex := sdk.NewInProcExecutor(stubExecutorClient{resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
+		return &pb.ResolveOutput{Resolve: []byte(`{"value":{"output":"files","stage":"FROM node:20 AS c-npm-build","copy_artifacts":["COPY --from=c-npm-build /usr/local/lib/node_modules /usr/local/lib/node_modules"]}}`)}, nil
+	}}, "test")
 	c := renderSeamCaller{ctx: ctx, ex: ex}
 	reply, err := c.resolveBuilderStage("npm", spec.BuilderResolveInput{Candy: "c"}, &spec.ResolvedBox{Name: "b"})
 	if err != nil {

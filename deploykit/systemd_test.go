@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/proc/reexectest"
-	"gopkg.in/yaml.v3"
 )
 
 // The unit and timer golden tests both live in this file and share this `-update` switch:
@@ -114,103 +113,4 @@ func TestGenerateSystemdTimerEmptyOnCalendar(t *testing.T) {
 	if got := GenerateSystemdTimer(TimerConfig{Name: "x"}); got != "" {
 		t.Errorf("a timer with no OnCalendar must render empty, got:\n%s", got)
 	}
-}
-
-// TestResugarNested is the INVERSE-direction check of the loader's nested-plan desugar:
-// a body carrying an internal plugin/plugin_input pair at ANY depth (a nested task plan,
-// a parallel-branch plan) must rewrite back to the authored `<word>: <input>` sugar, so a
-// written file round-trips through the parse instead of tripping its authored-envelope ban.
-func TestResugarNested(t *testing.T) {
-	const src = `
-task:
-  description: nested
-  plan:
-    - run: a plugin verb
-      plugin: task
-      plugin_input:
-        task: hello
-parallel:
-  branches:
-    - id: b1
-      plan:
-        - check: a check
-          plugin: http
-          plugin_input:
-            url: "http://x"
-`
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
-		t.Fatal(err)
-	}
-	body := doc.Content[0]
-	ResugarNested(body, nil)
-	out, err := yaml.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(out)
-	if strings.Contains(got, "plugin_input") || strings.Contains(got, "plugin:") {
-		t.Errorf("ResugarNested left the internal pair in place:\n%s", got)
-	}
-	if !strings.Contains(got, "description: nested") {
-		t.Errorf("ResugarNested dropped a sibling key:\n%s", got)
-	}
-
-	// Check the STRUCTURE of every plan found at any depth, so the assertion does not
-	// couple to yaml indentation.
-	plans := findPlans(body)
-	if len(plans) != 2 {
-		t.Fatalf("expected 2 plans in the body, found %d:\n%s", len(plans), got)
-	}
-	byWord := map[string]*yaml.Node{}
-	for _, pl := range plans {
-		for _, st := range pl.Content {
-			for i := 0; i+1 < len(st.Content); i += 2 {
-				byWord[st.Content[i].Value] = st.Content[i+1]
-			}
-		}
-	}
-	if len(byWord["task"].Content) == 0 || childValue(byWord["task"], "task") == nil {
-		t.Errorf("nested task plan not resugared to the authored `task: {task: hello}`:\n%s", got)
-	}
-	if childValue(byWord["http"], "url") == nil {
-		t.Errorf("parallel-branch plan not resugared to the authored `http: {url: …}`:\n%s", got)
-	}
-}
-
-// findPlans returns every sequence node that sits under a `plan:` key in a subtree.
-func findPlans(n *yaml.Node) []*yaml.Node {
-	var out []*yaml.Node
-	var walk func(*yaml.Node)
-	walk = func(n *yaml.Node) {
-		switch n.Kind {
-		case yaml.SequenceNode:
-			for _, c := range n.Content {
-				walk(c)
-			}
-		case yaml.MappingNode:
-			for i := 0; i+1 < len(n.Content); i += 2 {
-				if n.Content[i].Value == "plan" && n.Content[i+1].Kind == yaml.SequenceNode {
-					out = append(out, n.Content[i+1])
-					continue
-				}
-				walk(n.Content[i+1])
-			}
-		}
-	}
-	walk(n)
-	return out
-}
-
-// childValue returns the value node for key in a mapping node, or nil.
-func childValue(m *yaml.Node, key string) *yaml.Node {
-	if m == nil || m.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			return m.Content[i+1]
-		}
-	}
-	return nil
 }

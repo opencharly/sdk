@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -22,18 +21,17 @@ import (
 // (endpoint/venue/container resolution, HTTP-do, the provider registry, the CUE loader) STAY
 // in core behind those seams; only the vocabulary-independent walk lives here.
 
-// GraderRequest is the agent grader's input for one agent-run:/agent-check: step.
+// GraderRequest is the harness grader's input for one harness_check: or harness_run: step.
 type GraderRequest struct {
 	Description string
 	Keyword     string
 	Text        string
-	// ReadOnly is true for agent-check: (assessment only), false for agent-run: (may mutate).
+	// ReadOnly is true for harness_check: (assessment only), false for harness_run:.
 	ReadOnly bool
 }
 
-// StepGrader judges an agent step (agent-run:/agent-check:). The host impl spawns the
-// configured kind:agent CLI to probe the live target and return a pass/fail verdict; nil
-// when no grader is bound (agent steps then advisory-skip, or fail under strict).
+// StepGrader judges a harness step. The host impl runs the harness the step names against
+// the live target; nil when none is bound (the step is then skipped, or fails under strict).
 type StepGrader interface {
 	Grade(ctx context.Context, req GraderRequest) CheckResult
 }
@@ -48,13 +46,10 @@ type StepGrader interface {
 // sets DeadlineExceeded (an engine-internal retry signal kit's OWN dispatch loop, below, stamps
 // AFTER the verb call returns) — so the interface boundary needs only the wire-portable base.
 type VerbResolver interface {
-	// RunVerb resolves op's verb word and runs it, returning (result, true). (_, false)
-	// means no such verb is registered — the walk reports the op as an unknown-verb skip.
-	RunVerb(ctx context.Context, op *spec.Op) (spec.CheckResult, bool)
-	// RunProvisionAct runs a do:act state-provision verb's act (create/configure) and
-	// returns (result, true). (_, false) means the verb has no act path — the walk falls
-	// through to the assert dispatch (the handler IS the act for action verbs).
-	RunProvisionAct(ctx context.Context, op *spec.Op, verb string) (spec.CheckResult, bool)
+	// RunVerb resolves the step's verb word and runs it once, returning what it observed; the
+	// walk judges it. (_, false, nil) means no such verb is registered, and an error that the
+	// verb could not be called.
+	RunVerb(ctx context.Context, step *spec.Step) (spec.CheckOutput, bool, error)
 }
 
 // PlanContext is the host-driver surface the plan walk consumes. The core *Runner implements
@@ -63,28 +58,19 @@ type VerbResolver interface {
 // vocabulary type; the grammar that consults it stays core behind ContextSkipReason /
 // EffectiveDo).
 type PlanContext interface {
-	// Distros is the image's distro tag list, for the exclude_distros: skip.
-	Distros() []string
 	// Mode selects RunModeLive vs RunModeBox routing.
 	Mode() RunMode
-	// VerifyOnly restricts a plan walk to idempotent verify steps (check:/agent-check:),
-	// skipping mutating steps (run:/agent-run:) — the check live / check box mode.
+	// VerifyOnly restricts a plan walk to check: and harness_check: steps, skipping the
+	// steps that change state — the check live / check box mode.
 	VerifyOnly() bool
 	// BedActions lets a verify-only walk EXECUTE the deployment's own run: steps — a bed's
 	// actions, the plan's Deploy section — in authored order between its checks. Only
 	// `charly check run`'s live stage on a disposable bed sets it (#CheckRunRequest
 	// bed_actions, D-DEP-3); the Candy/Box install timeline stays skipped either way.
 	BedActions() bool
-	// SkipDeterministicRun skips deterministic run: install-timeline steps while still
-	// running check:/agent-check: and the agent-graded agent-run: — the feature-run mode.
+	// SkipDeterministicRun skips run: install-timeline steps while still running check:
+	// and the harness steps — the feature-run mode.
 	SkipDeterministicRun() bool
-	// ContextSkipReason returns a non-empty skip message when the op's effective execution
-	// context is not active in the current mode (box→build, live→runtime); "" means the op
-	// runs. Wraps the core VerbCatalog grammar so ExecContext never crosses this seam.
-	ContextSkipReason(op *spec.Op) string
-	// EffectiveDo resolves the op's do-mode (the keyword-stamped intentDo, else the verb's
-	// VerbCatalog default, else DoAssert). Wraps the core grammar.
-	EffectiveDo(op *spec.Op) spec.DoMode
 	// EffectiveEnv builds the variable-expansion env for the current step (the resolver base
 	// overlaid with cross-deployment ${HOST:…} addresses + the scenario captures).
 	EffectiveEnv() map[string]string
@@ -93,20 +79,22 @@ type PlanContext interface {
 	// (UnresolvedUnknown). Only the host knows its own variable vocabulary, so only the host can
 	// answer this; the walk uses the answer to tell a legitimate skip from a dead assertion
 	// (opencharly/charly#865).
-	ClassifyUnresolved(op *spec.Op, name string) UnresolvedClass
+	ClassifyUnresolved(op *spec.Step, name string) UnresolvedClass
 	// ProbeNeverHang is the per-probe-attempt never-hang ceiling for op.
-	ProbeNeverHang(op *spec.Op) time.Duration
+	ProbeNeverHang(op *spec.Step) time.Duration
 	// SwapVenue retargets the host executor/resolver to op's per-step venue for the duration
 	// of one dispatch, returning a restore func (nil when no swap) and a non-empty failReason
 	// when the venue could not be resolved (the op is reported FAIL). The core impl mutates
 	// the *Runner it wraps, so EffectiveEnv + the verb dispatch see the swapped venue.
-	SwapVenue(op *spec.Op) (restore func(), failReason string)
+	SwapVenue(op *spec.Step) (restore func(), failReason string)
 	// Scenario is the per-run capture/var context; SetScenario installs a fresh one for a
 	// RunPlan walk (restored by the caller).
 	Scenario() *ScenarioContext
 	SetScenario(sc *ScenarioContext)
 	// Verbs is the verb-dispatch seam; Grader is the agent-step grader (nil when unbound).
 	Verbs() VerbResolver
+	// Exec is the venue a run step acts on.
+	Exec() Executor
 	Grader() StepGrader
 }
 
@@ -135,25 +123,13 @@ type flatStep struct {
 	vars map[string]string
 }
 
-// assertOnlyOp reports whether the walk stamped op as an ASSERT step. The stamp comes from the
-// STEP KEYWORD (StepDoMode: `run:` → act, `check:` → assert, `agent-*` → instruct), which is
-// exactly the distinction this needs. Deliberately the STAMP and not the resolved do-mode: the
-// resolved mode falls back to the verb catalog, which answers for the verb rather than for the
-// step the author wrote — and a `check:` may legitimately drive an act-natured verb.
-//
-// An empty stamp means the caller did not come through the walk, so the step kind is unknown:
-// the walk then does not change that caller's verdict.
-func assertOnlyOp(op *spec.Op) bool {
-	return op.IntentDo == string(spec.DoAssert)
-}
-
 // unresolvedOnAssertOnlyStep returns the unresolved names on an ASSERT-ONLY step that the host
 // says no mode or scope can supply. Those assertions can never run, and they must not be
 // delivered as a skip: a check that cannot run is not a check that passed (opencharly/charly#865).
 // A mutating step is exempt — its scope may legitimately supply the name elsewhere, which is the
 // skip the walk has always taken.
-func unresolvedOnAssertOnlyStep(pc PlanContext, op *spec.Op, missing []string) []string {
-	if !assertOnlyOp(op) {
+func unresolvedOnAssertOnlyStep(pc PlanContext, op *spec.Step, missing []string) []string {
+	if op.Check == "" {
 		return nil
 	}
 	var out []string
@@ -171,52 +147,41 @@ func unresolvedOnAssertOnlyStep(pc PlanContext, op *spec.Op, missing []string) [
 //
 // RunOne supplies no candy variables; the plan walk runs each step through runOne with the
 // `var:` map of the description the step came from.
-func RunOne(ctx context.Context, pc PlanContext, c *spec.Op) CheckResult {
+func RunOne(ctx context.Context, pc PlanContext, c *spec.Step) CheckResult {
 	return runOne(ctx, pc, c, nil)
 }
 
-// runOne is RunOne with the declaring candy's `var:` map (candyVars). A step's ${NAME} is
-// substituted from that map together with the host's env, and the same values reach the
-// step's process environment through the data channel, so a step reads its candy's `var:`
-// either way — as the install timeline it checks did (the build's ENV, a host install's
-// export). The precedence between the candy's values, the host's and the step's own env: is
-// stated once, in stepenv.go.
+// VerbOf names what a step dispatches to: a check's verb, or a run step's command or render.
+func VerbOf(s *spec.Step) string {
+	switch {
+	case s.Verb != "":
+		return s.Verb
+	case s.Command != "":
+		return "command"
+	case s.Render != nil:
+		return "render"
+	}
+	return ""
+}
+
+// runOne is RunOne with the declaring candy's `var:` map (candyVars): a step's ${NAME} is
+// substituted from that map together with the runner's auto-exports, the runner's values
+// winning a name both declare (DESIGN `var`).
 //
-//nolint:gocyclo // verb dispatch router with venue-swap and eventually: retry wrapper; branching is essential to the execution model
-func runOne(ctx context.Context, pc PlanContext, c *spec.Op, candyVars map[string]string) CheckResult {
+//nolint:gocyclo // verb dispatch router with venue-swap and retry: wrapper; branching is essential to the execution model
+func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[string]string) CheckResult {
 	start := time.Now()
-	kind, err := c.Kind()
-	result := CheckResult{CheckResult: spec.CheckResult{Op: c, Verb: kind}}
+	kind := VerbOf(c)
+	result := CheckResult{CheckResult: spec.CheckResult{Step: c, Verb: kind}}
 	settle := func() CheckResult {
 		result.Elapsed = time.Since(start)
 		result.Attempts = 1
 		result.TotalElapsed = result.Elapsed
 		return result
 	}
-	if err != nil {
+	if kind == "" {
 		result.Status = StatusFail
-		result.Message = err.Error()
-		return settle()
-	}
-	if c.Skip {
-		result.Status = StatusSkip
-		result.Message = "skip: true"
-		return settle()
-	}
-	// exclude_distros: skip when any image distro tag intersects the exclusion list.
-	if len(c.ExcludeDistros) > 0 {
-		for _, imgTag := range pc.Distros() {
-			if slices.Contains(c.ExcludeDistros, imgTag) {
-				result.Status = StatusSkip
-				result.Message = fmt.Sprintf("excluded on distro %q", imgTag)
-				return settle()
-			}
-		}
-	}
-	// Context-vs-mode skip (the core VerbCatalog grammar, via the seam).
-	if reason := pc.ContextSkipReason(c); reason != "" {
-		result.Status = StatusSkip
-		result.Message = reason
+		result.Message = "step names no verb, command or render"
 		return settle()
 	}
 	// Per-step VENUE dispatch — swap executor + resolver + image for this check only.
@@ -234,23 +199,6 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Op, candyVars map[strin
 	expanded := *c
 	env := withCandyVars(candyVars, pc.EffectiveEnv())
 	missing := ExpandOpVars(&expanded, env)
-	// The DATA channel: the host's exported values reach the step's PROCESS ENVIRONMENT.
-	// It runs AFTER the text expansion, because the two channels are different by
-	// construction — the text channel substitutes a value into the step's TEXT (where the
-	// shell re-parses it), and this one puts the value in the step's ENV (where the
-	// command verb applies it as a shell-QUOTED export, so it arrives as one word). It
-	// carries the step's candy `var:` map overlaid by the values of a host that implements
-	// the optional StepEnvExporter seam; a step with neither exports nothing.
-	//
-	// The step's own `env:` wins on a name collision, and the map is COPIED: `expanded`
-	// is a struct copy that SHARES the Op's Env map, so mutating it in place would leak
-	// one run's values into the next run of the same plan.
-	var hostStepEnv map[string]string
-	if ex, ok := pc.(StepEnvExporter); ok {
-		hostStepEnv = ex.StepEnv()
-	}
-	var stepEnvRejected []string
-	expanded.Env, stepEnvRejected = MergeStepEnv(expanded.Env, withCandyVars(candyVars, hostStepEnv))
 	if len(missing) > 0 {
 		// An unresolved cross-deployment var (${HOST:…}) means the peer this probe targets is
 		// UNREACHABLE — the probe's premise failed, so it FAILS (a SKIP there would be a fake
@@ -273,36 +221,26 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Op, candyVars map[strin
 		return settle()
 	}
 
-	// Verb dispatch, wrapped in the `eventually:` retry when requested.
+	// Verb dispatch, wrapped in the `retry:` loop when requested.
 	dispatch := func() CheckResult {
 		// Per-probe never-hang: bound THIS attempt so a wedged probe is cancelled individually
-		// and the pass continues. RunWithEventually calls dispatch once per attempt, so each
-		// retry gets a FRESH bound; the author's timeout:/eventually: operate inside it.
+		// and the pass continues. RunWithRetry calls dispatch once per attempt, so each
+		// retry gets a FRESH bound; the author's timeout: and retry: operate inside it.
 		neverHang := pc.ProbeNeverHang(&expanded)
 		ctx, cancel := context.WithTimeout(ctx, neverHang)
 		defer cancel()
 		var dr CheckResult
-		// do-mode branch: a do:act state-provision verb executes its create/configure. Action
-		// verbs (command/http/dbus/cdp/…) act in their own handler, so do:act there falls
-		// through to the assert dispatch below (the handler IS the act).
-		//
-		// The act's result goes through the SAME never-hang verdict as every other verb: the
-		// do:act branch used to RETURN here, skipping the deadline check below entirely, so a
-		// provision act killed by its own ceiling reported whatever it returned and carried no
-		// kill annotation at all. One mechanism, one verdict.
-		acted := false
-		if pc.EffectiveDo(&expanded) == spec.DoAct {
-			if act, ok := pc.Verbs().RunProvisionAct(ctx, &expanded, kind); ok {
-				dr.CheckResult = act
-				acted = true
-			}
-		}
-		if !acted {
-			if vr, ok := pc.Verbs().RunVerb(ctx, &expanded); ok {
-				dr.CheckResult = vr
-			} else {
-				dr.Status = StatusSkip
-				dr.Message = fmt.Sprintf("unknown verb %q", kind)
+		// A run step acts on its venue (D-VERB-5); a check's verb observes.
+		if expanded.Run != "" {
+			dr.CheckResult = runAct(ctx, pc, &expanded)
+		} else {
+			switch out, ok, err := pc.Verbs().RunVerb(ctx, &expanded); {
+			case err != nil:
+				dr.Status, dr.Message = StatusFail, err.Error()
+			case !ok:
+				dr.Status, dr.Message = StatusSkip, fmt.Sprintf("unknown verb %q", kind)
+			default:
+				dr.CheckResult = Judge(&expanded, out)
 			}
 		}
 		// If THIS attempt's per-attempt deadline fired, the probe ran too long — an
@@ -335,22 +273,11 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Op, candyVars map[strin
 		return dr
 	}
 
-	result = RunWithEventually(ctx, &expanded, dispatch)
-	// DISCLOSE what the data channel could not export. A name the shell cannot export
-	// (the check engine's `HOST_PORT:6379` vocabulary is not the shell's) would
-	// otherwise vanish, and a value that vanishes SILENTLY reads exactly like a host that
-	// never supplied it. A NOTE, never a verdict: the step itself still ran.
-	if note := StepEnvRejectionNote(stepEnvRejected); note != "" {
-		if result.Message == "" {
-			result.Message = note
-		} else {
-			result.Message += "\n" + note
-		}
-	}
-	result.Op = c
+	result = RunWithRetry(ctx, &expanded, dispatch)
+	result.Step = c
 	result.Verb = kind
 	result.Elapsed = time.Since(start)
-	// RunWithEventually sets TotalElapsed relative to its own start; prefer that for
+	// RunWithRetry sets TotalElapsed relative to its own start; prefer that for
 	// multi-attempt cases. For single-attempt, Elapsed ≈ TotalElapsed.
 	if result.TotalElapsed == 0 {
 		result.TotalElapsed = result.Elapsed
@@ -361,23 +288,14 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Op, candyVars map[strin
 // RunPlan executes the flat plan in a LabelDescriptionSet (already collected +
 // include-expanded + overlay-merged) against the plan context, returning per-step results.
 //
-// The context's mode selects which steps execute: VerifyOnly (check live / box) runs
-// check:/agent-check: only; provision-and-verify (default) runs every step in order.
-// include: steps never reach here (expanded at collect time); a residual one is a no-op skip.
-// Agent steps route to the grader; run/check stamp the keyword-derived do-mode and dispatch
-// through RunOne.
-//
-// Stage-aware (Cutover C task 5): when any step of the plan carries a `stage:`
-// modifier, RunPlan groups steps by stage and executes the stage groups in
-// first-seen order (a single-member bed delegates to the same engine the
-// multi-member walk uses — one canonical walk, R3). Without stages: today's
-// sequential in-authored-order walk.
+// The context's mode selects which steps execute: VerifyOnly (check live / box) runs check:
+// and harness_check: only; provision-and-verify (default) runs every step in order. Harness
+// steps route to the grader; run and check dispatch through RunOne.
 func RunPlan(ctx context.Context, pc PlanContext, set *LabelDescriptionSet, strict bool) []StepResult {
 	if set == nil {
 		return nil
 	}
-	// A single-member plan: delegate to the canonical staged walk (stages group
-	// in first-seen order when present; sequential authored order otherwise).
+	// A single member: the one walk (planrun_staged.go).
 	return RunPlanStaged(ctx, []MemberRun{{Runner: pc, Set: set}}, false, strict)
 }
 
@@ -391,13 +309,7 @@ func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *Scenario
 		StepID:  stepID,
 	}
 
-	// include: steps were spliced at collect time — a residual one is a no-op.
-	if step.IsInclude() {
-		sr.Result = spec.CheckResult{Status: StatusSkip, Message: "include expanded at collect time"}
-		return sr
-	}
-
-	// VerifyOnly: skip mutating steps (run:/agent-run:) -- except a bed's own actions in a
+	// VerifyOnly: skip mutating steps (run:/harness_run:) -- except a bed's own actions in a
 	// bed-actions run, which execute in authored order (D-VERB-1: the one step that
 	// changes state is a run: step; D-DEP-3: a disposable bed authorizes it).
 	if pc.VerifyOnly() && step.Mutates() && (!pc.BedActions() || !fs.bed) {
@@ -406,15 +318,15 @@ func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *Scenario
 	}
 
 	// feature-run (ADE acceptance "Run"): skip the DETERMINISTIC run: install-timeline steps
-	// (Mutates but not an agent step). The install ran at image-build; re-executing it against
+	// (mutating but not a harness step). The install ran at image-build; re-executing it against
 	// a built/deployed target is redundant and fails for build-context steps.
-	if pc.SkipDeterministicRun() && step.Mutates() && !step.IsAgent() {
+	if pc.SkipDeterministicRun() && step.Mutates() && !step.IsHarness() {
 		sr.Result = spec.CheckResult{Status: StatusSkip, Message: "skipped — run: install-timeline step (feature-run verifies, does not re-install)"}
 		return sr
 	}
 
-	// Agent steps route to the grader (read-only for agent-check).
-	if step.IsAgent() {
+	// Harness steps route to the grader (read-only for harness_check:).
+	if step.IsHarness() {
 		if g := pc.Grader(); g != nil {
 			// g.Grade returns the engine CheckResult (with the DeadlineExceeded flag the retry
 			// loop reads); the StepResult wire field carries the embedded spec.CheckResult only.
@@ -427,21 +339,19 @@ func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *Scenario
 			return sr
 		}
 		status := StatusSkip
-		msg := "agent step (no grader bound)"
+		msg := "harness step (no grader bound)"
 		if strict {
 			status = StatusFail
-			msg = "agent step (no grader bound) — strict mode"
+			msg = "harness step (no grader bound) — strict mode"
 		}
-		sr.Result = spec.CheckResult{Status: status, Message: msg, Verb: "agent"}
+		sr.Result = spec.CheckResult{Status: status, Message: msg, Verb: "harness"}
 		return sr
 	}
 
-	// run:/check: — stamp the keyword-derived do-mode + the owning entity's origin, then
-	// dispatch to RunOne. The per-step Op.Origin is NOT baked into the OCI label, so it MUST be
-	// re-stamped here from the flattened group origin — RunOne consumers rely on it.
-	op := step.Op
+	// The step's origin is not baked into the OCI label, so it is re-stamped here from the
+	// flattened group's origin; RunOne consumers rely on it.
+	op := step
 	op.Origin = fs.origin
-	op.IntentDo = string(StepDoMode(&step))
 	stepCtx.CurrentStepID = stepID
 	// RunOne returns the engine CheckResult (with DeadlineExceeded); the StepResult wire field
 	// carries the embedded spec.CheckResult only (DeadlineExceeded is engine-internal, json:"-").
@@ -488,4 +398,53 @@ func withCandyVars(candyVars, host map[string]string) map[string]string {
 	maps.Copy(merged, candyVars)
 	maps.Copy(merged, host)
 	return merged
+}
+
+// RenderSeam is the host's document renderer for a `render:` run step: the host resolves the step's `schema:` from the project's loaded CUE context (or
+// fills its `skeleton:` from `${name}` placeholders with the step's `var:` and config) and
+// returns the bytes the step writes to its `out:` path. The walk writes them; a plan context
+// that does not implement the seam leaves the step unapplied, and the walk refuses it loudly.
+type RenderSeam interface {
+	RenderStep(ctx context.Context, step *spec.Step) ([]byte, error)
+}
+
+// runAct runs a run step's command on its venue, as its run_as user, under its guard. A
+// `background: true` step starts its command detached and returns at once; a `render:` step
+// writes the document the host's RenderSeam produced to its `out:` path.
+func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResult {
+	exec := pc.Exec()
+	if step.Render != nil {
+		seam, ok := pc.(RenderSeam)
+		if !ok {
+			return spec.CheckResult{Status: StatusFail, Message: "run step renders a document; this host supplies no renderer (opencharly/sdk#868)"}
+		}
+		body, err := seam.RenderStep(ctx, step)
+		if err != nil {
+			return spec.CheckResult{Status: StatusFail, Message: "render: " + err.Error()}
+		}
+		_, stderr, exit, rerr := exec.RunCapture(ctx, RenderWriteScript(step.Render.Out, body))
+		if rerr != nil {
+			return spec.CheckResult{Status: StatusFail, Message: "render: " + rerr.Error()}
+		}
+		if exit != 0 {
+			return spec.CheckResult{Status: StatusFail, Message: "render: writing " + string(step.Render.Out) + " failed: " + stderr}
+		}
+		return spec.CheckResult{Status: StatusPass}
+	}
+	if step.Command == "" {
+		return spec.CheckResult{Status: StatusFail, Message: "run step carries neither a command nor a render block"}
+	}
+	script := RenderRunCommand(step, "", nil)
+	if step.RunAs != "" {
+		user, quoted := ShQuoteArg(step.RunAs), ShQuoteArg(script)
+		script = fmt.Sprintf("[ \"$(id -un)\" = %s ] && exec sh -c %s; exec sudo -n -u %s sh -c %s", user, quoted, user, quoted)
+	}
+	if step.Background {
+		script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
+	}
+	stdout, stderr, exit, err := exec.RunCapture(ctx, script)
+	if err != nil {
+		return spec.CheckResult{Status: StatusFail, Message: "run: " + err.Error()}
+	}
+	return Judge(step, spec.CheckOutput{ExitStatus: exit, Stdout: stdout, Stderr: stderr})
 }

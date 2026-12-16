@@ -43,7 +43,7 @@ func newContentFixture(t *testing.T) *contentFixture {
 		BuildDir: filepath.Join(repo, ".build"),
 		Candies:  map[string]CandyModel{"owner": candy("owner"), "other": candy("other")},
 		Config: &spec.Config{
-			Box: spec.BoxMap{"app": spec.EncodeBox(spec.BoxConfig{Candy: []string{"owner"}})},
+			Box: spec.BoxMap{"app": spec.EncodeBox(spec.BoxConfig{Require: []spec.CandyRef{"owner"}})},
 			PluginKinds: map[string]map[string]json.RawMessage{
 				"skill": {"s": json.RawMessage(`{"owner":"owner"}`)},
 			},

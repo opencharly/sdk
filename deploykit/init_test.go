@@ -18,13 +18,13 @@ import (
 // candy/plugin-init's template engine, which charly's own service_render_test.go
 // already covers in depth.
 
-func fakeRenderService(entry *spec.ServiceEntry, def *spec.ResolvedInit, ctx spec.ServiceRenderContext) (*spec.RenderedService, error) {
+func fakeRenderService(name string, entry *spec.Service, def *spec.ResolvedInit, ctx spec.ServiceRenderContext) (*spec.RenderedService, error) {
 	// Mirror the REAL render path: renderService applies BuildServiceRenderContext
 	// before touching a template. Without this the double diverged from production
 	// — it read entry-derived fields the caller happened to pre-seed, so it kept
 	// passing while the caller's projection was dead code, and it would have kept
 	// passing had that projection been wrong rather than merely redundant.
-	ctx = spec.BuildServiceRenderContext(entry, ctx)
+	ctx = spec.BuildServiceRenderContext(name, entry, ctx)
 	return &spec.RenderedService{UnitText: "[program:" + ctx.Name + "]\ncommand=" + ctx.Exec + "\n"}, nil
 }
 
@@ -39,11 +39,11 @@ func TestGenerateInitFragments(t *testing.T) {
 			"python": NewSpecCandyModel(spec.CandyModel{Name: "python"}, spec.CandyView{}),
 			"svc": NewSpecCandyModel(spec.CandyModel{
 				Name:    "svc",
-				Service: rawbody.Encode([]spec.ServiceEntry{{Name: "svc", Exec: "svc serve"}}, "service"),
+				Service: rawbody.Encode(map[string]spec.Service{"svc": {Exec: "svc serve"}}, "service"),
 			}, spec.CandyView{}),
 			"other": NewSpecCandyModel(spec.CandyModel{
 				Name:    "other",
-				Service: rawbody.Encode([]spec.ServiceEntry{{Name: "other", Exec: "other run"}}, "service"),
+				Service: rawbody.Encode(map[string]spec.Service{"other": {Exec: "other run"}}, "service"),
 			}, spec.CandyView{}),
 		},
 		RenderService: fakeRenderService,

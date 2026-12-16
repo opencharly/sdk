@@ -101,11 +101,11 @@ func (g *Generator) WriteCandySteps(b *strings.Builder, candyName string, img *b
 
 	// 2a. tasks: list (new path — replaces both root.yml and user.yml).
 	// Validator rejects candies that have both tasks: and root.yml/user.yml.
-	if layer.HasTasks() {
+	if layer.HasTasks() || len(layer.File()) > 0 {
 		boxName := img.Name
 		buildDir := filepath.Join(g.BuildDir, boxName)
 		contextRelPrefix := filepath.ToSlash(filepath.Join(".build", boxName))
-		finalUser, err := g.EmitTasks(b, layer, img, layer.RunOps(), buildDir, contextRelPrefix)
+		finalUser, err := g.emitContent(b, layer, img, buildDir, contextRelPrefix)
 		if err != nil {
 			// Hard-error, for the same reason the localpkg render above does: a
 			// task-emit failure written as a Containerfile COMMENT ships an image

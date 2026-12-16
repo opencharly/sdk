@@ -17,7 +17,7 @@ import (
 
 	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // loadNodeForm is the test's reader for the per-host node-form overlay: it decodes the shape
@@ -70,7 +70,7 @@ func TestPersistBedDeployOverrides_PersistsVmCrossRef(t *testing.T) {
 
 	reader := func() (*DeployConfig, error) { return loadNodeForm(t, dest) }
 	marshalNode := func(_ string, node *DeployNode) (*yaml.Node, error) {
-		return MarshalDeployNode(node, nil)
+		return MarshalDeployNode(node)
 	}
 
 	disp := true

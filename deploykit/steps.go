@@ -19,7 +19,6 @@ type (
 	ReverseOpKind  = spec.ReverseOpKind
 	CacheMountDef  = spec.CacheMount
 	BuilderDef     = spec.BuilderDef
-	Op             = spec.Op
 	LocalPkgDef    = spec.LocalPkg
 	InstallStep    = spec.InstallStep
 	DeployNode     = spec.DeployNode
@@ -36,7 +35,7 @@ type (
 	ArtifactRef         = spec.ArtifactRef
 	SystemPackagesStep  = spec.SystemPackagesStep
 	BuilderStep         = spec.BuilderStep
-	OpStep              = spec.OpStep
+	RunStep             = spec.RunStep
 	FileStep            = spec.FileStep
 	ServicePackagedStep = spec.ServicePackagedStep
 	ServiceCustomStep   = spec.ServiceCustomStep
@@ -70,7 +69,7 @@ const (
 
 	StepKindSystemPackages  = spec.StepKindSystemPackages
 	StepKindBuilder         = spec.StepKindBuilder
-	StepKindOp              = spec.StepKindOp
+	StepKindRun             = spec.StepKindRun
 	StepKindFile            = spec.StepKindFile
 	StepKindServicePackaged = spec.StepKindServicePackaged
 	StepKindServiceCustom   = spec.StepKindServiceCustom
@@ -101,7 +100,7 @@ const (
 var AllStepKinds = spec.AllStepKinds
 
 var (
-	OpStepScope        = spec.OpStepScope
+	RunStepScope       = spec.RunStepScope
 	PathIsSystemScoped = spec.PathIsSystemScoped
 	IsExternalStepKind = spec.IsExternalStepKind
 )

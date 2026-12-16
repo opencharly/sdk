@@ -71,7 +71,7 @@ func bootcCandy(name string) CandyModel {
 func boxCfg(boxes map[string][]string) *spec.Config {
 	cfg := &spec.Config{Box: spec.BoxMap{}}
 	for name, candies := range boxes {
-		cfg.SetBox(name, spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Candy: candies})
+		cfg.SetBox(name, spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: candies})
 	}
 	return cfg
 }
@@ -83,7 +83,7 @@ func boxCandy(t *testing.T, cfg *spec.Config, name string) []string {
 	if !ok {
 		t.Fatalf("box %q missing from config", name)
 	}
-	return img.Candy
+	return img.Require
 }
 
 // TestInjectInitDependsCandy_ContainerInjectsSupervisord is the CONTAINER direction: a box composing
@@ -272,7 +272,7 @@ func TestInjectInitDependsCandy_NilConfig(t *testing.T) {
 func TestFillNamespaceBoxViews_InjectsInitDependsCandy(t *testing.T) {
 	sub := &spec.Config{
 		Box: spec.BoxMap{
-			"nsbox": spec.EncodeBox(spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Candy: []string{"sshd"}}),
+			"nsbox": spec.EncodeBox(spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{"sshd"}}),
 		},
 	}
 	nsLayers := map[string]spec.CandyReader{

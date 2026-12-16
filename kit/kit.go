@@ -76,21 +76,13 @@ const (
 	StatusSkip = spec.StatusSkip
 )
 
-// Result is a host-coupled verb's verdict — homed in the spec contract module
-// (spec.CheckVerbResult, checkcontext.go), aliased here so the Pass/Fail/Skip constructors
-// and every candy call site compile unchanged. charly converts it to its internal
-// CheckResult (stamping the Op/Verb/timing) at the dispatch boundary.
-type Result = spec.CheckVerbResult
+// A verb returns what it observed and the runner judges it (D-ROLE-5). Observe is an
+// observation that succeeded; Failf is a comparison inside the verb's own input that did not.
+func Observe(stdout string) spec.CheckOutput { return spec.CheckOutput{Stdout: stdout} }
 
-// Pass / Fail / Skip are the verdict constructors a verb returns; the *f variants
-// take a printf format (mirror charly's passf/failf/skipf).
-func Pass(msg string) Result { return Result{Status: StatusPass, Message: msg} }
-func Fail(msg string) Result { return Result{Status: StatusFail, Message: msg} }
-func Skip(msg string) Result { return Result{Status: StatusSkip, Message: msg} }
-
-func Passf(format string, a ...any) Result { return Pass(fmt.Sprintf(format, a...)) }
-func Failf(format string, a ...any) Result { return Fail(fmt.Sprintf(format, a...)) }
-func Skipf(format string, a ...any) Result { return Skip(fmt.Sprintf(format, a...)) }
+func Failf(format string, a ...any) spec.CheckOutput {
+	return spec.CheckOutput{ExitStatus: 1, Stderr: fmt.Sprintf(format, a...)}
+}
 
 // ShellQuote moved to the fabric slice github.com/opencharly/spec/shellquote
 // (shellquote.go, #55 step1) — a pure stdlib POSIX single-quoter is a fabric

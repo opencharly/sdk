@@ -24,28 +24,13 @@ import (
 	"github.com/opencharly/sdk"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"google.golang.org/grpc"
 )
 
-// stubBootstrapExecutorClient is a minimal pb.ExecutorServiceClient double: it EMBEDS the generated
-// client interface (nil) so only HostBuild needs a body, and answers ONLY the bootstrap leg — the
-// one host call this narrow reader makes (it does not walk, materialize or project). The pattern is
-// loaderkit/resolve_cluster_via_executor_test.go's.
+// stubBootstrapExecutorClient is a minimal pb.CharlyClient double. The reader no longer
+// dispatches a host leg (the `project` row owns resolution), so the double is only a
+// non-nil executor witness.
 type stubBootstrapExecutorClient struct {
-	pb.ExecutorServiceClient
-	// transform, when set, rewrites the root document bytes the way a bootstrap plugin would.
-	transform func([]byte) []byte
-}
-
-func (s stubBootstrapExecutorClient) HostBuild(_ context.Context, in *pb.HostBuildRequest, _ ...grpc.CallOption) (*pb.HostBuildReply, error) {
-	if in.GetKind() != "loader-bootstrap" {
-		panic("stubBootstrapExecutorClient: unexpected host-build kind " + in.GetKind())
-	}
-	out := in.GetSpecJson()
-	if s.transform != nil {
-		out = s.transform(out)
-	}
-	return &pb.HostBuildReply{ResultJson: out}, nil
+	pb.CharlyClient
 }
 
 // cleanSectionBudgetDoc is the issue's own fixture: a `cache:` block beside the `clean:` one, with
@@ -73,7 +58,7 @@ func writeHostDoc(t *testing.T, body string) string {
 // 256 GiB ceiling authored in the per-host document comes back through the reader.
 func TestLoadHostCleanSectionReadsTheAuthoredBudget(t *testing.T) {
 	dir := writeHostDoc(t, cleanSectionBudgetDoc)
-	ex := sdk.NewInProcExecutor(stubBootstrapExecutorClient{})
+	ex := sdk.NewInProcExecutor(stubBootstrapExecutorClient{}, "test")
 
 	section, err := LoadHostCleanSectionViaExecutor(context.Background(), ex, dir)
 	if err != nil {
@@ -92,7 +77,7 @@ func TestLoadHostCleanSectionReadsTheAuthoredBudget(t *testing.T) {
 // never as an error.
 func TestLoadHostCleanSectionAbsentSectionIsNil(t *testing.T) {
 	dir := writeHostDoc(t, "cache:\n  git: {}\n")
-	ex := sdk.NewInProcExecutor(stubBootstrapExecutorClient{})
+	ex := sdk.NewInProcExecutor(stubBootstrapExecutorClient{}, "test")
 
 	section, err := LoadHostCleanSectionViaExecutor(context.Background(), ex, dir)
 	if err != nil {
@@ -107,7 +92,7 @@ func TestLoadHostCleanSectionAbsentSectionIsNil(t *testing.T) {
 // answer a fresh machine gives.
 func TestLoadHostCleanSectionAbsentDocumentIsNil(t *testing.T) {
 	t.Setenv(SystemConfigEnv, filepath.Join(t.TempDir(), "absent-system.yml"))
-	ex := sdk.NewInProcExecutor(stubBootstrapExecutorClient{})
+	ex := sdk.NewInProcExecutor(stubBootstrapExecutorClient{}, "test")
 
 	section, err := LoadHostCleanSectionViaExecutor(context.Background(), ex, t.TempDir())
 	if err != nil {
@@ -122,7 +107,7 @@ func TestLoadHostCleanSectionAbsentDocumentIsNil(t *testing.T) {
 // report "no ceiling": the consumer can only fail loud if it is told the difference.
 func TestLoadHostCleanSectionUnreadableIsAnError(t *testing.T) {
 	dir := writeHostDoc(t, "clean:\n  store_budget: [unclosed\n")
-	ex := sdk.NewInProcExecutor(stubBootstrapExecutorClient{})
+	ex := sdk.NewInProcExecutor(stubBootstrapExecutorClient{}, "test")
 
 	if _, err := LoadHostCleanSectionViaExecutor(context.Background(), ex, dir); err == nil {
 		t.Fatal("an unreadable per-host document reported no error — \"absent\" and \"unparsed\" must differ")
@@ -135,7 +120,7 @@ func TestLoadHostCleanSectionUnreadableIsAnError(t *testing.T) {
 func TestLoadHostCleanSectionResolvesTheStandardPath(t *testing.T) {
 	path := filepath.Join(writeHostDoc(t, cleanSectionBudgetDoc), spec.UnifiedFileName)
 	t.Setenv(spec.DeployConfigEnv, path)
-	ex := sdk.NewInProcExecutor(stubBootstrapExecutorClient{})
+	ex := sdk.NewInProcExecutor(stubBootstrapExecutorClient{}, "test")
 
 	section, err := LoadHostCleanSectionViaExecutor(context.Background(), ex, "")
 	if err != nil {

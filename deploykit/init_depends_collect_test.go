@@ -36,7 +36,7 @@ func collectSeamFixture() (*spec.Config, map[string]CandyModel) {
 		"supervisord": NewSpecCandyModel(
 			spec.CandyModel{
 				Name:     "supervisord",
-				Plan:     []spec.Step{{Check: "supervisord runs as container init and its control socket answers supervisorctl pid"}},
+				Step:     []spec.Step{{Check: "supervisord runs as container init and its control socket answers supervisorctl pid"}},
 				Endpoint: map[string]spec.Endpoint{"supervisor": {Port: 9001, Transport: "tcp", Protocol: "http"}},
 			},
 			spec.CandyView{
@@ -114,8 +114,8 @@ func TestInjectedCandyReachesCollectedVolumes(t *testing.T) {
 func TestInjectedCandyReachesBaseChainCollectors(t *testing.T) {
 	_, layers := collectSeamFixture()
 	cfg := &spec.Config{Box: spec.BoxMap{}}
-	cfg.SetBox("base-shell", spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Candy: []string{"sshd"}})
-	cfg.SetBox("leaf", spec.BoxConfig{Base: "base-shell", Build: []string{"rpm"}, Candy: []string{"ripgrep"}})
+	cfg.SetBox("base-shell", spec.BoxConfig{Base: "quay.io/fedora/fedora:43", Build: []string{"rpm"}, Require: []spec.CandyRef{"sshd"}})
+	cfg.SetBox("leaf", spec.BoxConfig{Base: "base-shell", Build: []string{"rpm"}, Require: []spec.CandyRef{"ripgrep"}})
 
 	InjectInitDependsCandy(cfg, layers, initVocabFixture())
 

@@ -60,12 +60,15 @@ func (a *specCandyAdapter) GetRepoPath() string  { return a.v.RepoPath }
 
 // build-model direct field reads
 func (a *specCandyAdapter) Vars() map[string]string { return a.m.Vars }
-func (a *specCandyAdapter) PlanSteps() []Step       { return a.m.Plan }
+func (a *specCandyAdapter) Steps() []Step           { return a.m.Step }
 func (a *specCandyAdapter) TopPackages() []string   { return a.m.TopPackages }
 func (a *specCandyAdapter) ServiceFiles() []string  { return a.m.ServiceFiles }
-func (a *specCandyAdapter) RunOps() []vmshared.Op   { return a.m.RunOps }
-func (a *specCandyAdapter) HasTasks() bool          { return len(a.m.RunOps) > 0 }
-func (a *specCandyAdapter) HasExtract() bool        { return len(a.m.Extract) > 0 }
+func (a *specCandyAdapter) RunOps() []vmshared.Step { return a.m.RunOps }
+
+// File is what the candy places, by destination path.
+func (a *specCandyAdapter) File() map[string]spec.File { return a.m.File }
+func (a *specCandyAdapter) HasTasks() bool             { return len(a.m.RunOps) > 0 }
+func (a *specCandyAdapter) HasExtract() bool           { return len(a.m.Extract) > 0 }
 
 // Extract decodes the IR's opaque extract list through the shared crossing.
 func (a *specCandyAdapter) Extract() []ExtractYAML {
@@ -90,9 +93,9 @@ func (a *specCandyAdapter) HasRoute() bool                 { return a.m.Route !=
 func (a *specCandyAdapter) Route() (*RouteConfig, error)   { return a.m.Route, nil }
 func (a *specCandyAdapter) Shell() *ShellConfig            { return a.m.Shell }
 
-// Service decodes the IR's opaque service list through the shared crossing.
-func (a *specCandyAdapter) Service() []ServiceEntry {
-	return decodeOpaque[ServiceEntry](a.m.Service, "service")
+// Service decodes the IR's opaque services map through the shared crossing.
+func (a *specCandyAdapter) Service() map[string]Service {
+	return decodeOpaqueMap[Service](a.m.Service, "service")
 }
 
 // graph refs (spec.CandyRef is a bare-string alias -> deploykit.CandyRef)

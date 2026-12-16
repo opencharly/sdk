@@ -80,7 +80,7 @@ func BuildDeployPlan(ctx context.Context, ex *sdk.Executor, layer CandyModel, im
 	// builder runs in an isolated stage/image and never depends on the
 	// candy's own tasks, so running it first is always safe. On a cross-host
 	// deploy the BuilderStep extracts the home artifacts into the guest home,
-	// which the subsequent OpStep then relocates; the OCI target hoists the
+	// which the subsequent RunStep then relocates; the OCI target hoists the
 	// builder stages regardless of step order, so its Containerfile is
 	// unchanged.
 	builderSteps, err := compileBuilderSteps(layer, img, hostCtx)
@@ -121,13 +121,13 @@ func BuildDeployPlan(ctx context.Context, ex *sdk.Executor, layer CandyModel, im
 	}
 	plan.Steps = append(plan.Steps, secretSteps...)
 
-	// 3. The install timeline: the candy plan's build/deploy-context run: steps,
-	// lowered into typed install steps (or generic OpSteps).
-	taskSteps, err := CompileOpSteps(ctx, ex, layer, img)
+	// 3. The candy's own content: its files, then its run: steps.
+	plan.Steps = append(plan.Steps, CompileFileSteps(layer)...)
+	runSteps, err := CompileRunSteps(layer, img)
 	if err != nil {
-		return nil, fmt.Errorf("BuildDeployPlan: compiling op steps for %q: %w", layer.GetName(), err)
+		return nil, err
 	}
-	plan.Steps = append(plan.Steps, taskSteps...)
+	plan.Steps = append(plan.Steps, runSteps...)
 
 	// 4. Services: both legacy `service:` (supervisord INI fragments) and
 	// `system_services:` (systemd unit names). After the Task 6 migration
@@ -799,42 +799,6 @@ func BuildSystemPackagesStep(format string, phase Phase, packages []string, raw 
 // Task compilation
 // ---------------------------------------------------------------------------
 
-// CompileOpSteps turns the candy's install timeline into InstallSteps. The
-// timeline is the candy's `plan:` `run:` steps (StepKind()==KwRun) whose
-// context includes build/deploy, in declared (cache-stable) order — the fold
-// that retired the separate `task:` list. Each run op either LOWERS into an
-// existing typed step (the `plugin: package` verb → SystemPackagesStep and the
-// `plugin: service` verb → ServicePackagedStep, each via its TypedStepProvider) so
-// emit + reversal are REUSED, or stays a generic OpStep (install verbs + command +
-// the RenderProvisionScript plugin verbs). A run: step scoped runtime-only is
-// plan-runtime provisioning the check Runner executes — NOT the install
-// timeline — and is skipped here (avoids double-execution); check:/agent-*/
-// include: steps are never lowered.
-func CompileOpSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel, img *ResolvedBox) ([]InstallStep, error) {
-	var out []InstallStep
-	for i := range layer.PlanSteps() {
-		step := &layer.PlanSteps()[i]
-		kw, err := step.StepKind()
-		if err != nil || kw != KwRun {
-			continue
-		}
-		op := &step.Op
-		// A run: step scoped runtime-only (and NOT build/deploy) is handled by
-		// the check Runner live; everything else is the install timeline.
-		if spec.OpInContext(op, spec.CtxRuntime) && !spec.OpInContext(op, spec.CtxBuild) && !spec.OpInContext(op, spec.CtxDeploy) {
-			continue
-		}
-		s, err := constructOpStep(ctx, ex, op, layer, img)
-		if err != nil {
-			return nil, err
-		}
-		if s != nil {
-			out = append(out, s)
-		}
-	}
-	return out, nil
-}
-
 // constructOpStep (compile_construct_step.go) lowers a single install-timeline op into
 // the right InstallStep: a `plugin:` verb whose provider lowers into a typed step
 // (package → SystemPackagesStep, service → ServicePackagedStep) is constructed via that
@@ -968,87 +932,6 @@ func StringSliceFromYAML(v any) ([]string, bool) {
 // ---------------------------------------------------------------------------
 // Service compilation
 // ---------------------------------------------------------------------------
-
-// compileServiceSteps turns the candy's service declarations into IR
-// steps. Preference order:
-//
-//  1. Unified `services:` list (Task 6) — preferred when present.
-//     Each entry becomes either a ServicePackagedStep (use_packaged:)
-//     or a ServiceCustomStep (full spec).
-//
-// compileServiceSteps — unified schema only. Each ServiceEntry becomes
-// either a ServicePackagedStep (use_packaged:) or a ServiceCustomStep
-// (custom exec). Legacy fields (raw-INI service:, system_services:) are
-// gone — external candies must run `charly migrate`.
-//
-// **Init-system polymorphism filter (2026-05).** When a candy declares
-// the same service `name:` twice — once with `use_packaged:` and once
-// with custom `exec:` (the mixed-entry polymorphism pattern documented
-// in AGENTS.md "Init-system polymorphism via mixed `service:` entries"
-// and `/charly-build:layer` "Service Declaration") — the compiler picks ONE
-// based on the target's init system:
-//
-//   - systemd target (host / vm) → emit the packaged form, SKIP the
-//     custom-exec sibling (the packaged unit handles the daemon).
-//   - supervisord target (oci/pod build) → SKIP the packaged form
-//     (supervisord can't consume systemd units), emit the custom form.
-//
-// For singleton entries (no mixed pair), each entry renders as-is on
-// the matching init system; mismatched singletons (e.g. a lone
-// `use_packaged:` entry on a supervisord target) are silently skipped.
-//
-// For systemd targets, the compiler ALSO pre-populates UnitText/UnitPath
-// on the ServiceCustomStep by calling RenderService, so executors don't
-// need a runtime lazy-render step. This consolidates what would otherwise be
-// three separate places (a VM-target lazy fallback, the OCI build's per-entry
-// routing, and a nothing-rendered path on the local deploy target) into ONE
-// compile-time filter.
-// ServiceRenderDistros returns the distro tag chain a service entry's distro:
-// filter is matched against for a deploy target. img.Distro is the AUTHORITATIVE
-// deploy-target chain and always wins (mirrors PrimaryDistroTag): the caller's synthetic-box
-// construction sets the GUEST chain (e.g. ["debian:13","debian"]) for a vm target / the
-// operator host's for a host target, ResolveBox the image's. Using hostCtx.Distro here was the
-// bug that made a vm deploy filter services against the OPERATOR's distro
-// (arch) instead of the guest's (debian) — detectHostContext defaults
-// hostCtx.MachineVenue=true + the operator distro even for a vm deploy, so a
-// hostCtx-wins rule mis-scoped every vm/pod service. For a host deploy
-// img.Distro is the operator's own tag chain (a SUPERSET of the single
-// PrimaryTag, so arch-derivative hosts like cachyos now also match `arch:`
-// entries). hostCtx.Distro is only a fallback when img carries no distro.
-func ServiceRenderDistros(img *ResolvedBox, hostCtx HostContext) []string {
-	if len(img.Distro) > 0 {
-		return img.Distro
-	}
-	if hostCtx.Distro != "" {
-		return []string{hostCtx.Distro}
-	}
-	return nil
-}
-
-// ServiceEntryAppliesToDistro reports whether a service entry should render for
-// the given distro tag chain. An entry with an EMPTY distro: list applies to
-// EVERY distro (the backward-compatible default — every pre-existing candy's
-// services keep rendering everywhere). A non-empty list restricts the entry to
-// the named distros, matched against either a bare distro name ("debian") or a
-// full versioned tag ("debian:13") anywhere in the chain. This is the service
-// analogue of a check step's exclude_distros: — the mechanism that lets ONE
-// candy carry per-distro-divergent packaged units (modular virtqemud.socket on
-// Fedora/Arch vs monolithic libvirtd.socket on Debian/Ubuntu) without a
-// <name>-host sibling candy (AGENTS.md R3).
-func ServiceEntryAppliesToDistro(entry *ServiceEntry, distros []string) bool {
-	if len(entry.Distro) == 0 {
-		return true
-	}
-	for _, tag := range distros {
-		if slices.Contains(entry.Distro, tag) {
-			return true
-		}
-		if base, _, found := strings.Cut(tag, ":"); found && slices.Contains(entry.Distro, base) {
-			return true
-		}
-	}
-	return false
-}
 
 // EnsureServiceSuffix adds `.service` if missing. Distinguishes unit
 // types: if the caller already included a suffix (e.g. "foo.timer",

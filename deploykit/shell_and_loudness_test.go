@@ -20,45 +20,18 @@ import (
 // The Containerfile shell prefix must not hardcode bash. Busybox bases ship /bin/sh only, so an
 // emitted `bash -c` is unbuildable there regardless of what the step does.
 func TestBuildStepShell_NeverHardcodesBash(t *testing.T) {
-	for name, got := range map[string]string{
-		"dash-c":  BuildStepShellDashC(),
-		"heredoc": BuildStepShellHeredoc(),
-	} {
-		if got == "" {
-			t.Fatalf("%s: empty prefix — every assertion below would pass vacuously", name)
-		}
-		// It must START from sh: that is the interpreter guaranteed to exist.
-		if !strings.HasPrefix(got, "sh -c") {
-			t.Errorf("%s: prefix does not start with `sh -c`, so it assumes an interpreter that a "+
-				"busybox base need not have: %q", name, got)
-		}
-		// bash may be PREFERRED, but only behind an executability probe — never as the
-		// unconditional interpreter.
-		if strings.Contains(got, "bash") && !strings.Contains(got, "[ -x /bin/bash ]") {
-			t.Errorf("%s: names bash without probing for it first: %q", name, got)
-		}
-		// The authored command must still reach the chosen shell.
-		if !strings.Contains(got, `exec "$SH"`) {
-			t.Errorf("%s: does not exec the resolved shell, so the authored command may not run "+
-				"under it: %q", name, got)
-		}
+	got := BuildStepShellHeredoc()
+	// It must START from sh: that is the interpreter guaranteed to exist.
+	if !strings.HasPrefix(got, "sh -c") {
+		t.Errorf("prefix does not start with `sh -c`, so it assumes an interpreter that a busybox base need not have: %q", got)
 	}
-}
-
-// Presence control: the two prefixes are different shapes (one passes the command as $1, the other
-// relies on exec preserving stdin for a heredoc). Without this, a single hardcoded string could
-// satisfy the assertions above for both.
-func TestBuildStepShell_DashCAndHeredocDiffer(t *testing.T) {
-	dashC, heredoc := BuildStepShellDashC(), BuildStepShellHeredoc()
-	if dashC == heredoc {
-		t.Fatalf("the -c and heredoc prefixes are identical (%q); the -c form must pass the command "+
-			"as an argument and the heredoc form must leave stdin for the here-document", dashC)
+	// bash may be PREFERRED, but only behind an executability probe — never unconditionally.
+	if strings.Contains(got, "bash") && !strings.Contains(got, "[ -x /bin/bash ]") {
+		t.Errorf("names bash without probing for it first: %q", got)
 	}
-	if !strings.Contains(dashC, `-c "$1"`) {
-		t.Errorf("the -c form does not pass the authored command as $1: %q", dashC)
-	}
-	if strings.Contains(heredoc, `"$1"`) {
-		t.Errorf("the heredoc form passes a command argument, which would consume the here-document: %q", heredoc)
+	// The chosen shell reads the script from stdin, so it must be exec'd and take no argument.
+	if !strings.Contains(got, `exec "$SH"`) || strings.Contains(got, `"$1"`) {
+		t.Errorf("does not leave the here-document to the resolved shell: %q", got)
 	}
 }
 

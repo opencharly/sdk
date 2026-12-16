@@ -124,7 +124,7 @@ func TestEmitScratchStage_NeverStagesTheBuildRoot(t *testing.T) {
 			"inline-probe": NewSpecCandyModel(spec.CandyModel{
 				Name:      "inline-probe",
 				SourceDir: root,
-				RunOps:    []vmshared.Op{{Copy: "etc/probe.conf", To: "/etc/probe.conf"}},
+				File:      map[string]spec.File{"/etc/probe.conf": {Copy: "etc/probe.conf"}},
 			}, spec.CandyView{}),
 			"idle": NewSpecCandyModel(spec.CandyModel{
 				Name:      "idle",
@@ -133,7 +133,7 @@ func TestEmitScratchStage_NeverStagesTheBuildRoot(t *testing.T) {
 			"pixi": NewSpecCandyModel(spec.CandyModel{
 				Name:      "pixi",
 				SourceDir: filepath.Join(root, "candy", "pixi"),
-				RunOps:    []vmshared.Op{{Copy: "etc/x", To: "/etc/x"}},
+				File:      map[string]spec.File{"/etc/x": {Copy: "etc/x"}},
 			}, spec.CandyView{}),
 		},
 	}
@@ -169,19 +169,16 @@ func TestEmitScratchStage_CommandOnlyCandyIsStaged(t *testing.T) {
 			"nodejs": NewSpecCandyModel(spec.CandyModel{
 				Name:      "nodejs",
 				SourceDir: filepath.Join(root, "candy", "nodejs"),
-				RunOps:    []vmshared.Op{{Command: "pacman -S --noconfirm --needed nodejs"}},
+				RunOps:    []vmshared.Step{{Command: "pacman -S --noconfirm --needed nodejs"}},
 			}, spec.CandyView{}),
-			// A `plugin: command` step carries the command in PluginInput, NOT in Command —
-			// it still renders through EmitCmd (deploykit/tasks_render.go's `plugin` case)
-			// and mounts `from=yay`. Measured on arch-builder with the first fix: the
-			// regenerated Containerfile still lacked BOTH stages, and the failure surfaced
-			// on `yay` in that run.
+			// A command-only run step renders through EmitCmd
+			// (deploykit/tasks_render.go) and mounts `from=yay`.
 			"yay": NewSpecCandyModel(spec.CandyModel{
 				Name:      "yay",
 				SourceDir: filepath.Join(root, "candy", "yay"),
-				RunOps: []vmshared.Op{{
-					Plugin:      "command",
-					PluginInput: map[string]any{"command": "install yay from its release tarball"},
+				RunOps: []vmshared.Step{{
+					Run:     "install yay",
+					Command: "install yay from its release tarball",
 				}},
 			}, spec.CandyView{}),
 		},
@@ -195,7 +192,7 @@ func TestEmitScratchStage_CommandOnlyCandyIsStaged(t *testing.T) {
 		t.Fatalf("a command-only candy must emit the stage its commands mount, got:\n%s", out)
 	}
 	if !strings.Contains(out, "FROM scratch AS yay\n") {
-		t.Fatalf("a `plugin: command` candy must emit the stage its command mounts, got:\n%s", out)
+		t.Fatalf("a candy with a run step must emit the stage its command mounts, got:\n%s", out)
 	}
 	if strings.Contains(out, "docker.io") || strings.Contains(out, "library/") {
 		t.Fatalf("the stage emission must not name an image, got:\n%s", out)

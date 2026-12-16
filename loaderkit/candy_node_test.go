@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // candyThreaded recognizes `candy` + `pod` as kinds, `pod` as a member-nesting kind, and the
@@ -22,7 +22,6 @@ var candyThreaded = spec.Threaded{
 	Kinds:            map[string]bool{"candy": true, "pod": true},
 	DeploySubstrates: map[string]bool{},
 	StructuralKinds:  map[string]bool{"pod": true},
-	Primaries:        map[string]string{"file": "file"},
 }
 
 // candyNodeFromYAML parses ONE single-entity node-form doc and returns its parsed node.
@@ -99,7 +98,7 @@ package:
   - redis
   - redis-cli
 service:
-  - name: redis
+  redis:
     exec: /usr/bin/redis-server
 plan:
   - check: the binary exists
@@ -126,7 +125,7 @@ redis:
       - redis
       - redis-cli
     service:
-      - name: redis
+      redis:
         exec: /usr/bin/redis-server
     plan:
       - check: the binary exists

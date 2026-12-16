@@ -3,39 +3,18 @@ package kit
 import (
 	"context"
 	"sync"
+
+	"github.com/opencharly/spec/spec"
 )
 
-// planrun_staged.go — the STAGE-GROUPED + CONCURRENT bed-member walk (Cutover C
-// tasks 5-7). A bed's plan is the UNION of its members' plans. The walk lives
-// here (sdk/kit) so ANY plugin candy that runs a bed plan drives the SAME
-// semantics the check engine uses — one walk, R3.
+// planrun_staged.go — the walk over a bed's members. A bed's plan is the union of its
+// members' steps, and the walk lives here so any plugin candy that runs a bed plan drives
+// the semantics the check engine uses.
 //
-// Execution model (task 5):
-//
-//   - When ANY step of the bed carries a stage, steps are grouped by stage and
-//     stage groups execute in FIRST-SEEN order (the order stage names first
-//     appear across members in authored order — recorded at load, task 4).
-//   - WITHIN a stage, steps on DIFFERENT members run CONCURRENTLY, each on
-//     that member's OWN independent Runner instance (A4 — never share one
-//     Runner); same-member steps in the stage keep authored order.
-//   - `parallel:` does NOT interact with stages — stages dominate.
-//   - WITHOUT stages: today's sequential per-member walk, plus
-//     whole-member-plan concurrency when `parallel: true`.
-//
-// Result collection (task 6): per-member result slices; every append into the
-// shared ordered summary serializes under ONE mutex (the A4 fix — concurrent
-// member goroutines never race on the shared output); the final order is
-// venue-keyed DETERMINISTIC (members in authored order; within a member,
-// steps in authored order), never completion-time.
-//
-// Failure semantics (task 7): a member step failure does NOT stop other
-// members — every stage DRAINS (WaitGroup barriers wait for all members of a
-// stage before the next stage starts); per-member verdicts land in the
-// results; nothing here ever cancels a sibling member on another member's
-// failure. Tear-down of every member on every terminal path is the caller's
-// bed runner (plugin-check's bed run already tears down members via
-// deploykit.TearDownMembers on every path); the walk only guarantees the drain
-// semantics a tear-down can rely on.
+// Members run one after another, or concurrently when `parallel` is set, each on its own
+// Runner (never a shared one); a member's steps keep their authored order. Results are
+// ordered by member, then by step, never by completion time. A failing step cancels no
+// sibling member: tear-down is the caller's.
 
 // MemberRun is ONE member's contribution to a bed walk: its already-collected
 // plan set plus an INDEPENDENT Runner (PlanContext) for that member. A4 — the
@@ -58,58 +37,35 @@ type memberFlat struct {
 	flat []flatStep
 }
 
-// RunPlanStaged executes a bed's member plans with stage grouping + member
-// concurrency per the model above. members are in authored order; strict
+// RunPlanStaged executes a bed's member plans per the model above. members are in authored order; strict
 // selects the agent-grader no-grader disposition (see RunPlan).
 func RunPlanStaged(ctx context.Context, members []MemberRun, parallel bool, strict bool) []StepResult {
-	// Flatten every member's set into flat steps, recording stage first-seen
-	// order as authored (load-time order, task 4).
 	flats := make([]memberFlat, 0, len(members))
-	var stageOrder []string
-	seenStage := map[string]bool{}
-	hasStages := false
 	for mi := range members {
 		set := members[mi].Set
 		if set == nil {
 			continue
 		}
-		// The section ORDER is the walk order (candy -> box -> deploy); the `bed` flag marks
-		// the deployment's own steps, the ONLY ones a bed-actions run may execute while
-		// mutating. Naming both explicitly keeps the marker from depending on a slice
-		// position: reordering the walk cannot silently re-point it.
+		// The section ORDER is the walk order (candy, box, deploy); the `bed` flag marks the
+		// deployment's own steps, the only ones a bed-actions run may execute while mutating.
 		sections := []struct {
-			plan []LabeledDescription
-			bed  bool
+			steps []LabeledDescription
+			bed   bool
 		}{
-			{plan: set.Candy, bed: false},
-			{plan: set.Box, bed: false},
-			{plan: set.Deploy, bed: true},
+			{steps: set.Candy},
+			{steps: set.Box},
+			{steps: set.Deploy, bed: true},
 		}
 		var flat []flatStep
 		for _, sec := range sections {
-			for _, ld := range sec.plan {
-				for i, s := range ld.Plan {
-					fs := flatStep{origin: ld.Origin, desc: ld.Description, idx: i, step: s, bed: sec.bed, vars: ld.Vars}
-					flat = append(flat, fs)
-					if st := s.Stage; st != "" {
-						hasStages = true
-						if !seenStage[st] {
-							seenStage[st] = true
-							stageOrder = append(stageOrder, st)
-						}
-					}
+			for _, ld := range sec.steps {
+				for i, s := range ld.Step {
+					flat = append(flat, flatStep{origin: ld.Origin, desc: ld.Description, idx: i, step: s, bed: sec.bed, vars: ld.Vars})
 				}
 			}
 		}
 		flats = append(flats, memberFlat{flat: flat})
 	}
-
-	// Stages dominate `parallel:` — execute the stage-grouped walk.
-	if hasStages {
-		return runStagedGroups(ctx, members, flats, stageOrder, strict)
-	}
-	// No stages: sequential per-member walk, plus whole-member concurrency when
-	// `parallel: true`.
 	if parallel {
 		return runParallelMembers(ctx, members, flats, strict)
 	}
@@ -160,56 +116,6 @@ func runParallelMembers(ctx context.Context, members []MemberRun, flats []member
 	return col.ordered()
 }
 
-// runStagedGroups groups all members' steps by stage (first-seen order) and
-// executes the stage groups in order. Within a stage, each member's steps in
-// that stage run sequentially on that member's OWN Runner, CONCURRENTLY across
-// members (goroutines + WaitGroup barrier drain). Same-member steps keep
-// authored order; the first-seen stage order is deterministic.
-func runStagedGroups(ctx context.Context, members []MemberRun, flats []memberFlat, stageOrder []string, strict bool) []StepResult {
-	// index: memberIdx -> stageIdx -> member's flat steps in that stage, authored order.
-	memberStageSteps := make([][][]flatStep, len(flats))
-	for mi := range flats {
-		memberStageSteps[mi] = make([][]flatStep, len(stageOrder))
-	}
-	for mi, mf := range flats {
-		for _, fs := range mf.flat {
-			st := fs.step.Stage
-			si := 0
-			if st != "" {
-				for i, name := range stageOrder {
-					if name == st {
-						si = i
-						break
-					}
-				}
-			}
-			// An unstaged step (all-or-nothing is a LOAD-time validation, task 4;
-			// a walk should never see a mixed bed) executes in the FIRST stage
-			// group in authored position — a loader gap can never drop a step.
-			memberStageSteps[mi][si] = append(memberStageSteps[mi][si], fs)
-		}
-	}
-
-	col := newResultCollector(len(members))
-	for si := range stageOrder {
-		var wg sync.WaitGroup
-		for mi := range memberStageSteps {
-			steps := memberStageSteps[mi][si]
-			if len(steps) == 0 || members[mi].Runner == nil {
-				continue
-			}
-			wg.Add(1)
-			go func(mi int, steps []flatStep) {
-				defer wg.Done()
-				res := runOneMemberSteps(ctx, members[mi].Runner, steps, strict)
-				col.appendMemberStage(mi, res)
-			}(mi, steps)
-		}
-		wg.Wait() // stage DRAIN — all members of this stage complete before the next starts
-	}
-	return col.ordered()
-}
-
 // runOneMemberSteps executes one member's flat steps in authored order against
 // the member's own Runner, with ONE scenario for the whole run (mirrors
 // RunPlan's scenario lifecycle: fresh context, restored after) and the
@@ -225,6 +131,9 @@ func runOneMemberSteps(ctx context.Context, pc PlanContext, flat []flatStep, str
 
 	out := make([]StepResult, 0, len(flat))
 	for _, fs := range flat {
+		if !observes(pc.Mode(), &fs.step) {
+			continue // another command's check: not part of this one (§16.5)
+		}
 		stepID := EffectiveStepID(&fs.step, fs.origin, fs.idx)
 		out = append(out, runUnit(ctx, pc, fs, planCtx, stepID, strict))
 	}
@@ -247,8 +156,7 @@ func newResultCollector(n int) *resultCollector {
 	return &resultCollector{members: make([][]StepResult, n)}
 }
 
-// set stores a member's whole-plan results (sequential/parallel mode). One
-// member, one call.
+// set stores a member's results: one member, one call.
 func (c *resultCollector) set(mi int, res []StepResult) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -257,20 +165,8 @@ func (c *resultCollector) set(mi int, res []StepResult) {
 	}
 }
 
-// appendMemberStage appends one member's block of results for one stage.
-// Stages execute in order, so per-member appends land in stage order — the
-// mutex serializes the shared-summary append (the A4 fix).
-func (c *resultCollector) appendMemberStage(mi int, res []StepResult) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if mi < len(c.members) {
-		c.members[mi] = append(c.members[mi], res...)
-	}
-}
-
 // ordered assembles the venue-keyed deterministic summary: members in authored
-// order; within a member, steps in authored order (staged runs preserve order
-// because per-member stage appends land sequentially in stage order).
+// order; within a member, steps in authored order.
 func (c *resultCollector) ordered() []StepResult {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -279,4 +175,11 @@ func (c *resultCollector) ordered() []StepResult {
 		out = append(out, memberRes...)
 	}
 	return out
+}
+
+// observes reports whether a walk in mode runs step: a box check observes the built artifact,
+// a live walk a realized deployment (D-VERB-7). A step that is not a check belongs to both.
+func observes(mode RunMode, step *spec.Step) bool {
+	phase := step.CheckPhase()
+	return phase == "" || (phase == "artifact") == (mode == spec.CheckModeBox)
 }

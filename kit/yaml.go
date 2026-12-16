@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // yaml.go — generic comment-preserving yaml.Node utilities shared by plugins and charly core (no
@@ -104,7 +104,7 @@ func setNodeByPath(node *yaml.Node, parts []string, newValue *yaml.Node) error {
 }
 
 // SaveYAMLNodeFile marshals a node tree back to an arbitrary file path, preserving comments + key
-// order (the yaml.v3 Node round-trip). Shared by the scaffold/authoring engine (kit.AddBox) and
+// order (the yaml v4 Node round-trip). Shared by the scaffold/authoring engine (kit.AddBox) and
 // charly core's box add-candy/rm-candy verbs — ONE marshal-to-file home (R3).
 func SaveYAMLNodeFile(path string, root *yaml.Node) error {
 	data, err := yaml.Marshal(root)

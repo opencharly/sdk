@@ -228,13 +228,6 @@ func ProjectResolvedProject(cfg *spec.Config, layers map[string]spec.CandyReader
 	if uf != nil {
 		// kind TEMPLATES (validate localtemplates + check-include pod/vm arms + status kubernetes).
 		rp.Templates = uf.ProjectTemplates()
-		// kind:agent catalog (the harness AI-CLI pick + charly feature list-agent).
-		if agents := uf.PluginKinds["agent"]; len(agents) > 0 {
-			rp.AgentBodies = make(map[string]spec.RawBody, len(agents))
-			for k, v := range agents {
-				rp.AgentBodies[k] = v
-			}
-		}
 	}
 
 	// box_plans (the `include: box:<name>` plan-splice arm): the include-ready FLATTENED acceptance
@@ -242,7 +235,7 @@ func ProjectResolvedProject(cfg *spec.Config, layers map[string]spec.CandyReader
 	boxPlans := map[string][]spec.Step{}
 	deploykit.FillBoxPlans(cfg, layers, "", boxPlans, map[*spec.Config]bool{})
 	if len(boxPlans) > 0 {
-		rp.BoxPlans = boxPlans
+		rp.BoxSteps = boxPlans
 	}
 
 	// build ORDER + auto-intermediates (charly box list targets): ComputeIntermediates adds the

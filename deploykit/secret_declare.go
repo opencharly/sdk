@@ -9,7 +9,6 @@ package deploykit
 // saveDeployConfigNodeForm (loader-seam-coupled) — inseparable from
 // charly-core today, pending the config_image.go OpConfig seam.
 //
-// InjectSecretsIntoPlans is the pure function here: it takes its inputs and returns its output.
 // Its siblings (ensureCandySecret/ResolveCandySecret/ResolveSecretForCandy) are in this package's
 // secret_candy_resolve.go, driven plugin-side by candy/plugin-deploy-pod's buildOverlay over the
 // resolved-project envelope (dg.Candies) rather than by a host loader scan.
@@ -71,34 +70,4 @@ func SecretKeyForDep(dep spec.EnvDependency) (service, key string) {
 		}
 	}
 	return "charly/secret", dep.Name
-}
-
-// InjectSecretsIntoPlans merges the resolved secret env map into every
-// OpStep's task.Env across the supplied plans. Existing task.Env keys
-// are preserved (candy-declared env takes precedence over a credential-
-// store collision — a deliberate choice so an author can explicitly pin
-// a value they control). Called from the deploy-add path after
-// ResolveCandySecret and before target.Emit so the heredoc renderer
-// sees the values as regular env exports.
-func InjectSecretsIntoPlans(plans []*InstallPlan, env map[string]string) {
-	if len(env) == 0 {
-		return
-	}
-	for _, p := range plans {
-		for _, step := range p.Steps {
-			ts, ok := step.(*OpStep)
-			if !ok || ts.Op == nil {
-				continue
-			}
-			if ts.Op.Env == nil {
-				ts.Op.Env = map[string]string{}
-			}
-			for k, v := range env {
-				if _, alreadySet := ts.Op.Env[k]; alreadySet {
-					continue
-				}
-				ts.Op.Env[k] = v
-			}
-		}
-	}
 }

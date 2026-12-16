@@ -115,7 +115,7 @@ func IsRuntimeOnlyVar(key string) bool {
 // ExpandOpVars rewrites every ${...} reference on an Op in place using the supplied
 // environment map. Returns the combined (sorted) list of unresolved refs encountered across
 // all string fields.
-func ExpandOpVars(c *spec.Op, env map[string]string) []string {
+func ExpandOpVars(c *spec.Step, env map[string]string) []string {
 	seen := map[string]bool{}
 	var missing []string
 	record := func(unresolved []string) {
@@ -134,15 +134,11 @@ func ExpandOpVars(c *spec.Op, env map[string]string) []string {
 		*p = replaced
 		record(unresolved)
 	}
-	// A plugin verb (http/interface/addr/process/port/dns/…) carries its authored fields in the
-	// opaque PluginInput map, NOT in StringFields. Expand ${VAR} references in every string
-	// within it so an http URL's / addr's ${HOST_PORT:N} (and any other runtime var) resolves
-	// at runtime exactly as it did before the verb left #Op. The map analogue of the
-	// StringFields walk; ONE generic path for every plugin verb (R3).
-	if len(c.PluginInput) > 0 {
-		_, unresolved := ExpandAnyVars(c.PluginInput, env)
-		record(unresolved)
-	}
+	// A check's verb carries its authored fields in Input, not in StringFields, so ${VAR}
+	// references there expand here: one path for every verb.
+	input, unresolved := ExpandAnyVars(c.Input, env)
+	c.Input = input
+	record(unresolved)
 	sort.Strings(missing)
 	return missing
 }
@@ -181,20 +177,22 @@ func ExpandAnyVars(v any, env map[string]string) (any, []string) {
 		return ExpandTestVars(x, env)
 	case map[string]any:
 		var missing []string
+		out := make(map[string]any, len(x))
 		for k, e := range x {
 			ne, un := ExpandAnyVars(e, env)
-			x[k] = ne
+			out[k] = ne
 			missing = append(missing, un...)
 		}
-		return x, missing
+		return out, missing
 	case []any:
 		var missing []string
+		out := make([]any, len(x))
 		for i, e := range x {
 			ne, un := ExpandAnyVars(e, env)
-			x[i] = ne
+			out[i] = ne
 			missing = append(missing, un...)
 		}
-		return x, missing
+		return out, missing
 	default:
 		return v, nil
 	}

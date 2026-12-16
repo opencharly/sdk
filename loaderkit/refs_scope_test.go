@@ -35,7 +35,7 @@ func scopeOf(t *testing.T, downloads []spec.RemoteDownload, ver string) []string
 func TestCollectScopesBoxCandyListToOwningBox(t *testing.T) {
 	const ref = "@github.com/opencharly/pod-dbus:v2026.243.1831"
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"versa": json.RawMessage(`{"candy": ["` + ref + `"]}`),
+		"versa": json.RawMessage(`{"require": ["` + ref + `"]}`),
 	}}
 	downloads, err := CollectRemoteRefsOpts(cfg, nil, spec.ResolveOpts{}, spec.RefsCollectSeams{})
 	if err != nil {
@@ -54,8 +54,8 @@ func TestCollectScopesTwoBoxesAtDifferentTagsStayIndependent(t *testing.T) {
 	const oldRef = "@github.com/opencharly/pod-dbus:v2026.239.1555"
 	const newRef = "@github.com/opencharly/pod-dbus:v2026.243.1831"
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"demo-box": json.RawMessage(`{"candy": ["` + oldRef + `"]}`),
-		"versa":    json.RawMessage(`{"candy": ["` + newRef + `"]}`),
+		"demo-box": json.RawMessage(`{"require": ["` + oldRef + `"]}`),
+		"versa":    json.RawMessage(`{"require": ["` + newRef + `"]}`),
 	}}
 	downloads, err := CollectRemoteRefsOpts(cfg, nil, spec.ResolveOpts{}, spec.RefsCollectSeams{})
 	if err != nil {
@@ -86,7 +86,7 @@ func TestCollectScopesTwoLayersInOneBoxShareTheBoxScope(t *testing.T) {
 		}),
 	}
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"one-box": json.RawMessage(`{"candy": ["layer-a", "layer-b"]}`),
+		"one-box": json.RawMessage(`{"require": ["layer-a", "layer-b"]}`),
 	}}
 	downloads, err := CollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{}, spec.RefsCollectSeams{})
 	if err != nil {
@@ -111,8 +111,8 @@ func TestCollectScopesLayerSharedByTwoBoxesCarriesBoth(t *testing.T) {
 		}),
 	}
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"alpha": json.RawMessage(`{"candy": ["layer-a"]}`),
-		"beta":  json.RawMessage(`{"candy": ["layer-a"]}`),
+		"alpha": json.RawMessage(`{"require": ["layer-a"]}`),
+		"beta":  json.RawMessage(`{"require": ["layer-a"]}`),
 	}}
 	downloads, err := CollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{}, spec.RefsCollectSeams{})
 	if err != nil {
@@ -169,7 +169,7 @@ func TestCollectScopesDeployAddCandyCarriesItsBoxNeverAConstant(t *testing.T) {
 func TestCollectScopesNamespaceBoxIsQualified(t *testing.T) {
 	const ref = "@github.com/opencharly/pod-dbus:v2026.243.1831"
 	nsBox := &spec.Config{Box: spec.BoxMap{
-		"cachyos": json.RawMessage(`{"candy": ["` + ref + `"]}`),
+		"cachyos": json.RawMessage(`{"require": ["` + ref + `"]}`),
 	}}
 	cfg := &spec.Config{
 		Box:        spec.BoxMap{"main": json.RawMessage(`{"base": "cachyos.cachyos"}`)},
@@ -195,7 +195,7 @@ func TestCollectScopesUnownedLayerIsItsOwnSilentScope(t *testing.T) {
 	}
 	// No box composes "orphan".
 	cfg := &spec.Config{Box: spec.BoxMap{
-		"box1": json.RawMessage(`{"candy": ["@github.com/opencharly/layer-x:v1"]}`),
+		"box1": json.RawMessage(`{"require": ["@github.com/opencharly/layer-x:v1"]}`),
 	}}
 	downloads, err := CollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{}, spec.RefsCollectSeams{})
 	if err != nil {

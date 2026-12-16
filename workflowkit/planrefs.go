@@ -21,7 +21,7 @@ package workflowkit
 import (
 	"fmt"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // PlanRefs returns the distinct `$step.path` references in a plan, in document order.

@@ -9,7 +9,7 @@ import "github.com/opencharly/spec/spec"
 // pluginCheckLivePod, K1-unblock wave arm 1 — the former charly/check_cmd.go's checkLivePod,
 // deleted) and calls kit.MergeDeployDescriptions directly.
 
-// MergeDeployDescriptions overlays a deployment node's local `plan:` steps onto
+// MergeDeployDescriptions overlays a deployment node's local `step:` entries onto
 // a label-baked LabelDescriptionSet's Deploy section. A baked deploy step with
 // the same step id is replaced by the local one; otherwise the local step is
 // appended. This is the per-host override surface for acceptance steps
@@ -27,8 +27,8 @@ func MergeDeployDescriptions(baked *LabelDescriptionSet, localPlan []spec.Step, 
 	type loc struct{ ld, st int }
 	locByID := map[string]loc{}
 	for li := range baked.Deploy {
-		for si := range baked.Deploy[li].Plan {
-			if id := baked.Deploy[li].Plan[si].ID; id != "" {
+		for si := range baked.Deploy[li].Step {
+			if id := baked.Deploy[li].Step[si].ID; id != "" {
 				locByID[id] = loc{li, si}
 			}
 		}
@@ -37,7 +37,7 @@ func MergeDeployDescriptions(baked *LabelDescriptionSet, localPlan []spec.Step, 
 	for _, st := range localPlan {
 		if id := st.ID; id != "" {
 			if l, ok := locByID[id]; ok {
-				baked.Deploy[l.ld].Plan[l.st] = st // replace by id
+				baked.Deploy[l.ld].Step[l.st] = st // replace by id
 				continue
 			}
 		}
@@ -46,7 +46,7 @@ func MergeDeployDescriptions(baked *LabelDescriptionSet, localPlan []spec.Step, 
 	if len(fresh) > 0 {
 		baked.Deploy = append(baked.Deploy, LabeledDescription{
 			Origin: "deploy-local:" + originName,
-			Plan:   fresh,
+			Step:   fresh,
 		})
 	}
 	return baked
