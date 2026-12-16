@@ -35,3 +35,22 @@ func TestDeclaredManagers_IncludesTheBaseSection(t *testing.T) {
 		t.Fatalf("declaredManagers = %v, missing %v (the base section's manager must be collected)", got, want)
 	}
 }
+
+// A candy-level `package_repo:` with no os_override repo of its own reaches the cascade's
+// raw["repo"]; this fails if the base block stops surfacing it.
+func TestResolveCascadePackages_CandyLevelRepoOnly(t *testing.T) {
+	repo := []map[string]any{{"name": "tools", "url": "https://base.invalid/repo"}}
+	layer := testCandy("probe", spec.CandyModel{
+		TagSections: map[string]spec.TagPkgConfig{
+			PackageBaseSection: {Raw: map[string]any{"repo": repo}},
+		},
+	}, spec.CandyView{})
+	_, raw, matched := ResolveCascadePackages(layer, &buildkit.ResolvedBox{ResolvedBox: spec.ResolvedBox{Name: "img", Pkg: "rpm", Tags: []string{"rpm"}}})
+	got, ok := raw["repo"].([]map[string]any)
+	if !ok || len(got) != 1 || got[0]["url"] != "https://base.invalid/repo" {
+		t.Fatalf("raw[repo] = %#v, want the candy-level repo", raw["repo"])
+	}
+	if !matched {
+		t.Fatal("a base section with a repo must mark the cascade matched")
+	}
+}

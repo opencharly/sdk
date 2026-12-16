@@ -258,3 +258,18 @@ func TestPluginDependsBaseSectionNeedsNoOS(t *testing.T) {
 		t.Errorf("base-only candy = %v, want %v", got, want)
 	}
 }
+
+// A candy-level `package_repo:` cannot be expressed as a package Depends: with no OS given,
+// PluginDepends refuses it as an unexpressible extra rather than dropping it silently.
+func TestPluginDependsBaseRepoRefusedWithoutOS(t *testing.T) {
+	dir := pluginDir(t)
+	writePluginCandy(t, dir, "plugin-e", `        package:
+            - git
+        package_repo:
+            tools: {url: https://tools.invalid/repo}
+`)
+	_, err := PluginDepends(dir, []string{"e"}, "deb", "")
+	if err == nil || !strings.Contains(err.Error(), "repo") {
+		t.Fatalf("PluginDepends = %v, want the unexpressible repo refused", err)
+	}
+}

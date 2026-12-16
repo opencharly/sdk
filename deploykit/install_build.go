@@ -754,15 +754,11 @@ func ResolveCascadePackages(layer CandyModel, img *ResolvedBox) (pkgs []string, 
 	add(layer.TopPackages())
 
 	raw = map[string]any{}
-	// The candy-level base is the least-specific level: its OS packages union in, and a repo it
-	// declares is overridden by any os_override section that declares one. It never forces a
-	// package step by itself unless it contributes an OS package or a raw extra (a base holding
-	// only manager packages is the builder's, not the OS package manager's).
+	// The candy-level base is the least-specific level: a repo or raw extra it declares is
+	// overridden by any os_override section that declares one. The base carries no OS package
+	// list — top-level OS packages are TopPackages, added above — so it forces a package step
+	// only through a raw extra it contributes.
 	if base := layer.TagSection(PackageBaseSection); base != nil {
-		add(base.Package)
-		if len(base.Package) > 0 {
-			matched = true
-		}
 		for _, k := range []string{"repo", "copr", "options", "exclude", "module"} {
 			if v, ok := base.Raw[k]; ok && v != nil {
 				raw[k] = v
