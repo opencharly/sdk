@@ -453,9 +453,9 @@ func derivePackageSections(m *spec.CandyModel, ly *spec.CandyYAML) {
 		}
 		return cfg
 	}
-	// setRaw records a non-nil extra into a section's Raw. See the pre-move comment
-	// (charly/layers.go) for the nil-interface-slice rationale (the K4-B resolved-project JSON
-	// round-trip precedent this scan path now IS, not merely mirrors).
+	// setRaw records a non-nil extra into a section's Raw. The nil check is required: a nil
+	// interface value marshals to `null`, and a Raw map that a resolved-project JSON round-trip
+	// reads must carry only real values.
 	setRaw := func(raw map[string]any, key string, val any) {
 		if val == nil {
 			return
