@@ -55,25 +55,32 @@ func FillVolume(req VolumeFill) (err error) {
 	}
 
 	base := filepath.Join(req.LockRoot, "volume", kit.SanitizeDeployName(req.Volume))
-	release, err := lock.AcquireFileLock(base+".lock", true)
-	if err != nil {
+	marker := base + ".filling"
+	// A fill of the volume holds the node lock until it ends; a volume that already holds content
+	// and has no unfinished fill has nothing to seed, so the lock is tried without waiting first.
+	release, err := lock.AcquireFileLock(base+".lock", false)
+	if errors.Is(err, lock.ErrLockBusy) {
+		if release, err = fillUnneeded(req, marker); err != nil {
+			return err
+		}
+		if release == nil {
+			return nil
+		}
+	} else if err != nil {
 		return fmt.Errorf("volume fill %q: volume node lock: %w", req.Volume, err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
 
-	marker := base + ".filling"
-	_, statErr := os.Stat(marker)
-	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
+	unfinished, statErr := fillUnfinished(marker)
+	if statErr != nil {
 		return fmt.Errorf("volume fill %q: %w", req.Volume, statErr)
 	}
-	unfinished := statErr == nil
-
 	if !unfinished {
-		listed, err := dataCmdOutput(kit.EngineBinary(req.Engine), req.asRoot("ls", "-A", "/seed")...)
+		held, err := volumeHoldsContent(req)
 		if err != nil {
-			return fmt.Errorf("volume fill %q: listing the volume: %w", req.Volume, err)
+			return err
 		}
-		if len(bytes.TrimSpace(listed)) > 0 {
+		if held {
 			return nil
 		}
 		if err := os.WriteFile(marker, nil, 0o600); err != nil {
@@ -99,6 +106,53 @@ func (req VolumeFill) asRoot(command ...string) []string {
 	}
 	args = append(args, seederUserNS(req.Engine, req.Meta)...)
 	return append(append(args, req.ImageRef), command...)
+}
+
+// fillUnneeded answers a fill that found the node lock held by another fill. When that fill left
+// no unfinished marker and the volume already holds content, there is nothing to seed and the
+// answer is (nil, nil). Otherwise the fill waits for the node lock, which serializes the two
+// (D-VOL-4), and returns its release.
+func fillUnneeded(req VolumeFill, marker string) (func() error, error) {
+	unfinished, err := fillUnfinished(marker)
+	if err != nil {
+		return nil, fmt.Errorf("volume fill %q: %w", req.Volume, err)
+	}
+	if !unfinished {
+		held, err := volumeHoldsContent(req)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			return nil, nil
+		}
+	}
+	release, err := lock.AcquireFileLock(filepath.Join(req.LockRoot, "volume", kit.SanitizeDeployName(req.Volume))+".lock", true)
+	if err != nil {
+		return nil, fmt.Errorf("volume fill %q: volume node lock: %w", req.Volume, err)
+	}
+	return release, nil
+}
+
+// fillUnfinished reports whether an earlier fill of the volume left its marker: that fill is
+// repeated under the node lock.
+func fillUnfinished(marker string) (bool, error) {
+	_, err := os.Stat(marker)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return false, err
+}
+
+// volumeHoldsContent reports whether the volume holds any file.
+func volumeHoldsContent(req VolumeFill) (bool, error) {
+	listed, err := dataCmdOutput(kit.EngineBinary(req.Engine), req.asRoot("ls", "-A", "/seed")...)
+	if err != nil {
+		return false, fmt.Errorf("volume fill %q: listing the volume: %w", req.Volume, err)
+	}
+	return len(bytes.TrimSpace(listed)) > 0, nil
 }
 
 // copy runs the one copy. A box's content is copied as the image's user, so the tree is that

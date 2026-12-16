@@ -58,6 +58,12 @@ Each record is **egress-validated** (`ValidateEgressValue` against `#DeployRecor
 
 The local `charly.yml` also carries `provides:`, `volume` nodes, `cache:`, `ledger:` and `system:`. A writer changes only the keys it owns, and `deploykit.CleanDeployEntry` removes the file only when the removed entry and `provides:` are all it held. A test of a writer or a cleaner starts from a document that also holds another writer's key and asserts that key survives.
 
+## A volume fill does not wait when it has nothing to write
+
+`deploykit.FillVolume` seeds a volume once (D-VOL-4). A fill holds the volume node lock, `<state>/volume/<name>.lock`, until it ends, and a `background: true` pull holds it for its whole run. The fill therefore tries that lock without waiting first (`lock.AcquireFileLock(..., false)`): when it is busy and the volume already holds content with no `.filling` marker, the seed has nothing to do and returns at once; otherwise it waits for the lock and decides again under it.
+
+A lock that guards work is tried before it is waited on. A waiter that has nothing to write should never block on another holder.
+
 ## A merge copy adds one missing entry at a time
 
 A busybox `cp -n` skips an existing directory whole: `cp -n src/. dst/` copies nothing when `dst` exists and still exits 0. `deploykit.mergeCopyScript` is the one merge copy (D-VOL-4): it walks the source with `find`, creates each directory the destination lacks, and copies an entry only when nothing is at its destination. A merge copy runs under the image's own `sh` (`cp -a`) or the busybox scratch-data helper (`cp -dR`); prove a script that relies on `cp` under a real busybox against a temporary tree before trusting it.
