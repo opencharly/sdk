@@ -65,18 +65,30 @@ func candyTriggersInit(sc spec.ScannedCandy, def *spec.ResolvedInit) bool {
 		return false
 	}
 	if slices.Contains(def.CandyFields, "service") {
-		// Service crosses the IR as opaque bytes now, so decode before deciding. This runs BEFORE
-		// the adapter exists (init-trigger detection feeds the loader's own decisions), which is why
-		// it cannot go through deploykit's accessor.
-		for _, entry := range rawbody.DecodeMap[spec.Service](sc.Model.Service, "service") {
-			// An entry without `exec:` is the unit the OS package ships.
-			if entry.Exec == "" {
-				if def.ServiceSchema != nil && def.ServiceSchema.SupportsPackaged {
+		triggers := func(services map[string]spec.Service) bool {
+			for _, entry := range services {
+				// An entry without `exec:` is the unit the OS package ships.
+				if entry.Exec == "" {
+					if def.ServiceSchema != nil && def.ServiceSchema.SupportsPackaged {
+						return true
+					}
+					continue
+				}
+				if def.ServiceSchema != nil && def.ServiceSchema.ServiceTemplate != "" {
 					return true
 				}
-				continue
 			}
-			if def.ServiceSchema != nil && def.ServiceSchema.ServiceTemplate != "" {
+			return false
+		}
+		// Service crosses the IR as opaque bytes, so decode before deciding. This runs BEFORE
+		// the adapter exists (init-trigger detection feeds the loader's own decisions), which is why
+		// it cannot go through deploykit's accessor. A service declared in an `os_override:` tag
+		// section triggers the init for the images that select that tag, so it counts too.
+		if triggers(rawbody.DecodeMap[spec.Service](sc.Model.Service, "service")) {
+			return true
+		}
+		for _, ts := range sc.Model.TagSections {
+			if triggers(ts.Service) {
 				return true
 			}
 		}

@@ -58,7 +58,7 @@ func TestInjectedCandyReachesCollectedDescription(t *testing.T) {
 
 	InjectInitDependsCandy(cfg, layers, initVocabFixture())
 
-	set := CollectDescriptions(cfg, layers, "tutorial-shell")
+	set := CollectDescriptions(cfg, layers, "tutorial-shell", nil)
 	if set == nil {
 		t.Fatal("CollectDescriptions returned nil")
 	}
@@ -94,7 +94,7 @@ func TestInjectedCandyReachesCollectedVolumes(t *testing.T) {
 
 	InjectInitDependsCandy(cfg, layers, initVocabFixture())
 
-	mounts, err := CollectBoxVolume(cfg, layers, "tutorial-shell", "/home/user", nil)
+	mounts, err := CollectBoxVolume(cfg, layers, "tutorial-shell", nil, "/home/user", nil)
 	if err != nil {
 		t.Fatalf("CollectBoxVolume() error = %v", err)
 	}

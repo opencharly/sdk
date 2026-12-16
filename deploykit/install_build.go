@@ -122,7 +122,7 @@ func BuildDeployPlan(ctx context.Context, ex *sdk.Executor, layer CandyModel, im
 	plan.Steps = append(plan.Steps, secretSteps...)
 
 	// 3. The candy's own content: its files, then its run: steps.
-	plan.Steps = append(plan.Steps, CompileFileSteps(layer)...)
+	plan.Steps = append(plan.Steps, CompileFileSteps(layer, img)...)
 	runSteps, err := CompileRunSteps(layer, img)
 	if err != nil {
 		return nil, err
@@ -312,8 +312,8 @@ const StablePluginsPath = "/tmp/charly-plugins"
 // synthetic plan's Home was the host operator's home, so env.d on the guest
 // pointed at /home/<operator> instead of /home/<guest-user>. See
 // InstallPlan.ResolveHome.
-func CompileShellHookStep(layer CandyModel, _ *ResolvedBox) *ShellHookStep {
-	envCfg, _ := layer.EnvConfig()
+func CompileShellHookStep(layer CandyModel, img *ResolvedBox) *ShellHookStep {
+	envCfg := ResolveEnvConfig(layer, img)
 	// A layer that SERVES PLUGINS needs the hook even when it declares no env at all — otherwise
 	// the venue's shell never learns where the delivered tree is, and a plugin verb in a plan step
 	// fails as an unknown command. The guard below must NOT veto that silently: it was written when

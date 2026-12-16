@@ -16,7 +16,7 @@ import (
 // final USER, so the caller knows whether to reset it at the candy boundary.
 func (g *Generator) emitContent(b *strings.Builder, layer CandyModel, img *buildkit.ResolvedBox, buildDir, contextRelPrefix string) (string, error) {
 	user := "0" // every candy starts as root
-	files := layer.File()
+	files := ResolveContent(layer, img).Files
 	for _, dest := range slices.Sorted(maps.Keys(files)) {
 		entry := files[dest]
 		source, from := entry.Copy, "--from="+layer.GetName()+" "

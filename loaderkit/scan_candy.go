@@ -231,21 +231,37 @@ func scanFromParsed(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel
 	// EVERY candy is scanned). The host completes both booleans by OR-ing in those two missing
 	// terms once it has computed them (boolean OR is associative — the two-stage composition is
 	// byte-identical to computing the whole predicate in one pass; proven by the byte-parity spike).
-	hasFormatPackages := len(m.TagSections) > 0 || len(m.TopPackages) > 0
-	hasTagPackages := false
-	for _, s := range m.TagSections {
-		if len(s.Package) > 0 || len(s.Managers) > 0 {
-			hasTagPackages = true
-			break
-		}
-	}
-	m.HasInstallFiles = hasFormatPackages || hasTagPackages || len(m.TopPackages) > 0 ||
+	// A tag section carries the whole #Content (files, services, vars, …), not only packages;
+	// package presence is read from the package-bearing fields, not from len(TagSections), and
+	// tag content counts as content for graph admission.
+	tagPackages, tagFiles, tagContent := tagContentPresence(m.TagSections)
+	hasFormatPackages := len(m.TopPackages) > 0 || tagPackages
+	m.HasInstallFiles = hasFormatPackages || tagFiles ||
 		hasPixiToml || hasPyprojectToml || hasEnvironmentYml || hasPackageJson || hasCargoToml || hasMiseConfig
 	m.HasContent = m.HasInstallFiles || m.Env != nil || len(m.Endpoint) > 0 || m.Route != nil ||
 		len(v.Volumes) > 0 || len(v.Aliases) > 0 || len(m.Extract) > 0 || len(m.Data) > 0 ||
-		len(m.ServiceFiles) > 0 || len(m.Service) > 0
+		len(m.ServiceFiles) > 0 || len(m.Service) > 0 || tagContent
 
 	return m, v, refs
+}
+
+// tagContentPresence reads the scan-time predicates from a candy's tag sections: whether any
+// section carries a package-surface declaration, a file, or any #Content field.
+func tagContentPresence(sections map[string]spec.TagPkgConfig) (hasPackages, hasFiles, hasContent bool) {
+	for _, s := range sections {
+		if len(s.Package) > 0 || len(s.Managers) > 0 || s.Raw["repo"] != nil ||
+			s.Raw["copr"] != nil || s.Raw["options"] != nil || s.Raw["exclude"] != nil || s.Raw["module"] != nil {
+			hasPackages = true
+		}
+		if len(s.File) > 0 {
+			hasFiles = true
+		}
+		if len(s.File) > 0 || len(s.PathAppend) > 0 || len(s.Vars) > 0 ||
+			len(s.Service) > 0 || len(s.User) > 0 || len(s.Mount) > 0 || len(s.Export) > 0 {
+			hasContent = true
+		}
+	}
+	return hasPackages, hasFiles, hasContent
 }
 
 // populateFromYAML fans the parsed manifest out onto the two envelope views — the direct
@@ -304,9 +320,10 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 		v.ServiceNames = append(v.ServiceNames, name)
 	}
 
-	if len(ly.Package) > 0 || len(ly.OSOverride) > 0 || len(ly.PackageRepo) > 0 {
-		derivePackageSections(m, ly)
-	}
+	// A candy's own #Content (`file:` here; the rest lands in m.Env/m.Service/m.Vars/… below)
+	// and its `os_override:` sections are the two levels of the content cascade.
+	m.File = ly.File
+	derivePackageSections(m, ly)
 
 	// The distro tags the candy's os_override: sections declare, as the view carries them: a
 	// consumer compiling for a venue that names this candy as its image (a `pod:`'s `image:`)
@@ -429,8 +446,9 @@ func QualifyRemoteSiblingDeps(repoPath, subPathPrefix string, refs *spec.CandyRe
 // at the fix-point arbitration's final step, and core imports spec but never loaderkit
 // (import-purity). See spec/candy_ref_entry.go.
 
-// derivePackageSections is the SOLE populator of the package surface (m.TagSections +
-// m.TopPackages) from the candy's `package:`, `package_repo:` and `os_override:` content.
+// derivePackageSections is the SOLE populator of the package and per-tag content surface
+// (m.TagSections + m.TopPackages) from the candy's `package:`, `package_repo:`, `#Content` and
+// `os_override:` content.
 //
 // The authored set is one `#PackageSet`: a bare OS package name, or a `<manager>:<locator>`
 // manager package (optionally a {name, config} mapping carrying that manager plugin's config).
@@ -478,19 +496,31 @@ func derivePackageSections(m *spec.CandyModel, ly *spec.CandyYAML) {
 			addManagerPackage(&cfg, entry)
 		}
 		setRaw(cfg.Raw, "repo", packageRepoBlocks(content.PackageRepo))
+		applyContent(&cfg, content)
 		m.TagSections[tagKey] = cfg
 	}
 
-	// The candy-level OS packages are the always-included base (TopPackages); its manager
-	// packages and repositories are the same base for those surfaces, so they land on the
-	// image-independent section only when the candy actually declares one. A candy whose
-	// top-level content is OS packages alone therefore grows no extra section.
-	if managed := managedPackageEntries(ly.Package); len(managed) > 0 || len(ly.PackageRepo) > 0 {
+	// The candy-level #Content is the least-specific level of the cascade: its manager packages
+	// and repositories keep landing on the image-independent section, and the rest of its
+	// #Content lands there too (the carrier for user/export/package_repo, which have no separate
+	// CandyReader accessor). A candy whose top-level content is OS packages alone grows no
+	// extra section.
+	if managed := managedPackageEntries(ly.Package); len(managed) > 0 || hasBaseContent(ly) {
 		cfg := ensureTag(deploykit.PackageBaseSection)
 		for _, entry := range managed {
 			addManagerPackage(&cfg, entry)
 		}
 		setRaw(cfg.Raw, "repo", packageRepoBlocks(ly.PackageRepo))
+		applyContent(&cfg, spec.Content{
+			PackageRepo: ly.PackageRepo,
+			File:        ly.File,
+			PathAppend:  ly.PathAppend,
+			Vars:        ly.Vars,
+			Service:     ly.Service,
+			User:        ly.User,
+			Mount:       ly.Mount,
+			Export:      ly.Export,
+		})
 		m.TagSections[deploykit.PackageBaseSection] = cfg
 	}
 
@@ -596,6 +626,44 @@ func packageRepoBlocks(repos map[string]spec.PackageRepo) []map[string]any {
 		out = append(out, block)
 	}
 	return out
+}
+
+// applyContent copies the typed #Content fields of an authored section onto its TagPkgConfig.
+// Package and PackageRepo have their own package-surface writers (cfg.Package/cfg.Managers and
+// Raw["repo"]); PackageRepo is ALSO carried typed so the content resolver reads the authored shape.
+func applyContent(cfg *spec.TagPkgConfig, content spec.Content) {
+	if len(content.PackageRepo) > 0 {
+		cfg.PackageRepo = content.PackageRepo
+	}
+	if len(content.File) > 0 {
+		cfg.File = content.File
+	}
+	if len(content.PathAppend) > 0 {
+		cfg.PathAppend = append([]string(nil), content.PathAppend...)
+	}
+	if len(content.Vars) > 0 {
+		cfg.Vars = content.Vars
+	}
+	if len(content.Service) > 0 {
+		cfg.Service = content.Service
+	}
+	if len(content.User) > 0 {
+		cfg.User = content.User
+	}
+	if len(content.Mount) > 0 {
+		cfg.Mount = content.Mount
+	}
+	if len(content.Export) > 0 {
+		cfg.Export = content.Export
+	}
+}
+
+// hasBaseContent reports whether the candy level declares any #Content field other than its
+// OS package list (which is TopPackages) and manager packages (handled separately).
+func hasBaseContent(ly *spec.CandyYAML) bool {
+	return len(ly.PackageRepo) > 0 || len(ly.File) > 0 || len(ly.PathAppend) > 0 ||
+		len(ly.Vars) > 0 || len(ly.Service) > 0 || len(ly.User) > 0 ||
+		len(ly.Mount) > 0 || len(ly.Export) > 0
 }
 
 // addPackages unions pkgs into *dst (dedup, first-seen order).

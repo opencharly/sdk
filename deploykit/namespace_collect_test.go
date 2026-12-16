@@ -139,7 +139,7 @@ func TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel(t *testing.T) {
 		readers[k] = v
 	}
 
-	set := CollectDescriptions(root, readers, "distro.app")
+	set := CollectDescriptions(root, readers, "distro.app", nil)
 	if set == nil || set.IsEmpty() {
 		t.Fatal("CollectDescriptions(distro.app) = empty — an imported box must bake its plan into ai.opencharly.description")
 	}
@@ -239,7 +239,7 @@ func TestCollectBoxEndpoints_ChainErrorIsNotFatal(t *testing.T) {
 
 func TestCollectBoxVolume_ImportedBoxCollectsCandyVolumes(t *testing.T) {
 	root, layers := nsFixture()
-	got, err := CollectBoxVolume(root, layers, "distro.app", "/home/user", nil)
+	got, err := CollectBoxVolume(root, layers, "distro.app", nil, "/home/user", nil)
 	if err != nil {
 		t.Fatalf("CollectBoxVolume() error = %v", err)
 	}

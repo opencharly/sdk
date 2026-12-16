@@ -139,7 +139,7 @@ func TestEmitScratchStage_NeverStagesTheBuildRoot(t *testing.T) {
 	}
 
 	var b strings.Builder
-	g.EmitScratchStages(&b, []string{"inline-probe", "idle", "pixi"})
+	g.EmitScratchStages(&b, nil, []string{"inline-probe", "idle", "pixi"})
 	out := b.String()
 
 	if strings.Contains(out, "COPY ./ /") {
@@ -185,7 +185,7 @@ func TestEmitScratchStage_CommandOnlyCandyIsStaged(t *testing.T) {
 	}
 
 	var b strings.Builder
-	g.EmitScratchStages(&b, []string{"nodejs", "yay"})
+	g.EmitScratchStages(&b, nil, []string{"nodejs", "yay"})
 	out := b.String()
 
 	if !strings.Contains(out, "FROM scratch AS nodejs\n") {

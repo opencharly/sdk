@@ -166,7 +166,7 @@ type Generator struct {
 	EmitBakedPlugins func(b *strings.Builder, boxName string, candyOrder []string) error
 
 	// CollectBoxVolume returns an image's aggregated volume mounts. Wraps the core
-	// CollectBoxVolume(cfg, layers, boxName, home, nil) aggregator (which reads the core
+	// CollectBoxVolume(cfg, layers, boxName, img, home, nil) aggregator (which reads the core
 	// Config + Candy graph — RESOLVE-side, stays core). Used by generateDataImageContainerfile.
 	CollectBoxVolume func(boxName string, home string) ([]VolumeMount, error)
 }

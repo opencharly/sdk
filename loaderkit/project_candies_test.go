@@ -255,7 +255,7 @@ func TestProjectCandiesScanned_ImportedNamespaceCandyIsRemote(t *testing.T) {
 	// The scratch stage must stage the SAME origin: an imported-namespace candy's files come from
 	// its staged copy, so nothing from the importing project's tree may be rendered into its stage.
 	var b strings.Builder
-	g.EmitScratchStages(&b, []string{"cachyos-base-check"})
+	g.EmitScratchStages(&b, nil, []string{"cachyos-base-check"})
 	if strings.Contains(b.String(), "COPY candy/cachyos-base-check/") {
 		t.Errorf("rendered a project-relative COPY source for an imported-namespace candy:\n%s", b.String())
 	}

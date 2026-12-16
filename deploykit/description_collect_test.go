@@ -29,7 +29,7 @@ func TestCollectDescriptions_BakesPluginFileCheck(t *testing.T) {
 		"redis-box": spec.EncodeBox(spec.BoxConfig{Require: []spec.CandyRef{"redis"}}),
 	}}
 
-	set := CollectDescriptions(cfg, layers, "redis-box")
+	set := CollectDescriptions(cfg, layers, "redis-box", nil)
 	if set == nil || len(set.Candy) != 1 {
 		t.Fatalf("CollectDescriptions = %+v, want one candy description", set)
 	}

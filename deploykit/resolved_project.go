@@ -144,7 +144,7 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 		return eerr
 	}
 	view.Endpoints = eps
-	if vols, verr := CollectBoxVolume(cfg, layers, name, resolved.Home, nil); verr == nil {
+	if vols, verr := CollectBoxVolume(cfg, layers, name, resolved, resolved.Home, nil); verr == nil {
 		for _, vm := range vols {
 			view.Volumes = append(view.Volumes, spec.ResolvedVolumeMount(vm))
 		}
@@ -183,7 +183,7 @@ func FillBoxPlans(cfg *spec.Config, layers map[string]spec.CandyReader, prefix s
 		if prefix != "" {
 			qualified = prefix + "." + name
 		}
-		set := CollectDescriptions(cfg, layers, name)
+		set := CollectDescriptions(cfg, layers, name, nil)
 		if set == nil {
 			continue
 		}

@@ -29,7 +29,7 @@ import (
 // pre-main-FROM; the artifacts COPY follows post-main-FROM via
 // EmitExternalBuilderArtifacts), and the extraction stages.
 func (g *Generator) EmitPreMainCandyStages(b *strings.Builder, boxName string, img *buildkit.ResolvedBox, candyOrder []string) error {
-	g.EmitScratchStages(b, candyOrder)
+	g.EmitScratchStages(b, img, candyOrder)
 	if err := g.EmitBuilderStages(b, boxName, img, candyOrder); err != nil {
 		return err
 	}
