@@ -77,6 +77,22 @@ func classifyKind(k string, asChild bool, t spec.Threaded) bool {
 	return memberDisc(k, t)
 }
 
+// defaultCandyDisc returns the node's own mapping when the node is DESIGN's default node — no
+// kind key and a `description:` (D-PAT-3, D-KIND-3) — and nil otherwise. That key is what tells a
+// candy from a node whose keys name no entity at all, which keeps parseNode's diagnostic; a node
+// NAMED `candy:` is the reserved legacy discriminator form and keeps its own manifest route.
+func defaultCandyDisc(name string, m *yaml.Node, t spec.Threaded) *yaml.Node {
+	if name == "candy" || kindWordSet[name] || t.Kinds[name] {
+		return nil
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == "description" {
+			return m
+		}
+	}
+	return nil
+}
+
 // ParseDoc decomposes a node-form document mapping into its reserved directives + the generic
 // spec.ParsedProject (its top-level entity nodes, each with the opaque JSON body the host
 // materializes). Faithful port of core's parseNodeTree + genericNodeToParsed.
@@ -158,6 +174,12 @@ func parseNode(name string, m *yaml.Node, asChild bool, t spec.Threaded, words *
 			continue
 		}
 		memberPairs = append(memberPairs, nodeChildPair{key, val})
+	}
+	if disc == "" {
+		discValue = defaultCandyDisc(name, m, t)
+		if discValue != nil {
+			disc, memberPairs = "candy", nil
+		}
 	}
 	if disc == "" {
 		// Name the keys that were treated as members, and state BOTH documented causes instead of
