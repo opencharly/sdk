@@ -108,7 +108,7 @@ func contentCascadeCandy(t *testing.T) (spec.CandyModel, deploykit.CandyModel) {
 
 // TestScanInlineCandy_OSOverrideContentCarried proves an `os_override:` section's #Content is
 // carried on its TagPkgConfig section (not dropped at load) and the candy-level #Content is the
-// base section. It fails on the pre-change loader, where only Package/Managers/raw repo survive.
+// base section; a loader that keeps only Package/Managers/raw repo fails it.
 func TestScanInlineCandy_OSOverrideContentCarried(t *testing.T) {
 	m, _ := contentCascadeCandy(t)
 

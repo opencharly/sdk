@@ -80,7 +80,7 @@ func candyTriggersInit(sc spec.ScannedCandy, def *spec.ResolvedInit) bool {
 			}
 			return false
 		}
-		// Service crosses the IR as opaque bytes now, so decode before deciding. This runs BEFORE
+		// Service crosses the IR as opaque bytes, so decode before deciding. This runs BEFORE
 		// the adapter exists (init-trigger detection feeds the loader's own decisions), which is why
 		// it cannot go through deploykit's accessor. A service declared in an `os_override:` tag
 		// section triggers the init for the images that select that tag, so it counts too.

@@ -1,8 +1,8 @@
 package deploykit
 
 // content_wiring_test.go — per-image resolvers at each deploykit consumer. Every consumer below
-// wires ResolveContent (or ResolveEnvConfig) into its output; a nil image (the pre-existing tests'
-// shape) resolves the base alone and cannot tell that wiring from a direct layer.* read. Each test
+// wires ResolveContent (or ResolveEnvConfig) into its output; a nil image (the shape the other
+// tests pass) resolves the base alone and cannot tell that wiring from a direct layer.* read. Each test
 // here feeds a MATCHING non-nil image and a non-matching one over the same candy, whose per-tag
 // content lives only in the `os_override:` section, so reverting any consumer to layer.* fails.
 

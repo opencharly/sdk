@@ -231,9 +231,9 @@ func scanFromParsed(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel
 	// EVERY candy is scanned). The host completes both booleans by OR-ing in those two missing
 	// terms once it has computed them (boolean OR is associative — the two-stage composition is
 	// byte-identical to computing the whole predicate in one pass; proven by the byte-parity spike).
-	// A tag section now carries the whole #Content (files, services, vars, …), not only
-	// packages, so package presence is read from the package-bearing fields rather than from
-	// len(TagSections) alone; tag content still counts as content for graph admission.
+	// A tag section carries the whole #Content (files, services, vars, …), not only packages;
+	// package presence is read from the package-bearing fields, not from len(TagSections), and
+	// tag content counts as content for graph admission.
 	tagPackages, tagFiles, tagContent := tagContentPresence(m.TagSections)
 	hasFormatPackages := len(m.TopPackages) > 0 || tagPackages
 	m.HasInstallFiles = hasFormatPackages || tagFiles ||
