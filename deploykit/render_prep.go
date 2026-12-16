@@ -57,15 +57,15 @@ func (g *Generator) RenderPrepBox(boxName string) error {
 		return buildkit.CandyCapabilitiesError(g.Candies, candyOrder, missing)
 	}
 
-	// 4. activeInits — the active init systems for this composition.
+	// 4. activeInits — the active init systems for this composition, read from each candy's
+	// #Content resolved for this box's image.
 	if g.InitConfig != nil {
-		img.ActiveInits = g.InitConfig.ActiveInit(g.Candies, candyOrder)
-	}
+		scoped := imageScopedLayers(g.Candies, g.InitConfig.Init, img)
+		img.ActiveInits = g.InitConfig.ActiveInit(scoped, candyOrder)
 
-	// 5. initSystem + initDef — the resolved init system name + definition.
-	if g.InitConfig != nil {
+		// 5. initSystem + initDef — the resolved init system name + definition.
 		img.InitSystem, img.InitDef = g.InitConfig.ResolveInitSystem(
-			g.Candies, candyOrder, AuthoredInit(g.Config, boxName))
+			scoped, candyOrder, AuthoredInit(g.Config, boxName))
 	}
 
 	// 6. BakedMetadata — the fully-baked OCI-label wire set.
@@ -219,16 +219,17 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 
 	// Init system label: active init system name + per-init service list.
 	if g.InitConfig != nil {
+		scoped := imageScopedLayers(g.Candies, g.InitConfig.Init, img)
 		labelInitSystem, labelInitDef := g.InitConfig.ResolveInitSystem(
-			g.Candies, candyOrder, AuthoredInit(g.Config, boxName))
+			scoped, candyOrder, AuthoredInit(g.Config, boxName))
 		if labelInitSystem != "" && labelInitDef != nil {
 			meta.Init = labelInitSystem
 			meta.InitDef = capabilityInitDef(labelInitDef)
 			// Per-init service-name list (legacy candy-name summary).
 			var serviceNames []string
 			for _, candyName := range candyOrder {
-				layer := g.Candies[candyName]
-				if layer.HasInit(labelInitSystem) {
+				layer := scoped[candyName]
+				if layer != nil && layer.HasInit(labelInitSystem) {
 					serviceNames = append(serviceNames, candyName)
 				}
 			}

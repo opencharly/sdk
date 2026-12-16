@@ -1,13 +1,12 @@
 package loaderkit
 
 import (
-	"github.com/opencharly/sdk/rawbody"
 	"path/filepath"
-	"slices"
 
 	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/sdk/deploykit"
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/rawbody"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -48,49 +47,35 @@ func PopulateCandyInitSystem(scanned map[string]spec.ScannedCandy, initCfg *buil
 }
 
 // candyTriggersInit reports whether the init definition def is triggered by the scanned candy
-// sc. It is THE one detection predicate (R3): PopulateCandyInitSystem runs it over every candy
-// of a project, and the init-runtime fetch seed (initDependsSeeds, init_depends_seed.go) asks the
-// SAME question of the SAME pair — so the two can never disagree about whether a composition
-// needs an init, which is what makes the seed complete rather than a guess.
+// sc. It is THE one scan-time detection predicate (R3): PopulateCandyInitSystem runs it over
+// every candy of a project, and the init-runtime fetch seed (initDependsSeeds,
+// init_depends_seed.go) asks the SAME question of the SAME pair — so the two can never disagree
+// about whether a composition needs an init, which is what makes the seed complete rather than a
+// guess. Service detection is deploykit.ServicesTriggerInit: a `service:` entry routes to the
+// `use_packaged:` inits (ServiceSchema.SupportsPackaged) or to every init carrying a
+// service_template. The `candy_file:` glob is an ORTHOGONAL arm covering the file_copy model —
+// the `.service`/`.socket`/`.target`/`.timer`/`.path`/`.slice` units a candy SHIPS, a route a
+// `service:` entry cannot express (a candy that ships unit files declares no `service:` list at
+// all). Both arms are independent: supervisord sets supports_packaged: false, so a
+// `use_packaged` entry triggers every init EXCEPT it, while an `exec:` entry triggers it
+// alongside the others.
 //
-// Schema-driven: a `service:` entry routes to the `use_packaged:` inits (ServiceSchema.
-// SupportsPackaged) or to every init carrying a service_template. The `candy_file:` glob is an
-// ORTHOGONAL arm covering the file_copy model — the `.service`/`.socket`/`.target`/`.timer`/
-// `.path`/`.slice` units a candy SHIPS, a route a `service:` entry cannot express (a candy that
-// ships unit files declares no `service:` list at all). Note the two arms are independent:
-// supervisord sets supports_packaged: false, so a `use_packaged` entry triggers every init
-// EXCEPT it, while an `exec:` entry triggers it alongside the others.
+// Scan-time admission asks about every service a candy declares, including each `os_override:`
+// tag section, because a tag section counts as content for graph admission; image selection
+// answers the same question per image through deploykit's image-scoped reader.
 func candyTriggersInit(sc spec.ScannedCandy, def *spec.ResolvedInit) bool {
 	if def == nil {
 		return false
 	}
-	if slices.Contains(def.CandyFields, "service") {
-		triggers := func(services map[string]spec.Service) bool {
-			for _, entry := range services {
-				// An entry without `exec:` is the unit the OS package ships.
-				if entry.Exec == "" {
-					if def.ServiceSchema != nil && def.ServiceSchema.SupportsPackaged {
-						return true
-					}
-					continue
-				}
-				if def.ServiceSchema != nil && def.ServiceSchema.ServiceTemplate != "" {
-					return true
-				}
-			}
-			return false
-		}
-		// Service crosses the IR as opaque bytes, so decode before deciding. This runs BEFORE
-		// the adapter exists (init-trigger detection feeds the loader's own decisions), which is why
-		// it cannot go through deploykit's accessor. A service declared in an `os_override:` tag
-		// section triggers the init for the images that select that tag, so it counts too.
-		if triggers(rawbody.DecodeMap[spec.Service](sc.Model.Service, "service")) {
+	// Service crosses the IR as opaque bytes, so decode before deciding. This runs BEFORE
+	// the adapter exists (init-trigger detection feeds the loader's own decisions), which is why
+	// it cannot go through deploykit's accessor.
+	if deploykit.ServicesTriggerInit(rawbody.DecodeMap[spec.Service](sc.Model.Service, "service"), def) {
+		return true
+	}
+	for _, ts := range sc.Model.TagSections {
+		if deploykit.ServicesTriggerInit(ts.Service, def) {
 			return true
-		}
-		for _, ts := range sc.Model.TagSections {
-			if triggers(ts.Service) {
-				return true
-			}
 		}
 	}
 	for _, pattern := range def.CandyFiles {

@@ -3,6 +3,7 @@ package deploykit
 import (
 	"slices"
 
+	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -92,7 +93,8 @@ func InjectInitDependsCandy(cfg *spec.Config, layers map[string]CandyModel, init
 		if err != nil {
 			continue
 		}
-		initName, def := initCfg.ResolveInitSystem(layers, order, img.Init)
+		scoped := imageScopedLayers(layers, initCfg.Init, boxInitScopeImage(cfg, name))
+		initName, def := initCfg.ResolveInitSystem(scoped, order, img.Init)
 		if def == nil || def.DependsCandy == "" {
 			continue
 		}
@@ -144,6 +146,17 @@ func InjectInitDependsCandy(cfg *spec.Config, layers map[string]CandyModel, init
 		img.Require = append([]spec.CandyRef{key}, img.Require...)
 		cfg.SetBox(name, img)
 	}
+}
+
+// boxInitScopeImage resolves the box's image fields (distro tag chain and package format) from
+// its from: chain, so init selection reads each candy's #Content for that image. A box whose
+// chain cannot resolve has no image tag chain and resolves base-only content (nil image).
+func boxInitScopeImage(cfg *spec.Config, name string) *ResolvedBox {
+	resolved, err := buildkit.ResolveBox(cfg, name, "", "", buildkit.ResolveOpts{IncludeDisabled: true})
+	if err != nil {
+		return nil
+	}
+	return resolved
 }
 
 // candyKeyForName finds the candy-map KEY for a bare candy name. A LOCAL candy is keyed by its bare

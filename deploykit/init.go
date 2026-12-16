@@ -181,6 +181,7 @@ func (g *Generator) EmitInitAssembly(b *strings.Builder, img *buildkit.ResolvedB
 // EmitInitAssembly). Relocated from charly (P8); byte-identical.
 func (g *Generator) EmitInitFragmentStages(b *strings.Builder, boxName string, img *buildkit.ResolvedBox, candyOrder []string, activeInits map[string]*spec.ResolvedInit) (map[string]bool, error) {
 	initHasFragments := map[string]bool{}
+	scoped := imageScopedLayers(g.Candies, activeInits, img)
 	for initName, def := range activeInits {
 		initCandyOrder := candyOrder
 		if !img.IsExternalBase {
@@ -198,7 +199,7 @@ func (g *Generator) EmitInitFragmentStages(b *strings.Builder, boxName string, i
 		// assembly_template RUN (see EmitInitAssembly).
 		hasFragments := false
 		for _, candyName := range initCandyOrder {
-			layer := g.Candies[candyName]
+			layer := scoped[candyName]
 			if layer == nil {
 				continue
 			}
@@ -226,9 +227,9 @@ func (g *Generator) EmitInitFragmentStages(b *strings.Builder, boxName string, i
 			b.WriteString(headerCopy + "\n")
 		}
 		for i, candyName := range initCandyOrder {
-			layer := g.Candies[candyName]
+			layer := scoped[candyName]
 			// Service content fragments (fragment_assembly model)
-			if def.Model == "fragment_assembly" && layer.HasInit(initName) {
+			if def.Model == "fragment_assembly" && layer != nil && layer.HasInit(initName) {
 				// Use the SHORT name (not the map key) — a remote candy's key is
 				// a slashed github ref that would create bogus nested dirs.
 				fileName := fmt.Sprintf("%02d-%s.conf", i+1, layer.GetName())
