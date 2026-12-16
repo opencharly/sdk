@@ -25,12 +25,13 @@ func resolveCluster(
 	ctx context.Context,
 	ex *sdk.Executor,
 	cluster string,
-	resolveKubernetes func(context.Context, *sdk.Executor, string, string) (*spec.ResolvedKubernetes, error),
+	reference map[string]spec.Resolved,
+	resolveKubernetes func(context.Context, *sdk.Executor, string, string, map[string]spec.Resolved) (*spec.ResolvedKubernetes, error),
 ) (*spec.ResolvedKubernetes, error) {
 	if ex == nil {
 		return nil, fmt.Errorf("resolving cluster %q: no executor available", cluster)
 	}
-	view, err := resolveKubernetes(ctx, ex, "", cluster)
+	view, err := resolveKubernetes(ctx, ex, "", cluster, reference)
 	if err != nil {
 		return nil, fmt.Errorf("resolving cluster %q: %w", cluster, err)
 	}
@@ -44,9 +45,10 @@ func resolveClusterContext(
 	ctx context.Context,
 	ex *sdk.Executor,
 	cluster string,
-	resolveKubernetes func(context.Context, *sdk.Executor, string, string) (*spec.ResolvedKubernetes, error),
+	reference map[string]spec.Resolved,
+	resolveKubernetes func(context.Context, *sdk.Executor, string, string, map[string]spec.Resolved) (*spec.ResolvedKubernetes, error),
 ) (string, error) {
-	view, err := resolveCluster(ctx, ex, cluster, resolveKubernetes)
+	view, err := resolveCluster(ctx, ex, cluster, reference, resolveKubernetes)
 	if err != nil || view == nil {
 		return "", err
 	}
@@ -69,8 +71,8 @@ func resolveClusterContext(
 // resolve FAILURE must never be read as "no cluster profile" and silently run against whatever
 // current-context the kubeconfig happens to hold (the silent-degradation defect
 // opencharly/plugin-kube#15 fixed, and the reason its tests must survive the move here).
-func ResolveClusterViaExecutor(ctx context.Context, ex *sdk.Executor, cluster string) (*spec.ResolvedKubernetes, error) {
-	return resolveCluster(ctx, ex, cluster, ResolveKubernetesEntityViaExecutor)
+func ResolveClusterViaExecutor(ctx context.Context, ex *sdk.Executor, cluster string, reference map[string]spec.Resolved) (*spec.ResolvedKubernetes, error) {
+	return resolveCluster(ctx, ex, cluster, reference, ResolveKubernetesEntityViaExecutor)
 }
 
 // ResolveClusterContextViaExecutor resolves a step's `cluster: <profile>` to the concrete
@@ -84,6 +86,6 @@ func ResolveClusterViaExecutor(ctx context.Context, ex *sdk.Executor, cluster st
 // resolve FAILURE must never be read as "no cluster profile" and silently run against whatever
 // current-context the kubeconfig happens to hold (the silent-degradation defect
 // opencharly/plugin-kube#15 fixed, and the reason its tests must survive the move here).
-func ResolveClusterContextViaExecutor(ctx context.Context, ex *sdk.Executor, cluster string) (string, error) {
-	return resolveClusterContext(ctx, ex, cluster, ResolveKubernetesEntityViaExecutor)
+func ResolveClusterContextViaExecutor(ctx context.Context, ex *sdk.Executor, cluster string, reference map[string]spec.Resolved) (string, error) {
+	return resolveClusterContext(ctx, ex, cluster, reference, ResolveKubernetesEntityViaExecutor)
 }

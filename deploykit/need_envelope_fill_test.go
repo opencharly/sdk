@@ -34,7 +34,7 @@ func TestNewRenderGeneratorFromProject_CarriesNeedOnCandies(t *testing.T) {
 		},
 	}
 
-	g, err := NewRenderGeneratorFromProject(context.Background(), nil, rp, t.TempDir(), false, nil)
+	g, err := NewRenderGeneratorFromProject(context.Background(), nil, rp, t.TempDir(), false, nil, "gpu-box", map[string]spec.Resolved{})
 	if err != nil {
 		t.Fatalf("NewRenderGeneratorFromProject: %v", err)
 	}

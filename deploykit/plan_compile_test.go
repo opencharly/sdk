@@ -67,16 +67,26 @@ func testExecutor() (context.Context, *sdk.Executor) {
 	return sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`)), sdk.NewInProcExecutor(stubExecutorClient{}, "test")
 }
 
-// nodeInput decodes the relayed #NodeInput payload (identity + body).
-func nodeInput(t *testing.T, raw []byte) string {
+// nodeInput decodes the relayed #NodeInput payload (authored identity, body and reference map).
+func nodeInput(t *testing.T, raw []byte) spec.NodeInput {
 	t.Helper()
-	var in struct {
-		Identity string `json:"identity"`
-	}
+	var in spec.NodeInput
 	if err := json.Unmarshal(raw, &in); err != nil {
 		t.Fatalf("decode node input: %v", err)
 	}
-	return in.Identity
+	return in
+}
+
+// relayKey decodes the call-header key of a relayed request.
+func relayKey(t *testing.T, headerJSON []byte) string {
+	t.Helper()
+	var h struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(headerJSON, &h); err != nil {
+		t.Fatalf("decode relay header: %v", err)
+	}
+	return h.Key
 }
 
 // ---------------------------------------------------------------------------
@@ -250,9 +260,15 @@ func TestCompileServiceSteps_RendersCustomUnitViaSeamOnSystemd(t *testing.T) {
 	ctx := sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`))
 	ex := sdk.NewInProcExecutor(stubExecutorClient{
 		resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
-			key := nodeInput(t, in.GetResolve())
-			if key != "kind:init" {
+			if key := relayKey(t, in.GetHeaderJson()); key != "kind:init" {
 				return nil, fmt.Errorf("unexpected resolve key %q", key)
+			}
+			got := nodeInput(t, in.GetResolve())
+			if got.Identity != "systemd" {
+				return nil, fmt.Errorf("resolve identity = %q, want the authored init node systemd", got.Identity)
+			}
+			if got.Reference == nil {
+				return nil, fmt.Errorf("resolve payload omits the required reference map")
 			}
 			initCalls++
 			reply, err := json.Marshal(map[string]any{"value": spec.ServiceRenderReply{Rendered: &spec.RenderedService{
@@ -265,9 +281,15 @@ func TestCompileServiceSteps_RendersCustomUnitViaSeamOnSystemd(t *testing.T) {
 			return &pb.ResolveOutput{Resolve: reply}, nil
 		},
 		validate: func(in *pb.ValidateInput) (*pb.ValidateOutput, error) {
-			key := nodeInput(t, in.GetValidate())
-			if key != "kind:egress" {
+			if key := relayKey(t, in.GetHeaderJson()); key != "kind:egress" {
 				return nil, fmt.Errorf("unexpected validate key %q", key)
+			}
+			got := nodeInput(t, in.GetValidate())
+			if got.Identity != "systemd" {
+				return nil, fmt.Errorf("validate identity = %q, want the authored init node systemd", got.Identity)
+			}
+			if got.Reference == nil {
+				return nil, fmt.Errorf("validate payload omits the required reference map")
 			}
 			egressCalls++
 			return &pb.ValidateOutput{Validate: []byte(`{"diagnostic":[]}`)}, nil

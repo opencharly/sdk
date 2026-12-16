@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
@@ -75,23 +76,147 @@ func rowError(method, key string, raw []byte) error {
 	return fmt.Errorf("sdk: %s %s: %s: %s", method, key, e.Code, e.Message)
 }
 
-// nodeInputJSON builds the #NodeInput payload for a resolve or validate request: the caller's
-// method input as the node body.
-func nodeInputJSON(key string, body []byte) ([]byte, error) {
-	var v any
-	if len(body) > 0 {
-		if err := json.Unmarshal(body, &v); err != nil {
-			return nil, fmt.Errorf("sdk: node input body: %w", err)
-		}
+// The DESIGN #Ref, #Word and #Digest shapes. The relay validates the identity it sends so a
+// registry key or a filesystem path is refused at the source instead of crossing the wire as a
+// node identity (D-LAW-5, D-PROTO-6).
+var (
+	refPattern    = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*(\.[a-z][a-z0-9]*(-[a-z0-9]+)*)*$`)
+	wordPattern   = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
+
+// validateIdentity refuses anything that is not DESIGN's authored #Ref: a registry key
+// (`kind:refs`, `kind:migrate`) or a filesystem path (`/tmp/derived-view`) is never a node
+// identity.
+func validateIdentity(identity spec.Ref) error {
+	if !refPattern.MatchString(string(identity)) {
+		return fmt.Errorf("sdk: node identity %q is not a #Ref (an authored node identity, never a key or a path)", identity)
 	}
-	return json.Marshal(map[string]any{"identity": key, "body": v})
+	return nil
 }
 
-// Resolve asks core to relay the `resolve` row to key and returns the resolved value as JSON.
-func (e *Executor) Resolve(ctx context.Context, key string, body []byte) ([]byte, error) {
-	payload, err := nodeInputJSON(key, body)
+// validateReference validates the linked references of a #NodeInput: a non-nil map keyed by #Ref
+// whose values are #Resolved.
+func validateReference(identity spec.Ref, reference map[string]spec.Resolved) error {
+	if reference == nil {
+		return fmt.Errorf("sdk: node %q: the #NodeInput reference map is required", identity)
+	}
+	for ref, resolved := range reference {
+		if !refPattern.MatchString(ref) {
+			return fmt.Errorf("sdk: node %q: reference key %q is not a #Ref", identity, ref)
+		}
+		if !wordPattern.MatchString(string(resolved.Kind)) {
+			return fmt.Errorf("sdk: node %q: reference %q: kind %q is not a #Word", identity, ref, resolved.Kind)
+		}
+		if !digestPattern.MatchString(string(resolved.Digest)) {
+			return fmt.Errorf("sdk: node %q: reference %q: digest %q is not a #Digest", identity, ref, resolved.Digest)
+		}
+		if resolved.Value == nil {
+			return fmt.Errorf("sdk: node %q: reference %q: value is required (#Opaque)", identity, ref)
+		}
+	}
+	return nil
+}
+
+// opaqueBody marshals body and decodes it into DESIGN's #Opaque (a JSON object). A missing or
+// non-object body is refused rather than sent as null.
+func opaqueBody(what string, body any) (spec.Opaque, error) {
+	if body == nil {
+		return nil, fmt.Errorf("sdk: %s: body is required", what)
+	}
+	raw, err := json.Marshal(body)
 	if err != nil {
+		return nil, fmt.Errorf("sdk: %s: marshal body: %w", what, err)
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, fmt.Errorf("sdk: %s: body is required", what)
+	}
+	var opaque spec.Opaque
+	if err := json.Unmarshal(raw, &opaque); err != nil {
+		return nil, fmt.Errorf("sdk: %s: body must be a JSON object (#Opaque): %w", what, err)
+	}
+	if opaque == nil {
+		return nil, fmt.Errorf("sdk: %s: body is required", what)
+	}
+	return opaque, nil
+}
+
+// NewNodeInput builds DESIGN's #NodeInput for a kind method call from the caller's authored node
+// identity (#Ref), its linked references (#Ref -> #Resolved, §11.1 stage 4) and the method body
+// (#Opaque). The identity is the caller's authored node identity, never a registry key or a path;
+// the reference map is required (pass an empty map when the node links nothing).
+func NewNodeInput(identity spec.Ref, reference map[string]spec.Resolved, body any) (spec.NodeInput, error) {
+	if err := validateIdentity(identity); err != nil {
+		return spec.NodeInput{}, err
+	}
+	if err := validateReference(identity, reference); err != nil {
+		return spec.NodeInput{}, err
+	}
+	b, err := opaqueBody("node input", body)
+	if err != nil {
+		return spec.NodeInput{}, err
+	}
+	return spec.NodeInput{Identity: identity, Body: b, Reference: reference}, nil
+}
+
+// MigrateInput is DESIGN's #MigrateInput: the identity of the authored node being migrated and its
+// body under the kind's schema.
+type MigrateInput struct {
+	Identity spec.Ref    `json:"identity"`
+	Body     spec.Opaque `json:"body"`
+}
+
+// NewMigrateInput builds DESIGN's #MigrateInput from the caller's authored node identity and the
+// migration body.
+func NewMigrateInput(identity spec.Ref, body any) (MigrateInput, error) {
+	if err := validateIdentity(identity); err != nil {
+		return MigrateInput{}, err
+	}
+	b, err := opaqueBody("migrate input", body)
+	if err != nil {
+		return MigrateInput{}, err
+	}
+	return MigrateInput{Identity: identity, Body: b}, nil
+}
+
+// CallInput is DESIGN's #CallInput: an api method's request payload. The api `call` row is not a
+// kind row, so its input carries no node identity.
+type CallInput struct {
+	Request spec.Opaque `json:"request"`
+}
+
+// NewCallInput builds DESIGN's #CallInput from the api request body.
+func NewCallInput(request any) (CallInput, error) {
+	r, err := opaqueBody("call input", request)
+	if err != nil {
+		return CallInput{}, err
+	}
+	return CallInput{Request: r}, nil
+}
+
+func validateNodeInput(in spec.NodeInput) error {
+	if err := validateIdentity(in.Identity); err != nil {
+		return err
+	}
+	if err := validateReference(in.Identity, in.Reference); err != nil {
+		return err
+	}
+	if in.Body == nil {
+		return fmt.Errorf("sdk: node %q: body is required (#Opaque)", in.Identity)
+	}
+	return nil
+}
+
+// Resolve asks core to relay the `resolve` row to key and returns the resolved value as JSON. The
+// payload is DESIGN's #NodeInput: the caller's authored node identity, its linked references and
+// the method body. key is the call-header target only, never the identity.
+func (e *Executor) Resolve(ctx context.Context, key string, in spec.NodeInput) ([]byte, error) {
+	if err := validateNodeInput(in); err != nil {
 		return nil, err
+	}
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return nil, fmt.Errorf("sdk: resolve %s: marshal node input: %w", key, err)
 	}
 	hdr, err := relayHeader(ctx, key)
 	if err != nil {
@@ -115,11 +240,15 @@ func (e *Executor) Resolve(ctx context.Context, key string, body []byte) ([]byte
 	return reply.Value, nil
 }
 
-// Validate asks core to relay the `validate` row to key and returns its diagnostics as JSON.
-func (e *Executor) Validate(ctx context.Context, key string, body []byte) ([]byte, error) {
-	payload, err := nodeInputJSON(key, body)
-	if err != nil {
+// Validate asks core to relay the `validate` row to key and returns its diagnostics as JSON. Its
+// payload is DESIGN's #NodeInput.
+func (e *Executor) Validate(ctx context.Context, key string, in spec.NodeInput) ([]byte, error) {
+	if err := validateNodeInput(in); err != nil {
 		return nil, err
+	}
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return nil, fmt.Errorf("sdk: validate %s: marshal node input: %w", key, err)
 	}
 	hdr, err := relayHeader(ctx, key)
 	if err != nil {
@@ -136,17 +265,14 @@ func (e *Executor) Validate(ctx context.Context, key string, body []byte) ([]byt
 }
 
 // Call asks core to relay the `call` row to an api key (D-API-1, §5) and returns the api's reply
-// as JSON.
-func (e *Executor) Call(ctx context.Context, key string, request []byte) ([]byte, error) {
-	var v any
-	if len(request) > 0 {
-		if err := json.Unmarshal(request, &v); err != nil {
-			return nil, fmt.Errorf("sdk: call request: %w", err)
-		}
+// as JSON. Its payload is DESIGN's #CallInput.
+func (e *Executor) Call(ctx context.Context, key string, in CallInput) ([]byte, error) {
+	if in.Request == nil {
+		return nil, fmt.Errorf("sdk: call %s: request is required (#CallInput)", key)
 	}
-	payload, err := json.Marshal(map[string]any{"request": v})
+	payload, err := json.Marshal(in)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("sdk: call %s: marshal input: %w", key, err)
 	}
 	hdr, err := relayHeader(ctx, key)
 	if err != nil {
@@ -170,17 +296,18 @@ func (e *Executor) Call(ctx context.Context, key string, request []byte) ([]byte
 	return reply.Reply, nil
 }
 
-// Migrate asks core to relay the `migrate` row to key and returns the migrated body as JSON.
-func (e *Executor) Migrate(ctx context.Context, key, identity string, body []byte) ([]byte, error) {
-	var v any
-	if len(body) > 0 {
-		if err := json.Unmarshal(body, &v); err != nil {
-			return nil, fmt.Errorf("sdk: migrate body: %w", err)
-		}
-	}
-	payload, err := json.Marshal(map[string]any{"identity": identity, "body": v})
-	if err != nil {
+// Migrate asks core to relay the `migrate` row to key and returns the migrated body as JSON. Its
+// payload is DESIGN's #MigrateInput: the caller's authored node identity and the node body.
+func (e *Executor) Migrate(ctx context.Context, key string, in MigrateInput) ([]byte, error) {
+	if err := validateIdentity(in.Identity); err != nil {
 		return nil, err
+	}
+	if in.Body == nil {
+		return nil, fmt.Errorf("sdk: migrate %s: node %q: body is required (#Opaque)", key, in.Identity)
+	}
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return nil, fmt.Errorf("sdk: migrate %s: marshal input: %w", key, err)
 	}
 	hdr, err := relayHeader(ctx, key)
 	if err != nil {

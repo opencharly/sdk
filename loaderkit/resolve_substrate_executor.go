@@ -15,6 +15,7 @@ import (
 	"fmt"
 
 	"github.com/opencharly/sdk"
+	"github.com/opencharly/spec/spec"
 )
 
 // resolveSubstrateViaExecutor dispatches ONE substrate/resource template resolve over the plugin's
@@ -22,12 +23,14 @@ import (
 // is the substrate word serving the resolve ("resource", or "local" — the substrate provider
 // serves all its words indistinguishably). The RAW reply bytes return so the caller decodes its
 // OWN typed reply — the per-kind reply envelope stays the caller's.
-func resolveSubstrateViaExecutor(ctx context.Context, ex *sdk.Executor, word string, input any) (json.RawMessage, error) {
-	params, err := json.Marshal(input)
+// The node input carries the caller's authored node identity and linked references; the
+// substrate template request is the method body.
+func resolveSubstrateViaExecutor(ctx context.Context, ex *sdk.Executor, word string, identity spec.Ref, reference map[string]spec.Resolved, input any) (json.RawMessage, error) {
+	nodeIn, err := sdk.NewNodeInput(identity, reference, input)
 	if err != nil {
-		return nil, fmt.Errorf("%s resolve: marshal input: %w", word, err)
+		return nil, fmt.Errorf("%s resolve: %w", word, err)
 	}
-	return ex.Resolve(ctx, "kind:"+word, params)
+	return ex.Resolve(ctx, "kind:"+word, nodeIn)
 }
 
 // decodeResolveReply decodes a non-empty OpResolve reply into the typed reply envelope — the

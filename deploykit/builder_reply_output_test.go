@@ -78,16 +78,23 @@ func TestValidateBuilderResolveReply(t *testing.T) {
 // the point (R10: the changed path must execute).
 func TestResolveBuilderStageRefusesAnOldStyleReply(t *testing.T) {
 	ctx := sdk.ContextWithCallHeader(context.Background(), []byte(`{"call_id":"test-call","key":"test","deadline":"1m","grace":"10s"}`))
+	refs := map[string]spec.Resolved{"base": {Kind: "source", Digest: spec.Digest("sha256:" + strings.Repeat("a", 64)), Value: spec.Opaque{}}}
 	ex := sdk.NewInProcExecutor(stubExecutorClient{resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
-		key := nodeInput(t, in.GetResolve())
-		if key != "kind:aur" {
+		if key := relayKey(t, in.GetHeaderJson()); key != "kind:aur" {
 			t.Fatalf("unexpected dispatch key: %q", key)
+		}
+		got := nodeInput(t, in.GetResolve())
+		if got.Identity != "candy-a" {
+			t.Fatalf("node identity = %q, want the authored candy node candy-a", got.Identity)
+		}
+		if len(got.Reference) != 1 || got.Reference["base"].Kind != "source" {
+			t.Fatalf("reference map = %+v, want the linked reference base", got.Reference)
 		}
 		// exactly what plugin-builder-aur:v2026.271.2317 answered: a stage and payload copies,
 		// no output discriminator, no package.
 		return &pb.ResolveOutput{Resolve: []byte(`{"value":{"stage":"FROM arch-builder AS c-aur-build","copy_artifacts":["COPY --from=c-aur-build /tmp/aur-pkgs/ /tmp/aur-pkgs/"]}}`)}, nil
 	}}, "test")
-	c := renderSeamCaller{ctx: ctx, ex: ex}
+	c := renderSeamCaller{ctx: ctx, ex: ex, identity: "candy-a", reference: refs}
 	img := &spec.ResolvedBox{Name: "b"}
 	_, err := c.resolveBuilderStage("aur", spec.BuilderResolveInput{Candy: "c"}, img)
 	if err == nil {
@@ -104,7 +111,8 @@ func TestResolveBuilderStageAcceptsAModernReply(t *testing.T) {
 	ex := sdk.NewInProcExecutor(stubExecutorClient{resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
 		return &pb.ResolveOutput{Resolve: []byte(`{"value":{"output":"files","stage":"FROM node:20 AS c-npm-build","copy_artifacts":["COPY --from=c-npm-build /usr/local/lib/node_modules /usr/local/lib/node_modules"]}}`)}, nil
 	}}, "test")
-	c := renderSeamCaller{ctx: ctx, ex: ex}
+	refs := map[string]spec.Resolved{"base": {Kind: "source", Digest: spec.Digest("sha256:" + strings.Repeat("b", 64)), Value: spec.Opaque{}}}
+	c := renderSeamCaller{ctx: ctx, ex: ex, identity: "candy-b", reference: refs}
 	reply, err := c.resolveBuilderStage("npm", spec.BuilderResolveInput{Candy: "c"}, &spec.ResolvedBox{Name: "b"})
 	if err != nil {
 		t.Fatalf("the seam refused a well-formed reply: %v", err)

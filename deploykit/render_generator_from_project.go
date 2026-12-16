@@ -32,18 +32,20 @@ import (
 // + its context) so NewRenderGeneratorFromProject's own body stays a flat field-assignment list
 // (R3 — the marshal/dispatch/decode boilerplate lives in ONE place, not repeated per seam).
 type renderSeamCaller struct {
-	ctx context.Context
-	ex  *sdk.Executor
+	ctx       context.Context
+	ex        *sdk.Executor
+	identity  spec.Ref
+	reference map[string]spec.Resolved
 }
 
 // validateEgress dispatches the egress `validate` row over the relay and turns its error-severity
 // diagnostics into an error (D-PROTO-6: the answer is judged at receipt).
 func (c renderSeamCaller) validateEgress(kind, label, mode, data string) error {
-	params, err := json.Marshal(map[string]string{"kind": kind, "label": label, "mode": mode, "data": data})
+	in, err := sdk.NewNodeInput(c.identity, c.reference, map[string]string{"kind": kind, "label": label, "mode": mode, "data": data})
 	if err != nil {
-		return fmt.Errorf("validate egress %s: marshal params: %w", label, err)
+		return fmt.Errorf("validate egress %s: %w", label, err)
 	}
-	resJSON, err := c.ex.Validate(c.ctx, "kind:egress", params)
+	resJSON, err := c.ex.Validate(c.ctx, "kind:egress", in)
 	if err != nil {
 		return fmt.Errorf("validate egress %s: %w", label, err)
 	}
@@ -69,14 +71,14 @@ func (c renderSeamCaller) validateEgress(kind, label, mode, data string) error {
 // legs: detection, external_builder:, and inline.
 func (c renderSeamCaller) resolveBuilderStage(word string, in spec.BuilderResolveInput, img *spec.ResolvedBox) (spec.BuilderResolveReply, error) {
 	var reply spec.BuilderResolveReply
-	params, err := json.Marshal(struct {
+	nodeIn, err := sdk.NewNodeInput(c.identity, c.reference, struct {
 		Input spec.BuilderResolveInput `json:"input"`
 		Env   spec.BuildEnv            `json:"env"`
 	}{Input: in, Env: spec.BuildEnv{Distros: img.Tags, Image: img.Name}})
 	if err != nil {
-		return reply, fmt.Errorf("marshal builder resolve input: %w", err)
+		return reply, fmt.Errorf("builder resolve input: %w", err)
 	}
-	resJSON, ierr := c.ex.Resolve(c.ctx, "kind:"+word, params)
+	resJSON, ierr := c.ex.Resolve(c.ctx, "kind:"+word, nodeIn)
 	if ierr != nil {
 		return reply, ierr
 	}
@@ -103,11 +105,11 @@ func (c renderSeamCaller) renderService(name string, entry *spec.Service, def *s
 		return nil, fmt.Errorf("RenderService: init system has no service_schema")
 	}
 	ctx = spec.BuildServiceRenderContext(name, entry, ctx)
-	params, err := json.Marshal(spec.InitResolveRequest{Render: &spec.ServiceRenderInput{Init: def.Raw, Ctx: ctx}})
+	nodeIn, err := sdk.NewNodeInput(c.identity, c.reference, spec.InitResolveRequest{Render: &spec.ServiceRenderInput{Init: def.Raw, Ctx: ctx}})
 	if err != nil {
 		return nil, err
 	}
-	resJSON, err := c.ex.Resolve(c.ctx, "kind:init", params)
+	resJSON, err := c.ex.Resolve(c.ctx, "kind:init", nodeIn)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +135,7 @@ func (c renderSeamCaller) renderService(name string, entry *spec.Service, def *s
 // envelope + wires the host-coupled seams (the host callbacks the render still needs). It
 // returns the Generator (the build order is the caller's responsibility — plugin-build computes
 // it from the reply, plugin-deploy-pod computes the overlay candies from the live plans).
-func NewRenderGeneratorFromProject(ctx context.Context, ex *sdk.Executor, rp *spec.ResolvedProject, dir string, devLocalPkg bool, localPkgBuild *spec.LocalPkgBuildContext) (*Generator, error) {
+func NewRenderGeneratorFromProject(ctx context.Context, ex *sdk.Executor, rp *spec.ResolvedProject, dir string, devLocalPkg bool, localPkgBuild *spec.LocalPkgBuildContext, identity spec.Ref, reference map[string]spec.Resolved) (*Generator, error) {
 	if rp == nil {
 		return nil, fmt.Errorf("render: no resolved-project envelope")
 	}
@@ -164,7 +166,7 @@ func NewRenderGeneratorFromProject(ctx context.Context, ex *sdk.Executor, rp *sp
 	}
 
 	// --- wire the seams ---
-	c := renderSeamCaller{ctx: ctx, ex: ex}
+	c := renderSeamCaller{ctx: ctx, ex: ex, identity: identity, reference: reference}
 
 	// CollectBoxEndpoints / CollectBoxVolume: from the envelope view (pre-computed by the host projector).
 	dg.CollectBoxEndpoints = func(boxName string) (map[string]spec.Endpoint, error) {
