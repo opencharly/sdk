@@ -112,28 +112,46 @@ func ParseCandyManifest(path string, t spec.Threaded, vocab spec.CandyVocab) (*s
 	return nil, nil, fmt.Errorf("%s: unrecognized candy manifest shape — expected the node form `<name>: {description: …}`, the keyless candy node (DESIGN §14)", path)
 }
 
-// candyFromParsedNodes returns the FIRST `candy:`-discriminated node of a ParseDoc result, decoded
-// into spec.CandyYAML (ok=false when the document carries no candy node). Decode-ONLY at load (fast,
-// runs on every invocation): the full closed-schema CUE validation (CalVer/enum/unknown-key checks)
-// runs at `charly box validate`, not here.
+// candyFromParsedNodes returns the one `candy:`-discriminated node of a ParseDoc result, decoded
+// into spec.CandyYAML (ok=false when the document carries no candy node). A manifest that declares
+// several candies is an error naming each of them — one manifest provides one candy. Decode-ONLY at
+// load (fast, runs on every invocation): the full closed-schema CUE validation (CalVer/enum/
+// unknown-key checks) runs at `charly box validate`, not here.
 func candyFromParsedNodes(path string, pp spec.ParsedProject, vocab spec.CandyVocab) (*spec.CandyYAML, bool, error) {
+	var found []int
 	for i := range pp.Nodes {
-		if pp.Nodes[i].Disc != "candy" {
-			continue
+		if pp.Nodes[i].Disc == "candy" {
+			found = append(found, i)
 		}
-		if err := rejectCandyBodyKeysJSON(path, pp.Nodes[i].Body, vocab); err != nil {
-			return nil, false, err
-		}
-		var c spec.CandyYAML
-		if derr := DecodeNodeValue(pp.Nodes[i], &c); derr != nil {
-			return nil, false, fmt.Errorf("%s: %w", path, derr)
-		}
-		// Name is the node KEY in node-form (the migration moves a legacy body `name:` up to the
-		// key), so stamp it — the decoded body carries no `name:`.
-		c.Name = pp.Nodes[i].Name
-		return &c, true, nil
 	}
-	return nil, false, nil
+	if len(found) == 0 {
+		return nil, false, nil
+	}
+	if len(found) > 1 {
+		names := make([]string, len(found))
+		for j, i := range found {
+			names[j] = pp.Nodes[i].Name
+		}
+		return nil, false, severalCandiesError(path, names)
+	}
+	n := pp.Nodes[found[0]]
+	if err := rejectCandyBodyKeysJSON(path, n.Body, vocab); err != nil {
+		return nil, false, err
+	}
+	var c spec.CandyYAML
+	if derr := DecodeNodeValue(n, &c); derr != nil {
+		return nil, false, fmt.Errorf("%s: %w", path, derr)
+	}
+	// Name is the node KEY in node-form (the migration moves a legacy body `name:` up to the
+	// key), so stamp it — the decoded body carries no `name:`.
+	c.Name = n.Name
+	return &c, true, nil
+}
+
+// severalCandiesError names every candy a manifest declares: one manifest provides one candy, so
+// the rest are refused loudly instead of silently dropped.
+func severalCandiesError(path string, names []string) error {
+	return fmt.Errorf("%s: candy manifest declares %d candies (%s) — one manifest provides one candy; move each into candy/<name>/", path, len(names), strings.Join(names, ", "))
 }
 
 // candyRetirement is the named diagnosis for a key the candy body does not carry: the field's
@@ -211,6 +229,15 @@ func unknownCandyKeysError(path string, unknown []string) error {
 // project file carrying the retired top-level `version:` scalar makes ParseDoc fail on that scalar
 // node, which is exactly the shape TestParseCandyManifest_ProjectFileFallback pins.
 func candyFromFlatScan(path string, inner *yaml.Node, t spec.Threaded, vocab spec.CandyVocab, words *wordUses) (*spec.CandyYAML, bool, error) {
+	var candyNames []string
+	for i := 0; i+1 < len(inner.Content); i += 2 {
+		if inner.Content[i+1].Kind == yaml.MappingNode && isDefaultCandyNode(inner.Content[i].Value, inner.Content[i+1], t) {
+			candyNames = append(candyNames, inner.Content[i].Value)
+		}
+	}
+	if len(candyNames) > 1 {
+		return nil, false, severalCandiesError(path, candyNames)
+	}
 	for i := 0; i+1 < len(inner.Content); i += 2 {
 		nameNode, valNode := inner.Content[i], inner.Content[i+1]
 		if valNode.Kind != yaml.MappingNode || !isDefaultCandyNode(nameNode.Value, valNode, t) {
