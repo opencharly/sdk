@@ -26,9 +26,9 @@ import (
 
 // ResolveResourceViaExecutor builds the resolveResource callback ValidatePreemptible needs, dispatching
 // each opaque resource body to the resource kind's OpResolve leg over InvokeProvider.
-func ResolveResourceViaExecutor(ctx context.Context, ex *sdk.Executor) func(json.RawMessage) (*spec.ResolvedResource, error) {
+func ResolveResourceViaExecutor(ctx context.Context, ex *sdk.Executor, identity spec.Ref, reference map[string]spec.Resolved) func(json.RawMessage) (*spec.ResolvedResource, error) {
 	return func(body json.RawMessage) (*spec.ResolvedResource, error) {
-		res, err := resolveSubstrateViaExecutor(ctx, ex, "resource", spec.ResourceResolveInput{Resource: body})
+		res, err := resolveSubstrateViaExecutor(ctx, ex, "resource", identity, reference, spec.ResourceResolveInput{Resource: body})
 		if err != nil {
 			return nil, err
 		}
@@ -42,12 +42,12 @@ func ResolveResourceViaExecutor(ctx context.Context, ex *sdk.Executor) func(json
 
 // ResolveVmViaExecutor builds the resolveVm callback ValidatePreemptible needs. Returns nil for an
 // empty/absent body (matching the host resolveVmViaPlugin).
-func ResolveVmViaExecutor(ctx context.Context, ex *sdk.Executor) func(json.RawMessage) (*vmshared.VmSpec, error) {
+func ResolveVmViaExecutor(ctx context.Context, ex *sdk.Executor, identity spec.Ref, reference map[string]spec.Resolved) func(json.RawMessage) (*vmshared.VmSpec, error) {
 	return func(body json.RawMessage) (*vmshared.VmSpec, error) {
 		if len(body) == 0 {
 			return nil, nil
 		}
-		res, err := resolveSubstrateViaExecutor(ctx, ex, "local", spec.SubstrateTemplateResolveRequest{Vm: &spec.VmResolveInput{Vm: body}})
+		res, err := resolveSubstrateViaExecutor(ctx, ex, "local", identity, reference, spec.SubstrateTemplateResolveRequest{Vm: &spec.VmResolveInput{Vm: body}})
 		if err != nil {
 			return nil, err
 		}

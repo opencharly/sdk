@@ -32,23 +32,23 @@ import (
 // RefsSeamsFromContext builds the remote-repo fetch legs for one call. ctx MUST carry the host
 // reverse channel; a caller without one is a contract bug, not a degraded mode, so it fails loudly
 // rather than silently fetching nothing.
-func RefsSeamsFromContext(ctx context.Context) (spec.RefsCollectSeams, error) {
+func RefsSeamsFromContext(ctx context.Context, identity spec.Ref, reference map[string]spec.Resolved) (spec.RefsCollectSeams, error) {
 	ex, ok := sdk.ExecutorFromContext(ctx)
 	if !ok {
 		return spec.RefsCollectSeams{}, fmt.Errorf("refs: no host reverse channel on context (loader not compiled-in?)")
 	}
-	return RefsSeamsFromExecutor(ctx, ex), nil
+	return RefsSeamsFromExecutor(ctx, ex, identity, reference), nil
 }
 
 // RefsSeamsFromExecutor is the explicit-executor form, for a caller that already holds the
 // *sdk.Executor its Invoke was handed (candy/plugin-build's resolve legs) rather than fishing it
 // back off ctx.
-func RefsSeamsFromExecutor(ctx context.Context, ex *sdk.Executor) spec.RefsCollectSeams {
+func RefsSeamsFromExecutor(ctx context.Context, ex *sdk.Executor, identity spec.Ref, reference map[string]spec.Resolved) spec.RefsCollectSeams {
 	return spec.RefsCollectSeams{
-		Downloader:   peerDownloader{ctx: ctx, ex: ex},
-		MigrateCache: func(path string) error { return migrateCacheViaPeer(ctx, ex, path) },
+		Downloader:   peerDownloader{ctx: ctx, ex: ex, identity: identity, reference: reference},
+		MigrateCache: func(path string) error { return migrateCacheViaPeer(ctx, ex, identity, path) },
 		ResolveLocal: func(body json.RawMessage) (*spec.ResolvedLocal, error) {
-			return resolveLocalViaPeer(ctx, ex, body)
+			return resolveLocalViaPeer(ctx, ex, identity, reference, body)
 		},
 		// The env var NAME lives in spec/proc (shared with candy/plugin-check's bed session, which
 		// computes its own override independently). spec.RunEnvGet reads a per-invocation RunEnv
@@ -94,16 +94,18 @@ func gitClient() *refs.GitClient {
 // Swapping the refs plugin still swaps the backend — that is the whole point of the seam, and it
 // survives this move intact.
 type peerDownloader struct {
-	ctx context.Context
-	ex  *sdk.Executor
+	ctx       context.Context
+	ex        *sdk.Executor
+	identity  spec.Ref
+	reference map[string]spec.Resolved
 }
 
 func (d peerDownloader) Download(repoPath, version string) (string, error) {
-	params, err := json.Marshal(spec.RefsDownloadInput{RepoPath: repoPath, Version: version})
+	nodeIn, err := sdk.NewNodeInput(d.identity, d.reference, spec.RefsDownloadInput{RepoPath: repoPath, Version: version})
 	if err != nil {
-		return "", fmt.Errorf("refs download: marshal input: %w", err)
+		return "", fmt.Errorf("refs download: %w", err)
 	}
-	resJSON, err := d.ex.Resolve(d.ctx, "kind:refs", params)
+	resJSON, err := d.ex.Resolve(d.ctx, "kind:refs", nodeIn)
 	if err != nil {
 		return "", err
 	}
@@ -124,12 +126,12 @@ func (d peerDownloader) Download(repoPath, version string) (string, error) {
 // overlay (a remote fetch must not mutate the user's deploy state); `--quiet` discards progress
 // output; `--dir` targets the cache tree. Byte-identical argv to the deleted core
 // autoMigrateCacheProjectOnly.
-func migrateCacheViaPeer(ctx context.Context, ex *sdk.Executor, path string) error {
-	params, err := json.Marshal(map[string]any{"args": []string{"--project-only", "--quiet", "--dir", path}})
+func migrateCacheViaPeer(ctx context.Context, ex *sdk.Executor, identity spec.Ref, path string) error {
+	in, err := sdk.NewMigrateInput(identity, map[string]any{"args": []string{"--project-only", "--quiet", "--dir", path}})
 	if err != nil {
 		return err
 	}
-	_, err = ex.Migrate(ctx, "kind:migrate", path, params)
+	_, err = ex.Migrate(ctx, "kind:migrate", in)
 	return err
 }
 
@@ -137,8 +139,8 @@ func migrateCacheViaPeer(ctx context.Context, ex *sdk.Executor, path string) err
 // candy/plugin-substrate's OpResolve leg — the same request envelope charly's own
 // substrate_template_resolve.go builds. One-liner over the shared
 // resolveSubstrateViaExecutor/decodeResolveReply envelope (parser consolidation F1.1).
-func resolveLocalViaPeer(ctx context.Context, ex *sdk.Executor, body json.RawMessage) (*spec.ResolvedLocal, error) {
-	res, err := resolveSubstrateViaExecutor(ctx, ex, "local", spec.SubstrateTemplateResolveRequest{Local: &spec.LocalResolveInput{Local: body}})
+func resolveLocalViaPeer(ctx context.Context, ex *sdk.Executor, identity spec.Ref, reference map[string]spec.Resolved, body json.RawMessage) (*spec.ResolvedLocal, error) {
+	res, err := resolveSubstrateViaExecutor(ctx, ex, "local", identity, reference, spec.SubstrateTemplateResolveRequest{Local: &spec.LocalResolveInput{Local: body}})
 	if err != nil {
 		return nil, err
 	}

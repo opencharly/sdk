@@ -60,11 +60,11 @@ func credentialResolveViaExec(ctx context.Context, ex *sdk.Executor, service, ke
 	if ex == nil {
 		return defaultVal, "unavailable"
 	}
-	inJSON, err := json.Marshal(credentialViaExecInput{Method: "resolve", Service: service, Key: key})
+	in, err := sdk.NewCallInput(credentialViaExecInput{Method: "resolve", Service: service, Key: key})
 	if err != nil {
 		return defaultVal, "unavailable"
 	}
-	resJSON, err := ex.Call(ctx, "api:credential", inJSON)
+	resJSON, err := ex.Call(ctx, "api:credential", in)
 	if err != nil {
 		return defaultVal, "unavailable"
 	}
@@ -90,11 +90,11 @@ func credentialWriteViaExec(ctx context.Context, ex *sdk.Executor, service, key,
 	if ex == nil {
 		return fmt.Errorf("credential write: no host reverse channel")
 	}
-	inJSON, err := json.Marshal(credentialViaExecInput{Method: "set", Service: service, Key: key, Value: value})
+	in, err := sdk.NewCallInput(credentialViaExecInput{Method: "set", Service: service, Key: key, Value: value})
 	if err != nil {
 		return err
 	}
-	resJSON, err := ex.Call(ctx, "api:credential", inJSON)
+	resJSON, err := ex.Call(ctx, "api:credential", in)
 	if err != nil {
 		return err
 	}

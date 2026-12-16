@@ -83,7 +83,7 @@ func CompileServiceSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel
 		// doesn't need a lazy fallback. On supervisord targets, the supervisord
 		// init pipeline renders its own fragment — leave UnitText empty.
 		if initIsSystemd && hostCtx.ActiveInitName == "systemd" && hostCtx.ActiveInit != nil {
-			rendered, rerr := renderServiceViaSeam(ctx, ex, step.Name, &entry, hostCtx.ActiveInit, renderCtx)
+			rendered, rerr := renderServiceViaSeam(ctx, ex, step.Name, &entry, hostCtx.ActiveInit, renderCtx, spec.Ref(hostCtx.ActiveInitName), map[string]spec.Resolved{})
 			if rerr == nil && rendered != nil {
 				step.UnitText = rendered.UnitText
 				step.UnitPath = rendered.UnitPath
@@ -100,9 +100,9 @@ func CompileServiceSteps(ctx context.Context, ex *sdk.Executor, layer CandyModel
 // init-assembly path's own service-render sequence, reused verbatim instead of duplicating
 // it. A nil ex is a caller bug (CompileServiceSteps only calls this when it is already known
 // non-nil) — renderSeamCaller.renderService returns a clear error rather than panicking.
-func renderServiceViaSeam(ctx context.Context, ex *sdk.Executor, name string, entry *spec.Service, def *spec.ResolvedInit, rctx spec.ServiceRenderContext) (*spec.RenderedService, error) {
+func renderServiceViaSeam(ctx context.Context, ex *sdk.Executor, name string, entry *spec.Service, def *spec.ResolvedInit, rctx spec.ServiceRenderContext, identity spec.Ref, reference map[string]spec.Resolved) (*spec.RenderedService, error) {
 	if ex == nil {
 		return nil, fmt.Errorf("render-service: no host reverse channel (command not compiled-in?)")
 	}
-	return renderSeamCaller{ctx: ctx, ex: ex}.renderService(name, entry, def, rctx)
+	return renderSeamCaller{ctx: ctx, ex: ex, identity: identity, reference: reference}.renderService(name, entry, def, rctx)
 }

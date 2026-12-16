@@ -52,12 +52,12 @@ func resolveKindTemplateBodyViaExecutor(ctx context.Context, ex *sdk.Executor, d
 // ResolveVmEntityViaExecutor loads the project and resolves the named kind:vm template entity via
 // candy/plugin-substrate's OpResolve leg — the plugin-side self-load twin of the deleted
 // "deploy-entity-resolve" seam's kind="vm" branch.
-func ResolveVmEntityViaExecutor(ctx context.Context, ex *sdk.Executor, dir, name string) (*spec.ResolvedVm, error) {
+func ResolveVmEntityViaExecutor(ctx context.Context, ex *sdk.Executor, dir, name string, reference map[string]spec.Resolved) (*spec.ResolvedVm, error) {
 	body, err := resolveKindTemplateBodyViaExecutor(ctx, ex, dir, "vm", name)
 	if err != nil {
 		return nil, err
 	}
-	res, err := resolveSubstrateViaExecutor(ctx, ex, "local", spec.SubstrateTemplateResolveRequest{Vm: &spec.VmResolveInput{Vm: body}})
+	res, err := resolveSubstrateViaExecutor(ctx, ex, "local", spec.Ref(name), reference, spec.SubstrateTemplateResolveRequest{Vm: &spec.VmResolveInput{Vm: body}})
 	if err != nil {
 		return nil, err
 	}
@@ -71,12 +71,12 @@ func ResolveVmEntityViaExecutor(ctx context.Context, ex *sdk.Executor, dir, name
 // ResolveKubernetesEntityViaExecutor loads the project and resolves the named kind:kubernetes
 // template entity via candy/plugin-substrate's OpResolve leg — the plugin-side self-load twin of
 // the deleted "deploy-entity-resolve" seam's kind="kubernetes" branch.
-func ResolveKubernetesEntityViaExecutor(ctx context.Context, ex *sdk.Executor, dir, name string) (*spec.ResolvedKubernetes, error) {
+func ResolveKubernetesEntityViaExecutor(ctx context.Context, ex *sdk.Executor, dir, name string, reference map[string]spec.Resolved) (*spec.ResolvedKubernetes, error) {
 	body, err := resolveKindTemplateBodyViaExecutor(ctx, ex, dir, "kubernetes", name)
 	if err != nil {
 		return nil, err
 	}
-	res, err := resolveSubstrateViaExecutor(ctx, ex, "local", spec.SubstrateTemplateResolveRequest{Kubernetes: &spec.KubernetesResolveInput{Kubernetes: body}})
+	res, err := resolveSubstrateViaExecutor(ctx, ex, "local", spec.Ref(name), reference, spec.SubstrateTemplateResolveRequest{Kubernetes: &spec.KubernetesResolveInput{Kubernetes: body}})
 	if err != nil {
 		return nil, err
 	}
