@@ -20,6 +20,7 @@ type relayTestClient struct {
 	call     func(*pb.CallInput) (*pb.CallOutput, error)
 	migrate  func(*pb.MigrateInput) (*pb.MigrateOutput, error)
 	check    func(*pb.CheckInput) (*pb.CheckOutput, error)
+	venue    func(*pb.VenueInput) (*pb.VenueOutput, error)
 }
 
 func (c relayTestClient) Resolve(_ context.Context, in *pb.ResolveInput, _ ...grpc.CallOption) (*pb.ResolveOutput, error) {
@@ -55,6 +56,13 @@ func (c relayTestClient) Check(_ context.Context, in *pb.CheckInput, _ ...grpc.C
 		return nil, &unexpectedRPCCall{name: "check"}
 	}
 	return c.check(in)
+}
+
+func (c relayTestClient) Venue(_ context.Context, in *pb.VenueInput, _ ...grpc.CallOption) (*pb.VenueOutput, error) {
+	if c.venue == nil {
+		return nil, &unexpectedRPCCall{name: "venue"}
+	}
+	return c.venue(in)
 }
 
 type unexpectedRPCCall struct{ name string }
@@ -332,5 +340,76 @@ func TestCheckRefusesEmptySuccessEnvelope(t *testing.T) {
 	}}
 	if out, err := NewInProcExecutor(explicit, "test").Check(relayTestCtx(), "verb:http", spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{}}}); err != nil || out.ExitStatus != 0 {
 		t.Fatalf("explicit zero-exit observation = %+v, err=%v; want accepted with ExitStatus 0", out, err)
+	}
+}
+
+// TestVenueRelaysNodeInputAndDecodesOutput proves the venue relay carries DESIGN's #NodeInput
+// under the call header's key and returns the decoded #VenueOutput — the typed display endpoint
+// of D-VENUE-5 included, with the secret's name and never its value.
+func TestVenueRelaysNodeInputAndDecodesOutput(t *testing.T) {
+	var got spec.NodeInput
+	var gotKey string
+	client := relayTestClient{venue: func(in *pb.VenueInput) (*pb.VenueOutput, error) {
+		gotKey = relayKeyOf(t, in.GetHeaderJson())
+		if err := json.Unmarshal(in.GetVenue(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return &pb.VenueOutput{Venue: []byte(`{"ssh":{"host":"10.0.0.2","port":22},"access":["exec","display"],"display":{"address":"127.0.0.1:5900","secret":"vnc-ticket"}}`)}, nil
+	}}
+	ex := NewInProcExecutor(client, "test")
+	in, err := NewNodeInput("check-web-shell-vm", testRefs(), map[string]any{"kind": "vm", "from": "web-shell-vm"})
+	if err != nil {
+		t.Fatalf("NewNodeInput: %v", err)
+	}
+	venue, err := ex.Venue(relayTestCtx(), "kind:vm", in)
+	if err != nil {
+		t.Fatalf("Venue: %v", err)
+	}
+	if gotKey != "kind:vm" {
+		t.Fatalf("call-header key = %q, want kind:vm", gotKey)
+	}
+	if got.Identity != "check-web-shell-vm" || got.Reference == nil || got.Body["from"] != "web-shell-vm" {
+		t.Fatalf("venue payload = %+v, want authored identity, non-nil reference map and body", got)
+	}
+	display, ok := venue["display"].(map[string]any)
+	if !ok || display["address"] != "127.0.0.1:5900" || display["secret"] != "vnc-ticket" {
+		t.Fatalf("venue output = %+v, want the decoded #VenueOutput with the typed display endpoint", venue)
+	}
+	if len(display) != 2 {
+		t.Fatalf("display = %+v, want only address and the secret name", display)
+	}
+}
+
+// TestVenueRefusesInvalidNodeInput proves the relay never sends a bare identity or a path as a
+// node identity: an invalid #NodeInput is refused before any RPC.
+func TestVenueRefusesInvalidNodeInput(t *testing.T) {
+	ex := NewInProcExecutor(relayTestClient{}, "test")
+	if _, err := ex.Venue(relayTestCtx(), "kind:vm", spec.NodeInput{Identity: "kind:vm", Body: spec.Opaque{"a": 1}}); err == nil {
+		t.Fatal("Venue accepted a registry key as the node identity")
+	}
+	if _, err := ex.Venue(relayTestCtx(), "kind:vm", spec.NodeInput{Identity: "check-web", Body: spec.Opaque{"a": 1}}); err == nil {
+		t.Fatal("Venue accepted a #NodeInput with no reference map")
+	}
+}
+
+// TestVenueSurfacesHostDenialAndRefusesEmptyReply proves a denied venue reply is surfaced as the
+// row error and an absent #VenueOutput is a protocol error.
+func TestVenueSurfacesHostDenialAndRefusesEmptyReply(t *testing.T) {
+	denied := relayTestClient{venue: func(*pb.VenueInput) (*pb.VenueOutput, error) {
+		return &pb.VenueOutput{ErrorJson: []byte(`{"code":"denied","message":"kind:vm venue is not permitted for this caller"}`)}, nil
+	}}
+	in, err := NewNodeInput("check-web-shell-vm", map[string]spec.Resolved{}, map[string]any{"kind": "vm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := NewInProcExecutor(denied, "test")
+	if _, err := ex.Venue(relayTestCtx(), "kind:vm", in); err == nil || !strings.Contains(err.Error(), "denied") || !strings.Contains(err.Error(), "not permitted") {
+		t.Fatalf("Venue denial error = %v, want the host's denied row error surfaced", err)
+	}
+	empty := relayTestClient{venue: func(*pb.VenueInput) (*pb.VenueOutput, error) {
+		return &pb.VenueOutput{}, nil
+	}}
+	if _, err := NewInProcExecutor(empty, "test").Venue(relayTestCtx(), "kind:vm", in); err == nil || !strings.Contains(err.Error(), "empty #VenueOutput") {
+		t.Fatalf("empty reply error = %v, want a protocol error naming the empty #VenueOutput", err)
 	}
 }

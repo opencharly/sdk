@@ -286,6 +286,41 @@ func (e *Executor) Check(ctx context.Context, key string, in spec.CheckInput) (s
 	return reply, nil
 }
 
+// Venue asks core to relay the method table's `venue` row to key and returns the resolved venue
+// output (DESIGN #VenueOutput: the venue and its accesses, with the typed display endpoint
+// D-VENUE-5 carries). Its payload is DESIGN's #NodeInput and the reply is the row's #VenueOutput;
+// the request is authorized by core from the call header and socket, never by the header key
+// alone (D-PROTO-12).
+func (e *Executor) Venue(ctx context.Context, key string, in spec.NodeInput) (spec.VenueOutput, error) {
+	if err := validateNodeInput(in); err != nil {
+		return nil, err
+	}
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return nil, fmt.Errorf("sdk: venue %s: marshal node input: %w", key, err)
+	}
+	hdr, err := relayHeader(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	out, err := e.client.Venue(ctx, &pb.VenueInput{Venue: payload, HeaderJson: hdr})
+	if err != nil {
+		return nil, err
+	}
+	if err := rowError("venue", key, out.GetErrorJson()); err != nil {
+		return nil, err
+	}
+	raw := out.GetVenue()
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("sdk: venue %s: empty #VenueOutput reply (the row must carry the resolved venue)", key)
+	}
+	var reply spec.VenueOutput
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return nil, fmt.Errorf("sdk: venue %s: decode reply: %w", key, err)
+	}
+	return reply, nil
+}
+
 // Call asks core to relay the `call` row to an api key (D-API-1, §5) and returns the api's reply
 // as JSON. Its payload is DESIGN's #CallInput.
 func (e *Executor) Call(ctx context.Context, key string, in CallInput) ([]byte, error) {
