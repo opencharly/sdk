@@ -95,7 +95,11 @@ func materializedStore() (*cache.Layout, error) {
 	if err != nil {
 		return nil, fmt.Errorf("materialized-tree cache: %w", err)
 	}
-	return cache.OpenLayoutLimited(dir, materializedCacheMaxEntries), nil
+	layout, err := cache.OpenLayoutLimited(dir, materializedCacheMaxEntries)
+	if err != nil {
+		return nil, fmt.Errorf("materialized-tree cache: %w", err)
+	}
+	return layout, nil
 }
 
 // loadedProjectCacheKey derives the Store key (the components digest) AND the components
