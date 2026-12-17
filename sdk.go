@@ -1,59 +1,31 @@
 // Package sdk is the importable surface an out-of-tree charly plugin builds
 // against. An external plugin serves the rows of the ONE Charly service
 // (github.com/opencharly/spec/proto) it provides and calls sdk.Main or sdk.Serve
-// from its main; charly connects to it through the SAME handshake + dispense key. The handshake/glue
-// live in spec/transport (NOT in charly's package main) so both charly and an
-// external plugin share ONE definition — no drift, no duplication (R3).
-//
-// #55 import-purity: the go-plugin serve/dispense surface (Serve/PluginMap/Conn,
-// the handshake, the channel streaming types, the parent-death backstop) was
-// relocated ADDITIVELY to github.com/opencharly/spec/transport by the spec leg.
-// The sdk root now re-exports those symbols as thin shims so every candy call
-// site compiles UNCHANGED; the definitions live once in spec/transport (the
-// single source). The sdk root keeps its own SDK-facing authoring types
-// (ProvidedCapability, the string-scope StepContract, SchemaValidator) that an
-// out-of-tree plugin constructs.
+// from its main; charly connects to it over the D-PROTO-2 Unix-socket transport.
+// The transport definitions live once in spec/transport so both charly and an
+// external plugin share ONE definition.
 package sdk
 
 import (
 	"github.com/opencharly/spec/transport"
 )
 
-// DispenseKey is the single go-plugin plugin name; charly serves/dispenses ONE
-// gRPC plugin exposing the one method-table Charly service.
-const DispenseKey = transport.DispenseKey
-
-// Handshake is the magic-cookie handshake charly and every plugin MUST share. A
-// plugin server refuses to serve unless launched with CHARLY_PLUGIN set, so a
-// plugin binary run by hand prints the "not meant to be executed directly" notice
-// instead of hanging.
-var Handshake = transport.Handshake
-
-// IsServeMode reports whether this process was launched by charly as a go-plugin gRPC
-// SERVER (the handshake magic-cookie env is present) rather than invoked directly as a
-// CLI. The single switch a dual-mode plugin's main() pivots on.
+// IsServeMode reports whether this process was started by core with
+// CHARLY_PLUGIN_SOCKET (D-PROTO-2) rather than invoked directly as a CLI.
 var IsServeMode = transport.IsServeMode
 
-// Main is the dual-mode entry point a plugin's main() delegates to. In SERVE mode
-// (charly launched it over go-plugin gRPC) it serves the plugin's rows of the one
-// Charly service (its verb/kind/deploy/step/builder capabilities). Otherwise the plugin was fork/exec'd
-// by charly's COMMAND dispatch (or run by hand) and owns real terminal stdio/TTY: cli
-// runs the command's work with os.Args[1:], its int return becoming the process exit code.
+// Main is the dual-mode entry point a plugin's main() delegates to. In serve mode it serves the
+// plugin's rows of the one Charly service on CHARLY_PLUGIN_SOCKET (D-PROTO-1, D-PROTO-2).
+// Otherwise pluginMain runs cli with os.Args[1:] and exits with its status.
 //
 //	func main() { sdk.Main(NewServer(), cliMain) }
 var Main = transport.Main
 
-// Serve exposes a plugin's rows of the one Charly service over go-plugin gRPC and
-// blocks serving. The serve half of Main (a verb/kind/deploy/step/builder plugin with
-// no CLI mode may call it directly):
+// Serve exposes a plugin's rows of the one Charly service on CHARLY_PLUGIN_SOCKET and blocks
+// serving. A plugin with no CLI mode may call it directly:
 //
 //	func main() { sdk.Serve(NewServer()) }
 var Serve = transport.Serve
 
-// PluginMap builds the go-plugin PluginSet for the dispense key. Server side passes
-// the one service impl; the client side (charly connecting) passes nil and
-// receives a *Conn from the dispense.
-var PluginMap = transport.PluginMap
-
-// Conn is the dispensed client handle — charly's side of a connected plugin.
+// Conn is core's connected handle to a plugin's Charly method-table service.
 type Conn = transport.Conn

@@ -1,7 +1,7 @@
 # AGENTS.md — opencharly/sdk
 
-The OpenCharly plugin SDK (`github.com/opencharly/sdk`): the go-plugin serve
-surface (root package `sdk`), the plugin-author helpers (`kit/`), the InstallPlan
+The OpenCharly plugin SDK (`github.com/opencharly/sdk`): the plugin serve surface
+(root package `sdk`), the plugin-author helpers (`kit/`), the InstallPlan
 step vocabulary (`deploykit/`), the Containerfile render machinery (`buildkit/`),
 the container-engine client (`enginekit/`), the unified-config parse
 (`loaderkit/`), the agent control plane (`agentkit/`), and the shared VM types
@@ -26,7 +26,7 @@ Canonical files:
 - `go.mod` — the module (`github.com/opencharly/sdk`) and its pinned
   `require github.com/opencharly/spec`.
 - `sdk.go`, `verb.go`, `executor.go`, `channel.go`, `schema.go` — the root-package
-  serve/handshake, executor reverse-channel, capability and streaming primitives.
+  serve surface, host-socket executor client, capability and streaming primitives.
 - `kit/`, `deploykit/`, `buildkit/`, `enginekit/`, `loaderkit/`, `agentkit/`,
   `vmshared/` — the per-surface mechanism packages.
 - `.github/workflows/ci.yml` — the Go gates (gofmt, vet, test, cross-compile
