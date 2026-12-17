@@ -1,11 +1,10 @@
 package storekit
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-
-	"github.com/opencharly/spec/lock"
 )
 
 // gc.go — the RECLAIM surface: which blobs a store no longer needs, which bytes they hold, and
@@ -173,6 +172,14 @@ func (s *Store) UnreferencedBlobs() ([]UnreferencedBlob, error) {
 // listed candidates must not be able to free live bytes on a second call. That check is one
 // Entries() walk, and it is the difference between a GC and a delete primitive.
 func (s *Store) RemoveBlob(dgst string) error {
+	release, err := s.lockLayout(context.Background())
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
 	live, err := s.ReachableBlobs()
 	if err != nil {
 		return err
@@ -205,11 +212,10 @@ func (s *Store) DeleteEntry(key string) (bool, error) {
 	if key == "" {
 		return false, fmt.Errorf("a store entry is identified by its key")
 	}
-	lockPath, err := s.indexLockPath()
-	if err != nil {
-		return false, err
+	release, err := s.lockLayout(context.Background())
+	if os.IsNotExist(err) {
+		return false, nil
 	}
-	release, err := lock.AcquireFileLockWithin(lockPath, true, indexLockWait)
 	if err != nil {
 		return false, fmt.Errorf("lock the store index: %w", err)
 	}
