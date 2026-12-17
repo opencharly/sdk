@@ -39,17 +39,21 @@ func NewCheckRow(verb spec.CheckVerbProvider) *CheckRow {
 // the context from the input, runs the verb's one observation (D-ROLE-5) and returns its
 // #CheckOutput JSON. A decode or key error is a #Error reply with code `invalid`.
 func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutput, error) {
+	if len(in.GetHeaderJson()) == 0 {
+		return checkRowError("", "invalid", "check: missing call header (D-PROTO-6)"), nil
+	}
 	var header spec.CallHeader
-	if len(in.GetHeaderJson()) > 0 {
-		if err := json.Unmarshal(in.GetHeaderJson(), &header); err != nil {
-			return checkRowError("", "invalid", "check header: "+err.Error()), nil
-		}
+	if err := json.Unmarshal(in.GetHeaderJson(), &header); err != nil {
+		return checkRowError("", "invalid", "check header: "+err.Error()), nil
 	}
 	callID := string(header.CallID)
-	ctx = ContextWithCallHeader(ctx, in.GetHeaderJson())
-	if want := "verb:" + r.verb.Reserved(); header.Key != "" && string(header.Key) != want {
+	if string(header.Key) == "" {
+		return checkRowError(callID, "invalid", "check: call header carries no key (D-ROLE-2)"), nil
+	}
+	if want := "verb:" + r.verb.Reserved(); string(header.Key) != want {
 		return checkRowError(callID, "invalid", fmt.Sprintf("check key %q is not the verb %q this server answers", header.Key, r.verb.Reserved())), nil
 	}
+	ctx = ContextWithCallHeader(ctx, in.GetHeaderJson())
 	check, err := climodel.DecodeCheckInputJSON(in.GetCheck())
 	if err != nil {
 		return checkRowError(callID, "invalid", "check input: "+err.Error()), nil
@@ -181,7 +185,7 @@ func (c *checkContext) ResolveEndpoint(ctx context.Context, port int) (string, e
 	if err != nil {
 		return "", err
 	}
-	ep, err := checkhost.EndpointForVenue(desc, port)
+	ep, err := openForward(desc, port)
 	if err != nil {
 		return "", err
 	}
@@ -254,6 +258,10 @@ func (c *checkContext) AddBackground(pid int) {}
 func (c *checkContext) InvokeProvider(ctx context.Context, class, word, op string, paramsJSON, env []byte) ([]byte, error) {
 	return nil, errors.New("sdk: InvokeProvider is retired by DESIGN D-VERB-6: a plugin's internal operation is an api method called through the host call row")
 }
+
+// openForward resolves an in-venue port through checkhost; a package variable so a test can
+// drive the venue-to-descriptor construction without an engine or an ssh process.
+var openForward = checkhost.EndpointForVenue
 
 var venueArms = []string{"container", "ssh", "shell", "kvm", "kube", "script"}
 
