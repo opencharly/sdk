@@ -275,11 +275,13 @@ func (e *Executor) Check(ctx context.Context, key string, in spec.CheckInput) (s
 	if err := rowError("check", key, out.GetErrorJson()); err != nil {
 		return spec.CheckOutput{}, err
 	}
+	raw := out.GetCheck()
+	if len(raw) == 0 {
+		return spec.CheckOutput{}, fmt.Errorf("sdk: check %s: empty #CheckOutput reply (the row must carry an observation)", key)
+	}
 	var reply spec.CheckOutput
-	if raw := out.GetCheck(); len(raw) > 0 {
-		if err := json.Unmarshal(raw, &reply); err != nil {
-			return spec.CheckOutput{}, fmt.Errorf("sdk: check %s: decode reply: %w", key, err)
-		}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return spec.CheckOutput{}, fmt.Errorf("sdk: check %s: decode reply: %w", key, err)
 	}
 	return reply, nil
 }

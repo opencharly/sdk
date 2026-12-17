@@ -315,3 +315,22 @@ func TestCheckSurfacesHostDenial(t *testing.T) {
 		t.Fatalf("Check denial error = %v, want the host's denied row error surfaced", err)
 	}
 }
+
+// TestCheckRefusesEmptySuccessEnvelope proves an absent observation is not a zero-exit pass:
+// no row error and an empty Check payload is a protocol error, while an explicit {"exit_status":0}
+// observation is accepted.
+func TestCheckRefusesEmptySuccessEnvelope(t *testing.T) {
+	client := relayTestClient{check: func(*pb.CheckInput) (*pb.CheckOutput, error) {
+		return &pb.CheckOutput{}, nil
+	}}
+	ex := NewInProcExecutor(client, "test")
+	if _, err := ex.Check(relayTestCtx(), "verb:http", spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{}}}); err == nil || !strings.Contains(err.Error(), "empty #CheckOutput") {
+		t.Fatalf("empty success envelope error = %v, want a protocol error naming the empty #CheckOutput", err)
+	}
+	explicit := relayTestClient{check: func(*pb.CheckInput) (*pb.CheckOutput, error) {
+		return &pb.CheckOutput{Check: []byte(`{"exit_status":0}`)}, nil
+	}}
+	if out, err := NewInProcExecutor(explicit, "test").Check(relayTestCtx(), "verb:http", spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{}}}); err != nil || out.ExitStatus != 0 {
+		t.Fatalf("explicit zero-exit observation = %+v, err=%v; want accepted with ExitStatus 0", out, err)
+	}
+}
