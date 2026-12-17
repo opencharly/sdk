@@ -255,6 +255,35 @@ func (e *Executor) Validate(ctx context.Context, key string, in spec.NodeInput) 
 	return out.GetValidate(), nil
 }
 
+// Check asks core to relay the method table's `check` row to key and returns the verb's
+// observation. Its payload is DESIGN's #CheckInput (the resolved check context and venue) and the
+// reply is the row's #CheckOutput; the check is still authorized by core from the call header and
+// socket, never by the header key alone (D-PROTO-12).
+func (e *Executor) Check(ctx context.Context, key string, in spec.CheckInput) (spec.CheckOutput, error) {
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return spec.CheckOutput{}, fmt.Errorf("sdk: check %s: marshal input: %w", key, err)
+	}
+	hdr, err := relayHeader(ctx, key)
+	if err != nil {
+		return spec.CheckOutput{}, err
+	}
+	out, err := e.client.Check(ctx, &pb.CheckInput{Check: payload, HeaderJson: hdr})
+	if err != nil {
+		return spec.CheckOutput{}, err
+	}
+	if err := rowError("check", key, out.GetErrorJson()); err != nil {
+		return spec.CheckOutput{}, err
+	}
+	var reply spec.CheckOutput
+	if raw := out.GetCheck(); len(raw) > 0 {
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			return spec.CheckOutput{}, fmt.Errorf("sdk: check %s: decode reply: %w", key, err)
+		}
+	}
+	return reply, nil
+}
+
 // Call asks core to relay the `call` row to an api key (D-API-1, §5) and returns the api's reply
 // as JSON. Its payload is DESIGN's #CallInput.
 func (e *Executor) Call(ctx context.Context, key string, in CallInput) ([]byte, error) {
