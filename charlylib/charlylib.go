@@ -46,13 +46,12 @@ type Plugin struct {
 type Registry map[string]Plugin
 
 // pluginMain is transport.Main, indirected through a var so tests can observe
-// argv[0] dispatch without starting a go-plugin server. Production never
-// reassigns it.
+// argv[0] dispatch without starting a socket server. Production never reassigns it.
 var pluginMain = transport.Main
 
 // Run dispatches to the plugin named by filepath.Base(os.Args[0]) and delegates
-// to transport.Main, which decides serve-vs-CLI mode from the go-plugin
-// handshake cookie — identical behaviour to the per-plugin binary it replaces.
+// to transport.Main, which decides serve-vs-CLI mode from CHARLY_PLUGIN_SOCKET
+// (D-PROTO-2) — identical behaviour to the per-plugin binary it replaces.
 //
 // A base name absent from the registry, or registered with a nil field, is a
 // hard error (exit 2) naming the problem and the known plugins, so a

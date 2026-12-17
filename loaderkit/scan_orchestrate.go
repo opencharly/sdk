@@ -346,8 +346,8 @@ func ScanCandyFromLocal(localScanned map[string]spec.ScannedCandy, initCfg *buil
 		// same candy with different content and Go's map order picked the winner. The
 		// plugin loader is where that bit: it host-builds a plugin candy's SourceDir per entry,
 		// so a shadowed plugin was built from the local tree or from the OLD pinned remote at
-		// random — and a remote whose go-plugin handshake did not agree with the client
-		// surfaced as an intermittent "incompatible API version" warning. Resolving both
+		// random — and a remote whose served contract did not agree with the client
+		// surfaced as an intermittent contract warning. Resolving both
 		// keys to the local body makes the choice deterministic at the source instead of
 		// per consumer.
 		if local, ok := localScanned[ws.Model.Name]; ok {
