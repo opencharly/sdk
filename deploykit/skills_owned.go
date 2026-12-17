@@ -56,7 +56,7 @@ func CandyModelOwnedSkills(skills map[string]json.RawMessage, candy string) ([]s
 	}
 	var owned []string
 	for node, s := range nodes {
-		if s.Owner == candy {
+		if string(s.Owner) == candy {
 			owned = append(owned, node)
 		}
 	}

@@ -7,7 +7,7 @@ CUE schema source it all derives from live in a SEPARATE contract module,
 NOT own or generate them). What this repo owns:
 
 - **`/` (package `sdk`)** — the go-plugin serve/handshake surface (`Serve`,
-  `ServeCheckVerb`, `Main`, `Handshake`), the executor
+  `CheckRow`, `Main`, `Handshake`), the executor
   reverse-channel client (`Executor`), capability building
   (`BuildCapabilities`, `ProvidedCapability`, `StepContract`), and the streaming
   channel primitives (`RelayChannel`, `SequenceGate`, `ReplayBuffer`). It
