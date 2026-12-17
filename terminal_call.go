@@ -10,7 +10,6 @@ import (
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
-	"github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/schema"
 	"github.com/opencharly/spec/schemaconcat"
@@ -74,10 +73,6 @@ func ReceiveTerminalCall(stream terminalReceiver) (*TerminalCall, error) {
 		return nil, status.Error(codes.Internal, "terminal call: encode validated header")
 	}
 	ctx = ContextWithCallHeader(ctx, raw)
-	ctx = exec.ContextWithCallHeader(ctx, exec.CallHeader{
-		CallID: string(header.CallID), Key: string(header.Key), Project: string(header.Project),
-		Deadline: string(header.Deadline), Grace: string(header.Grace),
-	})
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}

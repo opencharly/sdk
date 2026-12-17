@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"regexp"
 
+	"github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -20,11 +21,20 @@ import (
 type callHeaderCtxKey struct{}
 
 // ContextWithCallHeader threads the header_json of the call being served (D-PROTO-12) onto ctx, so
-// every request this call relays carries that call's call_id: core derives the caller and its
+// every request this call sends carries that call's call_id: core derives the caller and its
 // permissions from the socket and that call, never from anything the plugin asserts. A plugin
-// threads it when it starts serving a row.
+// threads it when it starts serving a row; both the relay rows and the embedded spec/exec store
+// and stream rows read the threaded header.
 func ContextWithCallHeader(ctx context.Context, headerJSON []byte) context.Context {
-	return context.WithValue(ctx, callHeaderCtxKey{}, append([]byte(nil), headerJSON...))
+	ctx = context.WithValue(ctx, callHeaderCtxKey{}, append([]byte(nil), headerJSON...))
+	var h spec.CallHeader
+	if json.Unmarshal(headerJSON, &h) != nil || h.CallID == "" {
+		return ctx
+	}
+	return exec.ContextWithCallHeader(ctx, exec.CallHeader{
+		CallID: string(h.CallID), Key: string(h.Key), Project: string(h.Project),
+		Deadline: string(h.Deadline), Grace: string(h.Grace),
+	})
 }
 
 // CallHeaderFromContext recovers the served call's header, if the serving code threaded one.
