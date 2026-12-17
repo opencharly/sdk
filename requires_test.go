@@ -2,9 +2,11 @@ package sdk
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -184,5 +186,30 @@ func TestBuildCapabilitiesContentsRoundTrip(t *testing.T) {
 	}
 	if !got["skill"] || got["hook"] {
 		t.Fatalf("contents on the wire = %v, want skill=true hook=false", got)
+	}
+}
+
+// A CommandModel travels only on a subcommand capability (DESIGN D-ROLE-6): accepted there,
+// refused on every other class.
+func TestBuildCapabilitiesCommandModelRoundTripOnSubcommand(t *testing.T) {
+	model := &spec.CLIModel{Name: "box", Leaves: []spec.CLILeaf{{Path: "box validate"}}}
+	caps, err := BuildCapabilities("2026.176.0001",
+		[]ProvidedCapability{{Class: "subcommand", Word: "validate", CommandParent: "box", CommandModel: model}},
+		testSchemaFS(), "schema")
+	if err != nil {
+		t.Fatalf("BuildCapabilities rejected a subcommand CommandModel: %v", err)
+	}
+	if got := caps.GetProvided(); len(got) != 1 || !strings.Contains(string(got[0].GetCommandModelJson()), `"name":"box"`) {
+		t.Fatalf("provided = %+v, want one capability carrying the CommandModel JSON", got)
+	}
+}
+
+func TestBuildCapabilitiesRejectsCommandModelOffSubcommand(t *testing.T) {
+	model := &spec.CLIModel{Name: "box", Leaves: []spec.CLILeaf{{Path: "box validate"}}}
+	_, err := BuildCapabilities("2026.176.0001",
+		[]ProvidedCapability{{Class: "verb", Word: "x", CommandModel: model}},
+		testSchemaFS(), "schema")
+	if err == nil {
+		t.Fatal("BuildCapabilities accepted a CommandModel on a non-subcommand capability")
 	}
 }
