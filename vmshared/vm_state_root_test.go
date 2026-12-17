@@ -13,6 +13,7 @@ func TestVmStateRoot_DefaultUnchanged(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("CHARLY_DATA_HOME", "")
 	t.Setenv(VmStateDirEnv, "")
 	got, err := VmStateRoot()
 	if err != nil {
@@ -31,6 +32,7 @@ func TestVmStateRoot_FollowsXDGDataHome(t *testing.T) {
 	data := filepath.Join(t.TempDir(), "xdg-data")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("CHARLY_DATA_HOME", "")
 	t.Setenv(VmStateDirEnv, "")
 
 	got, err := VmStateRoot()
@@ -79,6 +81,7 @@ func TestVmStateRoot_WhitespaceOnlyOverrideIgnored(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("CHARLY_DATA_HOME", "")
 	t.Setenv(VmStateDirEnv, "   ")
 	got, err := VmStateRoot()
 	if err != nil {
