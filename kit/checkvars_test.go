@@ -268,3 +268,73 @@ func TestBuildTimeVarsNilMetaIsEmpty(t *testing.T) {
 		t.Errorf("buildTimeVars(nil) = %v, want an empty map", env)
 	}
 }
+
+// ENDPOINT:<name> resolves a provided endpoint by its name to the published
+// address:port a host-side check reaches (D-PUB-4, D-VERB-8): the endpoint's
+// provided port maps to the container's host binding, and an endpoint with no
+// binding gets no variable.
+func TestResolveTestVarsRuntimeEndpointVars(t *testing.T) {
+	origInspect := InspectContainer
+	defer func() { InspectContainer = origInspect }()
+	InspectContainer = func(engine, name string) (*ContainerInspection, error) {
+		return &ContainerInspection{
+			Name: "/charly-web",
+			NetworkSettings: InspectNetwork{Ports: map[string][]InspectPortBind{
+				"6379/tcp": {{HostIp: "0.0.0.0", HostPort: "16379"}},
+				"8080/tcp": {{HostIp: "127.0.0.1", HostPort: "18080"}},
+				"9000/tcp": {{HostIp: "::", HostPort: "19000"}},
+			}},
+		}, nil
+	}
+	meta := &spec.BoxMetadata{Endpoint: map[string]spec.Endpoint{
+		"redis":   {Port: 6379, Transport: "tcp"},
+		"web":     {Port: 8080, Transport: "tcp", Protocol: "http"},
+		"metrics": {Port: 9000, Transport: "tcp"},
+		"unbound": {Port: 7000, Transport: "tcp"},
+	}}
+	r, err := ResolveCheckVarsRuntime(meta, nil, "podman", "web", "charly-web", "")
+	if err != nil {
+		t.Fatalf("ResolveCheckVarsRuntime: %v", err)
+	}
+	want := map[string]string{
+		"ENDPOINT:redis":   "127.0.0.1:16379",
+		"ENDPOINT:web":     "127.0.0.1:18080",
+		"ENDPOINT:metrics": "127.0.0.1:19000",
+	}
+	for k, v := range want {
+		if got := r.Env[k]; got != v {
+			t.Errorf("%s = %q, want %q", k, got, v)
+		}
+	}
+	if _, ok := r.Env["ENDPOINT:unbound"]; ok {
+		t.Errorf("unbound endpoint got a variable: %v", r.Env)
+	}
+	out, missing := ExpandTestVars("http://${ENDPOINT:web}/index.html", r.Env)
+	if len(missing) != 0 || out != "http://127.0.0.1:18080/index.html" {
+		t.Errorf("ExpandTestVars = %q, missing %v", out, missing)
+	}
+}
+
+func TestResolveTestVarsRuntimeEndpointVarsHostNetworked(t *testing.T) {
+	origInspect := InspectContainer
+	defer func() { InspectContainer = origInspect }()
+	InspectContainer = func(engine, name string) (*ContainerInspection, error) {
+		return &ContainerInspection{Name: "/charly-hostnet", HostConfig: InspectHostConfig{NetworkMode: "host"}}, nil
+	}
+	meta := &spec.BoxMetadata{Endpoint: map[string]spec.Endpoint{
+		"ssh": {Port: 22, Transport: "tcp"},
+	}}
+	r, err := ResolveCheckVarsRuntime(meta, nil, "podman", "hostnet", "charly-hostnet", "")
+	if err != nil {
+		t.Fatalf("ResolveCheckVarsRuntime: %v", err)
+	}
+	if got := r.Env["ENDPOINT:ssh"]; got != "127.0.0.1:22" {
+		t.Errorf("ENDPOINT:ssh = %q, want 127.0.0.1:22", got)
+	}
+}
+
+func TestEndpointVarIsRuntimeOnly(t *testing.T) {
+	if !IsRuntimeOnlyVar("ENDPOINT:ssh") {
+		t.Error("ENDPOINT:ssh must be runtime-only: a build-scope check has no published endpoint")
+	}
+}
