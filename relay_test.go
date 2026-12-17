@@ -19,6 +19,7 @@ type relayTestClient struct {
 	validate func(*pb.ValidateInput) (*pb.ValidateOutput, error)
 	call     func(*pb.CallInput) (*pb.CallOutput, error)
 	migrate  func(*pb.MigrateInput) (*pb.MigrateOutput, error)
+	check    func(*pb.CheckInput) (*pb.CheckOutput, error)
 }
 
 func (c relayTestClient) Resolve(_ context.Context, in *pb.ResolveInput, _ ...grpc.CallOption) (*pb.ResolveOutput, error) {
@@ -47,6 +48,13 @@ func (c relayTestClient) Migrate(_ context.Context, in *pb.MigrateInput, _ ...gr
 		return nil, &unexpectedRPCCall{name: "migrate"}
 	}
 	return c.migrate(in)
+}
+
+func (c relayTestClient) Check(_ context.Context, in *pb.CheckInput, _ ...grpc.CallOption) (*pb.CheckOutput, error) {
+	if c.check == nil {
+		return nil, &unexpectedRPCCall{name: "check"}
+	}
+	return c.check(in)
 }
 
 type unexpectedRPCCall struct{ name string }
@@ -244,4 +252,85 @@ func relayKeyOf(t *testing.T, headerJSON []byte) string {
 		t.Fatalf("decode header: %v", err)
 	}
 	return h.Key
+}
+
+// TestCheckSendsDesignCheckInput proves the relay carries the released #CheckInput and keeps the
+// served call's call_id while setting the target key to the verb's registry key.
+func TestCheckSendsDesignCheckInput(t *testing.T) {
+	var gotRaw, gotHeader []byte
+	client := relayTestClient{check: func(in *pb.CheckInput) (*pb.CheckOutput, error) {
+		gotRaw = in.GetCheck()
+		gotHeader = in.GetHeaderJson()
+		return &pb.CheckOutput{Check: []byte(`{"exit_status":0,"stdout":"hi"}`), CallId: "test-call"}, nil
+	}}
+	ex := NewInProcExecutor(client, "test")
+	in := spec.CheckInput{
+		Config: spec.Opaque{"url": "http://127.0.0.1/"},
+		Venue: spec.VenueOutput{
+			"shell":  map[string]any{},
+			"access": []any{"exec"},
+		},
+		Phase:        "deployment",
+		Dial_timeout: "3s",
+	}
+	out, err := ex.Check(relayTestCtx(), "verb:http", in)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if out.ExitStatus != 0 || out.Stdout != "hi" {
+		t.Fatalf("output = %+v, want decoded #CheckOutput", out)
+	}
+	if got := relayKeyOf(t, gotHeader); got != "verb:http" {
+		t.Fatalf("call-header key = %q, want verb:http", got)
+	}
+	var h struct {
+		CallID string `json:"call_id"`
+		Key    string `json:"key"`
+	}
+	if err := json.Unmarshal(gotHeader, &h); err != nil {
+		t.Fatal(err)
+	}
+	if h.CallID != "test-call" {
+		t.Fatalf("relayed call_id = %q, want the served call id", h.CallID)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(gotRaw, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"config", "venue", "phase", "dial_timeout"} {
+		if got[field] == nil {
+			t.Errorf("#CheckInput payload missing %q: %s", field, gotRaw)
+		}
+	}
+}
+
+// TestCheckSurfacesHostDenial proves the helper does not treat the header key as authority: a
+// denied check reply is surfaced as the row error.
+func TestCheckSurfacesHostDenial(t *testing.T) {
+	client := relayTestClient{check: func(*pb.CheckInput) (*pb.CheckOutput, error) {
+		return &pb.CheckOutput{ErrorJson: []byte(`{"code":"denied","message":"verb:secret is not permitted for this caller"}`)}, nil
+	}}
+	ex := NewInProcExecutor(client, "test")
+	if _, err := ex.Check(relayTestCtx(), "verb:secret", spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{}}}); err == nil || !strings.Contains(err.Error(), "denied") || !strings.Contains(err.Error(), "not permitted") {
+		t.Fatalf("Check denial error = %v, want the host's denied row error surfaced", err)
+	}
+}
+
+// TestCheckRefusesEmptySuccessEnvelope proves an absent observation is not a zero-exit pass:
+// no row error and an empty Check payload is a protocol error, while an explicit {"exit_status":0}
+// observation is accepted.
+func TestCheckRefusesEmptySuccessEnvelope(t *testing.T) {
+	client := relayTestClient{check: func(*pb.CheckInput) (*pb.CheckOutput, error) {
+		return &pb.CheckOutput{}, nil
+	}}
+	ex := NewInProcExecutor(client, "test")
+	if _, err := ex.Check(relayTestCtx(), "verb:http", spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{}}}); err == nil || !strings.Contains(err.Error(), "empty #CheckOutput") {
+		t.Fatalf("empty success envelope error = %v, want a protocol error naming the empty #CheckOutput", err)
+	}
+	explicit := relayTestClient{check: func(*pb.CheckInput) (*pb.CheckOutput, error) {
+		return &pb.CheckOutput{Check: []byte(`{"exit_status":0}`)}, nil
+	}}
+	if out, err := NewInProcExecutor(explicit, "test").Check(relayTestCtx(), "verb:http", spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{}}}); err != nil || out.ExitStatus != 0 {
+		t.Fatalf("explicit zero-exit observation = %+v, err=%v; want accepted with ExitStatus 0", out, err)
+	}
 }
