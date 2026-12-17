@@ -34,23 +34,52 @@ func RenderHostPackageCommand(distroCfg *buildkit.DistroConfig, s *SystemPackage
 	if s.Phase != spec.PhaseInstall || (len(s.Packages) == 0 && !buildUnderTestRepos(toMapSlice(s.RawInstallContext["repo"]))) {
 		return "", nil
 	}
-	if distroCfg == nil {
-		return "", fmt.Errorf("no distro config for format %q host install", s.Format)
+	return renderHostInstallCell(distroCfg, s.Format, s.RawInstallContext, false)
+}
+
+// RenderHostPackageRepoCommand renders one signed package_repo action with the
+// existing native host install cell. Use it with format DATA that supports the
+// typed repository action; legacy SystemPackagesStep rendering is unchanged.
+func RenderHostPackageRepoCommand(distroCfg *buildkit.DistroConfig, format string, repo spec.ActionPackageRepo) (string, error) {
+	if repo.Name == "" || repo.Url == "" {
+		return "", fmt.Errorf("package_repo requires a name and URL")
 	}
-	formatDef := distroCfg.FindFormat(s.Format)
+	entry := map[string]any{
+		"name": string(repo.Name), "url": string(repo.Url),
+		// Internal template input, not a field of an authored repository.
+		"enable_for_native_repo": true,
+	}
+	if repo.Gpgkey != "" {
+		entry["gpgkey"] = string(repo.Gpgkey)
+	}
+	return renderHostInstallCell(distroCfg, format, map[string]any{"repo": []map[string]any{entry}}, true)
+}
+
+func renderHostInstallCell(distroCfg *buildkit.DistroConfig, format string, context map[string]any, required bool) (string, error) {
+	if distroCfg == nil {
+		return "", fmt.Errorf("no distro config for format %q host install", format)
+	}
+	formatDef := distroCfg.FindFormat(format)
 	if formatDef == nil {
-		return "", fmt.Errorf("no format %q in distro config", s.Format)
+		return "", fmt.Errorf("no format %q in distro config", format)
 	}
 	tmpl := buildkit.FormatPhaseTemplate(formatDef, spec.PhaseInstall, spec.VenueHostNative)
 	if tmpl == "" {
-		return "", nil // no host cell for this format → skip
+		if required {
+			return "", fmt.Errorf("format %q has no host install cell for package_repo", format)
+		}
+		return "", nil
 	}
-	ctx := buildkit.NewInstallContext(s.RawInstallContext, formatDef.CacheMount)
-	cmd, err := buildkit.RenderTemplate(s.Format+"-host-install", tmpl, ctx)
+	ctx := buildkit.NewInstallContext(context, formatDef.CacheMount)
+	cmd, err := buildkit.RenderTemplate(format+"-host-install", tmpl, ctx)
 	if err != nil {
-		return "", fmt.Errorf("rendering %s host install template: %w", s.Format, err)
+		return "", fmt.Errorf("rendering %s host install template: %w", format, err)
 	}
-	return strings.TrimSpace(cmd), nil
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" && required {
+		return "", fmt.Errorf("format %q rendered no host command for package_repo", format)
+	}
+	return cmd, nil
 }
 
 // HostReverseExec is the ReverseExecutor adapter combining a teardown's gate flags with a
