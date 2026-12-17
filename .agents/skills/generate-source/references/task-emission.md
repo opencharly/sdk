@@ -119,3 +119,20 @@ For `copy:` and `write:` tasks, if the destination's parent directory isn't alre
 
 Distro-version tag sections (`debian:13:`, `ubuntu:24.04:`, etc.) are resolved via first-match-wins on the image's `distro:` priority list. Tag sections use the primary format's **full** install template — so they can carry `repos:`, `keys:`, `options:`, and `package:`, not just packages alone. The generator reads each tag section's full YAML map via `sdk/deploykit/layer_model.go`'s `TagPkgConfig` (an alias of `spec.TagPkgConfig`) and its `Raw` map — `charly/layers.go` no longer holds that type.
 
+
+## Rendering a standalone native repository action
+
+Render a validated `spec.ActionPackageRepo` with `deploykit.RenderHostPackageRepoCommand`
+at its position in the build plan. Do not turn it into a package install or set the
+check-bed `build_under_test` marker. The helper uses the selected format's existing
+`phase.install.host` cell and carries only the selected repository, its URL and its
+optional signing key. The selection bit is a private render input, never a candy field.
+
+Use a Charly bundle whose native host cell implements the typed action. A nonempty
+result from an older bundle does not prove the action worked: verify the Debian
+key download and `signed-by`, and the selected RPM entry for both direct and vendor
+repository definitions, with existing signature checks unchanged. Compare an
+unselected repo and the existing check-bed and production package-render paths.
+No host cell, malformed template or empty output is an error for the typed action.
+A render-only regression neither executes the package manager nor proves installed
+image build and deployment.
