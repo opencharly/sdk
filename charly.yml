@@ -85,3 +85,10 @@ ovmf-skill:
         name: ovmf
         family: internals
         owner: sdk-skill-shelf
+storekit-skill:
+    skill:
+        name: storekit
+        family: internals
+        owner: sdk-skill-shelf
+        triggers:
+            - "StoreKit OCI image publication, index updates, or blob cleanup"

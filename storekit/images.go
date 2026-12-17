@@ -64,6 +64,7 @@ package storekit
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -289,12 +290,12 @@ func (s *ImageStore) Add(archivePath, ref string) (string, error) {
 	// Identical content added before under another reference is the SAME entry: the merge keeps
 	// that entry's references beside this one, under the index lock, so every reference keeps
 	// resolving.
-	if _, err := s.store.upsertEntry(Entry{
+	if _, err := s.store.finalizeImage(context.Background(), Entry{
 		Key:         payloadDigest,
 		MediaType:   indexMediaType(exported),
 		Payload:     payloadDigest,
 		Annotations: annotations,
-	}, mergeImageReferences); err != nil {
+	}); err != nil {
 		return "", fmt.Errorf("index %s in the %s store: %w", ref, ImageStoreName, err)
 	}
 	return payloadDigest, nil
