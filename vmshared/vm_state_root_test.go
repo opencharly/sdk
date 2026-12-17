@@ -1,7 +1,6 @@
 package vmshared
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -77,12 +76,14 @@ func TestVmStateRoot_RelativeOverrideRejected(t *testing.T) {
 // `CHARLY_VM_STATE_DIR= charly deploy add ...` from a stray shell script) must fall back to the
 // default, not error or resolve to an empty/garbage path.
 func TestVmStateRoot_WhitespaceOnlyOverrideIgnored(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv(VmStateDirEnv, "   ")
 	got, err := VmStateRoot()
 	if err != nil {
 		t.Fatalf("VmStateRoot() error = %v", err)
 	}
-	home, _ := os.UserHomeDir()
 	want := filepath.Join(home, ".local", "share", "charly", "vm")
 	if got != want {
 		t.Errorf("VmStateRoot() with whitespace-only override = %q, want the default %q", got, want)
