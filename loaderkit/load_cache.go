@@ -88,12 +88,14 @@ var (
 )
 
 // materializedStore opens the shared Store for the materialized tree (the ONE cache mechanism).
-func materializedStore() *cache.Layout {
+// A cache root that cannot be resolved is an error, never an inert store: a load that silently
+// caches nothing hides a misconfigured host (D-LAW-5).
+func materializedStore() (*cache.Layout, error) {
 	dir, err := materializedCacheDir()
 	if err != nil {
-		return cache.OpenLayout("")
+		return nil, fmt.Errorf("materialized-tree cache: %w", err)
 	}
-	return cache.OpenLayoutLimited(dir, materializedCacheMaxEntries)
+	return cache.OpenLayoutLimited(dir, materializedCacheMaxEntries), nil
 }
 
 // loadedProjectCacheKey derives the Store key (the components digest) AND the components
@@ -160,12 +162,13 @@ const specModulePath = "github.com/opencharly/spec"
 // see the file header for the root + design. materialize must have the LoaderExecutor
 // contract's semantics: fill merged (and the byID registration) from lp.
 //
-// Failure contract: the cache NEVER fails a load. A key error, a corrupt entry, or a marshal
-// failure degrades to materialize(lp, merged, byID) exactly as if the cache did not exist, and a
-// hit that fails to decode is re-materialized. Store-INTERNAL failures (an inert store, a lock
-// timeout, an IO error) never reach here either: Store.Fill degrades them to computing the value
-// directly, so the ONLY error Fill returns is the materialize callback's own — which is the real
-// load error and is propagated.
+// Failure contract: an unresolvable cache root (materializedCacheDir) is returned to the caller
+// — the host cannot address its cache and the load fails loud (D-LAW-5), never on an inert store.
+// A key error, a corrupt entry, or a marshal failure still degrades to materialize(lp, merged,
+// byID) exactly as if the cache did not exist, and a hit that fails to decode is re-materialized.
+// Store-INTERNAL failures (a lock timeout, an IO error) never reach here: Store.Fill degrades them
+// to computing the value directly, so the only other error Fill returns is the materialize
+// callback's own — which is the real load error and is propagated.
 func MaterializeLoadedProjectCached(lp *spec.LoadedProject, merged *spec.UnifiedFile, byID map[int64]*spec.UnifiedFile, materialize func(lp *spec.LoadedProject, merged *spec.UnifiedFile, byID map[int64]*spec.UnifiedFile) error) error {
 	if !materializedTreeCacheEnabled || lp == nil {
 		// Disabled cache → every load materializes directly, exactly as before the cache
@@ -182,7 +185,11 @@ func MaterializeLoadedProjectCached(lp *spec.LoadedProject, merged *spec.Unified
 	// under the Store's per-key lock, so a cold load pays NO extra marshal/unmarshal, and a hit
 	// decodes the stored tree.
 	materialized := false
-	e, ferr := materializedStore().Fill(key, func() (cache.Entry, error) {
+	store, serr := materializedStore()
+	if serr != nil {
+		return serr
+	}
+	e, ferr := store.Fill(key, func() (cache.Entry, error) {
 		if err := materialize(lp, merged, byID); err != nil {
 			return cache.Entry{}, err
 		}

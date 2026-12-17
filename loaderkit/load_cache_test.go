@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,7 +219,10 @@ func TestMaterializedCache_ValidWhileInputsUnchanged(t *testing.T) {
 		t.Fatalf("first load must materialize once, got %d", exec.materializeCalls)
 	}
 	// Age the entry far beyond any possible TTL (the timestamp is RECLAMATION data only now).
-	store := materializedStore()
+	store, serr := materializedStore()
+	if serr != nil {
+		t.Fatalf("materializedStore: %v", serr)
+	}
 	key, _, err := loadedProjectCacheKey(&lp)
 	if err != nil {
 		t.Fatalf("key: %v", err)
@@ -263,7 +267,11 @@ func TestMaterializedCache_PruneReclaimsStorage(t *testing.T) {
 			t.Fatalf("state %d: %v", i, err)
 		}
 	}
-	if n := materializedStore().Len(); n > 2 {
+	store, serr := materializedStore()
+	if serr != nil {
+		t.Fatalf("materializedStore: %v", serr)
+	}
+	if n := store.Len(); n > 2 {
 		t.Fatalf("prune must keep at most %d entries, got %d", materializedCacheMaxEntries, n)
 	}
 }
@@ -400,5 +408,28 @@ func TestLoadedProjectCacheKeyCoversTheEmbeddedDefaults(t *testing.T) {
 	}
 	if ka == kb {
 		t.Fatalf("cache key %q ignores the embedded-defaults digest", ka)
+	}
+}
+
+// TestMaterializedCache_UnresolvableRootIsAnError proves a cache root that cannot be resolved
+// fails the load loud (D-LAW-5): the load never proceeds on an inert store that caches nothing.
+func TestMaterializedCache_UnresolvableRootIsAnError(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_DIR", "")
+	t.Setenv("CHARLY_CACHE_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("HOME", "")
+	lp, res := testMaterializedState()
+	exec := &countingExecutor{canned: lp, result: res}
+	seams := LoadSeamsFromExecutor(exec)
+	merged := &spec.UnifiedFile{}
+	err := seams.MaterializeLoadedProject(&lp, merged, map[int64]*spec.UnifiedFile{})
+	if err == nil {
+		t.Fatal("MaterializeLoadedProject succeeded with an unresolvable cache root, want an error")
+	}
+	if !strings.Contains(err.Error(), "materialized-tree cache") {
+		t.Fatalf("error = %q, want it to name the materialized-tree cache", err)
+	}
+	if exec.materializeCalls != 0 {
+		t.Fatalf("materialization ran %d time(s) despite the unresolved cache root", exec.materializeCalls)
 	}
 }
