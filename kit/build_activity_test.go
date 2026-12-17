@@ -32,6 +32,10 @@ func TestBuildActivityDir_HonoursTheCacheRootOverride(t *testing.T) {
 // TestBuildActivityDir_NoOverrideIsTheUserCacheRoot keeps the no-override shape pinned,
 // so the change above cannot relocate the default install.
 func TestBuildActivityDir_NoOverrideIsTheUserCacheRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("CHARLY_CACHE_HOME", "")
 	t.Setenv("CHARLY_CACHE_DIR", "")
 	cache, err := os.UserCacheDir()
 	if err != nil {

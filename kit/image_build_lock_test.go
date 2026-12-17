@@ -11,6 +11,10 @@ import (
 // so a per-project cold build of the SAME ref into the one shared podman
 // graphroot serializes instead of racing (the latent store-write race).
 func TestImageBuildLockPath(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("CHARLY_CACHE_HOME", "")
+	t.Setenv("CHARLY_CACHE_DIR", "")
 	p := func(ref string) string {
 		path, err := ImageBuildLockPath(ref)
 		if err != nil {
