@@ -206,8 +206,8 @@ func buildTimeVars(meta *spec.BoxMetadata, instance string) map[string]string {
 }
 
 // mergeRuntimeVars augments env with values extracted from a container
-// inspection: IP, hostname, HOST_PORT:<N>, VOLUME_PATH:<name>,
-// VOLUME_CONTAINER_PATH:<name>, ENV_<NAME>.
+// inspection: IP, hostname, HOST_PORT:<N>, ENDPOINT:<name>,
+// VOLUME_PATH:<name>, VOLUME_CONTAINER_PATH:<name>, ENV_<NAME>.
 //
 // For volume mapping, the candy-declared short name is recovered by
 // stripping the "charly-<image>-" prefix from the engine's full volume name.
@@ -238,35 +238,11 @@ func mergeRuntimeVars(env map[string]string, meta *spec.BoxMetadata, c *Containe
 		env["CONTAINER_IP"] = ip
 	}
 
-	// HOST_PORT:<container-port> → effective host port from the first binding.
-	// Host-networked containers have an empty NetworkSettings.Ports but every
-	// guest port IS the host port — populate HOST_PORT:<N> = <N> from the box's
-	// endpoints (D-CAP-8) so test vars resolve correctly under network: host.
-	if c.IsHostNetworked() {
-		if meta != nil {
-			for _, ep := range meta.Endpoint {
-				if ep.Port > 0 {
-					p := strconv.Itoa(int(ep.Port))
-					env["HOST_PORT:"+p] = p
-				}
-			}
-		}
-	} else {
-		for k, binds := range c.NetworkSettings.Ports {
-			portStr := k
-			if before, _, ok := strings.Cut(k, "/"); ok {
-				portStr = before // strip "/tcp" / "/udp"
-			}
-			if len(binds) == 0 {
-				continue
-			}
-			hostPort := binds[0].HostPort
-			if hostPort == "" {
-				continue
-			}
-			env["HOST_PORT:"+portStr] = hostPort
-		}
-	}
+	// HOST_PORT:<container-port> and ENDPOINT:<name>: the published port and the
+	// address:port a host-side check reaches by the endpoint's name (D-PUB-4,
+	// D-VERB-8).
+	mergeHostPorts(env, meta, c)
+	mergeEndpointVars(env, meta, c)
 
 	// VOLUME_PATH / VOLUME_CONTAINER_PATH — short name comes from either the
 	// volume's charly-<image>- (or charly-<image>-<instance>-) prefix or the image
@@ -306,5 +282,80 @@ func mergeRuntimeVars(env map[string]string, meta *spec.BoxMetadata, c *Containe
 			continue
 		}
 		env["ENV_"+kv[:idx]] = kv[idx+1:]
+	}
+}
+
+// mergeHostPorts populates HOST_PORT:<container-port> from the first binding of
+// each published port. Host-networked containers have an empty
+// NetworkSettings.Ports but every guest port IS the host port — populate
+// HOST_PORT:<N> = <N> from the box's endpoints (D-CAP-8) so test vars resolve
+// correctly under network: host.
+func mergeHostPorts(env map[string]string, meta *spec.BoxMetadata, c *ContainerInspection) {
+	if c.IsHostNetworked() {
+		if meta != nil {
+			for _, ep := range meta.Endpoint {
+				if ep.Port > 0 {
+					p := strconv.Itoa(int(ep.Port))
+					env["HOST_PORT:"+p] = p
+				}
+			}
+		}
+		return
+	}
+	for k, binds := range c.NetworkSettings.Ports {
+		portStr := k
+		if before, _, ok := strings.Cut(k, "/"); ok {
+			portStr = before // strip "/tcp" / "/udp"
+		}
+		if len(binds) == 0 || binds[0].HostPort == "" {
+			continue
+		}
+		env["HOST_PORT:"+portStr] = binds[0].HostPort
+	}
+}
+
+// mergeEndpointVars populates ENDPOINT:<name> with the published address:port
+// a check reaches by the endpoint's name (D-PUB-4, D-VERB-8), never by
+// restating its port. The endpoint's provided port maps to the host binding in
+// HOST_PORT:<port>; an endpoint with no binding gets no variable. An
+// unspecified binding (0.0.0.0, ::) or a host-networked container binds on the
+// loopback.
+func mergeEndpointVars(env map[string]string, meta *spec.BoxMetadata, c *ContainerInspection) {
+	if meta == nil {
+		return
+	}
+	if !c.IsHostNetworked() {
+		for k, binds := range c.NetworkSettings.Ports {
+			portStr := k
+			if before, _, ok := strings.Cut(k, "/"); ok {
+				portStr = before
+			}
+			if len(binds) == 0 || binds[0].HostPort == "" {
+				continue
+			}
+			epHost := hostAddr(binds[0].HostIp)
+			for name, ep := range meta.Endpoint {
+				if strconv.Itoa(int(ep.Port)) == portStr {
+					env["ENDPOINT:"+name] = epHost + ":" + binds[0].HostPort
+				}
+			}
+		}
+		return
+	}
+	for name, ep := range meta.Endpoint {
+		if ep.Port > 0 {
+			env["ENDPOINT:"+name] = "127.0.0.1:" + strconv.Itoa(int(ep.Port))
+		}
+	}
+}
+
+// hostAddr normalizes an engine binding's HostIp to the address a host-side
+// check dials: an empty, unspecified (0.0.0.0 or ::) binder is the loopback.
+func hostAddr(hostIP string) string {
+	switch hostIP {
+	case "", "0.0.0.0", "::", "[::]":
+		return "127.0.0.1"
+	default:
+		return hostIP
 	}
 }

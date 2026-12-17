@@ -72,6 +72,7 @@ func TestVarRefs(s string) []string {
 // running container. scope:"build" checks must not reference these.
 var RuntimeOnlyVarPrefixes = []string{
 	"HOST_PORT",
+	"ENDPOINT",
 	"VOLUME_PATH",
 	"VOLUME_CONTAINER_PATH",
 	"CONTAINER_IP",
