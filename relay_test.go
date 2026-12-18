@@ -21,6 +21,7 @@ type relayTestClient struct {
 	migrate  func(*pb.MigrateInput) (*pb.MigrateOutput, error)
 	check    func(*pb.CheckInput) (*pb.CheckOutput, error)
 	venue    func(*pb.VenueInput) (*pb.VenueOutput, error)
+	closure  func(*pb.ClosureInput) (*pb.ClosureOutput, error)
 }
 
 func (c relayTestClient) Resolve(_ context.Context, in *pb.ResolveInput, _ ...grpc.CallOption) (*pb.ResolveOutput, error) {
@@ -63,6 +64,13 @@ func (c relayTestClient) Venue(_ context.Context, in *pb.VenueInput, _ ...grpc.C
 		return nil, &unexpectedRPCCall{name: "venue"}
 	}
 	return c.venue(in)
+}
+
+func (c relayTestClient) Closure(_ context.Context, in *pb.ClosureInput, _ ...grpc.CallOption) (*pb.ClosureOutput, error) {
+	if c.closure == nil {
+		return nil, &unexpectedRPCCall{name: "closure"}
+	}
+	return c.closure(in)
 }
 
 type unexpectedRPCCall struct{ name string }
@@ -411,5 +419,67 @@ func TestVenueSurfacesHostDenialAndRefusesEmptyReply(t *testing.T) {
 	}}
 	if _, err := NewInProcExecutor(empty, "test").Venue(relayTestCtx(), "kind:vm", in); err == nil || !strings.Contains(err.Error(), "empty #VenueOutput") {
 		t.Fatalf("empty reply error = %v, want a protocol error naming the empty #VenueOutput", err)
+	}
+}
+
+// TestClosureAsksTheClosureRowAndDecodesTheReport proves Executor.Closure sends the empty
+// #ClosureInput under the call header's `host:closure` key and decodes the reply into the typed
+// spec.ClosureOutput (D-PLUG-6, §4.6): every field of a closure plugin survives the wire.
+func TestClosureAsksTheClosureRowAndDecodesTheReport(t *testing.T) {
+	var gotIn, gotHdr []byte
+	client := relayTestClient{closure: func(in *pb.ClosureInput) (*pb.ClosureOutput, error) {
+		gotIn, gotHdr = in.GetClosure(), in.GetHeaderJson()
+		return &pb.ClosureOutput{Closure: []byte(`{"plugin":[{"word":"vm","repo":"opencharly/plugin-vm","release":"v2026.276.1100","via":[["vm"]],"provide":["kind:vm"],"used":true,"run":"binary"}]}`)}, nil
+	}}
+	out, err := NewInProcExecutor(client, "test").Closure(relayTestCtx())
+	if err != nil {
+		t.Fatalf("Closure: %v", err)
+	}
+	if string(gotIn) != "{}" {
+		t.Errorf("closure payload = %s, want the empty #ClosureInput {}", gotIn)
+	}
+	if !strings.Contains(string(gotHdr), `"key":"host:closure"`) {
+		t.Errorf("closure header = %s, want key host:closure", gotHdr)
+	}
+	if len(out.Plugin) != 1 {
+		t.Fatalf("closure plugins = %+v, want exactly one", out.Plugin)
+	}
+	p := out.Plugin[0]
+	if p.Word != "vm" || p.Repo != "opencharly/plugin-vm" || p.Release != "v2026.276.1100" || !p.Used || p.Run != "binary" ||
+		len(p.Via) != 1 || len(p.Via[0]) != 1 || p.Via[0][0] != "vm" || len(p.Provide) != 1 || p.Provide[0] != "kind:vm" {
+		t.Errorf("decoded plugin = %+v, want every field of the reply", p)
+	}
+}
+
+// TestClosureReportsAnEmptyProjectAsAnEmptyList proves an empty project's reply `{"plugin":[]}` is
+// accepted as a non-nil empty list, while a reply with no plugin list (`{}`, `{"plugin":null}`, no
+// payload at all) is refused with an error naming the closure row: core owes an initialized list,
+// and a null or absent one is a protocol error, never a success (D-PLUG-6).
+func TestClosureReportsAnEmptyProjectAsAnEmptyList(t *testing.T) {
+	ask := func(raw string) (spec.ClosureOutput, error) {
+		client := relayTestClient{closure: func(*pb.ClosureInput) (*pb.ClosureOutput, error) {
+			return &pb.ClosureOutput{Closure: []byte(raw)}, nil
+		}}
+		return NewInProcExecutor(client, "test").Closure(relayTestCtx())
+	}
+	out, err := ask(`{"plugin":[]}`)
+	if err != nil || out.Plugin == nil || len(out.Plugin) != 0 {
+		t.Fatalf(`{"plugin":[]} = %+v, err=%v; want a non-nil empty list and no error`, out, err)
+	}
+	for _, raw := range []string{`{"plugin":null}`, `{}`, ``} {
+		if _, err := ask(raw); err == nil || !strings.Contains(err.Error(), "closure") {
+			t.Errorf("reply %q: err = %v, want an error naming the closure row", raw, err)
+		}
+	}
+}
+
+// TestClosureSurfacesHostDenial proves a #Error the host returns on the closure row is the
+// call's error, not an empty closure.
+func TestClosureSurfacesHostDenial(t *testing.T) {
+	client := relayTestClient{closure: func(*pb.ClosureInput) (*pb.ClosureOutput, error) {
+		return &pb.ClosureOutput{ErrorJson: []byte(`{"code":"denied","message":"no project"}`)}, nil
+	}}
+	if _, err := NewInProcExecutor(client, "test").Closure(relayTestCtx()); err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Fatalf("host denial error = %v, want the host's #Error surfaced", err)
 	}
 }
