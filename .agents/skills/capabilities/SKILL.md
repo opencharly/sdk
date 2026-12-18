@@ -180,6 +180,10 @@ See `/charly-image:image` for current user-facing structure and `/charly-build:m
 7. `go test ./...` — `TestCapabilityLabelCompleteness` passes.
 8. Update `/charly-internals:capabilities` (this skill) with the new entry in the key-labels table.
 
+## `BuildCapabilities` checks use DESIGN's role word
+
+`BuildCapabilitiesWithRequires` accepts `CommandParent` and `CommandModel` only on class `subcommand` (DESIGN D-ROLE-6, the CLI role word) and refuses them on every other class. When a class guard changes, test both the accepted and the refused branch — `requires_test.go` carries the `CommandParent` and `CommandModel` round-trip/rejection tests — because a round trip pinned only on the `command` class leaves the DESIGN branch unexercised.
+
 ## See Also
 
 - `/charly-image:image` — user-facing `candy:` image entries (with `base:`/`from:`) in `charly.yml`

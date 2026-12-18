@@ -2,9 +2,11 @@ package sdk
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -91,15 +93,15 @@ func TestNewMetaDescribeHasNoRequires(t *testing.T) {
 	}
 }
 
-// A command capability's command_parent is part of its IDENTITY and must travel on
+// A subcommand capability's command_parent is part of its IDENTITY and must travel on
 // the wire ProvidedCapability, so an out-of-process plugin nests exactly like a
 // compiled-in one. This fails without the field (the pre-change ProvidedCapability had
 // no command_parent and BuildCapabilities dropped it).
 func TestBuildCapabilitiesCommandParentRoundTrip(t *testing.T) {
 	caps, err := BuildCapabilities("2026.176.0001",
 		[]ProvidedCapability{
-			{Class: "command", Word: "generate", CommandParent: "box", InputDef: "#Input"},
-			{Class: "command", Word: "feature", InputDef: "#Input"},
+			{Class: "subcommand", Word: "generate", CommandParent: "box", InputDef: "#Input"},
+			{Class: "subcommand", Word: "feature", InputDef: "#Input"},
 		}, testSchemaFS(), "schema")
 	if err != nil {
 		t.Fatal(err)
@@ -124,24 +126,24 @@ func TestBuildCapabilitiesCommandParentRoundTrip(t *testing.T) {
 	}
 }
 
-// A command_parent outside class=command is a declaration error, caught at serve time
-// so the host never sees an off-grammar identity (only commands nest).
-func TestBuildCapabilitiesRejectsCommandParentOffCommand(t *testing.T) {
+// A command_parent outside class=subcommand is a declaration error, caught at serve time
+// so the host never sees an off-grammar identity (only subcommands nest).
+func TestBuildCapabilitiesRejectsCommandParentOffSubcommand(t *testing.T) {
 	_, err := BuildCapabilities("2026.176.0001",
 		[]ProvidedCapability{{Class: "verb", Word: "x", CommandParent: "box", InputDef: "#Input"}}, testSchemaFS(), "schema")
 	if err == nil {
-		t.Fatal("BuildCapabilities accepted a command parent on a non-command capability")
+		t.Fatal("BuildCapabilities accepted a command parent on a non-subcommand capability")
 	}
 }
 
-// A requirement may name a NESTED command peer distinctly from its top-level twin; the
+// A requirement may name a NESTED subcommand peer distinctly from its top-level twin; the
 // parent rides the wire PluginRequirement.command_parent field.
 func TestBuildCapabilitiesRequirementCommandParentRoundTrip(t *testing.T) {
 	caps, err := BuildCapabilitiesWithRequires("2026.176.0001",
 		[]ProvidedCapability{{Class: "verb", Word: "x", InputDef: "#Input"}},
 		[]Requirement{
-			{Class: "command", Word: "feature"},
-			{Class: "command", Word: "feature", CommandParent: "box"},
+			{Class: "subcommand", Word: "feature"},
+			{Class: "subcommand", Word: "feature", CommandParent: "box"},
 		}, testSchemaFS(), "schema")
 	if err != nil {
 		t.Fatal(err)
@@ -184,5 +186,30 @@ func TestBuildCapabilitiesContentsRoundTrip(t *testing.T) {
 	}
 	if !got["skill"] || got["hook"] {
 		t.Fatalf("contents on the wire = %v, want skill=true hook=false", got)
+	}
+}
+
+// A CommandModel travels only on a subcommand capability (DESIGN D-ROLE-6): accepted there,
+// refused on every other class.
+func TestBuildCapabilitiesCommandModelRoundTripOnSubcommand(t *testing.T) {
+	model := &spec.CLIModel{Name: "box", Leaves: []spec.CLILeaf{{Path: "box validate"}}}
+	caps, err := BuildCapabilities("2026.176.0001",
+		[]ProvidedCapability{{Class: "subcommand", Word: "validate", CommandParent: "box", CommandModel: model}},
+		testSchemaFS(), "schema")
+	if err != nil {
+		t.Fatalf("BuildCapabilities rejected a subcommand CommandModel: %v", err)
+	}
+	if got := caps.GetProvided(); len(got) != 1 || !strings.Contains(string(got[0].GetCommandModelJson()), `"name":"box"`) {
+		t.Fatalf("provided = %+v, want one capability carrying the CommandModel JSON", got)
+	}
+}
+
+func TestBuildCapabilitiesRejectsCommandModelOffSubcommand(t *testing.T) {
+	model := &spec.CLIModel{Name: "box", Leaves: []spec.CLILeaf{{Path: "box validate"}}}
+	_, err := BuildCapabilities("2026.176.0001",
+		[]ProvidedCapability{{Class: "verb", Word: "x", CommandModel: model}},
+		testSchemaFS(), "schema")
+	if err == nil {
+		t.Fatal("BuildCapabilities accepted a CommandModel on a non-subcommand capability")
 	}
 }
