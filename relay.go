@@ -423,3 +423,34 @@ func (e *Executor) Project(ctx context.Context, identity string) (spec.Resolved,
 	}
 	return resolved, nil
 }
+
+// Closure asks core for the `closure` host row: the plugin closure report of the project the call
+// serves (D-PLUG-6, §4.6). The reply carries an initialized plugin list, empty for a project with
+// no plugins; a reply with no list is a protocol error, never an empty closure.
+func (e *Executor) Closure(ctx context.Context) (spec.ClosureOutput, error) {
+	payload, err := json.Marshal(spec.ClosureInput{})
+	if err != nil {
+		return spec.ClosureOutput{}, err
+	}
+	hdr, err := relayHeader(ctx, "host:closure")
+	if err != nil {
+		return spec.ClosureOutput{}, err
+	}
+	out, err := e.client.Closure(ctx, &pb.ClosureInput{Closure: payload, HeaderJson: hdr})
+	if err != nil {
+		return spec.ClosureOutput{}, err
+	}
+	if err := rowError("closure", "host:closure", out.GetErrorJson()); err != nil {
+		return spec.ClosureOutput{}, err
+	}
+	var report spec.ClosureOutput
+	if raw := out.GetClosure(); len(raw) > 0 {
+		if err := json.Unmarshal(raw, &report); err != nil {
+			return spec.ClosureOutput{}, fmt.Errorf("sdk: closure: decode reply: %w", err)
+		}
+	}
+	if report.Plugin == nil {
+		return spec.ClosureOutput{}, fmt.Errorf("sdk: closure: the reply carries no plugin list; core owes an initialized list (D-PLUG-6)")
+	}
+	return report, nil
+}
