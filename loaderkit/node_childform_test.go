@@ -96,7 +96,7 @@ func TestChildForm_ParseAssemble(t *testing.T) {
 // pointing at `charly migrate` — collections live INLINE now.
 func TestChildForm_OldShapeDataChildRejected(t *testing.T) {
 	err := parseDocNodesErr(t, "shop:\n"+
-		"  pod: {image: coder}\n"+
+		"  pod: {from: coder}\n"+
 		"  shop-package:\n"+
 		"    package: [redis]\n")
 	if err == nil {
@@ -113,7 +113,7 @@ func TestChildForm_OldShapeDataChildRejected(t *testing.T) {
 // migrate hint (steps live in the inline `plan:` list now).
 func TestChildForm_OldShapeStepChildRejected(t *testing.T) {
 	err := parseDocNodesErr(t, "shop:\n"+
-		"  pod: {image: coder}\n"+
+		"  pod: {from: coder}\n"+
 		"  shop-step-0:\n"+
 		"    check: reaches the cache\n"+
 		"    command: redis-cli ping\n")
@@ -130,7 +130,7 @@ func TestChildForm_OldShapeStepChildRejected(t *testing.T) {
 // word) is a hard parse error.
 func TestChildForm_TwoKindKeysRejected(t *testing.T) {
 	err := parseDocNodesErr(t, "weird:\n"+
-		"  pod: {image: coder}\n"+
+		"  pod: {from: coder}\n"+
 		"  local: {from: x}\n")
 	if err == nil || !strings.Contains(err.Error(), "two kind discriminators") {
 		t.Fatalf("expected two-kind-discriminators rejection, got %v", err)
