@@ -182,7 +182,7 @@ See `/charly-image:image` for current user-facing structure and `/charly-build:m
 
 ## `BuildCapabilities` checks use DESIGN's role word
 
-`BuildCapabilitiesWithRequires` accepts `CommandParent` and `CommandModel` only on class `subcommand` (DESIGN D-ROLE-6, the CLI role word) and refuses them on every other class. When a class guard changes, test both the accepted and the refused branch — `requires_test.go` carries the `CommandParent` and `CommandModel` round-trip/rejection tests — because a round trip pinned only on the retired `command` class leaves the DESIGN branch unexercised.
+`BuildCapabilitiesWithRequires` accepts `CommandParent` and `CommandModel` only on class `subcommand` (DESIGN D-ROLE-6, the CLI role word) and refuses them on every other class. When a class guard changes, test both the accepted and the refused branch — `requires_test.go` carries the `CommandParent` and `CommandModel` round-trip/rejection tests — because a round trip pinned only on the `command` class leaves the DESIGN branch unexercised.
 
 ## See Also
 
