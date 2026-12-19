@@ -454,3 +454,69 @@ func (e *Executor) Closure(ctx context.Context) (spec.ClosureOutput, error) {
 	}
 	return report, nil
 }
+
+// Lease asks core for the `lease` host row: the lease records core holds, recovered or ended by
+// name (D-HW-4, D-HW-13, D-HW-14, §4.6). The request is one key of spec.LeaseInput: `recover`
+// runs recovery and answers for every record, `end` is the named end of the one claimant it
+// names and answers for that claimant's records. The answer carries the records that remain, the
+// holders the call resumed and every holder it reported without touching. A reply with no payload
+// is a protocol error, never an empty answer: DESIGN writes the three lists without `!`, so a
+// payload of `{}` is the answer of a call with nothing to report.
+func (e *Executor) Lease(ctx context.Context, in spec.LeaseInput) (spec.LeaseOutput, error) {
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return spec.LeaseOutput{}, err
+	}
+	hdr, err := relayHeader(ctx, "host:lease")
+	if err != nil {
+		return spec.LeaseOutput{}, err
+	}
+	out, err := e.client.Lease(ctx, &pb.LeaseInput{Lease: payload, HeaderJson: hdr})
+	if err != nil {
+		return spec.LeaseOutput{}, err
+	}
+	if err := rowError("lease", "host:lease", out.GetErrorJson()); err != nil {
+		return spec.LeaseOutput{}, err
+	}
+	raw := out.GetLease()
+	if len(raw) == 0 {
+		return spec.LeaseOutput{}, fmt.Errorf("sdk: lease: the reply carries no answer; core owes one (D-HW-4)")
+	}
+	var answer spec.LeaseOutput
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return spec.LeaseOutput{}, fmt.Errorf("sdk: lease: decode reply: %w", err)
+	}
+	return answer, nil
+}
+
+// Step asks core for the `step` host row: core runs a command's authored steps against a node of
+// the call's project and returns one verdict per step (D-PROTO-15). The request carries the node
+// and the steps only — core resolves the venue, the phase and every #CheckInput, calls the owners
+// and applies the modifiers and matchers once (D-ROLE-5) — and core permits it only on the `run`
+// of a subcommand (D-PROTO-12), answering any other call `denied`.
+func (e *Executor) Step(ctx context.Context, in spec.StepInput) (spec.StepOutput, error) {
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return spec.StepOutput{}, fmt.Errorf("sdk: step: marshal input: %w", err)
+	}
+	hdr, err := relayHeader(ctx, "host:step")
+	if err != nil {
+		return spec.StepOutput{}, err
+	}
+	out, err := e.client.Step(ctx, &pb.StepInput{Step: payload, HeaderJson: hdr})
+	if err != nil {
+		return spec.StepOutput{}, err
+	}
+	if err := rowError("step", "host:step", out.GetErrorJson()); err != nil {
+		return spec.StepOutput{}, err
+	}
+	raw := out.GetStep()
+	if len(raw) == 0 {
+		return spec.StepOutput{}, fmt.Errorf("sdk: step: empty #StepOutput reply (the row must carry one verdict per step)")
+	}
+	var reply spec.StepOutput
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return spec.StepOutput{}, fmt.Errorf("sdk: step: decode reply: %w", err)
+	}
+	return reply, nil
+}
