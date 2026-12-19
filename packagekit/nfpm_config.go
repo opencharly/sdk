@@ -3,7 +3,8 @@ package packagekit
 // nfpm_config.go — build nfpm.Info structs (struct-direct, no yaml round-trip)
 // from the packaging section + the build inputs. Contents = the binary at
 // /usr/bin/charly + the variant's plugins at /usr/lib/charly/plugins/ (+ their
-// .providers manifests).
+// .providers manifests) + the generated system configuration at
+// /etc/charly/charly.yml when the build is handed one.
 
 import (
 	"fmt"
@@ -183,9 +184,8 @@ var systemdFormats = map[string]bool{"deb": true, "rpm": true, "archlinux": true
 
 // systemdContents renders the packaging section's systemd units + preset files
 // into nfpm contents (nil when the packaging section declares none). The
-// former system-wide config emission (`/etc/charly/charly.yml`) is DROPPED:
-// the package no longer ships that file, though the loader still checks
-// /etc/charly/charly.yml as a system config location.
+// system configuration the package installs at /etc/charly/charly.yml is a
+// separate input, BuildOptions.SystemConfig, shipped by systemConfigContent.
 func systemdContents(pkg *spec.Packaging) (files.Contents, func(), error) {
 	return systemdUnitContents(pkg)
 }
