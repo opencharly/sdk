@@ -56,7 +56,7 @@ func FilterHostVars(missing []string) []string {
 
 // UnresolvedClass says WHY a plan-step variable could not be resolved. The walk must not treat
 // every unresolved name alike: one class is an honest skip, the other is an authoring error that
-// would otherwise be handed to the operator as a PASS (opencharly/charly#865).
+// would otherwise be handed to the operator as a PASS.
 type UnresolvedClass int
 
 const (

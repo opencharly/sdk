@@ -2,7 +2,7 @@ package workflowkit
 
 // planrefs.go — the PLAN-ref mechanism, lifted out of the lowering into exported SDK API
 // so it keeps ONE implementation while the `kind: pipeline` lowering moves to the plugin
-// that owns the kind (opencharly/spec#304 unit 1).
+// that owns the kind.
 //
 // WHY IT LIVES HERE AND IS EXPORTED. A plan carried by a pipeline step is lowered to a
 // generated charly task whose `$step.path` references travel as `${REF_n}` environment

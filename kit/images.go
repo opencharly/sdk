@@ -62,7 +62,7 @@ var engineCommandTimeout = 2 * time.Minute
 // The `--filter reference=<reference>` glob is NOT trusted alone: podman lists EVERY repo:tag of any
 // matched image ID, so a base image or a cross-deploy image that shares content (same image ID as the
 // overlay) leaks into the output. rmi'ing those blindly would destroy the base + unrelated deploys'
-// images. So the emitted repo is re-checked in Go and only the EXACT `<reference>` repo is removed.
+// images. So the emitted repo is re-checked in Go and only the EXACT `<reference>` repo is deleted.
 func RemoveImagesByReference(engineBin, reference string) {
 	if engineBin == "" {
 		engineBin = "podman"

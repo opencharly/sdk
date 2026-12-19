@@ -16,7 +16,7 @@ import (
 // delay makes the verb take that long BEFORE it returns its canned result. It models the
 // in-process verb that runs PAST its attempt's ceiling: the context is cancelled while the
 // verb keeps working, and the verb returns whatever it computed — the shape that made a
-// deadline-killed step report PASS (opencharly/sdk#454).
+// deadline-killed step report PASS.
 type fakeVerbResolver struct {
 	result   spec.CheckOutput
 	known    bool
@@ -62,7 +62,7 @@ type fakePlanContext struct {
 	grader     StepGrader
 	scenario   *ScenarioContext
 	// classify is the host's answer to ClassifyUnresolved; nil ⇒ UnresolvedConditional, the
-	// behaviour every test had before charly#865.
+	// behaviour of a host that installs no classifier.
 	classify func(op *spec.Step, name string) UnresolvedClass
 	// neverHang is the per-attempt ceiling this context hands out; zero ⇒ the one-second
 	// default. A test that needs the ceiling to FIRE sets it short and lets its verb overrun.
@@ -122,7 +122,7 @@ func deadVarOp(name string, do spec.DoMode) *spec.Step {
 	return op
 }
 
-// TestRunOne_DeadAssertionFailsNotSkips is the regression guard for opencharly/charly#865: an
+// TestRunOne_DeadAssertionFailsNotSkips is the regression guard for a dead assertion: an
 // unresolved name the HOST says no mode or scope can supply, on an ASSERT-ONLY step, is an
 // authoring error and must FAIL. Delivering it as a skip is how a plan that quietly stopped
 // asserting keeps reading green — and it is the exact case the issue measured (`CANDY_DIR`, a
@@ -144,7 +144,7 @@ func TestRunOne_DeadAssertionFailsNotSkips(t *testing.T) {
 
 // TestRunOne_NoClassifierIsBehaviourPreserving pins the property that lets this land as a
 // PRODUCER without changing anyone's verdicts: a host that never installs a classifier keeps
-// exactly the pre-charly#865 behaviour. Without this test that claim is an assertion about a
+// exactly the behaviour of a runner that has no classifier. Without this test that claim is an assertion about a
 // default, which is the kind of thing a reviewer should not have to take on faith — and no bed in
 // the org can demonstrate it, because a bed runs through a runner that has not opted in.
 func TestRunOne_NoClassifierIsBehaviourPreserving(t *testing.T) {
@@ -230,7 +230,7 @@ func TestRunOne_ActDispatch(t *testing.T) {
 	}
 }
 
-// TestRunOne_NeverHangKillFailsTheStep is the regression guard for opencharly/sdk#454: a
+// TestRunOne_NeverHangKillFailsTheStep is the regression guard for a killed attempt reporting PASS: a
 // step whose attempt was KILLED by its own per-attempt ceiling must not report the verdict
 // the verb happened to return.
 //

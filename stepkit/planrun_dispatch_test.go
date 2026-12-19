@@ -8,8 +8,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// planrun_dispatch_test.go — additional RunOne/RunPlan semantics coverage relocated from
-// charly/*_test.go (the #55 decoupling cone, Batch D): these tests assert stepkit.RunOne/
+// planrun_dispatch_test.go — RunOne/RunPlan semantics coverage: these tests assert stepkit.RunOne/
 // stepkit.RunPlan's OWN wrapper behavior (variable expansion, empty-verb/no-verb handling,
 // unresolved-var fail-vs-skip, SkipDeterministicRun, agent-run not swept as a deterministic
 // install, and per-step Origin re-stamping) — zero charly dispatch coupling once driven
@@ -17,7 +16,7 @@ import (
 // new fixture shape introduced).
 
 // TestRunOne_EmptyOpFails: a zero-value Op (no verb keyword at all) fails fast at
-// op.Kind()'s error, before any dispatch — relocated from charly's TestRunner_EmptyCheck.
+// op.Kind()'s error, before any dispatch.
 func TestRunOne_EmptyOpFails(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{}}
 	r := RunOne(context.Background(), pc, &spec.Step{})
@@ -76,9 +75,8 @@ func TestRunOne_UnresolvedHostVarFails(t *testing.T) {
 // TestRunPlan_SkipDeterministicRunSkipsInstall: SkipDeterministicRun (the `charly check
 // feature run` ADE-acceptance mode) skips DETERMINISTIC run: install steps, still runs
 // check: steps, and does NOT sweep up harness_run: as a deterministic install (it reaches the
-// grader path instead). Relocated from charly's plan_unify_test.go
-// TestPlanUnify_SkipDeterministicRunSkipsInstall — regression for #16 (feature-run re-ran
-// run: steps against a live pod where /ctx no longer exists).
+// grader path instead). Regression guard for a feature-run that re-ran
+// run: steps against a live pod where /ctx no longer exists.
 func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, skipRun: true, verbs: vr}
@@ -112,8 +110,7 @@ func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 // spec.LabeledDescription (op.Origin = fs.origin) — the candy-group Origin lives ONCE on the
 // spec.LabeledDescription and is NOT baked per-step, so RunPlan must propagate it onto each
 // dispatched Op or a host-side consumer keyed on Origin (a candy-relative file anchor)
-// sees an empty Origin. Relocated from a former charly render test, simplified to
-// assert the stamping directly via the resolver's captured Op rather than round-tripping
+// sees an empty Origin. It asserts the stamping directly via the resolver's captured Op rather than round-tripping
 // through a stub external provider + a scan-error sentinel message.
 func TestRunPlan_StampsStepOrigin(t *testing.T) {
 	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}

@@ -7,8 +7,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// hostrefs.go — P12a follow-up: CloseHostCleanups, CollectHostRefs, and
-// SplitHostKey relocated from charly/check_members.go. Pure over spec.Step
+// hostrefs.go — CloseHostCleanups, CollectHostRefs, and
+// SplitHostKey. Pure over spec.Step
 // (StringFields/Input) + the already-kit-native TestVarRefs/
 // CollectAnyStrings/HostVar — zero core state. charly core's callers
 // (resolveHostVarsForChecks, resolveHostVars, check_cmd.go, check_runner_live.go)

@@ -239,7 +239,7 @@ func ManagedBody(text string) string {
 }
 
 // RemoveManagedBlockAt strips the managed block (tagged with marker) from the file
-// at path, in place. A file left empty is removed; a missing file is a no-op. The
+// at path, in place. A file left empty is deleted; a missing file is a no-op. The
 // file-level counterpart to StripManagedBlock (the pure string op).
 func RemoveManagedBlockAt(path, marker string) error {
 	existing, err := os.ReadFile(path)

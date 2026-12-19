@@ -9,7 +9,7 @@ import (
 )
 
 // resolved_project.go — the PURE box/candy PROJECTION helpers of the resolved-project envelope
-// (K3 build-engine, Unit 2 body). Relocated from charly/resolved_project_host.go: each is PURE over
+// Each is PURE over
 // (cfg, layers, resolved-box) — no registry, loader, filesystem, or package-main type — so both
 // charly core AND candy/plugin-build (running the build-engine RESOLVE plugin-side) call the ONE
 // copy (R3). The uf-COUPLED assembler + template projection stay in loaderkit (they read
@@ -58,7 +58,7 @@ func ProjectResolvedBox(b *buildkit.ResolvedBox) spec.ResolvedBoxView {
 		IsExternalBase:        b.IsExternalBase,
 		FullTag:               b.FullTag,
 	}
-	// build-RENDER caches (#67): copy when present. Filled ONLY in the build-render
+	// build-RENDER caches: copy when present. Filled ONLY in the build-render
 	// projection (render-prep ran); empty for the validate/inspect path.
 	v.BakedMetadata = b.BakedMetadata
 	v.RenderCandyOrder = b.RenderCandyOrder
@@ -100,7 +100,7 @@ func RawCandyPair(r spec.CandyReader) (spec.CandyModel, spec.CandyView, bool) {
 // (loaderkit.ResolveProject) projected ownership while each IMPORT NAMESPACE's fold
 // (plugin-build's FillNamespacedBoxes) copied RawCandyPair alone, so an imported candy whose only
 // content is the skills it owns read as empty — the validator refused it for having no install
-// content, though the generator installs exactly those skills (opencharly/sdk#598). ok is false
+// content, though the generator installs exactly those skills. ok is false
 // exactly when RawCandyPair's is.
 func ProjectCandy(r spec.CandyReader, name string, skills map[string]json.RawMessage) (spec.CandyModel, spec.CandyView, bool, error) {
 	m, v, ok := RawCandyPair(r)
@@ -129,7 +129,7 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 	if _, _, img, ok := BoxOwner(cfg, name); ok {
 		view.Step = img.Step
 		view.AuthoredAliases = img.Alias
-		// K5-Unit-1 (#67 keystone): the box-AUTHORED deploy-overlay surfaces ExportAllBox reads
+		// The box-AUTHORED deploy-overlay surfaces ExportAllBox reads
 		// off the envelope instead of the live *Config graph. description is the RAW authored
 		// string (Info above is its descriptionInfo first-line summary); env/env_file/security
 		// are the box-authored deploy-overlay defaults. Filled alongside plan/authored_aliases.
@@ -149,7 +149,7 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 		}
 	}
 	if als, aerr := CollectBoxAlias(cfg, layers, name); aerr == nil && len(als) > 0 {
-		// The box view carries its aliases as OPAQUE BYTES (spec#336), and CollectBoxAlias already
+		// The box view carries its aliases as OPAQUE BYTES, and CollectBoxAlias already
 		// returns the RESOLVED twin's type -- so this encodes `als` DIRECTLY. Converting through
 		// spec.CandyAlias first would keep the AUTHORED def referenced by sdk, which is exactly the
 		// dependency that stops it leaving spec for the plugin that owns the candy body.
@@ -163,7 +163,7 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 // reachable from cfg (its own boxes + every import namespace, recursively), keyed by QUALIFIED
 // name (`fedora.jupyter`). It is EXACTLY the `include: box:<name>` arm: the SAME
 // CollectDescriptions base-chain walk (candy-chain bakeable steps + the box-level bakeable
-// plan) flattened over the three sections, so the relocated plugin box arm reads a byte-equivalent
+// plan) flattened over the three sections, so the plugin box arm reads a byte-equivalent
 // plan without the resolve engine. Only boxes with a non-empty plan are recorded.
 //
 // The guard is PATH-SCOPED (an ancestor stack), NOT a global pointer-visited set: the SAME

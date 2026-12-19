@@ -15,9 +15,9 @@ import (
 // Reporters surface these when Attempts>1 so slow startup paths are visible ("PASS in 5
 // attempts over 12.3s").
 //
-// FLOOR-SLIM Unit 4 — the wire-envelope split: every field above is now spec.CheckResult
-// (CUE-sourced, sdk/schema/checkresult.cue), EMBEDDED here. The ONE exception is
-// DeadlineExceeded (below) — the spike-proven (P12) exception the wire mandate's own
+// The wire-envelope split: every field above is spec.CheckResult (CUE-sourced,
+// sdk/schema/checkresult.cue), EMBEDDED here. The ONE exception is
+// DeadlineExceeded (below) — the exception the wire mandate's own
 // documented exception path authorizes: `json:"-"` (keep-in-Go, drop-from-wire) has no
 // gengotypes construct. charly core's registry-coupled floor files (provider.go,
 // provider_verb.go, verb_builtins.go, unified_targets.go, provider_checkenv.go) reference

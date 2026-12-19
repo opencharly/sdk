@@ -122,8 +122,8 @@ func TestNestedExecutorRunCapture_ClassifiesContainerInfra(t *testing.T) {
 }
 
 // TestRunWithRetry_DoesNotRetryContainerInfra proves the CLASSIFY-ONLY design (R44,
-// team-lead ruling): a container-setup infra failure is deliberately NOT retried. Option A
-// (the persistent-container box-mode) removes the O(N) setup contention at the root, so a
+// team-lead ruling): a container-setup infra failure is deliberately NOT retried. The persistent-container
+// box-mode removes the O(N) setup contention at the root, so a
 // residual setup failure is RARE and MEANINGFUL — a retry would ABSORB and hide it, but the
 // concurrency mandate wants infra events LOUD. So the probe runs exactly once and keeps its
 // infra marker (→ the infra exit class via failErrorFor). Only the signal-kill class is

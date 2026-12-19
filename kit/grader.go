@@ -1,7 +1,6 @@
 package kit
 
-// grader.go — the Agent Driven Evaluation (ADE) agent grader (P12a: relocated from
-// charly/check_feature_grader.go). AgentGrader is the production StepGrader (the
+// grader.go — the Agent Driven Evaluation (ADE) agent grader. AgentGrader is the production StepGrader (the
 // interface + GraderRequest live in planrun.go, in this same package): it drives the
 // configured `kind: agent` CLI against a live deployment. candy/plugin-check CONSTRUCTS
 // an `&AgentGrader{}` value directly (feature_run_gather.go's pluginCheckRunFeatureLive,

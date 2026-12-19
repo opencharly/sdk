@@ -8,7 +8,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// Generator is the build-mode RENDER engine, homed in sdk/deploykit (P8).
+// Generator is the build-mode RENDER engine, homed in sdk/deploykit.
 //
 // WHY deploykit and not buildkit: the render calls the build-compile helpers
 // resolveCascadePackages / compileLocalPkgStep / compileShellSnippetSteps
@@ -23,8 +23,8 @@ import (
 // resolution (ActiveInit/ResolveInitSystem), the registry/plugin Invoke legs
 // (ensureBuildersConnected, OpResolve/OpEmit), the registry image probe
 // (InspectImageUser), and the few Config/BoxConfig reads — is threaded
-// in as a function-value SEAM field (added compiler-driven as each render
-// method is relocated onto this type). The charly-side resolve half
+// in as a function-value SEAM field (one per host dependency a render
+// method reaches). The charly-side resolve half
 // (NewGenerator: LoadConfig/ScanAllCandy/loadProjectPlugins/ResolveAllBox/
 // ComputeIntermediates/GlobalCandyOrder) constructs this value and wires the
 // seams from the existing core functions; the podman orchestration
@@ -82,7 +82,7 @@ type Generator struct {
 	// OpResolve reply for ONE image (Invoked once per (candy, builder)); RESET per image.
 	detectionBuilderReplies map[string]spec.BuilderResolveReply
 
-	// --- HOST-COUPLED SEAMS (P8) ---
+	// --- HOST-COUPLED SEAMS ---
 	// The render's host-side dependencies, threaded as function values by the core
 	// resolve half (charly's g.toDeploykit()). Each wraps a core mechanism the render
 	// reaches THROUGH the seam so no render-specific per-kind code stays in charly.
@@ -102,7 +102,7 @@ type Generator struct {
 	// ValidateTextEgress gates a rendered TEXT artifact (the Containerfile — rejects the
 	// "<no value>" template-failure marker) against the rendered_text constraint — mode
 	// "text". Distinct from ValidateEgress (bytes) because the Containerfile is a rendered
-	// string, not a YAML/JSON blob (#67 render-DRIVE move). Same wiring/dispatch mechanism
+	// string, not a YAML/JSON blob. Same wiring/dispatch mechanism
 	// as ValidateEgress above, just the "text" mode.
 	ValidateTextEgress func(label, text string) error
 
@@ -137,7 +137,7 @@ type Generator struct {
 	RenderLocalPkgImageInstall func(step *LocalPkgInstallStep, localPkgBuild *spec.LocalPkgBuildContext, imageDir, boxName string) (string, error)
 
 	// ResolveInlineBuilder OpResolves an externalized INLINE builder and returns its in-candy
-	// fragment (C10 InlineFragment) — plugin-side peer-dispatch since K-wave 2 cone R1, sharing the
+	// fragment (C10 InlineFragment) — plugin-side peer-dispatch, sharing the
 	// ONE resolveBuilderStage its detection/external siblings below use (R3). The builder plugin is
 	// connected from its declared manifest, which is why no
 	// separate EnsureBuildersConnected seam sits beside it any more. Used by WriteCandySteps.

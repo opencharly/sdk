@@ -4,15 +4,13 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// description_merge.go — P12a follow-up: MergeDeployDescriptions relocated from
-// charly/description_collect.go. Pure over LabelDescriptionSet/LabeledDescription/spec.Step
-// (already kit-native types, see planrun.go) — zero core state. Its sole caller, the "live"
-// gather engine's pod path, is plugin-side too (candy/plugin-check/live_gather.go's
-// pluginCheckLivePod, K1-unblock wave arm 1 — the former charly/check_cmd.go's checkLivePod,
-// deleted) and calls kit.MergeDeployDescriptions directly.
+// description_merge.go — MergeDeployDescriptions. Pure over
+// spec.LabelDescriptionSet/spec.LabeledDescription/spec.Step — zero core state. Its sole caller,
+// the "live" gather engine's pod path, is plugin-side (candy/plugin-check/live_gather.go's
+// pluginCheckLivePod) and calls kit.MergeDeployDescriptions directly.
 
 // MergeDeployDescriptions overlays a deployment node's local `step:` entries onto
-// a label-baked LabelDescriptionSet's Deploy section. A baked deploy step with
+// a label-baked spec.LabelDescriptionSet's Deploy section. A baked deploy step with
 // the same step id is replaced by the local one; otherwise the local step is
 // appended. This is the per-host override surface for acceptance steps
 // (charly.yml deploy entries). If localPlan is empty, returns baked unchanged.

@@ -121,10 +121,8 @@ func emitRun(b *strings.Builder, step *spec.Step, layerStage string, img *buildk
 		strings.TrimRight(stepkit.RenderRunCommand(step, "", nil), "\n"))
 }
 
-// Build-mode Containerfile emit helpers, relocated verbatim from charly/tasks.go
-// (P8). vmshared.Step = spec.Step; ResolvedBox = buildkit.ResolvedBox. Behaviour is
-// charly keeps thin var-alias shims (var buildArchExports = deploykit.BuildArchExports, …) so the
-// other build/check/deploy callers stay unchanged until they relocate.
+// Build-mode Containerfile emit helpers. vmshared.Step = spec.Step; ResolvedBox =
+// buildkit.ResolvedBox.
 
 // BuildArchExports emits the shell prelude that maps `uname -m` to a Go-style
 // ARCH (amd64/arm64/arm) for download/build steps.

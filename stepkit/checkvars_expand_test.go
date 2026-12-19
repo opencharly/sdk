@@ -57,8 +57,7 @@ func TestIsRuntimeOnlyVar(t *testing.T) {
 		{"DEPLOY_NAME", true},
 		{"HOST:driver", true},
 		// The cross-member ${HOST:member:port} host-reachable-endpoint compound key
-		// (relocated from charly/check_members_test.go's TestIsRuntimeOnlyVar_Host,
-		// #55 decoupling cone) — same "HOST:" prefix classification, extra port segment.
+		// — same "HOST:" prefix classification as a plain HOST: key, with an extra port segment.
 		{"HOST:web:8080", true},
 	}
 	for _, tc := range cases {
@@ -99,8 +98,7 @@ func TestExpandAnyVars_Nested(t *testing.T) {
 	}
 }
 
-// TestExpandOpVars (relocated from charly/checkspec_test.go's TestCheck_ExpandVars,
-// #55 K3 Cone 4): full-Op in-place expansion across all string-bearing fields.
+// TestExpandOpVars: full-Op in-place expansion across all string-bearing fields.
 // Input walks via ExpandAnyVars; Command is a run step's own field.
 func TestExpandOpVars(t *testing.T) {
 	c := spec.Step{

@@ -10,10 +10,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// grader_test.go — unit tests for the grader mechanism itself (P12a: relocated from
-// charly/check_feature_grader_test.go). The RunPlan-dispatch-through-a-live-Runner
-// tests stayed in charly (check_feature_grader_test.go) since they need the core
-// Runner/LabelDescriptionSet machinery.
+// grader_test.go — unit tests for the grader mechanism itself. The RunPlan-dispatch-through-a-live-Runner
+// tests live in charly (check_feature_grader_test.go) since they need the core
+// Runner/spec.LabelDescriptionSet machinery.
 
 // --- parseVerdict --------------------------------------------------------
 

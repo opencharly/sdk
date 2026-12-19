@@ -8,7 +8,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// checkvars_test.go — P12a: relocated from charly/checkvars_test.go.
+// checkvars_test.go — the build-time check-vars tests.
 
 // Covers the build-time subset: every BoxMetadata field that should populate
 // into Env, and negative checks for runtime-only vars (must not be present).

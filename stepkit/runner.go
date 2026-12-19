@@ -10,7 +10,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// runner.go — the check-engine driver, relocated from charly core (P12). Runner is the
+// runner.go — the check-engine driver. Runner is the
 // importable library form of the plan walk's host context: it implements PlanContext (the
 // surface RunOne/RunPlan consume) and carries the shared engine state, so any plugin candy that
 // runs a plan drives the SAME loop the check engine uses. The host-coupled surfaces stay in
@@ -25,8 +25,7 @@ import (
 // one source, two consumers, endpoint-identical (R3).
 //
 // Runner is CONSTRUCTOR-SHAPED: its state is unexported and its interface methods (Mode/Distros/
-// VerifyOnly/…) would collide with same-named data fields (the exact reason the former
-// runnerPlanContext/runnerCheckContext were wrappers), so the host builds it via NewRunner(cfg)
+// VerifyOnly/…) would collide with same-named data fields (which is why the host-side plan and check contexts wrap a Runner), so the host builds it via NewRunner(cfg)
 // and reaches its state through methods — the genuinely-library-shaped API a plugin gets too.
 
 // runnerProbeNeverHangFallback is the defensive per-probe-attempt ceiling used only when the
@@ -43,8 +42,7 @@ const runnerProbeNeverHangFallback = 90 * time.Second
 // swap through this seam. An unknown venue returns a non-nil err.
 type VenueResolver func(venue string) (exec spec.CheckExecutor, env map[string]string, hasRuntime bool, err error)
 
-// RunnerConfig carries every field a Runner is built with. The host fills it (folding the former
-// post-construction field-pokes + attachCheckRunnerContext); zero DialTimeout/ProbeTimeout/
+// RunnerConfig carries every field a Runner is built with. The host fills it in one literal; zero DialTimeout/ProbeTimeout/
 // HTTPClient fall back to sensible defaults in NewRunner.
 type RunnerConfig struct {
 	Exec spec.CheckExecutor
@@ -129,7 +127,7 @@ type Runner struct {
 	// classifyUnresolved is the HOST's answer to "could this unresolved name resolve in some
 	// other mode or scope?" — only the host knows its own variable vocabulary, so the SDK cannot
 	// derive it. nil means every unresolved name is treated as UnresolvedConditional, i.e. the
-	// pre-opencharly/charly#865 behaviour: the SDK never changes a host's verdicts behind its back.
+	// behaviour of a host that installs no classifier: the SDK never changes a host's verdicts behind its back.
 	classifyUnresolved func(op *spec.Step, name string) UnresolvedClass
 
 	httpClient   *http.Client
@@ -223,7 +221,7 @@ func (r *Runner) EffectiveEnv() map[string]string {
 // host is the only party that knows its own variable vocabulary — which names a deploy scope, a
 // mounted volume or the runner itself can supply in SOME mode — so the SDK asks rather than
 // guesses. Without one, every unresolved name is UnresolvedConditional, which is exactly the
-// behaviour that existed before opencharly/charly#865: a host that has not opted in keeps its
+// behaviour of a host that installs no classifier: a host that has not opted in keeps its
 // verdicts, so adopting the classifier is a deliberate cutover rather than a silent change.
 func (r *Runner) SetUnresolvedClassifier(f func(op *spec.Step, name string) UnresolvedClass) {
 	r.classifyUnresolved = f

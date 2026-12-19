@@ -40,8 +40,8 @@ type StepGrader interface {
 // provider registry. The core impl resolves the op's verb word and runs it (in-proc
 // CheckVerbProvider fast path or out-of-process Invoke envelope), threading the live host
 // CheckContext it owns; the walk never sees a provider type or the registry.
-// VerbResolver's methods return spec.CheckResult (not the richer stepkit.CheckResult) — FLOOR-SLIM
-// Unit 4: the host-side implementer (charly's hostVerbResolver) dispatches through the
+// VerbResolver's methods return spec.CheckResult (not the richer stepkit.CheckResult): the
+// host-side implementer (charly's hostVerbResolver) dispatches through the
 // core-only provider registry down to package-main's own CheckVerbProvider family, which never
 // sets DeadlineExceeded (an engine-internal retry signal stepkit's OWN dispatch loop, below, stamps
 // AFTER the verb call returns) — so the interface boundary needs only the wire-portable base.
@@ -77,8 +77,7 @@ type PlanContext interface {
 	// ClassifyUnresolved reports whether `name` could be supplied to op in some OTHER mode or
 	// scope (UnresolvedConditional), or could never resolve for a step of this kind
 	// (UnresolvedUnknown). Only the host knows its own variable vocabulary, so only the host can
-	// answer this; the walk uses the answer to tell a legitimate skip from a dead assertion
-	// (opencharly/charly#865).
+	// answer this; the walk uses the answer to tell a legitimate skip from a dead assertion.
 	ClassifyUnresolved(op *spec.Step, name string) UnresolvedClass
 	// ProbeNeverHang is the per-probe-attempt never-hang ceiling for op.
 	ProbeNeverHang(op *spec.Step) time.Duration
@@ -116,7 +115,7 @@ type flatStep struct {
 
 // unresolvedOnAssertOnlyStep returns the unresolved names on an ASSERT-ONLY step that the host
 // says no mode or scope can supply. Those assertions can never run, and they must not be
-// delivered as a skip: a check that cannot run is not a check that passed (opencharly/charly#865).
+// delivered as a skip: a check that cannot run is not a check that passed.
 // A mutating step is exempt — its scope may legitimately supply the name elsewhere, which is the
 // skip the walk has always taken.
 func unresolvedOnAssertOnlyStep(pc PlanContext, op *spec.Step, missing []string) []string {
@@ -198,7 +197,7 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		// genuinely don't apply to this run). But a name NO mode or scope can supply to an
 		// ASSERT-ONLY step is not an input that doesn't apply: it is an authoring error whose
 		// assertion can never run, and delivering it as a SKIP is how a plan that quietly stopped
-		// asserting keeps reading green (opencharly/charly#865).
+		// asserting keeps reading green.
 		if hostMissing := FilterHostVars(missing); len(hostMissing) > 0 {
 			result.Status = spec.StatusFail
 			result.Message = fmt.Sprintf("peer unreachable — unresolved cross-deployment variable(s): %s", strings.Join(hostMissing, ", "))
@@ -248,7 +247,7 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 			// step, and the hop's aggregate branch ("ran 1 task(s), 0 step(s) failed") reports
 			// PASS over a nested run that never produced its evidence. The step read green, the
 			// gate read green, and the missing evidence was invisible in a 30-step report
-			// (opencharly/sdk#454). So the deadline decides the verdict: the attempt is over,
+			// So the deadline decides the verdict: the attempt is over,
 			// and an attempt that was killed has not passed.
 			dr.Status = spec.StatusFail
 			// NAME the deadline in the message. The exec layer reports only

@@ -175,7 +175,7 @@ func TestFormatStepResultsJUnit(t *testing.T) {
 	}
 }
 
-// TestStepResultCarriesStep confirms the moved CheckResult keeps the *spec.Step back-reference
+// TestStepResultCarriesStep confirms stepkit's CheckResult keeps the *spec.Step back-reference
 // (a plugin reporting results needs to reach the step that produced them).
 func TestStepResultCarriesStep(t *testing.T) {
 	op := &spec.Step{}

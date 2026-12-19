@@ -10,8 +10,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestEffectiveEnv_HostVarsOverlay / TestEffectiveEnv_NoHostVarsReturnsBase: relocated
-// from charly/check_members_test.go (#55 decoupling cone, Batch D) — assert
+// TestEffectiveEnv_HostVarsOverlay / TestEffectiveEnv_NoHostVarsReturnsBase assert
 // stepkit.Runner.EffectiveEnv()'s own behavior directly, zero charly coupling.
 
 // TestEffectiveEnv_HostVarsOverlay: ${HOST:…} addresses overlay onto the active env in
@@ -46,9 +45,7 @@ func TestEffectiveEnv_NoHostVarsReturnsBase(t *testing.T) {
 	}
 }
 
-// TestProbeNeverHang_HonorsAuthorTimeout: relocated from charly's
-// poll_probe_neverhang_test.go TestRunner_ProbeNeverHang_HonorsAuthorTimeout (#55
-// decoupling cone, Batch D) — the per-probe ceiling is the floor (ProbeTimeout) unless the
+// TestProbeNeverHang_HonorsAuthorTimeout: the per-probe ceiling is the floor (ProbeTimeout) unless the
 // author declared a LONGER timeout:, which must be honored (+ a small buffer) so a
 // legitimately-slow probe is never cut short.
 func TestProbeNeverHang_HonorsAuthorTimeout(t *testing.T) {
@@ -113,8 +110,7 @@ func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.
 	return spec.CheckOutput{ExitStatus: exit, Stdout: stdout, Stderr: stderr}, true, err
 }
 
-// TestRunner_PerProbeNeverHang: relocated from charly's poll_probe_neverhang_test.go (#55
-// decoupling cone, Batch D) — the load-robustness regression guard: a single wedged probe
+// TestRunner_PerProbeNeverHang: the load-robustness regression guard: a single wedged probe
 // must be cancelled INDIVIDUALLY (at ProbeTimeout) and the pass must continue to the next
 // probe — instead of hanging the whole pass until an outer watchdog kills the whole
 // process. Driven via a tight 100ms ProbeTimeout directly on RunnerConfig (no wire change
