@@ -12,7 +12,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -142,11 +142,11 @@ var TemplateFuncs = template.FuncMap{
 	// printf is a template-accessible Sprintf.
 	"printf": fmt.Sprintf,
 
-	// shquote shell-quotes a single argument (delegates to kit.ShQuoteArg), so a
+	// shquote shell-quotes a single argument (delegates to stepkit.ShQuoteArg), so a
 	// host-venue builder/install template can emit a package or path argument
 	// safely. Used by the aur builder's phase.install.host cell to quote each
 	// AUR package name passed to yay.
-	"shquote": kit.ShQuoteArg,
+	"shquote": stepkit.ShQuoteArg,
 
 	// hasSuffix reports whether a string ends with the given suffix.
 	// Used by the rpm install template to distinguish a URL pointing at

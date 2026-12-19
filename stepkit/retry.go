@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	specexec "github.com/opencharly/spec/exec"
+	"github.com/opencharly/spec/report"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -29,7 +31,7 @@ func probeWasKilled(r CheckResult) bool {
 	// runOne's dispatch closure) is an authoritative "too slow" failure, NOT an infra
 	// interruption — re-running it just re-hangs to the same deadline. Only an EXTERNAL
 	// signal-kill (host OOM/load, ctx not deadline-exceeded) is a retryable interruption.
-	return r.Status == StatusFail && strings.Contains(r.Message, SignalKillErrMarker) && !r.DeadlineExceeded
+	return r.Status == spec.StatusFail && strings.Contains(r.Message, specexec.SignalKillErrMarker) && !r.DeadlineExceeded
 }
 
 // RunWithRetry wraps a per-check verb handler in a retry loop when the check declares
@@ -41,7 +43,7 @@ func probeWasKilled(r CheckResult) bool {
 //   - until:    how long to keep trying; attempt: how many times; stall: how many tries may
 //     pass no more than the best before them. Any one alone bounds the loop.
 //   - interval: the wait between attempts, 2s when unset and never longer than until.
-//   - PASS semantics: the FIRST attempt that returns StatusPass wins; its
+//   - PASS semantics: the FIRST attempt that returns spec.StatusPass wins; its
 //     stdout/captures/message are what propagate.
 //   - FAIL semantics: the LAST attempt before deadline is returned, ensuring authors see the
 //     most recent failure detail rather than a stale first-attempt error.
@@ -90,7 +92,7 @@ func RunWithRetry(ctx context.Context, check *spec.Step, handler func() CheckRes
 	invalid := func(key, value string, err error) CheckResult {
 		return CheckResult{CheckResult: spec.CheckResult{
 			Step:    check,
-			Status:  StatusFail,
+			Status:  spec.StatusFail,
 			Message: fmt.Sprintf("invalid retry %s %q: %v", key, value, err),
 		}}
 	}
@@ -134,25 +136,25 @@ func RunWithRetry(ctx context.Context, check *spec.Step, handler func() CheckRes
 		last = handler()
 		last.Attempts = attempts
 		last.TotalElapsed = time.Since(start)
-		if last.Status == StatusPass {
+		if last.Status == spec.StatusPass {
 			return last
 		}
 		if (limit > 0 && attempts >= limit) || (deadlineD > 0 && time.Now().Add(interval).After(deadline)) {
 			// Next sleep would cross the deadline — return the last attempt's result as the
 			// final outcome.
-			last.Status = StatusFail
+			last.Status = spec.StatusFail
 			if last.Message == "" {
 				last.Message = fmt.Sprintf("did not pass in %d attempt%s over %s",
-					attempts, Plural(attempts), last.TotalElapsed.Round(time.Millisecond))
+					attempts, report.Plural(attempts), last.TotalElapsed.Round(time.Millisecond))
 			} else {
 				last.Message = fmt.Sprintf("%s (after %d attempt%s over %s)",
-					last.Message, attempts, Plural(attempts), last.TotalElapsed.Round(time.Millisecond))
+					last.Message, attempts, report.Plural(attempts), last.TotalElapsed.Round(time.Millisecond))
 			}
 			return last
 		}
 		select {
 		case <-ctx.Done():
-			last.Status = StatusFail
+			last.Status = spec.StatusFail
 			last.Message = fmt.Sprintf("context canceled during retry: %v", ctx.Err())
 			return last
 		case <-time.After(interval):

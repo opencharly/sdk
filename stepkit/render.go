@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 // render.go — the pure step→shell render helpers, moved here (Part 2) so the ONE copy
 // serves BOTH charly's in-proc deploy targets (package main re-exports via kit_aliases.go)

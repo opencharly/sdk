@@ -7,13 +7,14 @@ package checkkit
 
 import (
 	"context"
+	specexec "github.com/opencharly/spec/exec"
 
-	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
 // SnapshotCheckEnv builds the wire CheckEnv snapshot from the runner's state.
-func SnapshotCheckEnv(kr *kit.Runner) spec.CheckEnv {
+func SnapshotCheckEnv(kr *stepkit.Runner) spec.CheckEnv {
 	if kr == nil {
 		return spec.CheckEnv{Mode: "live"}
 	}
@@ -29,9 +30,9 @@ func SnapshotCheckEnv(kr *kit.Runner) spec.CheckEnv {
 	}
 }
 
-func venueKindOf(kr *kit.Runner) string {
+func venueKindOf(kr *stepkit.Runner) string {
 	if de, ok := kr.Exec().(spec.DeployExecutor); ok {
-		if d := kit.DescriptorFromExecutor(de); d.Kind != "" {
+		if d := specexec.DescriptorFromExecutor(de); d.Kind != "" {
 			return d.Kind
 		}
 	}

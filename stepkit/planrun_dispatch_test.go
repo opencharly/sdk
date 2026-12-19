@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -21,8 +21,8 @@ import (
 func TestRunOne_EmptyOpFails(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{}}
 	r := RunOne(context.Background(), pc, &spec.Step{})
-	if r.Status != StatusFail || !strings.Contains(r.Message, "no verb") {
-		t.Fatalf("empty op → %v %q, want StatusFail mentioning 'no verb'", r.Status, r.Message)
+	if r.Status != spec.StatusFail || !strings.Contains(r.Message, "no verb") {
+		t.Fatalf("empty op → %v %q, want spec.StatusFail mentioning 'no verb'", r.Status, r.Message)
 	}
 }
 
@@ -35,7 +35,7 @@ func TestRunOne_VariableExpansion(t *testing.T) {
 		pc := &fakePlanContext{env: map[string]string{"HOST_PORT:6379": "16379"}, verbs: vr}
 		op := &spec.Step{Verb: "command", Input: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
 		r := RunOne(context.Background(), pc, op)
-		if r.Status != StatusPass {
+		if r.Status != spec.StatusPass {
 			t.Fatalf("expected pass, got %+v", r)
 		}
 		if vr.lastOp == nil || vr.lastOp.Input.(map[string]any)["command"] != "redis-cli -p 16379" {
@@ -48,7 +48,7 @@ func TestRunOne_VariableExpansion(t *testing.T) {
 		pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 		op := &spec.Step{Verb: "command", Input: map[string]any{"command": "redis-cli -p ${HOST_PORT:6379}"}}
 		r := RunOne(context.Background(), pc, op)
-		if r.Status != StatusSkip || !strings.Contains(r.Message, "unresolved") {
+		if r.Status != spec.StatusSkip || !strings.Contains(r.Message, "unresolved") {
 			t.Fatalf("expected skip with unresolved, got %+v", r)
 		}
 	})
@@ -64,12 +64,12 @@ func TestRunOne_UnresolvedHostVarFails(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 
 	hostOp := &spec.Step{Verb: "command", Input: map[string]any{"command": "curl -fsS http://${HOST:absent:80}/"}}
-	if r := RunOne(context.Background(), pc, hostOp); r.Status != StatusFail {
-		t.Errorf("unresolved ${HOST:…} → status %v (%q), want StatusFail", r.Status, r.Message)
+	if r := RunOne(context.Background(), pc, hostOp); r.Status != spec.StatusFail {
+		t.Errorf("unresolved ${HOST:…} → status %v (%q), want spec.StatusFail", r.Status, r.Message)
 	}
 	otherOp := &spec.Step{Verb: "command", Input: map[string]any{"command": "echo ${SOME_UNSET_VAR}"}}
-	if r := RunOne(context.Background(), pc, otherOp); r.Status != StatusSkip {
-		t.Errorf("unresolved non-host var → status %v (%q), want StatusSkip", r.Status, r.Message)
+	if r := RunOne(context.Background(), pc, otherOp); r.Status != spec.StatusSkip {
+		t.Errorf("unresolved non-host var → status %v (%q), want spec.StatusSkip", r.Status, r.Message)
 	}
 }
 
@@ -94,13 +94,13 @@ func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 	if len(res) != 3 {
 		t.Fatalf("want 3 step results, got %d", len(res))
 	}
-	if res[0].Keyword != string(KwRun) || res[0].Result.Status != StatusSkip {
+	if res[0].Keyword != string(spec.StepKeyword("run")) || res[0].Result.Status != spec.StatusSkip {
 		t.Errorf("run: install step should be skipped under SkipDeterministicRun, got keyword=%q status=%v", res[0].Keyword, res[0].Result.Status)
 	}
 	if !strings.Contains(res[0].Result.Message, "install-timeline") {
 		t.Errorf("skip reason should name the install-timeline, got %q", res[0].Result.Message)
 	}
-	if res[1].Keyword != string(KwCheck) || res[1].Result.Status != StatusPass {
+	if res[1].Keyword != string(spec.StepKeyword("check")) || res[1].Result.Status != spec.StatusPass {
 		t.Errorf("check: step should run, got keyword=%q status=%v", res[1].Keyword, res[1].Result.Status)
 	}
 	if strings.Contains(res[2].Result.Message, "install-timeline") {

@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -40,14 +40,14 @@ const runnerProbeNeverHangFallback = 90 * time.Second
 // its resolved variable env, and whether that env carries runtime state. venue→executor is the
 // host check_venue atom and the env is host var resolution — both stay core; Runner drives the
 // swap through this seam. An unknown venue returns a non-nil err.
-type VenueResolver func(venue string) (exec Executor, env map[string]string, hasRuntime bool, err error)
+type VenueResolver func(venue string) (exec spec.CheckExecutor, env map[string]string, hasRuntime bool, err error)
 
 // RunnerConfig carries every field a Runner is built with. The host fills it (folding the former
 // post-construction field-pokes + attachCheckRunnerContext); zero DialTimeout/ProbeTimeout/
 // HTTPClient fall back to sensible defaults in NewRunner.
 type RunnerConfig struct {
-	Exec Executor
-	Mode RunMode
+	Exec spec.CheckExecutor
+	Mode spec.CheckRunMode
 
 	// Env is the resolved variable map (the host CheckVarResolver.Env); HasRuntime mirrors
 	// CheckVarResolver.HasRuntime (false → runtime-only vars resolve to an unresolved skip).
@@ -101,8 +101,8 @@ var _ PlanContext = (*Runner)(nil)
 // Runner wires the execution context for one pass of checks. Constructor-shaped: build it with
 // NewRunner and reach its state through the methods below.
 type Runner struct {
-	exec         Executor
-	mode         RunMode
+	exec         spec.CheckExecutor
+	mode         spec.CheckRunMode
 	env          map[string]string
 	hasRuntime   bool
 	distros      []string
@@ -181,8 +181,8 @@ func NewRunner(cfg RunnerConfig) *Runner {
 // Distros is the image's distro tag list, for the exclude_distros: skip.
 func (r *Runner) Distros() []string { return r.distros }
 
-// Mode selects ModeLive vs ModeBox routing.
-func (r *Runner) Mode() RunMode { return r.mode }
+// Mode selects spec.CheckModeLive vs spec.CheckModeBox routing.
+func (r *Runner) Mode() spec.CheckRunMode { return r.mode }
 
 // VerifyOnly restricts the walk to idempotent verify steps (check:/agent-check:).
 func (r *Runner) VerifyOnly() bool { return r.verifyOnly }
@@ -287,9 +287,9 @@ func (r *Runner) SwapVenue(op *spec.Step) (func(), string) {
 // --- engine-state accessors (read by the host CheckContext wrapper + verb dispatch) ----------
 
 // Exec is the venue executor for the current (possibly venue-swapped) target.
-func (r *Runner) Exec() Executor { return r.exec }
+func (r *Runner) Exec() spec.CheckExecutor { return r.exec }
 
-// Box / Instance are the deployment's image + instance names (empty under ModeBox).
+// Box / Instance are the deployment's image + instance names (empty under spec.CheckModeBox).
 func (r *Runner) Box() string      { return r.box }
 func (r *Runner) Instance() string { return r.instance }
 

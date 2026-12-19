@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/opencharly/sdk/stepkit"
 )
 
 // ShellKind classifies the venue's login shell.
@@ -56,12 +58,12 @@ func RenderEnvdBody(candyName string, envVars map[string]string, pathAdd []strin
 	}
 	sortStrings(keys)
 	for _, k := range keys {
-		fmt.Fprintf(&b, "export %s=%s\n", k, ShQuoteEnv(envVars[k]))
+		fmt.Fprintf(&b, "export %s=%s\n", k, stepkit.ShQuoteEnv(envVars[k]))
 	}
 	if len(pathAdd) > 0 {
 		parts := append([]string(nil), pathAdd...)
 		parts = append(parts, `$PATH`)
-		fmt.Fprintf(&b, "export PATH=\"%s\"\n", ShDoubleQuotePath(strings.Join(parts, ":")))
+		fmt.Fprintf(&b, "export PATH=\"%s\"\n", stepkit.ShDoubleQuotePath(strings.Join(parts, ":")))
 	}
 	return b.String()
 }

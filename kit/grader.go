@@ -34,6 +34,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/spec"
 )
@@ -54,9 +55,9 @@ type AgentGrader struct {
 }
 
 // Grade builds the grader prompt, runs the AI once, and parses its verdict.
-func (g *AgentGrader) Grade(ctx context.Context, req GraderRequest) CheckResult {
+func (g *AgentGrader) Grade(ctx context.Context, req stepkit.GraderRequest) stepkit.CheckResult {
 	if g == nil || g.Agent == nil {
-		return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Verb: "agent", Message: "agent grader misconfigured (no ai)"}}
+		return stepkit.CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Verb: "agent", Message: "agent grader misconfigured (no ai)"}}
 	}
 	prompt := buildGraderPrompt(req, g.Target, g.Instance)
 
@@ -79,12 +80,12 @@ func (g *AgentGrader) Grade(ctx context.Context, req GraderRequest) CheckResult 
 		if s := strings.TrimSpace(stderr); s != "" {
 			msg += " — " + lastLines(s, 2)
 		}
-		return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Verb: "agent", Message: msg, Elapsed: elapsed}}
+		return stepkit.CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Verb: "agent", Message: msg, Elapsed: elapsed}}
 	}
 
 	pass, evidence, ok := parseVerdict(stdout)
 	if !ok {
-		return CheckResult{CheckResult: spec.CheckResult{
+		return stepkit.CheckResult{CheckResult: spec.CheckResult{
 			Status:  StatusFail,
 			Verb:    "agent",
 			Message: "agent grader returned no parseable verdict: " + lastLines(stdout, 2),
@@ -95,7 +96,7 @@ func (g *AgentGrader) Grade(ctx context.Context, req GraderRequest) CheckResult 
 	if pass {
 		status = StatusPass
 	}
-	return CheckResult{CheckResult: spec.CheckResult{
+	return stepkit.CheckResult{CheckResult: spec.CheckResult{
 		Status:  status,
 		Verb:    "agent",
 		Message: "agent: " + evidence,
@@ -107,7 +108,7 @@ func (g *AgentGrader) Grade(ctx context.Context, req GraderRequest) CheckResult 
 // It states the goal, the exact behaviour to verify, the live target to
 // probe, the tools available, and the strict single-line JSON verdict
 // contract the parser expects back.
-func buildGraderPrompt(req GraderRequest, target, instance string) string {
+func buildGraderPrompt(req stepkit.GraderRequest, target, instance string) string {
 	var b strings.Builder
 	b.WriteString("You are an acceptance-test grader for Agent Driven Evaluation. ")
 	b.WriteString("Decide, from real evidence, whether ONE behaviour holds on a running deployment.\n\n")

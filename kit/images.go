@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/proc"
 )
 
@@ -37,11 +38,11 @@ func runEngineCommand(ctx context.Context, engineBin string, args ...string) (st
 	})
 	out, err := stop.Output()
 	if err != nil && ctx.Err() == context.DeadlineExceeded {
-		ev := ObserveLocalKill(killedPid, start, time.Now(), func(int) bool { return killedAlive })
+		ev := stepkit.ObserveLocalKill(killedPid, start, time.Now(), func(int) bool { return killedAlive })
 		if dl, ok := ctx.Deadline(); ok {
 			ev.Bound = dl.Sub(start)
 		}
-		return string(out), fmt.Errorf("%s", AnnotateNeverHangKillWithEvidence(err.Error(), ev))
+		return string(out), fmt.Errorf("%s", stepkit.AnnotateNeverHangKillWithEvidence(err.Error(), ev))
 	}
 	return string(out), err
 }

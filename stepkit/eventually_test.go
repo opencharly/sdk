@@ -1,10 +1,11 @@
-package kit
+package stepkit
 
 import (
 	"context"
 	"testing"
 	"time"
 
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -18,13 +19,13 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 	defer func() { killedProbeRetryInterval = orig }()
 
 	killed := func() CheckResult {
-		return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Message: "probe failed: process " + SignalKillErrMarker + " (signal: killed)"}}
+		return CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusFail, Message: "probe failed: process " + specexec.SignalKillErrMarker + " (signal: killed)"}}
 	}
 	pass := func() CheckResult {
-		return CheckResult{CheckResult: spec.CheckResult{Status: StatusPass, Message: "ok"}}
+		return CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusPass, Message: "ok"}}
 	}
 	ranAndFailed := func() CheckResult {
-		return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Message: "exists=false, want true"}}
+		return CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusFail, Message: "exists=false, want true"}}
 	}
 
 	t.Run("killed-then-pass retries and passes", func(t *testing.T) {
@@ -37,7 +38,7 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 			return pass() // spike passed → retry succeeds
 		}
 		got := runWithEventuallyNoSleep(t, h)
-		if got.Status != StatusPass {
+		if got.Status != spec.StatusPass {
 			t.Fatalf("killed-then-pass: status = %v, want Pass (retry must re-run a killed probe)", got.Status)
 		}
 		if calls != 2 {
@@ -49,7 +50,7 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 		calls := 0
 		h := func() CheckResult { calls++; return ranAndFailed() }
 		got := runWithEventuallyNoSleep(t, h)
-		if got.Status != StatusFail {
+		if got.Status != spec.StatusFail {
 			t.Fatalf("ran-and-failed: status = %v, want Fail", got.Status)
 		}
 		if calls != 1 {
@@ -63,10 +64,10 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 			calls++
 			// The group-kill in runCaptureCmd surfaces a per-attempt-deadline SIGKILL as a
 			// signal-kill, but DeadlineExceeded marks it as the probe's OWN deadline.
-			return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Message: "probe " + SignalKillErrMarker + " (signal: killed)"}, DeadlineExceeded: true}
+			return CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusFail, Message: "probe " + specexec.SignalKillErrMarker + " (signal: killed)"}, DeadlineExceeded: true}
 		}
 		got := runWithEventuallyNoSleep(t, h)
-		if got.Status != StatusFail {
+		if got.Status != spec.StatusFail {
 			t.Fatalf("deadline-killed: status = %v, want Fail", got.Status)
 		}
 		if calls != 1 {
@@ -78,7 +79,7 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 		calls := 0
 		h := func() CheckResult { calls++; return killed() }
 		got := runWithEventuallyNoSleep(t, h)
-		if got.Status != StatusFail {
+		if got.Status != spec.StatusFail {
 			t.Fatalf("always-killed: status = %v, want Fail (must fail loudly, never infinite-retry)", got.Status)
 		}
 		if calls != killedProbeRetries+1 {

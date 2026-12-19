@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 // unless_exists.go — the `unless_exists` capability GATE, the ONE definition of the
 // guard, importable by BOTH the container build emitter (via the deploykit alias) and

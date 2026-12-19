@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -179,7 +179,7 @@ func (c *resultCollector) ordered() []StepResult {
 
 // observes reports whether a walk in mode runs step: a box check observes the built artifact,
 // a live walk a realized deployment (D-VERB-7). A step that is not a check belongs to both.
-func observes(mode RunMode, step *spec.Step) bool {
+func observes(mode spec.CheckRunMode, step *spec.Step) bool {
 	phase := step.CheckPhase()
 	return phase == "" || (phase == "artifact") == (mode == spec.CheckModeBox)
 }

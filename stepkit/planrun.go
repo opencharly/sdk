@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -59,7 +59,7 @@ type VerbResolver interface {
 // EffectiveDo).
 type PlanContext interface {
 	// Mode selects RunModeLive vs RunModeBox routing.
-	Mode() RunMode
+	Mode() spec.CheckRunMode
 	// VerifyOnly restricts a plan walk to check: and harness_check: steps, skipping the
 	// steps that change state — the check live / check box mode.
 	VerifyOnly() bool
@@ -94,7 +94,7 @@ type PlanContext interface {
 	// Verbs is the verb-dispatch seam; Grader is the agent-step grader (nil when unbound).
 	Verbs() VerbResolver
 	// Exec is the venue a run step acts on.
-	Exec() Executor
+	Exec() spec.CheckExecutor
 	Grader() StepGrader
 }
 
@@ -180,13 +180,13 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		return result
 	}
 	if kind == "" {
-		result.Status = StatusFail
+		result.Status = spec.StatusFail
 		result.Message = "step names no verb, command or render"
 		return settle()
 	}
 	// Per-step VENUE dispatch — swap executor + resolver + image for this check only.
 	if restore, failReason := pc.SwapVenue(c); failReason != "" {
-		result.Status = StatusFail
+		result.Status = spec.StatusFail
 		result.Message = failReason
 		return settle()
 	} else if restore != nil {
@@ -209,13 +209,13 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		// assertion can never run, and delivering it as a SKIP is how a plan that quietly stopped
 		// asserting keeps reading green (opencharly/charly#865).
 		if hostMissing := FilterHostVars(missing); len(hostMissing) > 0 {
-			result.Status = StatusFail
+			result.Status = spec.StatusFail
 			result.Message = fmt.Sprintf("peer unreachable — unresolved cross-deployment variable(s): %s", strings.Join(hostMissing, ", "))
 		} else if dead := unresolvedOnAssertOnlyStep(pc, c, missing); len(dead) > 0 {
-			result.Status = StatusFail
+			result.Status = spec.StatusFail
 			result.Message = fmt.Sprintf("assertion is DEAD — an assert-only step resolves only the runner's auto-exported variables, so these names can never resolve here: %s", strings.Join(dead, ", "))
 		} else {
-			result.Status = StatusSkip
+			result.Status = spec.StatusSkip
 			result.Message = fmt.Sprintf("unresolved variables: %s", strings.Join(missing, ", "))
 		}
 		return settle()
@@ -236,9 +236,9 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		} else {
 			switch out, ok, err := pc.Verbs().RunVerb(ctx, &expanded); {
 			case err != nil:
-				dr.Status, dr.Message = StatusFail, err.Error()
+				dr.Status, dr.Message = spec.StatusFail, err.Error()
 			case !ok:
-				dr.Status, dr.Message = StatusSkip, fmt.Sprintf("unknown verb %q", kind)
+				dr.Status, dr.Message = spec.StatusSkip, fmt.Sprintf("unknown verb %q", kind)
 			default:
 				dr.CheckResult = Judge(&expanded, out)
 			}
@@ -259,7 +259,7 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 			// gate read green, and the missing evidence was invisible in a 30-step report
 			// (opencharly/sdk#454). So the deadline decides the verdict: the attempt is over,
 			// and an attempt that was killed has not passed.
-			dr.Status = StatusFail
+			dr.Status = spec.StatusFail
 			// NAME the deadline in the message. The exec layer reports only
 			// "process terminated by signal (signal: killed)", which describes the
 			// mechanism of death and not its cause — so a step killed by THIS bound
@@ -313,7 +313,7 @@ func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *Scenario
 	// bed-actions run, which execute in authored order (D-VERB-1: the one step that
 	// changes state is a run: step; D-DEP-3: a disposable bed authorizes it).
 	if pc.VerifyOnly() && step.Mutates() && (!pc.BedActions() || !fs.bed) {
-		sr.Result = spec.CheckResult{Status: StatusSkip, Message: "skipped — verify-only mode (mutating step)"}
+		sr.Result = spec.CheckResult{Status: spec.StatusSkip, Message: "skipped — verify-only mode (mutating step)"}
 		return sr
 	}
 
@@ -321,7 +321,7 @@ func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *Scenario
 	// (mutating but not a harness step). The install ran at image-build; re-executing it against
 	// a built/deployed target is redundant and fails for build-context steps.
 	if pc.SkipDeterministicRun() && step.Mutates() && !step.IsHarness() {
-		sr.Result = spec.CheckResult{Status: StatusSkip, Message: "skipped — run: install-timeline step (feature-run verifies, does not re-install)"}
+		sr.Result = spec.CheckResult{Status: spec.StatusSkip, Message: "skipped — run: install-timeline step (feature-run verifies, does not re-install)"}
 		return sr
 	}
 
@@ -338,10 +338,10 @@ func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *Scenario
 			}).CheckResult
 			return sr
 		}
-		status := StatusSkip
+		status := spec.StatusSkip
 		msg := "harness step (no grader bound)"
 		if strict {
-			status = StatusFail
+			status = spec.StatusFail
 			msg = "harness step (no grader bound) — strict mode"
 		}
 		sr.Result = spec.CheckResult{Status: status, Message: msg, Verb: "harness"}
@@ -416,23 +416,23 @@ func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResu
 	if step.Render != nil {
 		seam, ok := pc.(RenderSeam)
 		if !ok {
-			return spec.CheckResult{Status: StatusFail, Message: "run step renders a document; this host supplies no renderer (opencharly/sdk#868)"}
+			return spec.CheckResult{Status: spec.StatusFail, Message: "run step renders a document; this host supplies no renderer (opencharly/sdk#868)"}
 		}
 		body, err := seam.RenderStep(ctx, step)
 		if err != nil {
-			return spec.CheckResult{Status: StatusFail, Message: "render: " + err.Error()}
+			return spec.CheckResult{Status: spec.StatusFail, Message: "render: " + err.Error()}
 		}
 		_, stderr, exit, rerr := exec.RunCapture(ctx, RenderWriteScript(step.Render.Out, body))
 		if rerr != nil {
-			return spec.CheckResult{Status: StatusFail, Message: "render: " + rerr.Error()}
+			return spec.CheckResult{Status: spec.StatusFail, Message: "render: " + rerr.Error()}
 		}
 		if exit != 0 {
-			return spec.CheckResult{Status: StatusFail, Message: "render: writing " + string(step.Render.Out) + " failed: " + stderr}
+			return spec.CheckResult{Status: spec.StatusFail, Message: "render: writing " + string(step.Render.Out) + " failed: " + stderr}
 		}
-		return spec.CheckResult{Status: StatusPass}
+		return spec.CheckResult{Status: spec.StatusPass}
 	}
 	if step.Command == "" {
-		return spec.CheckResult{Status: StatusFail, Message: "run step carries neither a command nor a render block"}
+		return spec.CheckResult{Status: spec.StatusFail, Message: "run step carries neither a command nor a render block"}
 	}
 	script := RenderRunCommand(step, "", nil)
 	if step.RunAs != "" {
@@ -444,7 +444,7 @@ func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResu
 	}
 	stdout, stderr, exit, err := exec.RunCapture(ctx, script)
 	if err != nil {
-		return spec.CheckResult{Status: StatusFail, Message: "run: " + err.Error()}
+		return spec.CheckResult{Status: spec.StatusFail, Message: "run: " + err.Error()}
 	}
 	return Judge(step, spec.CheckOutput{ExitStatus: exit, Stdout: stdout, Stderr: stderr})
 }

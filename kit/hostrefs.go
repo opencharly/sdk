@@ -3,6 +3,7 @@ package kit
 import (
 	"strings"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -31,12 +32,12 @@ func CollectHostRefs(checks []spec.Step) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(s string) {
-		for _, key := range TestVarRefs(s) {
+		for _, key := range stepkit.TestVarRefs(s) {
 			name := key
 			if before, _, ok := strings.Cut(key, ":"); ok {
 				name = before
 			}
-			if name != HostVar {
+			if name != stepkit.HostVar {
 				continue
 			}
 			if !seen[key] {
@@ -52,7 +53,7 @@ func CollectHostRefs(checks []spec.Step) []string {
 			}
 		}
 		// A check's verb carries its authored fields in Input, not in StringFields.
-		for _, s := range CollectAnyStrings(checks[i].Input) {
+		for _, s := range stepkit.CollectAnyStrings(checks[i].Input) {
 			add(s)
 		}
 	}

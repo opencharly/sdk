@@ -1,10 +1,10 @@
 package deploykit
 
 import (
-	"github.com/opencharly/sdk/kit"
 	"strings"
 
 	"github.com/opencharly/sdk/buildkit"
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -49,7 +49,7 @@ type Generator struct {
 	// the step's `schema:` from the project's loaded CUE context (or fills its `skeleton:` from
 	// `${name}` placeholders) and returns the bytes; the emitter writes them to `out:` in the
 	// image. A generator with no renderer refuses such a step.
-	Render kit.RenderSeam
+	Render stepkit.RenderSeam
 
 	// LocalPkgBuild is the dev-local-pkg build context: the in-development binary
 	// + plugins + CalVer + arch + charly.yml the release-package plugin builds

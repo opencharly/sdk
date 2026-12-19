@@ -7,7 +7,7 @@ package kit
 // spec/spec/cue_types_gen.go — a live `cue exp gengotypes` spike proves the generated structs are
 // byte-identical to the former hand-written wire types (the `optional=nillable` marker emits the
 // Passthrough / Score pointers). The SDD wire-mandate exception is narrowed to EXACTLY
-// kit.CheckResult's engine-internal `DeadlineExceeded bool json:"-"` (gengotypes cannot emit
+// stepkit.CheckResult's engine-internal `DeadlineExceeded bool json:"-"` (gengotypes cannot emit
 // json:"-"), the one field with no gengotypes equivalent: the reply wire form carries the
 // spec.CheckResult fields only and the DeadlineExceeded flag lives on the kit-internal engine
 // CheckResult, dropped at the StepResult boundary exactly as it was on the wire before —

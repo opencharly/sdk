@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -105,7 +105,7 @@ func (b *blockingExecutor) Kind() string { return "fake" }
 // straight to exec.RunCapture — mirroring what the real compiled-in `command` verb
 // (candy/plugin-command) does, so the wedge occurs INSIDE RunOne's per-probe ctx-shadow
 // (the actual mechanism under test), not in test-only plumbing.
-type commandVerbResolver struct{ exec Executor }
+type commandVerbResolver struct{ exec spec.CheckExecutor }
 
 func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
 	cmd, _ := op.Input.(map[string]any)["command"].(string)
@@ -123,7 +123,7 @@ func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.
 func TestRunner_PerProbeNeverHang(t *testing.T) {
 	be := &blockingExecutor{blockOn: "WEDGEPROBE", otherPrefix: "echo healthy", otherStdout: "ok\n", otherExit: 0}
 	r := NewRunner(RunnerConfig{
-		Exec: be, Mode: ModeLive, Env: map[string]string{}, ProbeTimeout: 100 * time.Millisecond,
+		Exec: be, Mode: spec.CheckModeLive, Env: map[string]string{}, ProbeTimeout: 100 * time.Millisecond,
 		Verbs: &commandVerbResolver{exec: be},
 	})
 
@@ -140,11 +140,11 @@ func TestRunner_PerProbeNeverHang(t *testing.T) {
 		if len(results) != 2 {
 			t.Fatalf("want 2 results, got %d", len(results))
 		}
-		if results[0].Status != StatusFail {
-			t.Errorf("wedged probe: want StatusFail (cancelled at per-probe deadline), got %v (%s)", results[0].Status, results[0].Message)
+		if results[0].Status != spec.StatusFail {
+			t.Errorf("wedged probe: want spec.StatusFail (cancelled at per-probe deadline), got %v (%s)", results[0].Status, results[0].Message)
 		}
-		if results[1].Status != StatusPass {
-			t.Errorf("probe after the wedge: want StatusPass (pass continued), got %v (%s)", results[1].Status, results[1].Message)
+		if results[1].Status != spec.StatusPass {
+			t.Errorf("probe after the wedge: want spec.StatusPass (pass continued), got %v (%s)", results[1].Status, results[1].Message)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("r.Run hung on the wedged probe — per-probe never-hang not enforced (the whole-pass-guillotine regression)")

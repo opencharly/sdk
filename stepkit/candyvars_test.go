@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -60,7 +60,7 @@ func walkCandyVars(t *testing.T, pc *fakePlanContext) ([]StepResult, *recordingV
 func TestRunPlan_CandyVarsResolveTheStepText(t *testing.T) {
 	res, rec := walkCandyVars(t, &fakePlanContext{env: map[string]string{"IMAGE": "x"}})
 	for _, r := range res {
-		if r.Result.Status != StatusPass {
+		if r.Result.Status != spec.StatusPass {
 			t.Fatalf("%s %q: %s %q, want pass", r.Origin, r.Text, r.Result.Status, r.Result.Message)
 		}
 	}
@@ -94,7 +94,7 @@ func TestRunOne_SuppliesNoCandyVars(t *testing.T) {
 	rec := &recordingVerbs{}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: rec}
 	op := commandStep("", "echo ${PNPM_VERSION}")
-	if r := RunOne(context.Background(), pc, &op); r.Status != StatusSkip {
-		t.Fatalf("an unresolved name: %v %q, want StatusSkip", r.Status, r.Message)
+	if r := RunOne(context.Background(), pc, &op); r.Status != spec.StatusSkip {
+		t.Fatalf("an unresolved name: %v %q, want spec.StatusSkip", r.Status, r.Message)
 	}
 }

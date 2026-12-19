@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -119,14 +119,14 @@ func TestRunPlanStaged_MemberFailureDrains(t *testing.T) {
 	if len(out) != 3 {
 		t.Fatalf("got %d results, want 3 (drain: every step reported)", len(out))
 	}
-	if out[0].Result.Status != StatusFail {
-		t.Errorf("member a s1 -> %v, want StatusFail", out[0].Result.Status)
+	if out[0].Result.Status != spec.StatusFail {
+		t.Errorf("member a s1 -> %v, want spec.StatusFail", out[0].Result.Status)
 	}
-	if out[1].Result.Status != StatusPass {
-		t.Errorf("member b s1 -> %v, want StatusPass (failure of a must not stop b)", out[1].Result.Status)
+	if out[1].Result.Status != spec.StatusPass {
+		t.Errorf("member b s1 -> %v, want spec.StatusPass (failure of a must not stop b)", out[1].Result.Status)
 	}
-	if out[2].Result.Status != StatusPass {
-		t.Errorf("member b s2 -> %v, want StatusPass", out[2].Result.Status)
+	if out[2].Result.Status != spec.StatusPass {
+		t.Errorf("member b s2 -> %v, want spec.StatusPass", out[2].Result.Status)
 	}
 }
 

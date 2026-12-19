@@ -27,6 +27,7 @@ import (
 	"io/fs"
 	"strings"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -67,7 +68,7 @@ type WalkOpts struct {
 	// step's `schema:` from the project's loaded CUE context (or fills its `skeleton:` from
 	// `${name}` placeholders) and returns the bytes the walk writes to `out:`. A walk with no
 	// renderer refuses such a step loudly.
-	Render RenderSeam
+	Render stepkit.RenderSeam
 }
 
 // scope mirrors spec.ScopeSystem for the system-vs-user privilege decision.
@@ -200,7 +201,7 @@ func walkRun(ctx context.Context, exec DeployExecutor, step spec.InstallStepView
 	if op.Command == "" {
 		return nil, fmt.Errorf("run step %q carries neither a command nor a render block", op.Run)
 	}
-	script := RenderRunCommand(op, step.CtxPath, step.CandyVars)
+	script := stepkit.RenderRunCommand(op, step.CtxPath, step.CandyVars)
 	if op.Background {
 		script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
 	}
@@ -305,9 +306,9 @@ func runByScope(ctx context.Context, exec DeployExecutor, scope spec.Scope, scri
 // ONE call site (R3).
 func EnableUnit(ctx context.Context, exec DeployExecutor, unit string, scope spec.Scope) error {
 	if scope == spec.ScopeUser {
-		return exec.RunUser(ctx, "systemctl --user enable --now "+ShQuoteArg(unit), nil)
+		return exec.RunUser(ctx, "systemctl --user enable --now "+stepkit.ShQuoteArg(unit), nil)
 	}
-	return exec.RunSystem(ctx, "systemctl enable --now "+ShQuoteArg(unit), nil)
+	return exec.RunSystem(ctx, "systemctl enable --now "+stepkit.ShQuoteArg(unit), nil)
 }
 
 // ReloadDaemon runs `systemctl [--user] daemon-reload` so a freshly-written unit/drop-in is

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -129,15 +130,15 @@ func TestNestedExecutorRunCapture_ClassifiesContainerInfra(t *testing.T) {
 // retried (unchanged — a separate infra INTERRUPTION where re-running is correct).
 func TestRunWithRetry_DoesNotRetryContainerInfra(t *testing.T) {
 	calls := 0
-	got := RunWithRetry(context.Background(), &spec.Step{}, func() CheckResult {
+	got := stepkit.RunWithRetry(context.Background(), &spec.Step{}, func() stepkit.CheckResult {
 		calls++
-		return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Message: "execution error: " + ContainerInfraErrMarker +
+		return stepkit.CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusFail, Message: "execution error: " + ContainerInfraErrMarker +
 			` ["creating temporary passwd file" (…)]: podman exit=127`}}
 	})
 	if calls != 1 {
 		t.Fatalf("a container-setup infra failure must NOT be retried (classify-only keeps residual infra events loud); got %d calls", calls)
 	}
-	if got.Status != StatusFail || !IsContainerInfraResult(got.Message) {
+	if got.Status != spec.StatusFail || !IsContainerInfraResult(got.Message) {
 		t.Fatalf("the infra marker must survive to the exit mapping (→ infra exit class); status=%v msg=%q", got.Status, got.Message)
 	}
 }

@@ -3,7 +3,7 @@ package checkkit
 import (
 	"testing"
 
-	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
 )
 
 func TestSnapshotCheckEnvNilRunner(t *testing.T) {
@@ -22,7 +22,7 @@ func TestSnapshotCheckEnvNilRunner(t *testing.T) {
 // snapshot that DID set it.)
 func TestSnapshotCheckEnvCarriesCandyDirs(t *testing.T) {
 	dirs := map[string]string{"github.com/opencharly/layer-example": "/cache/layer-example"}
-	kr := kit.NewRunner(kit.RunnerConfig{CandyDirs: dirs})
+	kr := stepkit.NewRunner(stepkit.RunnerConfig{CandyDirs: dirs})
 
 	ce := SnapshotCheckEnv(kr)
 	if len(ce.CandyDirs) != len(dirs) {

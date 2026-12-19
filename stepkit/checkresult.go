@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"github.com/opencharly/spec/spec"
