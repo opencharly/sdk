@@ -9,7 +9,7 @@ import (
 //
 // WHY IT IS A SHARED FACT AND NOT A LOCAL DETAIL. A skill's file (and an agent definition's) is at
 // `<repo root>/<location>`: a node's `location` is repository-relative (DESIGN §15, D-KIND-6), so its
-// base is the root of the repository that owns the node, and every reader (the marketplace corpus,
+// base is the root of the repository that owns the node, and every reader (the marketplace generator,
 // the docs projection, the kind's own collector) resolves it against that one base. A reader
 // resolving the same `location` against `<owner candy SourceDir>` gets the same file ONLY when the
 // candy sits at its repo's root; for a candy under `candy/<name>/` the two bases diverge, and two

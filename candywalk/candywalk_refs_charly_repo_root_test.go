@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// candywalk_refs_charly_repo_root_test.go — the BARE charly repo-root ref as a corpus SOURCE
+// candywalk_refs_charly_repo_root_test.go — the BARE charly repo-root ref as an input of the corpus
 // (opencharly/sdk#468).
 //
 // The refusal this file guards was added for ONE form: `@github.com/opencharly/charly/candy/<name>`,
@@ -21,7 +21,7 @@ import (
 // ref must not start resolving it through the network.
 
 // TestCollectRefs_CharlyRepoRootIsACorpusSource is the R7 gate on opencharly/sdk#468: the BARE
-// repo-root ref must be COLLECTED (it is a corpus source) while BOTH spellings of the pre-cutover
+// repo-root ref must be COLLECTED (it is an input of the corpus) while BOTH spellings of the pre-cutover
 // subpath form stay refused, and a sibling ref in the same list is untouched.
 //
 // Pre-fix this test collects one ref where two were declared: the charly repo-root pin vanished with
@@ -59,7 +59,7 @@ func TestCollectRefs_CharlyRepoRootIsACorpusSource(t *testing.T) {
 	}
 	for ref, seen := range want {
 		if !seen {
-			t.Fatalf("collectRefs DROPPED %q — the bare repo-root form is a corpus SOURCE "+
+			t.Fatalf("collectRefs DROPPED %q — the bare repo-root form is an input of the corpus "+
 				"(opencharly/sdk#468) and a sibling declared ref must never vanish silently "+
 				"(opencharly/sdk#322); got %v", ref, got)
 		}

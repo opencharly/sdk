@@ -1,6 +1,7 @@
 package candywalk
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +12,7 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// skillfile.go — the authored FILE sources: the ONE reader of a `skill:` node's prose.
+// skillfile.go — the ONE reader of a `skill:` node's prose: the file at its authored `location`.
 //
 // A skill's prose lives in the repository that owns it, in the file at the `location` its node
 // authors (DESIGN §15, D-KIND-6), never in the node:
@@ -30,7 +31,7 @@ import (
 //
 // The shape read here is BOTH the marketplace corpus's (banner included) and the bare shape a repo
 // authors: the generator's DO-NOT-EDIT marker is stripped either way, so a corpus file and the file
-// it was generated from read back to the same Content.
+// it is generated from read back to the same Content.
 //
 // It lives in this package because every consumer that reads a skill's prose (the marketplace
 // generator, the docs projection, the kind's own collector) needs the same read, and one read has
@@ -39,6 +40,9 @@ const (
 	// skillReferencesDir is the one directory, beside a skill's file, carrying its split files.
 	skillReferencesDir = "references"
 )
+
+// errNoLocation is ReadNodeBody's answer for a node that names no `location`: nothing derives one.
+var errNoLocation = errors.New("a skill node names no location: its file cannot be read")
 
 // generatedHeaderRe matches the marketplace generator's DO-NOT-EDIT marker and the blank line that
 // follows it, at the top of a body. It is a marker, never skill content.
@@ -74,11 +78,11 @@ func ShapeFor(agent bool) AuthoredShape {
 // projected onto a single value — so a consumer that publishes or labels the prose never branches
 // on the shape. An agent definition has no `references/` half, so its References are ALWAYS nil.
 type AuthoredBody struct {
-	// Shape is the layout the body was read from.
+	// Shape is the layout the body is read from.
 	Shape AuthoredShape
 	// Moniker is the frontmatter `name`: the name a harness knows the skill or agent definition by.
 	Moniker string
-	// Location is the repository-relative path the body was read from: the node's `location`.
+	// Location is the repository-relative path the body is read from: the node's `location`.
 	Location string
 	// Description is the frontmatter `description`.
 	Description string
@@ -103,7 +107,7 @@ type AuthoredBody struct {
 // under `references/` that is not a `<stem>.md` file.
 func ReadNodeBody(base, location string, agent bool) (*AuthoredBody, error) {
 	if location == "" {
-		return nil, fmt.Errorf("a skill node names no location: its file cannot be read")
+		return nil, errNoLocation
 	}
 	entry := filepath.Join(base, filepath.FromSlash(location))
 	e, found, err := readAuthoredEntry(entry)

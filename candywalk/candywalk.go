@@ -477,7 +477,7 @@ var (
 // submodule repos until their own cutover). It is not a standalone candy repo: it resolves to the
 // LOCAL charly checkout's candy dir, which the local FS walk already surfaces (or, after Phase 4, it
 // is a stale ref swept by the box repos' own cutover). The BARE repo-root form
-// (@github.com/opencharly/charly:<ref>) is NOT that form and IS collected: it is a corpus SOURCE,
+// (@github.com/opencharly/charly:<ref>) is NOT that form and IS collected: it is an input of the corpus,
 // the shape `opencharly/opencharly`, `spec` and `sdk` are already pinned as, and `charly` authors
 // its skills' files in its own repository, beside the code they describe. Keying the skip on
 // `RepoPath` alone could not tell the two apart — `SubPath` can, and that distinction is the whole
@@ -516,7 +516,7 @@ var (
 // nothing; the raw scan used to fetch one such ref), and a file that does not parse as a manifest —
 // prose, a README — still falls back to the text scan, because there the text IS the declaration
 // surface. The four refs that live ONLY inside block scalars org-wide are repaid by DIRECT pins in
-// the marketplace refs list, which is where a corpus source belongs (opencharly/plugin-marketplace#41).
+// the marketplace refs list, which is where an input of the corpus belongs.
 func collectRefs(path string) []string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -539,7 +539,7 @@ func collectRefs(path string) []string {
 // SUBPATH form is skipped, and a version that is not a real ref shape is dropped as prose notation —
 // returning "" when the token is not a declared ref. Both readers below share it, so the policy has
 // one home. `RepoPath` names the repo; `SubPath` says whether the ref points INTO it, which is what
-// separates the two charly forms: the BARE repo-root ref is a corpus source and is accepted
+// separates the two charly forms: the BARE repo-root ref is an input of the corpus and is accepted
 // (opencharly/sdk#468).
 func acceptedRef(ref string) string {
 	pr := parseRemoteRef(ref)
@@ -550,7 +550,7 @@ func acceptedRef(ref string) string {
 	// tag, resolves to the LOCAL checkout's candy dir, and is swept by the box repos' own cutover. The
 	// BARE repo-root form is an input of the corpus — charly authors its skills' files in its own
 	// repository, beside the code they describe, and the files-only fetch reads its root manifest and
-	// those files, and nothing else (opencharly/sdk#468).
+	// those files, and nothing else.
 	if pr.RepoPath == "github.com/opencharly/charly" && pr.SubPath != "" {
 		return ""
 	}

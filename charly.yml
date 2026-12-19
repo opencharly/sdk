@@ -3,8 +3,7 @@
 # This file exists for ONE reason. A skill is authored as a `skill:` node (its
 # `description`, `location`, `family`, `owner` and `trigger`, `spec/schema/skill.cue`)
 # beside a `candy:` node in the owning repo's `charly.yml`, so a repo that owns skills
-# must be a charly project. Before this file sdk held 0 authored skills and was
-# no project at all — `charly box validate` here printed "checked nothing to check".
+# must be a charly project.
 #
 # What this manifest is NOT. sdk is the plugin SDK (`github.com/opencharly/sdk`): a Go
 # module of mechanism packages (`deploykit`, `buildkit`, `vmshared`, `kit`, `candywalk`,

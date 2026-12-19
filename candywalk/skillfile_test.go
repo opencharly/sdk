@@ -1,6 +1,7 @@
 package candywalk
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -247,8 +248,9 @@ func TestReadNodeBody_RefusesMalformedFrontmatter(t *testing.T) {
 // TestReadNodeBody_RefusesANodeWithNoLocation — a node that names no location has no file to read;
 // nothing derives one.
 func TestReadNodeBody_RefusesANodeWithNoLocation(t *testing.T) {
-	if _, err := ReadNodeBody(t.TempDir(), "", false); err == nil {
-		t.Error("ReadNodeBody read a node with no location — a path would have to be derived")
+	_, err := ReadNodeBody(t.TempDir(), "", false)
+	if !errors.Is(err, errNoLocation) {
+		t.Errorf("ReadNodeBody(no location) = %v, want errNoLocation — a path would have to be derived", err)
 	}
 }
 
