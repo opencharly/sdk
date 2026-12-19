@@ -15,7 +15,7 @@ import (
 // is absent) is NOT — it stays an ordinary check result.
 func TestClassifyContainerInfraFailure(t *testing.T) {
 	// A verbatim podman container-setup error.
-	const r44Stderr = "Error: creating temporary passwd file for container " +
+	const podmanSetupStderr = "Error: creating temporary passwd file for container " +
 		"abc123: container abc123: ...\nCleaning up container: unmounting container abc123"
 
 	infra := []struct {
@@ -23,7 +23,7 @@ func TestClassifyContainerInfraFailure(t *testing.T) {
 		exit   int
 		stderr string
 	}{
-		{"r44 passwd-file setup race (exit 127)", 127, r44Stderr},
+		{"podman passwd-file setup race (exit 127)", 127, podmanSetupStderr},
 		{"podman own error exit 125 (any stderr)", 125, "whatever"},
 		{"unmounting-container cleanup", 137, "Cleaning up container: unmounting container xyz"},
 		{"error creating container", 126, "Error: error creating container storage: ..."},

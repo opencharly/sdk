@@ -1,8 +1,8 @@
 // Package checkkit — the SHARED check-drive pieces every check-driving plugin
 // (plugin-check, plugin-pipeline, ...) consumes: the CheckEnv snapshot a
 // check-driving plugin sends with a verb call, and the ADE agent-check grader.
-// One home: the pieces were plugin-local in plugin-check; they belong in the
-// SDK so any plugin drives the org's check machinery identically.
+// The CheckEnv snapshot and the grader live in the SDK so any check-driving plugin drives the
+// org's check machinery identically.
 package checkkit
 
 import (

@@ -9,7 +9,7 @@ import (
 
 // candyvars_test.go — a step's candy `var:` reaches the step through the plan walk.
 //
-// The description a step was collected from carries its candy's `var:` map
+// The description a step is collected from carries its candy's `var:` map
 // (spec.LabeledDescription.Vars); the walk hands that map to the step's ${NAME} substitution. Every
 // test here fails when the walk drops the map: the name stays unresolved and the step skips.
 

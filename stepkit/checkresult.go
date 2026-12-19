@@ -32,7 +32,7 @@ import (
 type CheckResult struct {
 	spec.CheckResult
 
-	// DeadlineExceeded marks a result whose probe was killed by hitting its OWN
+	// DeadlineExceeded marks a result whose probe is killed by hitting its OWN
 	// per-attempt deadline (ProbeNeverHang), NOT an external infra interruption. The
 	// group-kill in exec.RunCaptureCmd (spec/exec/deploy_executor.go) surfaces the deadline SIGKILL as a signal-kill, so
 	// without this flag the killed-probe retry (probeWasKilled) would futilely re-run a

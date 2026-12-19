@@ -234,7 +234,7 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		if ctx.Err() == context.DeadlineExceeded {
 			dr.DeadlineExceeded = true
 			// The attempt did not finish, so its verdict is not evidence: the deadline decides
-			// the verdict, and an attempt that was killed has not passed. A `command:` step
+			// the verdict, and an attempt that is killed has not passed. A `command:` step
 			// fails on its own, because the exec layer turns a killed process into an error. An
 			// IN-PROCESS verb returns whatever it computed when its context was cancelled; the
 			// `task:` hop's nested walk, for one, returns no completed step. The dispatch

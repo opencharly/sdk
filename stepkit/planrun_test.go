@@ -225,7 +225,7 @@ func TestRunOne_ActDispatch(t *testing.T) {
 }
 
 // TestRunOne_NeverHangKillFailsTheStep pins that a killed attempt never reports PASS: a
-// step whose attempt was KILLED by its own per-attempt ceiling must not report the verdict
+// step whose attempt is KILLED by its own per-attempt ceiling must not report the verdict
 // the verb happened to return.
 //
 // The mechanism: the dispatch bounds each attempt with a never-hang deadline, and a verb
@@ -234,7 +234,7 @@ func TestRunOne_ActDispatch(t *testing.T) {
 // completed step, whose aggregate branch ("ran 1 task(s), 0 step(s) failed") reports PASS
 // for a nested run that never produced its evidence.
 //
-// So the deadline DECIDES the verdict: an attempt that was killed did not pass.
+// So the deadline DECIDES the verdict: a killed attempt does not pass.
 func TestRunOne_NeverHangKillFailsTheStep(t *testing.T) {
 	pc := &fakePlanContext{
 		env:       map[string]string{},
@@ -325,7 +325,7 @@ func TestRunOne_ActInsideTheCeilingStillPasses(t *testing.T) {
 }
 
 // TestRunPlan_NeverHangKillFailsTheStep asserts at the boundary a reader sees: the plan
-// walk's per-step result reports FAIL when the step's attempt was killed by its ceiling.
+// walk's per-step result reports FAIL when the step's attempt is killed by its ceiling.
 func TestRunPlan_NeverHangKillFailsTheStep(t *testing.T) {
 	pc := &fakePlanContext{
 		env:       map[string]string{},
