@@ -454,3 +454,37 @@ func (e *Executor) Closure(ctx context.Context) (spec.ClosureOutput, error) {
 	}
 	return report, nil
 }
+
+// Lease asks core for the `lease` host row: the lease records core holds, recovered or ended by
+// name (D-HW-4, D-HW-13, D-HW-14, §4.6). The request is one key of spec.LeaseInput: `recover`
+// runs recovery and answers for every record, `end` is the named end of the one claimant it
+// names and answers for that claimant's records. The answer carries the records that remain, the
+// holders the call resumed and every holder it reported without touching. A reply with no payload
+// is a protocol error, never an empty answer: DESIGN writes the three lists without `!`, so a
+// payload of `{}` is the answer of a call with nothing to report.
+func (e *Executor) Lease(ctx context.Context, in spec.LeaseInput) (spec.LeaseOutput, error) {
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return spec.LeaseOutput{}, err
+	}
+	hdr, err := relayHeader(ctx, "host:lease")
+	if err != nil {
+		return spec.LeaseOutput{}, err
+	}
+	out, err := e.client.Lease(ctx, &pb.LeaseInput{Lease: payload, HeaderJson: hdr})
+	if err != nil {
+		return spec.LeaseOutput{}, err
+	}
+	if err := rowError("lease", "host:lease", out.GetErrorJson()); err != nil {
+		return spec.LeaseOutput{}, err
+	}
+	raw := out.GetLease()
+	if len(raw) == 0 {
+		return spec.LeaseOutput{}, fmt.Errorf("sdk: lease: the reply carries no answer; core owes one (D-HW-4)")
+	}
+	var answer spec.LeaseOutput
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return spec.LeaseOutput{}, fmt.Errorf("sdk: lease: decode reply: %w", err)
+	}
+	return answer, nil
+}
