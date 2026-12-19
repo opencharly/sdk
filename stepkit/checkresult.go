@@ -22,15 +22,14 @@ import (
 // gengotypes construct. charly core's registry-coupled floor files (provider.go,
 // provider_verb.go, verb_builtins.go, unified_targets.go, provider_checkenv.go) reference
 // spec.CheckResult DIRECTLY (they never touch DeadlineExceeded) — no sdk/kit import.
-// Field-promotion means every existing `.Status`/`.Op`/`.Verb`/`.Message`/`.Elapsed`/
-// `.Attempts`/`.TotalElapsed`/`.CapturedValue` selector expression compiles UNCHANGED; only a
-// composite LITERAL naming one of those fields must nest it under the embedded field name
+// Field-promotion means a `.Status`/`.Op`/`.Verb`/`.Message`/`.Elapsed`/
+// `.Attempts`/`.TotalElapsed`/`.CapturedValue` selector expression works on a CheckResult
+// directly; only a composite LITERAL naming one of those fields must nest it under the embedded field name
 // (`CheckResult{CheckResult: spec.CheckResult{Status: ...}, ...}`) — Go does not promote
 // embedded-struct field names into a literal key position.
 //
-// The wire keys are deliberately snake_case now (op/verb/status/message/elapsed/…), a
-// documented breaking change to `--format json`/TAP output — see sdk/schema/checkresult.cue
-// and checkresult_wire_test.go's renameOldKeys for the old→new key mapping.
+// The wire keys are snake_case (op/verb/status/message/elapsed/…) in `--format json`/TAP
+// output; sdk/schema/checkresult.cue defines them.
 type CheckResult struct {
 	spec.CheckResult
 

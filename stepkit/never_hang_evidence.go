@@ -18,8 +18,8 @@ import (
 // not what ended it). Saying which is the difference between a diagnosable kill and a
 // dead end.
 //
-// Remote/venue probes have no local pid to read, so they report Observed=false and keep
-// exactly the message they had before — the qualifier the design draws is "where a local
+// Remote/venue probes have no local pid to read, so they report Observed=false and the
+// message carries no progress evidence — the qualifier the design draws is "where a local
 // pid exists", not "everywhere".
 type KillEvidence struct {
 	// Bound is the per-attempt never-hang ceiling that fired.

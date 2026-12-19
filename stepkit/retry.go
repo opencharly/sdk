@@ -62,7 +62,7 @@ func RunWithRetry(ctx context.Context, check *spec.Step, handler func() CheckRes
 		result := handler()
 		// A probe KILLED before completing produced NO real result — re-attempt it a
 		// bounded number of times so a transient load spike that starves one probe does
-		// not spuriously fail the check (the 2026-07 check-box "exit -1" under load). A
+		// not spuriously fail the check. A
 		// probe that RAN and failed is NOT retried here (that is the author's `eventually:`).
 		// NOTE (R44): a podman container-SETUP infra failure is deliberately NOT retried —
 		// the persistent-container box-mode removes the O(N) setup contention at

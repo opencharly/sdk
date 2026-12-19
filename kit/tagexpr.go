@@ -52,8 +52,7 @@ func (t *TagExpr) Match(tags []string) bool {
 // pure wrapper with zero core-state coupling. It does NOT apply the parsed expression as a step
 // filter: stepkit.RunPlan (the walk both hostFeatureBox, still core, and
 // candy/plugin-check's pluginCheckRunFeatureLive drive) takes no tag-filter parameter and walks
-// every step unconditionally — a confirmed, RCA'd, non-blocking gap (per-tag filtering was never
-// wired past this parse), routed to the next check-correctness thematic batch.
+// every step unconditionally.
 func ValidateTagExpr(tag string) error {
 	if strings.TrimSpace(tag) == "" {
 		return nil

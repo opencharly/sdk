@@ -116,8 +116,7 @@ type flatStep struct {
 // unresolvedOnAssertOnlyStep returns the unresolved names on an ASSERT-ONLY step that the host
 // says no mode or scope can supply. Those assertions can never run, and they must not be
 // delivered as a skip: a check that cannot run is not a check that passed.
-// A mutating step is exempt — its scope may legitimately supply the name elsewhere, which is the
-// skip the walk has always taken.
+// A mutating step is exempt — its scope may legitimately supply the name elsewhere, so it skips.
 func unresolvedOnAssertOnlyStep(pc PlanContext, op *spec.Step, missing []string) []string {
 	if op.Check == "" {
 		return nil
@@ -196,8 +195,8 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		// somewhere else* (a deploy-only var under build scope, an unmounted volume — inputs that
 		// genuinely don't apply to this run). But a name NO mode or scope can supply to an
 		// ASSERT-ONLY step is not an input that doesn't apply: it is an authoring error whose
-		// assertion can never run, and delivering it as a SKIP is how a plan that quietly stopped
-		// asserting keeps reading green.
+		// assertion can never run, so it FAILS: a SKIP would report a check that cannot run as one
+		// that passed.
 		if hostMissing := FilterHostVars(missing); len(hostMissing) > 0 {
 			result.Status = spec.StatusFail
 			result.Message = fmt.Sprintf("peer unreachable — unresolved cross-deployment variable(s): %s", strings.Join(hostMissing, ", "))
@@ -239,25 +238,20 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		if ctx.Err() == context.DeadlineExceeded {
 			dr.DeadlineExceeded = true
 			// ENFORCE, not merely annotate. The attempt did not finish, so its verdict is not
-			// evidence — and a step that reports success it never produced is the one failure a
-			// gate cannot see. A `command:` step is safe by accident: the exec layer turns a
-			// killed process into an error, so the verb returns fail. An IN-PROCESS verb is
+			// evidence — and a step that reports success it never produced is a failure a
+			// gate cannot see. A `command:` step fails on its own: the exec layer turns a
+			// killed process into an error, so the verb returns fail. An IN-PROCESS verb does
 			// not: it returns whatever it computed when its context was cancelled, and the
-			// `task:` hop is exactly that — the nested walk is cut short, produces no completed
+			// `task:` hop is that case — the nested walk is cut short, produces no completed
 			// step, and the hop's aggregate branch ("ran 1 task(s), 0 step(s) failed") reports
-			// PASS over a nested run that never produced its evidence. The step read green, the
-			// gate read green, and the missing evidence was invisible in a 30-step report
-			// So the deadline decides the verdict: the attempt is over,
-			// and an attempt that was killed has not passed.
+			// PASS for a nested run that never produced its evidence. So the deadline decides
+			// the verdict: the attempt is over, and an attempt that was killed has not passed.
 			dr.Status = spec.StatusFail
-			// NAME the deadline in the message. The exec layer reports only
+			// NAME the deadline in the message: the exec layer reports only
 			// "process terminated by signal (signal: killed)", which describes the
-			// mechanism of death and not its cause — so a step killed by THIS bound
-			// reads as a crash in whatever the step was running, and the reader goes
-			// looking for a bug in their own command. The bound is known right here;
-			// not saying so is what makes it a diagnostic dead end. A legitimately
-			// slow step raises it with `timeout:` (ProbeNeverHang honours a longer
-			// authored value), which is the mechanism's own parameter.
+			// mechanism of death and not its cause, and the bound is known right here.
+			// A legitimately slow step raises it with `timeout:` (ProbeNeverHang honours
+			// a longer authored value), which is the mechanism's own parameter.
 			dr.Message = AnnotateNeverHangKill(dr.Message, neverHang)
 		}
 		return dr

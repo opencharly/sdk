@@ -162,9 +162,8 @@ func TestRunPlanStaged_ParallelWholeMemberPlans(t *testing.T) {
 	}
 }
 
-// TestRunPlanStaged_SequentialWithoutParallel — without `parallel` and without
-// parallel, today's sequential per-member walk: member order preserved, no
-// concurrency (barrier would deadlock => use ordered completion instead).
+// TestRunPlanStaged_SequentialWithoutParallel — without `parallel`, the sequential
+// per-member walk: member order preserved, no concurrency (barrier would deadlock => use ordered completion instead).
 func TestRunPlanStaged_SequentialWithoutParallel(t *testing.T) {
 	ra := &recordingResolver{}
 	rb := &recordingResolver{}

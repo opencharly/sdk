@@ -12,8 +12,8 @@ import (
 // stepkit.RunPlan's OWN wrapper behavior (variable expansion, empty-verb/no-verb handling,
 // unresolved-var fail-vs-skip, SkipDeterministicRun, agent-run not swept as a deterministic
 // install, and per-step Origin re-stamping) — zero charly dispatch coupling once driven
-// through the existing fakePlanContext/fakeVerbResolver fixtures (planrun_test.go, R3: no
-// new fixture shape introduced).
+// through the fakePlanContext/fakeVerbResolver fixtures (planrun_test.go, R3: one fixture
+// shape).
 
 // TestRunOne_EmptyOpFails: a zero-value Op (no verb keyword at all) fails fast at
 // op.Kind()'s error, before any dispatch.
@@ -26,8 +26,7 @@ func TestRunOne_EmptyOpFails(t *testing.T) {
 }
 
 // TestRunOne_VariableExpansion: ${VAR} in plugin_input is expanded from EffectiveEnv BEFORE
-// dispatch; an unresolved reference reports SKIP with the unresolved key named. Relocated
-// from charly's TestRunner_VariableExpansion.
+// dispatch; an unresolved reference reports SKIP with the unresolved key named.
 func TestRunOne_VariableExpansion(t *testing.T) {
 	t.Run("expanded", func(t *testing.T) {
 		vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
@@ -55,8 +54,7 @@ func TestRunOne_VariableExpansion(t *testing.T) {
 
 // TestRunOne_UnresolvedHostVarFails: an unresolvable ${HOST:…} (cross-member address)
 // FAILS the check (a SKIP there would be a fake pass on an unreachable dependency), while a
-// non-host unresolved var stays a legitimate SKIP. Relocated from charly's
-// check_members_test.go TestRunOne_UnresolvedHostVarFails (the command itself is never
+// non-host unresolved var stays a legitimate SKIP (the command itself is never
 // executed — the var-resolution gate returns before any dispatch).
 func TestRunOne_UnresolvedHostVarFails(t *testing.T) {
 	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
@@ -75,8 +73,8 @@ func TestRunOne_UnresolvedHostVarFails(t *testing.T) {
 // TestRunPlan_SkipDeterministicRunSkipsInstall: SkipDeterministicRun (the `charly check
 // feature run` ADE-acceptance mode) skips DETERMINISTIC run: install steps, still runs
 // check: steps, and does NOT sweep up harness_run: as a deterministic install (it reaches the
-// grader path instead). Regression guard for a feature-run that re-ran
-// run: steps against a live pod where /ctx no longer exists.
+// grader path instead). A feature-run must not re-run run: steps against a live pod, where
+// /ctx does not exist.
 func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, skipRun: true, verbs: vr}

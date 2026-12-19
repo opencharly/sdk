@@ -36,7 +36,7 @@ func TestEffectiveEnv_HostVarsOverlay(t *testing.T) {
 }
 
 // TestEffectiveEnv_NoHostVarsReturnsBase: with no HostVars and no Scenario,
-// EffectiveEnv returns the base map directly (behaviour unchanged).
+// EffectiveEnv returns the base map directly.
 func TestEffectiveEnv_NoHostVarsReturnsBase(t *testing.T) {
 	base := map[string]string{"USER": "user"}
 	kr := NewRunner(RunnerConfig{Env: base})
@@ -110,7 +110,7 @@ func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.
 	return spec.CheckOutput{ExitStatus: exit, Stdout: stdout, Stderr: stderr}, true, err
 }
 
-// TestRunner_PerProbeNeverHang: the load-robustness regression guard: a single wedged probe
+// TestRunner_PerProbeNeverHang: a single wedged probe
 // must be cancelled INDIVIDUALLY (at ProbeTimeout) and the pass must continue to the next
 // probe — instead of hanging the whole pass until an outer watchdog kills the whole
 // process. Driven via a tight 100ms ProbeTimeout directly on RunnerConfig (no wire change

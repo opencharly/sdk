@@ -139,8 +139,8 @@ type Generator struct {
 	// ResolveInlineBuilder OpResolves an externalized INLINE builder and returns its in-candy
 	// fragment (C10 InlineFragment) — plugin-side peer-dispatch, sharing the
 	// ONE resolveBuilderStage its detection/external siblings below use (R3). The builder plugin is
-	// connected from its declared manifest, which is why no
-	// separate EnsureBuildersConnected seam sits beside it any more. Used by WriteCandySteps.
+	// connected from its declared manifest, so no separate EnsureBuildersConnected seam exists.
+	// Used by WriteCandySteps.
 	ResolveInlineBuilder func(candyName, builderName string, bDef *buildkit.BuilderDef, ctx *spec.BuildStageContext, img *spec.ResolvedBox) (inlineFragment string, err error)
 
 	// ResolveDetectionBuilderStage resolves + Invokes an externalized DETECTION-builder

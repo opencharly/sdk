@@ -8,15 +8,14 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// resolved_project.go — the PURE box/candy PROJECTION helpers of the resolved-project envelope
+// resolved_project.go — the PURE box/candy PROJECTION helpers of the resolved-project envelope.
 // Each is PURE over
 // (cfg, layers, resolved-box) — no registry, loader, filesystem, or package-main type — so both
 // charly core AND candy/plugin-build (running the build-engine RESOLVE plugin-side) call the ONE
 // copy (R3). The uf-COUPLED assembler + template projection stay in loaderkit (they read
 // *spec.UnifiedFile); the host-coupled leg (resolveResources) stays host, while the namespaced-box
 // resolve runs ENTIRELY plugin-side — see candy/plugin-build/resolve_legs.go's fillNamespacedBoxes +
-// FillNamespaceBoxViews (spec_box_resolve.go). Both of its predecessors (the host namespaced-box fill
-// and the `buildengine-namespaced` host leg) are deleted.
+// FillNamespaceBoxViews (spec_box_resolve.go).
 
 // ProjectResolvedBox projects a resolved box (buildkit.ResolvedBox) into the wire-safe
 // spec.ResolvedBoxView: EXACTLY the non-json:"-" fields `charly box inspect` already serializes
@@ -96,12 +95,11 @@ func RawCandyPair(r spec.CandyReader) (spec.CandyModel, spec.CandyView, bool) {
 // resolved-project envelope: RawCandyPair plus the `skill:` nodes the candy OWNS (`skill.owner`
 // naming this candy), from `skills`, the skill nodes of the scope that authored the candy.
 //
-// One function because there are two scopes and they drifted: the ROOT scope
-// (loaderkit.ResolveProject) projected ownership while each IMPORT NAMESPACE's fold
-// (plugin-build's FillNamespacedBoxes) copied RawCandyPair alone, so an imported candy whose only
-// content is the skills it owns read as empty — the validator refused it for having no install
-// content, though the generator installs exactly those skills. ok is false
-// exactly when RawCandyPair's is.
+// One function serves both scopes, the ROOT scope (loaderkit.ResolveProject) and each IMPORT
+// NAMESPACE's fold (plugin-build's FillNamespacedBoxes), so an imported candy whose only content
+// is the skills it owns projects with those skills; RawCandyPair alone would project it as empty,
+// and the validator would refuse it for having no install content, though the generator installs
+// exactly those skills. ok is false exactly when RawCandyPair's is.
 func ProjectCandy(r spec.CandyReader, name string, skills map[string]json.RawMessage) (spec.CandyModel, spec.CandyView, bool, error) {
 	m, v, ok := RawCandyPair(r)
 	if !ok {

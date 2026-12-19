@@ -66,15 +66,15 @@ func (s *ScenarioContext) SnapshotBackgrounds() []int {
 }
 
 // ApplyToEnv merges plan-run-scope variables into an env map for variable expansion. Called
-// by the runner immediately before `Check.ExpandVars(env)` so the existing `${NAME[:arg]}`
+// by the runner immediately before `Check.ExpandVars(env)` so the `${NAME[:arg]}`
 // grammar picks up captures and the step id without knowing about the ScenarioContext type.
 //
 // Keys populated:
 //
 //   - STEP_ID → ctx.CurrentStepID
 //
-// ApplyToEnv overlays — it never overwrites existing keys so a host-level `${STEP_ID}`
-// override (if ever introduced for testing) continues to win. The runner builds env by
+// ApplyToEnv overlays — it never overwrites keys already in env, so a host-level `${STEP_ID}`
+// override wins. The runner builds env by
 // copying its resolver's base env first and then calling ApplyToEnv on the copy.
 func (s *ScenarioContext) ApplyToEnv(env map[string]string) {
 	if s == nil || env == nil {

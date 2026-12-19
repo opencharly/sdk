@@ -221,8 +221,8 @@ func (r *Runner) EffectiveEnv() map[string]string {
 // host is the only party that knows its own variable vocabulary — which names a deploy scope, a
 // mounted volume or the runner itself can supply in SOME mode — so the SDK asks rather than
 // guesses. Without one, every unresolved name is UnresolvedConditional, which is exactly the
-// behaviour of a host that installs no classifier: a host that has not opted in keeps its
-// verdicts, so adopting the classifier is a deliberate cutover rather than a silent change.
+// behaviour of a host that installs no classifier: a host that installs no classifier keeps its
+// verdicts; installing one is an explicit opt-in.
 func (r *Runner) SetUnresolvedClassifier(f func(op *spec.Step, name string) UnresolvedClass) {
 	r.classifyUnresolved = f
 }
@@ -256,8 +256,8 @@ func (r *Runner) ProbeNeverHang(op *spec.Step) time.Duration {
 // SwapVenue retargets the executor + env + image to op's per-step venue for the duration of one
 // dispatch, returning a restore func (nil when no swap) and a non-empty failReason when the venue
 // cannot be resolved. It mutates the Runner in place so EffectiveEnv + the verb dispatch (which
-// read exec/env/box) see the swapped venue — the same self-swap guard the classical inline path
-// used (venue set, differs from the active target, and a TargetResolver is wired).
+// read exec/env/box) see the swapped venue. It swaps only when the venue is set, differs from the active
+// target, and a TargetResolver is wired.
 func (r *Runner) SwapVenue(op *spec.Step) (func(), string) {
 	if op.Venue == "" || op.Venue == r.box || r.targetResolver == nil {
 		return nil, ""
@@ -329,10 +329,8 @@ func (r *Runner) Run(ctx context.Context, checks []spec.Step) []CheckResult {
 
 // AnnotateNeverHangKill names the per-attempt never-hang bound in a step's failure
 // message. The exec layer reports only "process terminated by signal (signal: killed)",
-// which describes the mechanism of death and not its cause — so a step killed by the
-// bound reads as a crash in whatever the step was running, and the reader goes looking
-// for a bug in their own command. The bound is known at the moment the deadline fires;
-// not saying so is what makes it a diagnostic dead end.
+// which describes the mechanism of death and not its cause. The bound is known at the
+// moment the deadline fires, so the message states it.
 //
 // A legitimately slow step raises the ceiling with `timeout:`, which ProbeNeverHang
 // honours over the floor — the mechanism's own parameter, not a workaround.

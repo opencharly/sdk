@@ -15,8 +15,7 @@ import (
 //
 // delay makes the verb take that long BEFORE it returns its canned result. It models the
 // in-process verb that runs PAST its attempt's ceiling: the context is cancelled while the
-// verb keeps working, and the verb returns whatever it computed — the shape that made a
-// deadline-killed step report PASS.
+// verb keeps working, and the verb returns whatever it computed.
 type fakeVerbResolver struct {
 	result   spec.CheckOutput
 	known    bool
@@ -122,11 +121,11 @@ func deadVarOp(name string, do spec.DoMode) *spec.Step {
 	return op
 }
 
-// TestRunOne_DeadAssertionFailsNotSkips is the regression guard for a dead assertion: an
+// TestRunOne_DeadAssertionFailsNotSkips pins that a dead assertion fails: an
 // unresolved name the HOST says no mode or scope can supply, on an ASSERT-ONLY step, is an
-// authoring error and must FAIL. Delivering it as a skip is how a plan that quietly stopped
-// asserting keeps reading green — and it is the exact case the issue measured (`CANDY_DIR`, a
-// candy var that a `check:`'s env can never carry by construction).
+// authoring error and must FAIL. Delivering it as a skip would report a plan whose assertions
+// cannot run as passing. `CANDY_DIR` is such a name: a candy var that a `check:`'s env
+// can never carry by construction.
 func TestRunOne_DeadAssertionFailsNotSkips(t *testing.T) {
 	pc := &fakePlanContext{
 		env:      map[string]string{},
@@ -142,11 +141,9 @@ func TestRunOne_DeadAssertionFailsNotSkips(t *testing.T) {
 	}
 }
 
-// TestRunOne_NoClassifierIsBehaviourPreserving pins the property that lets this land as a
-// PRODUCER without changing anyone's verdicts: a host that never installs a classifier keeps
-// exactly the behaviour of a runner that has no classifier. Without this test that claim is an assertion about a
-// default, which is the kind of thing a reviewer should not have to take on faith — and no bed in
-// the org can demonstrate it, because a bed runs through a runner that has not opted in.
+// TestRunOne_NoClassifierIsBehaviourPreserving pins that a host which never installs a
+// classifier keeps its verdicts: every unresolved name is UnresolvedConditional, so adopting the
+// classifier is a deliberate choice of the host, never a change the SDK makes on its own.
 func TestRunOne_NoClassifierIsBehaviourPreserving(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{}} // no classifier
 	r := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", spec.DoAssert))
@@ -156,7 +153,7 @@ func TestRunOne_NoClassifierIsBehaviourPreserving(t *testing.T) {
 	if !strings.Contains(r.Message, "CANDY_DIR") {
 		t.Errorf("the skip must still name the unresolved variable; got %q", r.Message)
 	}
-	// The same op WITH a classifier that says the name can never resolve is the NEW behaviour.
+	// The same op WITH a classifier that says the name can never resolve fails.
 	pc.classify = func(*spec.Step, string) UnresolvedClass { return UnresolvedUnknown }
 	if r2 := RunOne(context.Background(), pc, deadVarOp("CANDY_DIR", spec.DoAssert)); r2.Status != spec.StatusFail {
 		t.Fatalf("opt-in must change the verdict → %v %q, want spec.StatusFail", r2.Status, r2.Message)
@@ -165,8 +162,7 @@ func TestRunOne_NoClassifierIsBehaviourPreserving(t *testing.T) {
 
 // TestRunOne_ConditionalUnresolvedStillSkips is the other half of the contract: a name the host
 // CAN supply in another mode or scope (a deploy-only var under build scope, an unmounted volume)
-// keeps skipping. Without this, the fix would have been "fail on any unresolvable var", which
-// would turn every legitimately-inapplicable step red.
+// keeps skipping: failing every unresolvable var would turn inapplicable steps red.
 func TestRunOne_ConditionalUnresolvedStillSkips(t *testing.T) {
 	pc := &fakePlanContext{
 		env:      map[string]string{},
@@ -193,7 +189,7 @@ func TestRunOne_UnknownUnresolvedOnMutatingStepStillSkips(t *testing.T) {
 }
 
 // TestRunOne_HostVarStillFailsUnchanged pins that the ${HOST:…} arm — peer unreachable — is
-// untouched by the new classification and is still decided FIRST.
+// decided FIRST and fails, independent of the classifier.
 func TestRunOne_HostVarStillFailsUnchanged(t *testing.T) {
 	pc := &fakePlanContext{
 		env:      map[string]string{},
@@ -230,7 +226,7 @@ func TestRunOne_ActDispatch(t *testing.T) {
 	}
 }
 
-// TestRunOne_NeverHangKillFailsTheStep is the regression guard for a killed attempt reporting PASS: a
+// TestRunOne_NeverHangKillFailsTheStep pins that a killed attempt never reports PASS: a
 // step whose attempt was KILLED by its own per-attempt ceiling must not report the verdict
 // the verb happened to return.
 //
@@ -238,8 +234,7 @@ func TestRunOne_ActDispatch(t *testing.T) {
 // that overruns it has its context cancelled while it keeps working. An in-process verb
 // then returns whatever it computed — for the `task:` hop, a nested walk cut short with no
 // completed step, whose aggregate branch ("ran 1 task(s), 0 step(s) failed") reports PASS
-// over a nested run that never produced its evidence. The step read green, the gate read
-// green, and the missing evidence was invisible in a 30-step report.
+// for a nested run that never produced its evidence.
 //
 // So the deadline DECIDES the verdict: an attempt that was killed did not pass.
 func TestRunOne_NeverHangKillFailsTheStep(t *testing.T) {
@@ -267,9 +262,8 @@ func TestRunOne_NeverHangKillFailsTheStep(t *testing.T) {
 }
 
 // TestRunOne_InsideTheCeilingStillPasses is the control arm: the same machinery, a verb
-// that finishes INSIDE its ceiling, still reports pass. Without this the fix would be
-// "fail on every step" — a gate that is red is at least honest, but a gate that is red
-// for the wrong reason is not a fix.
+// that finishes INSIDE its ceiling, still reports pass, so the deadline check does not
+// fail every step.
 func TestRunOne_InsideTheCeilingStillPasses(t *testing.T) {
 	pc := &fakePlanContext{
 		env:       map[string]string{},
@@ -290,9 +284,9 @@ func TestRunOne_InsideTheCeilingStillPasses(t *testing.T) {
 }
 
 // TestRunOne_ActNeverHangKillFailsTheStep covers the SIBLING surface of the same
-// mechanism: the act branch used to RETURN its result before the deadline check
-// ran, so a provision act killed by its own ceiling reported whatever it returned and
-// carried no kill annotation at all. One mechanism, one verdict.
+// mechanism: the act branch checks the deadline before it returns its result, so a provision
+// act killed by its own ceiling fails and carries the kill annotation. One mechanism, one
+// verdict.
 func TestRunOne_ActNeverHangKillFailsTheStep(t *testing.T) {
 	pc := &fakePlanContext{
 		env:       map[string]string{},
@@ -333,9 +327,8 @@ func TestRunOne_ActInsideTheCeilingStillPasses(t *testing.T) {
 }
 
 // TestRunPlan_NeverHangKillFailsTheStep proves it at the boundary a reader actually sees:
-// the plan walk's per-step result. The defect's report was a 30-step plan that read green
-// while a step had produced no evidence — so the step result, not the internal flag, is
-// what has to change.
+// the plan walk's per-step result: a plan whose step produced no evidence must not read
+// green, so the step result, not the internal flag, is what has to change.
 func TestRunPlan_NeverHangKillFailsTheStep(t *testing.T) {
 	pc := &fakePlanContext{
 		env:       map[string]string{},

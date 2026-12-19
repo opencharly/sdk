@@ -72,8 +72,8 @@ func RunPlanStaged(ctx context.Context, members []MemberRun, parallel bool, stri
 	return runSequentialMembers(ctx, members, flats, strict)
 }
 
-// runSequentialMembers executes each member's plan in authored order — today's
-// walk (one scenario per member, restored after). No concurrency: same order,
+// runSequentialMembers executes each member's plan in authored order: one
+// scenario per member, restored after. No concurrency: same order,
 // same semantics as calling RunPlan per member.
 func runSequentialMembers(ctx context.Context, members []MemberRun, flats []memberFlat, strict bool) []spec.StepResult {
 	out := make([]spec.StepResult, 0, totalFlatSteps(flats))
@@ -143,7 +143,7 @@ func runOneMemberSteps(ctx context.Context, pc PlanContext, flat []flatStep, str
 	return out
 }
 
-// resultCollector is the concurrency-safe result assembly (task 6): one mutex
+// resultCollector is the concurrency-safe result assembly: one mutex
 // serializes every append into the shared per-member summaries; the final
 // []spec.StepResult is assembled in venue-keyed deterministic order (member order,
 // authored step order within a member).
