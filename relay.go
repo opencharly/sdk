@@ -488,3 +488,35 @@ func (e *Executor) Lease(ctx context.Context, in spec.LeaseInput) (spec.LeaseOut
 	}
 	return answer, nil
 }
+
+// Step asks core for the `step` host row: core runs a command's authored steps against a node of
+// the call's project and returns one verdict per step (D-PROTO-15). The request carries the node
+// and the steps only — core resolves the venue, the phase and every #CheckInput, calls the owners
+// and applies the modifiers and matchers once (D-ROLE-5) — and core permits it only on the `run`
+// of a subcommand (D-PROTO-12), answering any other call `denied`.
+func (e *Executor) Step(ctx context.Context, in spec.StepInput) (spec.StepOutput, error) {
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return spec.StepOutput{}, fmt.Errorf("sdk: step: marshal input: %w", err)
+	}
+	hdr, err := relayHeader(ctx, "host:step")
+	if err != nil {
+		return spec.StepOutput{}, err
+	}
+	out, err := e.client.Step(ctx, &pb.StepInput{Step: payload, HeaderJson: hdr})
+	if err != nil {
+		return spec.StepOutput{}, err
+	}
+	if err := rowError("step", "host:step", out.GetErrorJson()); err != nil {
+		return spec.StepOutput{}, err
+	}
+	raw := out.GetStep()
+	if len(raw) == 0 {
+		return spec.StepOutput{}, fmt.Errorf("sdk: step: empty #StepOutput reply (the row must carry one verdict per step)")
+	}
+	var reply spec.StepOutput
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return spec.StepOutput{}, fmt.Errorf("sdk: step: decode reply: %w", err)
+	}
+	return reply, nil
+}
