@@ -85,10 +85,10 @@ var RuntimeOnlyVarPrefixes = []string{
 	// VM live-check intent: how many <hostdev> the VM's spec declares. Resolved only against a
 	// live VM deployment, so a build-scope check must not reference it.
 	"VM_HOSTDEV_COUNT",
-	// The sanitized deploy name of the deployment under check. Resolved only against a live
-	// deployment. NOT a cluster selector: the VM live check seeds it from the SHARED kind:vm
-	// ENTITY name, so cluster: "${DEPLOY_NAME}" cannot address a bed's own kubeconfig context
-	// (see kit.ResolveCheckVarsRuntime in kit/checkvars.go and the k3s-server candy).
+	// The sanitized deploy name of the deployment under check, resolved only against a live
+	// deployment. The VM live check seeds it from the shared kind:vm entity name, so it does
+	// not select a bed's own kubeconfig context (see kit.ResolveCheckVarsRuntime in
+	// kit/checkvars.go and the k3s-server candy).
 	"DEPLOY_NAME",
 	// Cross-member address var (resolved by the check plugin against running deployments): the unified
 	// ${HOST:<member>} (+ optional :port) lets a driven probe (a check with `on:`, or a sibling

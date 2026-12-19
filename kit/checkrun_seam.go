@@ -8,7 +8,7 @@ package kit
 // stepkit.CheckResult's engine-internal `DeadlineExceeded bool json:"-"` (gengotypes cannot emit
 // json:"-"), the one field with no gengotypes equivalent: the reply wire form carries the
 // spec.CheckResult fields only and the DeadlineExceeded flag lives on stepkit.CheckResult,
-// dropped at the spec.StepResult boundary — byte-identical output, R3.
+// dropped at the spec.StepResult boundary — byte-identical output.
 // kit aliases each reply type here so a candy names kit.CheckRunReply / kit.StepPass. The reply
 // carries []spec.StepResult VERBATIM so the plugin reuses the kit formatters
 // (FormatStepResults*) with byte-parity across every --format. command:check

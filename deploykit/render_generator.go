@@ -60,7 +60,7 @@ type Generator struct {
 	LocalPkgBuild *spec.LocalPkgBuildContext
 
 	// Config + InitConfig are the RESOLVE-side inputs the host render-prep pass
-	// (RenderPrepBox/RenderPrepAll in render_prep.go, K3-U3) reads to fill the
+	// (RenderPrepBox/RenderPrepAll in render_prep.go) reads to fill the
 	// per-box build-render caches (RenderCandyOrder/CandyCaps/ActiveInits/
 	// InitSystem/InitDef/BakedMetadata) before the resolved-project envelope is
 	// projected. The host (charly's toDeploykit) sets both from its resolved state;
@@ -138,7 +138,7 @@ type Generator struct {
 
 	// ResolveInlineBuilder OpResolves an externalized INLINE builder and returns its in-candy
 	// fragment — plugin-side peer-dispatch, sharing the
-	// ONE resolveBuilderStage its detection/external siblings below use (R3). The builder plugin is
+	// ONE resolveBuilderStage its detection/external siblings below use. The builder plugin is
 	// connected from its declared manifest, so no separate EnsureBuildersConnected seam exists.
 	// Used by WriteCandySteps.
 	ResolveInlineBuilder func(candyName, builderName string, bDef *buildkit.BuilderDef, ctx *spec.BuildStageContext, img *spec.ResolvedBox) (inlineFragment string, err error)

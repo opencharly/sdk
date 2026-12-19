@@ -31,7 +31,7 @@ func EffectiveStepID(s *spec.Step, origin string, stepIdx int) string {
 }
 
 // unresolvedName strips an expansion key's scoping suffix (`HOST:peer` → `HOST`) so every
-// classifier compares the SAME name. One normaliser, one meaning (R3).
+// classifier compares the SAME name. One normaliser, one meaning.
 func unresolvedName(key string) string {
 	if before, _, ok := strings.Cut(key, ":"); ok {
 		return before

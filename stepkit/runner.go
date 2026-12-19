@@ -22,7 +22,7 @@ import (
 // lacks, so charly core keeps a thin host wrapper that WRAPS *Runner and reads Runner's engine
 // state through the exported accessors below. That host wrapper and the out-of-process
 // check-context server both consume the SAME core resolve functions — one source, two
-// consumers, endpoint-identical (R3).
+// consumers, endpoint-identical.
 //
 // Runner is CONSTRUCTOR-SHAPED: its state is unexported and its interface methods (Mode/Distros/
 // VerifyOnly/…) would collide with same-named data fields (which is why the host-side plan and check contexts wrap a Runner), so the host builds it via NewRunner(cfg)
@@ -32,7 +32,7 @@ import (
 // host leaves cfg.ProbeTimeout zero. The host ALWAYS sets it from its readiness config
 // (loadedReadiness().PerAttemptFor), so this fallback is never hit on the real paths; it exists
 // so a bare NewRunner (a test / a plugin) still bounds a wedged probe. It is a constant of
-// this package, not a reference to core's, so stepkit stays standalone (R3 — the host owns its
+// this package, not a reference to core's, so stepkit stays standalone (the host owns its
 // own readiness table).
 const runnerProbeNeverHangFallback = 90 * time.Second
 

@@ -16,7 +16,7 @@ package kit
 //
 // Teardown ops: for the plugin-renderable kinds the host pre-computed step.Reverse() into
 // view.ReverseOps, so the plugin ECHOES them — the Reverse() rule stays ONCE on the spec install-step types
-// (spec/spec/install_step_vocab.go) (R3). The host-engine kinds return their reverse ops from RunHostStep. The
+// (spec/spec/install_step_vocab.go). The host-engine kinds return their reverse ops from RunHostStep. The
 // caller folds the combined slice into its DeployReply.
 
 import (
@@ -166,7 +166,7 @@ func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepVie
 	case "RepoChange":
 		return walkRepoChange(ctx, exec, step)
 	default:
-		// An EXTERNAL (plugin-contributed) step kind (F3): "external:<word>". Like every other
+		// An EXTERNAL (plugin-contributed) step kind: "external:<word>". Like every other
 		// host-engine kind it routes to RunHostStep — the host reconstructs the opaque step from
 		// the view (its declared Scope/Venue/Gate + Payload) and dispatches it to the serving
 		// class:step plugin over the reverse channel (the leaf plugin cannot run another plugin).
@@ -303,7 +303,7 @@ func runByScope(ctx context.Context, exec DeployExecutor, scope spec.Scope, scri
 // EnableUnit runs `systemctl [--user] enable --now <unit>` on the venue. Exported for the
 // workflow/lowering path, which enables a generated TIMER unit beside the engine's own
 // deploy steps — the deployment walk and the workflow lowering must drive systemd through
-// ONE call site (R3).
+// ONE call site.
 func EnableUnit(ctx context.Context, exec DeployExecutor, unit string, scope spec.Scope) error {
 	if scope == spec.ScopeUser {
 		return exec.RunUser(ctx, "systemctl --user enable --now "+stepkit.ShQuoteArg(unit), nil)
@@ -312,7 +312,7 @@ func EnableUnit(ctx context.Context, exec DeployExecutor, unit string, scope spe
 }
 
 // ReloadDaemon runs `systemctl [--user] daemon-reload` so a freshly-written unit/drop-in is
-// picked up before enable. Exported alongside EnableUnit (R3): one daemon-reload call site.
+// picked up before enable. Exported alongside EnableUnit: one daemon-reload call site.
 func ReloadDaemon(ctx context.Context, exec DeployExecutor, scope spec.Scope) error {
 	if scope == spec.ScopeUser {
 		return exec.RunUser(ctx, "systemctl --user daemon-reload", nil)
@@ -327,7 +327,7 @@ func ensureVenueManagedBlock(ctx context.Context, exec DeployExecutor, opts Walk
 	home := opts.Home
 	if home == "" {
 		// ONE probe implementation, shared with the {{.Home}} token resolution in
-		// WalkPlans (R3) — the two used to carry the same inline RunCapture.
+		// WalkPlans.
 		h, err := probeVenueHome(ctx, exec)
 		if err != nil {
 			return err
@@ -406,7 +406,7 @@ func stepCarriesHomeToken(step *spec.InstallStepView) bool {
 
 // resolveStepHome substitutes the deferred token in every home-bearing field of a step
 // view. Mirrors the field set spec.ResolveHome covers for the concrete steps, so the
-// machine venue and the OCI target resolve the SAME places (R3) — a field resolved by
+// machine venue and the OCI target resolve the SAME places — a field resolved by
 // some other path simply no longer contains the token and is left unchanged.
 func resolveStepHome(step *spec.InstallStepView, home string) {
 	if home == "" {

@@ -65,7 +65,7 @@ func (m CacheMount) String() string {
 // (e.g. `foo-bar`) is left intact.
 //
 // Exported so non-template consumers share the ONE canonical strip
-// implementation (R3): a check instance's compile (deploykit's bedPackage) matches a pinned
+// implementation: a check instance's compile (deploykit's bedPackage) matches a pinned
 // `distro: <d>. package:` entry against the charly-packaging node's package names, and the
 // `pkgName` template func points at this same function.
 func PkgName(s string) string {
@@ -90,7 +90,7 @@ func PkgName(s string) string {
 // TemplateFuncs provides helper functions for format/builder templates. The cache-mount
 // funcs delegate to spec.RenderCacheMounts/RenderCacheMountsAuto (they live in spec/spec) —
 // buildkit imports spec, so the shared spec primitives are the single
-// source (R3) for every render site.
+// source for every render site.
 var TemplateFuncs = template.FuncMap{
 	"cacheMounts": func(m []spec.CacheMount) string { return spec.RenderCacheMounts(m, -1, 0, " \\\n    ", false) },
 	"cacheMountsOwned": func(m []spec.CacheMount, uid, gid int) string {
@@ -164,7 +164,7 @@ var TemplateFuncs = template.FuncMap{
 
 	// pkgName strips a version specifier from a package string, leaving the bare
 	// package NAME. Delegates to the exported PkgName — the single canonical
-	// strip implementation (R3) shared with non-template consumers such as
+	// strip implementation shared with non-template consumers such as
 	// deploykit's bedPackage.
 	"pkgName": PkgName,
 

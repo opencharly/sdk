@@ -9,12 +9,12 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestClassifyContainerInfraFailure drives the named signature table (R44). A podman
-// container-SETUP failure (the verbatim R44 error, exit-125, the store-churn signatures) is
+// TestClassifyContainerInfraFailure drives the named signature table. A podman
+// container-SETUP failure (the verbatim podman error, exit-125, the store-churn signatures) is
 // classified INFRA, while a GENUINE in-container "command not found" (bash ran, the command
 // is absent) is NOT — it stays an ordinary check result.
 func TestClassifyContainerInfraFailure(t *testing.T) {
-	// A verbatim R44 error.
+	// A verbatim podman container-setup error.
 	const r44Stderr = "Error: creating temporary passwd file for container " +
 		"abc123: container abc123: ...\nCleaning up container: unmounting container abc123"
 
@@ -117,7 +117,7 @@ func TestNestedExecutorRunCapture_ClassifiesContainerInfra(t *testing.T) {
 	})
 }
 
-// TestRunWithRetry_DoesNotRetryContainerInfra proves the CLASSIFY-ONLY design (R44): a
+// TestRunWithRetry_DoesNotRetryContainerInfra proves the CLASSIFY-ONLY design: a
 // container-setup infra failure is NOT retried: the probe runs exactly once and keeps its
 // infra marker (→ the infra exit class), so infra events stay visible. Only
 // the signal-kill class is retried: it is an infra INTERRUPTION, where re-running is correct.

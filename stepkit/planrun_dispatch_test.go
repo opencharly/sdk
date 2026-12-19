@@ -12,7 +12,7 @@ import (
 // stepkit.RunPlan's OWN wrapper behavior (variable expansion, empty-verb/no-verb handling,
 // unresolved-var fail-vs-skip, SkipDeterministicRun, agent-run not swept as a deterministic
 // install, and per-step Origin re-stamping) — zero charly dispatch coupling once driven
-// through the fakePlanContext/fakeVerbResolver fixtures (planrun_test.go, R3: one fixture
+// through the fakePlanContext/fakeVerbResolver fixtures (planrun_test.go: one fixture
 // shape).
 
 // TestRunOne_EmptyOpFails: a zero-value Op (no verb keyword at all) fails fast on an empty

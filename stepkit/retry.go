@@ -14,8 +14,8 @@ import (
 // killedProbeRetries bounds automatic re-attempts of a probe KILLED before it could
 // produce a result (an external signal-kill under a transient host-load spike or OOM;
 // a kill by the probe's own per-attempt deadline is not retried). Rides out a compile-burst spike that starves ONE probe; a SUSTAINED-saturation
-// host exhausts the retries and fails loudly (never an infinite retry). NOT retry-on-flake
-// (R4): only an infra INTERRUPTION (never-completed probe) is re-run — a probe that RAN and
+// host exhausts the retries and fails loudly (never an infinite retry). NOT retry-on-flake:
+// only an infra INTERRUPTION (never-completed probe) is re-run — a probe that RAN and
 // returned a real exit is authoritative and never retried here.
 const killedProbeRetries = 3
 
@@ -25,7 +25,7 @@ var killedProbeRetryInterval = 3 * time.Second
 
 // probeWasKilled reports whether a CheckResult reflects a probe terminated by a signal
 // before completing (vs a probe that ran and failed). Keyed on the shared marker
-// exec.RunCaptureCmd (spec/exec/deploy_executor.go) stamps into the signal-kill error (R3).
+// exec.RunCaptureCmd (spec/exec/deploy_executor.go) stamps into the signal-kill error.
 func probeWasKilled(r CheckResult) bool {
 	// A probe killed by hitting its OWN per-attempt deadline (DeadlineExceeded, set in
 	// runOne's dispatch closure) is an authoritative "too slow" failure, NOT an infra
@@ -63,7 +63,7 @@ func RunWithRetry(ctx context.Context, check *spec.Step, handler func() CheckRes
 		// bounded number of times so a transient load spike that starves one probe does
 		// not spuriously fail the check. A
 		// probe that RAN and failed is NOT retried here (that is the author's `retry:`).
-		// NOTE (R44): a podman container-SETUP infra failure is NOT retried. It is classified
+		// NOTE: a podman container-SETUP infra failure is NOT retried. It is classified
 		// INFRA and surfaced as the infra exit class, never checks-failed, so infra events stay
 		// visible.
 		for attempt := 1; attempt <= killedProbeRetries && probeWasKilled(result); attempt++ {

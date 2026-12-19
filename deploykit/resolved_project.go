@@ -12,7 +12,7 @@ import (
 // Each is PURE over
 // (cfg, layers, resolved-box) — no registry, loader, filesystem, or package-main type — so both
 // charly core AND candy/plugin-build (running the build-engine RESOLVE plugin-side) call the ONE
-// copy (R3). The uf-COUPLED assembler + template projection stay in loaderkit (they read
+// copy. The uf-COUPLED assembler + template projection stay in loaderkit (they read
 // *spec.UnifiedFile); the host-coupled leg (resolveResources) stays host, while the namespaced-box
 // resolve runs ENTIRELY plugin-side — see candy/plugin-build/resolve_legs.go's fillNamespacedBoxes +
 // FillNamespaceBoxViews (spec_box_resolve.go).
@@ -76,7 +76,7 @@ func ProjectResolvedBox(b *buildkit.ResolvedBox) spec.ResolvedBoxView {
 }
 
 // RawCandyPair returns the underlying (spec.CandyModel, spec.CandyView) pair a wrapped
-// spec.CandyReader carries — the W9 escape hatch (specCandyAdapter.RawCandy(), reached via a
+// spec.CandyReader carries — the escape hatch (specCandyAdapter.RawCandy(), reached via a
 // structural type assertion). ok is false only for a CandyReader implementer that isn't
 // NewSpecCandyModel's adapter (no such implementer exists in production; a defensive,
 // never-panicking fallback for the theoretical case).
@@ -122,7 +122,7 @@ func ProjectCandy(r spec.CandyReader, name string, skills map[string]json.RawMes
 // buildBakedMetadata uses the same collectors for every gen.Box. A collector error
 // leaves that aggregate empty, EXCEPT an endpoint conflict (two candies providing one endpoint
 // name differently), which is an authoring error and fails the projection. Shared by
-// the pre-resolved (build-prep), fresh-resolve (validate), and auto-intermediate passes (R3).
+// the pre-resolved (build-prep), fresh-resolve (validate), and auto-intermediate passes.
 func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, name string, resolved *buildkit.ResolvedBox, view *spec.ResolvedBoxView) error {
 	if _, _, img, ok := BoxOwner(cfg, name); ok {
 		view.Step = img.Step
