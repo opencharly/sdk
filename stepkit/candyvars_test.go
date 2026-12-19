@@ -10,7 +10,7 @@ import (
 // candyvars_test.go — a step's candy `var:` reaches the step through the plan walk.
 //
 // The description a step was collected from carries its candy's `var:` map
-// (LabeledDescription.Vars); the walk hands that map to the step's ${NAME} substitution. Every
+// (spec.LabeledDescription.Vars); the walk hands that map to the step's ${NAME} substitution. Every
 // test here fails when the walk drops the map: the name stays unresolved and the step skips.
 
 // recordingVerbs records every step the walk dispatches, in order.
@@ -29,12 +29,12 @@ func commandOf(s spec.Step) any { return s.Input.(map[string]any)["command"] }
 
 // walkCandyVars walks two candies that declare the same name with different values, and a
 // deploy step whose description declares nothing.
-func walkCandyVars(t *testing.T, pc *fakePlanContext) ([]StepResult, *recordingVerbs) {
+func walkCandyVars(t *testing.T, pc *fakePlanContext) ([]spec.StepResult, *recordingVerbs) {
 	t.Helper()
 	rec := &recordingVerbs{}
 	pc.verbs = rec
-	set := &LabelDescriptionSet{
-		Candy: []LabeledDescription{
+	set := &spec.LabelDescriptionSet{
+		Candy: []spec.LabeledDescription{
 			{Origin: "candy:nodejs", Vars: map[string]string{"PNPM_VERSION": "10.33.4", "SHARED": "nodejs"}, Step: []spec.Step{
 				commandStep("env", "printenv PNPM_VERSION"),
 				commandStep("text", "test ${PNPM_VERSION} = 10.33.4"),
@@ -43,7 +43,7 @@ func walkCandyVars(t *testing.T, pc *fakePlanContext) ([]StepResult, *recordingV
 				commandStep("other", "echo ${SHARED}"),
 			}},
 		},
-		Deploy: []LabeledDescription{{Origin: "vm:x", Step: []spec.Step{commandStep("deploy", "true")}}},
+		Deploy: []spec.LabeledDescription{{Origin: "vm:x", Step: []spec.Step{commandStep("deploy", "true")}}},
 	}
 	res := RunPlan(context.Background(), pc, set, false)
 	if len(rec.ops) != len(res) {
@@ -78,7 +78,7 @@ func TestRunPlan_HostValueWinsOverCandyVar(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{"PNPM_VERSION": "host"}}
 	rec := &recordingVerbs{}
 	pc.verbs = rec
-	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
+	set := &spec.LabelDescriptionSet{Candy: []spec.LabeledDescription{{
 		Origin: "candy:nodejs", Vars: map[string]string{"PNPM_VERSION": "10.33.4"},
 		Step: []spec.Step{commandStep("host", "test ${PNPM_VERSION} = host")},
 	}}}

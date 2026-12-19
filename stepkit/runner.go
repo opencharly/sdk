@@ -17,7 +17,7 @@ import (
 // charly core behind TWO injected seams — Verbs (the provider-registry verb dispatch) and
 // TargetResolver (the check_venue host atom for the `on:` per-step venue swap).
 //
-// The live-check VERB surface (kit.CheckContext) and its 5 host-reverse legs (HTTPDo + the four
+// The live-check VERB surface (CheckContext) and its 5 host-reverse legs (HTTPDo + the four
 // Resolve* podman/go-libvirt/ssh ops) are NOT on Runner: they need machinery a plugin module
 // lacks, so charly core keeps a thin host wrapper that WRAPS *Runner (charly's hostCheckContext)
 // and reads Runner's engine state through the exported accessors below. That host wrapper and the
@@ -32,8 +32,9 @@ import (
 // runnerProbeNeverHangFallback is the defensive per-probe-attempt ceiling used only when the
 // host leaves cfg.ProbeTimeout zero. The host ALWAYS sets it from its readiness config
 // (loadedReadiness().PerAttemptFor), so this fallback is never hit on the real paths; it exists
-// so a bare NewRunner (a test / a plugin) still bounds a wedged probe. Kept in kit (not a
-// core-const reference) to keep kit standalone (R3 — the host owns its own readiness table).
+// so a bare NewRunner (a test / a plugin) still bounds a wedged probe. It is a constant of
+// this package, not a reference to core's, so stepkit stays standalone (R3 — the host owns its
+// own readiness table).
 const runnerProbeNeverHangFallback = 90 * time.Second
 
 // VenueResolver retargets a per-step venue (the `on:` modifier / venue swap) to a host executor,

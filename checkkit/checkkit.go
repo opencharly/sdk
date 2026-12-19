@@ -7,9 +7,9 @@ package checkkit
 
 import (
 	"context"
-	specexec "github.com/opencharly/spec/exec"
 
 	"github.com/opencharly/sdk/stepkit"
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 

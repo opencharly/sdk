@@ -82,7 +82,7 @@ func TestRunOne_UnresolvedHostVarFails(t *testing.T) {
 func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, skipRun: true, verbs: vr}
-	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
+	set := &spec.LabelDescriptionSet{Candy: []spec.LabeledDescription{{
 		Origin: "candy:x",
 		Step: []spec.Step{
 			{Run: "pip install /ctx/pkg", Command: "false"}, // would FAIL if executed
@@ -109,8 +109,8 @@ func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 }
 
 // TestRunPlan_StampsStepOrigin: the per-step Origin is re-stamped from the owning
-// LabeledDescription (op.Origin = fs.origin) — the candy-group Origin lives ONCE on the
-// LabeledDescription and is NOT baked per-step, so RunPlan must propagate it onto each
+// spec.LabeledDescription (op.Origin = fs.origin) — the candy-group Origin lives ONCE on the
+// spec.LabeledDescription and is NOT baked per-step, so RunPlan must propagate it onto each
 // dispatched Op or a host-side consumer keyed on Origin (a candy-relative file anchor)
 // sees an empty Origin. Relocated from a former charly render test, simplified to
 // assert the stamping directly via the resolver's captured Op rather than round-tripping
@@ -119,7 +119,7 @@ func TestRunPlan_StampsStepOrigin(t *testing.T) {
 	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}
 	const wantOrigin = "candy:github.com/owner/repo/candy/example-apps"
-	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
+	set := &spec.LabelDescriptionSet{Candy: []spec.LabeledDescription{{
 		Origin:      wantOrigin,
 		Description: "example apps install",
 		Step: []spec.Step{{

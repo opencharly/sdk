@@ -12,7 +12,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// planrun.go — the check-engine plan walk, dissolved out of charly core into sdk/kit so ANY
+// planrun.go — the check-engine plan walk, which lives in stepkit so ANY
 // plugin candy that runs a plan drives the SAME loop the check engine uses. The walk
 // (RunOne / RunPlan / runUnit) reaches the host through three interfaces: PlanContext (the
 // driver surface — mode, distros, env, venue swap, per-verb do-mode), VerbResolver (the
@@ -43,7 +43,7 @@ type StepGrader interface {
 // VerbResolver's methods return spec.CheckResult (not the richer stepkit.CheckResult) — FLOOR-SLIM
 // Unit 4: the host-side implementer (charly's hostVerbResolver) dispatches through the
 // core-only provider registry down to package-main's own CheckVerbProvider family, which never
-// sets DeadlineExceeded (an engine-internal retry signal kit's OWN dispatch loop, below, stamps
+// sets DeadlineExceeded (an engine-internal retry signal stepkit's OWN dispatch loop, below, stamps
 // AFTER the verb call returns) — so the interface boundary needs only the wire-portable base.
 type VerbResolver interface {
 	// RunVerb resolves the step's verb word and runs it once, returning what it observed; the
@@ -98,15 +98,6 @@ type PlanContext interface {
 	Grader() StepGrader
 }
 
-// LabeledDescription + LabelDescriptionSet are CUE-sourced in spec (boxmetadata.cue, P2B, #60)
-// and ALIASED here — spec.BoxMetadata.Description contains a *LabelDescriptionSet and spec sits
-// below kit, so containment forces them down to spec (like VolumeMount → spec). Consumers keep
-// using stepkit.LabelDescriptionSet / stepkit.LabeledDescription; the IsEmpty method lives in
-// spec/labelset_methods.go beside the type.
-type LabeledDescription = spec.LabeledDescription
-
-type LabelDescriptionSet = spec.LabelDescriptionSet
-
 // flatStep carries a plan step with its collection-time origin + the owning entity's
 // description (for the agent grader).
 type flatStep struct {
@@ -118,7 +109,7 @@ type flatStep struct {
 	// bed-actions run executes even when they mutate (see PlanContext.BedActions).
 	bed bool
 	// vars is the declaring candy's `var:` map, carried on the step's description
-	// (LabeledDescription.Vars). The walk supplies it to this step only, so a step sees its
+	// (spec.LabeledDescription.Vars). The walk supplies it to this step only, so a step sees its
 	// OWN candy's values even when two candies declare the same name.
 	vars map[string]string
 }
@@ -285,13 +276,13 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 	return result
 }
 
-// RunPlan executes the flat plan in a LabelDescriptionSet (already collected +
+// RunPlan executes the flat plan in a spec.LabelDescriptionSet (already collected +
 // include-expanded + overlay-merged) against the plan context, returning per-step results.
 //
 // The context's mode selects which steps execute: VerifyOnly (check live / box) runs check:
 // and harness_check: only; provision-and-verify (default) runs every step in order. Harness
 // steps route to the grader; run and check dispatch through RunOne.
-func RunPlan(ctx context.Context, pc PlanContext, set *LabelDescriptionSet, strict bool) []StepResult {
+func RunPlan(ctx context.Context, pc PlanContext, set *spec.LabelDescriptionSet, strict bool) []spec.StepResult {
 	if set == nil {
 		return nil
 	}
@@ -300,9 +291,9 @@ func RunPlan(ctx context.Context, pc PlanContext, set *LabelDescriptionSet, stri
 }
 
 // runUnit executes one plan step and returns its result.
-func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *ScenarioContext, stepID string, strict bool) StepResult {
+func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *ScenarioContext, stepID string, strict bool) spec.StepResult {
 	step := fs.step
-	sr := StepResult{
+	sr := spec.StepResult{
 		Keyword: string(KeywordOf(&step)),
 		Text:    step.KeywordText(),
 		Origin:  fs.origin,
@@ -329,7 +320,7 @@ func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *Scenario
 	if step.IsHarness() {
 		if g := pc.Grader(); g != nil {
 			// g.Grade returns the engine CheckResult (with the DeadlineExceeded flag the retry
-			// loop reads); the StepResult wire field carries the embedded spec.CheckResult only.
+			// loop reads); the spec.StepResult wire field carries the embedded spec.CheckResult only.
 			sr.Result = g.Grade(ctx, GraderRequest{
 				Description: fs.desc,
 				Keyword:     string(KeywordOf(&step)),
@@ -353,7 +344,7 @@ func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *Scenario
 	op := step
 	op.Origin = fs.origin
 	stepCtx.CurrentStepID = stepID
-	// RunOne returns the engine CheckResult (with DeadlineExceeded); the StepResult wire field
+	// RunOne returns the engine CheckResult (with DeadlineExceeded); the spec.StepResult wire field
 	// carries the embedded spec.CheckResult only (DeadlineExceeded is engine-internal, json:"-").
 	sr.Result = runOne(ctx, pc, &op, fs.vars).CheckResult
 	return sr

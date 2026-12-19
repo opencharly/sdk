@@ -9,7 +9,7 @@ import (
 
 // planspec.go — the pure per-step spec helpers the plan walk needs: the keyword→do-mode
 // dispatch, the stable step-id derivation, and the ${HOST:…} cross-member unresolved-var
-// filter. All operate on spec.Step / plain strings, so they live in kit alongside the walk
+// filter. All operate on spec.Step / plain strings, so they live in stepkit alongside the walk
 // (planrun.go) that consumes them, shared with every plugin candy that runs a plan.
 
 // HostVar is the cross-member address variable name — ${HOST:<member>} (+ optional :port).

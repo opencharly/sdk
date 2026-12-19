@@ -71,9 +71,9 @@ func TestProbeNeverHang_HonorsAuthorTimeout(t *testing.T) {
 			}
 		})
 	}
-	// A zero-value RunnerConfig falls back to the kit-internal defensive const.
+	// A zero-value RunnerConfig falls back to the package's defensive const.
 	if got := NewRunner(RunnerConfig{}).ProbeNeverHang(&spec.Step{}); got != runnerProbeNeverHangFallback {
-		t.Errorf("zero-value ProbeTimeout: got %s, want the kit fallback %s", got, runnerProbeNeverHangFallback)
+		t.Errorf("zero-value ProbeTimeout: got %s, want the stepkit fallback %s", got, runnerProbeNeverHangFallback)
 	}
 }
 

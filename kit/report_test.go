@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -39,8 +38,8 @@ func TestPlural(t *testing.T) {
 	}
 }
 
-func sampleResults() []stepkit.StepResult {
-	return []stepkit.StepResult{
+func sampleResults() []spec.StepResult {
+	return []spec.StepResult{
 		{Keyword: "check", Text: "the marker exists", Origin: "layer-a", StepID: "a-marker",
 			Result: spec.CheckResult{Verb: "file", Status: StatusPass, Message: "found", Elapsed: 12 * time.Millisecond}},
 		{Keyword: "check", Text: "the port is open", Origin: "layer-a", StepID: "a-port",
@@ -79,7 +78,7 @@ func TestFormatStepResultsText(t *testing.T) {
 // TestRenderStep_RetryInfo pins the attempts/elapsed suffix a retried step gets.
 func TestRenderStep_RetryInfo(t *testing.T) {
 	var b bytes.Buffer
-	FormatStepResultsText(&b, []stepkit.StepResult{{
+	FormatStepResultsText(&b, []spec.StepResult{{
 		Keyword: "check", Text: "eventually up", StepID: "e1",
 		Result: spec.CheckResult{Status: StatusPass, Attempts: 5, TotalElapsed: 12300 * time.Millisecond},
 	}})
@@ -88,7 +87,7 @@ func TestRenderStep_RetryInfo(t *testing.T) {
 	}
 	// A single-attempt step carries NO retry suffix.
 	var one bytes.Buffer
-	FormatStepResultsText(&one, []stepkit.StepResult{{
+	FormatStepResultsText(&one, []spec.StepResult{{
 		Keyword: "check", Text: "once", StepID: "o1",
 		Result: spec.CheckResult{Status: StatusPass, Attempts: 1},
 	}})
@@ -125,7 +124,7 @@ func TestFormatStepResultsJSON_RoundTrips(t *testing.T) {
 	if err := FormatStepResultsJSON(&b, sampleResults()); err != nil {
 		t.Fatal(err)
 	}
-	var back []stepkit.StepResult
+	var back []spec.StepResult
 	if err := json.Unmarshal(b.Bytes(), &back); err != nil {
 		t.Fatalf("JSON did not round-trip: %v\n%s", err, b.String())
 	}
@@ -180,7 +179,7 @@ func TestFormatStepResultsJUnit(t *testing.T) {
 // (a plugin reporting results needs to reach the step that produced them).
 func TestStepResultCarriesStep(t *testing.T) {
 	op := &spec.Step{}
-	sr := stepkit.StepResult{Result: spec.CheckResult{Step: op, Status: StatusPass}}
+	sr := spec.StepResult{Result: spec.CheckResult{Step: op, Status: StatusPass}}
 	if sr.Result.Step != op {
 		t.Error("CheckResult.Step back-reference lost")
 	}

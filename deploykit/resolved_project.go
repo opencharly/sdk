@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/sdk/rawbody"
-	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -188,7 +187,7 @@ func FillBoxPlans(cfg *spec.Config, layers map[string]spec.CandyReader, prefix s
 			continue
 		}
 		var steps []spec.Step
-		for _, sec := range [][]stepkit.LabeledDescription{set.Candy, set.Box, set.Deploy} {
+		for _, sec := range [][]spec.LabeledDescription{set.Candy, set.Box, set.Deploy} {
 			for _, ld := range sec {
 				steps = append(steps, ld.Step...)
 			}

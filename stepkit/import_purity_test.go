@@ -10,7 +10,7 @@ import (
 )
 
 // stepkit is the one sdk package the host imports for the step engine, so it names only the
-// standard library and the spec contract module: a mechanism kit imported here would reach
+// standard library and the spec contract module: a mechanism package imported here would reach
 // core's import graph through it.
 func TestImportsOnlyTheStandardLibraryAndSpec(t *testing.T) {
 	files, err := filepath.Glob("*.go")

@@ -1,7 +1,6 @@
 package kit
 
 import (
-	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -17,12 +16,12 @@ import (
 // the same step id is replaced by the local one; otherwise the local step is
 // appended. This is the per-host override surface for acceptance steps
 // (charly.yml deploy entries). If localPlan is empty, returns baked unchanged.
-func MergeDeployDescriptions(baked *stepkit.LabelDescriptionSet, localPlan []spec.Step, originName string) *stepkit.LabelDescriptionSet {
+func MergeDeployDescriptions(baked *spec.LabelDescriptionSet, localPlan []spec.Step, originName string) *spec.LabelDescriptionSet {
 	if len(localPlan) == 0 {
 		return baked
 	}
 	if baked == nil {
-		baked = &stepkit.LabelDescriptionSet{}
+		baked = &spec.LabelDescriptionSet{}
 	}
 	// Index baked deploy steps by author id for replace-by-id (only steps
 	// carrying an explicit Op.ID participate; derived ids are positional and
@@ -47,7 +46,7 @@ func MergeDeployDescriptions(baked *stepkit.LabelDescriptionSet, localPlan []spe
 		fresh = append(fresh, st)
 	}
 	if len(fresh) > 0 {
-		baked.Deploy = append(baked.Deploy, stepkit.LabeledDescription{
+		baked.Deploy = append(baked.Deploy, spec.LabeledDescription{
 			Origin: "deploy-local:" + originName,
 			Step:   fresh,
 		})

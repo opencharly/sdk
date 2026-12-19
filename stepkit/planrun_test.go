@@ -346,7 +346,7 @@ func TestRunPlan_NeverHangKillFailsTheStep(t *testing.T) {
 			delay:  300 * time.Millisecond,
 		},
 	}
-	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
+	set := &spec.LabelDescriptionSet{Candy: []spec.LabeledDescription{{
 		Origin: "candy:x",
 		Step:   []spec.Step{{Check: "verify it", Verb: "http", Input: map[string]any{"http": "x"}}},
 	}}}
@@ -370,7 +370,7 @@ func (g *stubGrader) Grade(_ context.Context, req GraderRequest) CheckResult {
 func TestRunPlan_VerifyOnlySkipsMutating(t *testing.T) {
 	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, verifyOnly: true, verbs: vr}
-	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
+	set := &spec.LabelDescriptionSet{Candy: []spec.LabeledDescription{{
 		Origin: "candy:x",
 		Step: []spec.Step{
 			{Run: "install it", Command: "true"},                                   // mutating → skipped
@@ -394,15 +394,15 @@ func TestRunPlan_VerifyOnlySkipsMutating(t *testing.T) {
 // between its checks; the install timeline's run: steps (Candy, Box) stay skipped, and with
 // the flag off every mutating step stays skipped (plain `check live`, verify-only).
 func TestRunPlan_BedActionsExecuteOnlyTheBedsOwnRunSteps(t *testing.T) {
-	set := func() *LabelDescriptionSet {
-		return &LabelDescriptionSet{
-			Candy: []LabeledDescription{{Origin: "candy:x", Step: []spec.Step{
+	set := func() *spec.LabelDescriptionSet {
+		return &spec.LabelDescriptionSet{
+			Candy: []spec.LabeledDescription{{Origin: "candy:x", Step: []spec.Step{
 				{Run: "install it", Command: "true"},
 			}}},
-			Box: []LabeledDescription{{Origin: "box:y", Step: []spec.Step{
+			Box: []spec.LabeledDescription{{Origin: "box:y", Step: []spec.Step{
 				{Run: "configure it", Command: "true"},
 			}}},
-			Deploy: []LabeledDescription{{Origin: "pod:bed", Step: []spec.Step{
+			Deploy: []spec.LabeledDescription{{Origin: "pod:bed", Step: []spec.Step{
 				{Run: "resize the stream", Command: "true"},
 				{Check: "the stream followed", Verb: "http", Input: map[string]any{"http": "x"}},
 			}}},
@@ -435,7 +435,7 @@ func TestRunPlan_BedActionsExecuteOnlyTheBedsOwnRunSteps(t *testing.T) {
 func TestRunPlan_HarnessStepGraded(t *testing.T) {
 	g := &stubGrader{}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{}, grader: g}
-	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
+	set := &spec.LabelDescriptionSet{Candy: []spec.LabeledDescription{{
 		Origin:      "candy:x",
 		Description: "the goal",
 		Step:        []spec.Step{{HarnessCheck: "assess it"}},
@@ -451,7 +451,7 @@ func TestRunPlan_HarnessStepGraded(t *testing.T) {
 
 func TestRunPlan_HarnessStepNoGrader_StrictFails(t *testing.T) {
 	pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{}}
-	set := &LabelDescriptionSet{Candy: []LabeledDescription{{
+	set := &spec.LabelDescriptionSet{Candy: []spec.LabeledDescription{{
 		Origin: "candy:x",
 		Step:   []spec.Step{{HarnessCheck: "assess it"}},
 	}}}
