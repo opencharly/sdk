@@ -29,10 +29,10 @@ import (
 // validation (D-VAL-27, D-VAL-29), which holds the schema; this reader only returns it.
 //
 // The shape read here is BOTH the marketplace corpus's (banner included) and the bare shape a repo
-// authors: the generator's DO-NOT-EDIT marker is stripped either way, so a corpus file and its
-// authored source read back to the same Content.
+// authors: the generator's DO-NOT-EDIT marker is stripped either way, so a corpus file and the file
+// it was generated from read back to the same Content.
 //
-// It lives in the shared kit because every consumer that reads a skill's prose (the marketplace
+// It lives in this package because every consumer that reads a skill's prose (the marketplace
 // generator, the docs projection, the kind's own collector) needs the same read, and one read has
 // one implementation.
 const (

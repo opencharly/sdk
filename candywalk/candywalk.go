@@ -548,7 +548,7 @@ func acceptedRef(ref string) string {
 	}
 	// The pre-cutover IN-REPO charly form is still refused: it names a candy INSIDE charly at an old
 	// tag, resolves to the LOCAL checkout's candy dir, and is swept by the box repos' own cutover. The
-	// BARE repo-root form is a CORPUS SOURCE — charly authors its skills' files in its own
+	// BARE repo-root form is an input of the corpus — charly authors its skills' files in its own
 	// repository, beside the code they describe, and the files-only fetch reads its root manifest and
 	// those files, and nothing else (opencharly/sdk#468).
 	if pr.RepoPath == "github.com/opencharly/charly" && pr.SubPath != "" {

@@ -35,7 +35,7 @@ import (
 // owns installs into the skill tree of each harness service the stack composes, as
 // `<skill_dir>/<moniker>/SKILL.md`, an agent definition into that service's `agent_dir` as
 // `<agent_dir>/<moniker>.md` (DESIGN §15), and the skill is labelled ai.opencharly.skill. The kind
-// decides the files; this kit stages and installs what it answers.
+// decides the files; this package stages and installs what it answers.
 //
 // THE STAGE. Each file is copied out of its host source (a remote candy's repo@version cache sits
 // OUTSIDE the build context) into `<buildDir>/_content/<box>/`, laid out as the image user's home

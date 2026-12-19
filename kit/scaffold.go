@@ -95,10 +95,10 @@ func ScaffoldCandy(dir, name string) error {
 #           location: .agents/skills/%s/SKILL.md
 #           family: <marketplace-family>
 #           owner: %s
-#           trigger: [<a task that loads the skill>]
+#           trigger: [<the words that load the skill>]
 #
 # ---- MARKETPLACE (once per repo) ----
-#   <corpus>:
+#   <marketplace-name>:
 #       marketplace:
 #           description: The skill corpus this repo publishes.
 #           caption: <the words a harness shows>

@@ -1,9 +1,9 @@
 # The sdk module's project manifest — the MINIMUM a repo needs to AUTHOR a skill.
 #
-# This file exists for ONE reason. A skill's routing metadata (`family`/`owner`/
-# `triggers`) is authored as a `skill:` node beside a `candy:` node in the owning repo's
-# `charly.yml` (AGENTS.md Part II #5, `spec/schema/skill.cue`), so a repo that owns
-# skills must be a charly project. Before this file sdk held 0 authored skills and was
+# This file exists for ONE reason. A skill is authored as a `skill:` node (its
+# `description`, `location`, `family`, `owner` and `trigger`, `spec/schema/skill.cue`)
+# beside a `candy:` node in the owning repo's `charly.yml`, so a repo that owns skills
+# must be a charly project. Before this file sdk held 0 authored skills and was
 # no project at all — `charly box validate` here printed "checked nothing to check".
 #
 # What this manifest is NOT. sdk is the plugin SDK (`github.com/opencharly/sdk`): a Go
@@ -17,7 +17,7 @@
 #
 # Each skill's prose is its own file under `.agents/skills/`, at the `location` its node
 # names (DESIGN D-KIND-6); the file's text is never written in the node, since a copy in
-# the node is exactly how a skill drifts from the file that is its source. The move of
+# the node is exactly how a skill drifts from the file it copies. The move of
 # these nodes to the schema's shape (`description`, `location`, `trigger`) is
 # opencharly/sdk#961.
 #
