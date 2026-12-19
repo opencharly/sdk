@@ -9,6 +9,7 @@ import (
 
 	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
 )
 
 // emitContent renders a candy's own content into its image: each `file:` entry (D-IR-4), then
@@ -28,7 +29,7 @@ func (g *Generator) emitContent(b *strings.Builder, layer CandyModel, img *build
 			source, from = staged, ""
 		}
 		if source != "" {
-			fmt.Fprintf(b, "COPY %s--chmod=%04o %s %s\n", from, kit.ParseTaskMode(entry.Mode, 0o644), source, dest)
+			fmt.Fprintf(b, "COPY %s--chmod=%04o %s %s\n", from, stepkit.ParseTaskMode(entry.Mode, 0o644), source, dest)
 		}
 		script, err := kit.RenderFileScript(dest, entry)
 		if err != nil {
@@ -47,7 +48,7 @@ func (g *Generator) emitContent(b *strings.Builder, layer CandyModel, img *build
 			if err != nil {
 				return user, fmt.Errorf("candy %q: run step %q: render: %w", layer.GetName(), step.Run, err)
 			}
-			fmt.Fprintf(b, "RUN %s <<'OVFILE'\nset -e\n%sOVFILE\n", BuildStepShellHeredoc(), kit.RenderWriteScript(step.Render.Out, body))
+			fmt.Fprintf(b, "RUN %s <<'OVFILE'\nset -e\n%sOVFILE\n", BuildStepShellHeredoc(), stepkit.RenderWriteScript(step.Render.Out, body))
 			continue
 		}
 		directive, _ := ResolveUserSpec(step.RunAs, img)

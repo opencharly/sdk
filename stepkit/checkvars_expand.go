@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"regexp"
@@ -10,7 +10,7 @@ import (
 
 // checkvars_expand.go — the ${NAME[:arg]} check-variable expansion grammar, shared with every
 // plugin candy that runs a plan. The check SEMANTICS that consult the core VerbCatalog
-// (EffectiveDo / EffectiveContexts / InContext) stay in package main; only this
+// (EffectiveDo / EffectiveContexts / InContext) stay in core; only this
 // vocabulary-independent expansion + runtime-var classification lives here.
 
 // TestVarRefPattern matches a ${NAME} or ${NAME:arg} reference (uppercase-underscore names).
@@ -83,14 +83,14 @@ var RuntimeOnlyVarPrefixes = []string{
 	// runtime-only.
 	"STEP_ID",
 	// VM live-check intent: how many <hostdev> the VM's spec declares. Resolved only against a
-	// live VM deployment (check_cmd.go VM path), so a build-scope check must not reference it.
+	// live VM deployment, so a build-scope check must not reference it.
 	"VM_HOSTDEV_COUNT",
-	// The sanitized deploy name of the deployment under check. Resolved only against a live
-	// deployment. NOT a cluster selector: the VM live check seeds it from the SHARED kind:vm
-	// ENTITY name, so cluster: "${DEPLOY_NAME}" cannot address a bed's own kubeconfig context
-	// (see ResolveCheckVarsRuntime in checkvars.go and the k3s-server candy).
+	// The sanitized deploy name of the deployment under check, resolved only against a live
+	// deployment. The VM live check seeds it from the shared kind:vm entity name, so it does
+	// not select a bed's own kubeconfig context (see kit.ResolveCheckVarsRuntime in
+	// kit/checkvars.go and the k3s-server candy).
 	"DEPLOY_NAME",
-	// Cross-member address var (resolved in candy/plugin-check/members.go): the unified
+	// Cross-member address var (resolved by the check plugin against running deployments): the unified
 	// ${HOST:<member>} (+ optional :port) lets a driven probe (a check with `on:`, or a sibling
 	// deploy member) reach a SEPARATE member. Resolved only against running deployments, so a
 	// build-scope check must not reference it.
@@ -144,10 +144,10 @@ func ExpandOpVars(c *spec.Step, env map[string]string) []string {
 	return missing
 }
 
-// CollectAnyStrings returns every string within a plugin_input value (scalar string / nested
+// CollectAnyStrings returns every string within a step Input value (scalar string / nested
 // map / list), depth-first. The READ-ONLY analogue of ExpandAnyVars: it lets the ${HOST:…}
-// cross-member scan (collectHostRefs) reach a plugin verb's authored fields, which live in the
-// opaque PluginInput map rather than StringFields.
+// cross-member scan (kit.CollectHostRefs) reach a plugin verb's authored fields, which live in the
+// step's Input rather than StringFields.
 func CollectAnyStrings(v any) []string {
 	switch x := v.(type) {
 	case string:
@@ -169,9 +169,9 @@ func CollectAnyStrings(v any) []string {
 	}
 }
 
-// ExpandAnyVars expands ${VAR} references in every string within a plugin_input value (scalar
-// string / nested map / list), mutating maps and slices in place, and returns the (possibly
-// rewritten) value plus the unresolved var names. Non-string scalars pass through untouched.
+// ExpandAnyVars expands ${VAR} references in every string within a step Input value (scalar
+// string / nested map / list), rebuilding maps and slices rather than mutating them, and returns the
+// rewritten value plus the unresolved var names. Non-string scalars pass through untouched.
 func ExpandAnyVars(v any, env map[string]string) (any, []string) {
 	switch x := v.(type) {
 	case string:

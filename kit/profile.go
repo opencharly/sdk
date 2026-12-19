@@ -1,16 +1,17 @@
 package kit
 
-// profile.go — the PURE shell-profile / env.d helpers, moved here (Part 2) so the ONE copy
-// serves BOTH charly's in-proc deploy targets (package main re-exports via kit_aliases.go)
-// AND an OUT-OF-PROCESS deploy plugin's WalkPlans env.d + managed-block writes. Pure string
-// functions only — the I/O (read the rc file, write env.d) lives in the caller (package
-// main's shell_profile.go via the executor; the plugin's WalkPlans via the wire Executor).
+// profile.go — the PURE shell-profile / env.d helpers, shared by the in-process deploy-target
+// walks and an out-of-process deploy plugin's env.d + managed-block writes. Pure string
+// functions only — the I/O (read the rc file, write env.d) lives in the caller, through the
+// executor (the plugin's WalkPlans: the wire Executor).
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/opencharly/sdk/stepkit"
 )
 
 // ShellKind classifies the venue's login shell.
@@ -56,12 +57,12 @@ func RenderEnvdBody(candyName string, envVars map[string]string, pathAdd []strin
 	}
 	sortStrings(keys)
 	for _, k := range keys {
-		fmt.Fprintf(&b, "export %s=%s\n", k, ShQuoteEnv(envVars[k]))
+		fmt.Fprintf(&b, "export %s=%s\n", k, stepkit.ShQuoteEnv(envVars[k]))
 	}
 	if len(pathAdd) > 0 {
 		parts := append([]string(nil), pathAdd...)
 		parts = append(parts, `$PATH`)
-		fmt.Fprintf(&b, "export PATH=\"%s\"\n", ShDoubleQuotePath(strings.Join(parts, ":")))
+		fmt.Fprintf(&b, "export PATH=\"%s\"\n", stepkit.ShDoubleQuotePath(strings.Join(parts, ":")))
 	}
 	return b.String()
 }
@@ -177,7 +178,7 @@ func StripManagedBlock(existing, marker string) string {
 }
 
 func sortStrings(s []string) {
-	// tiny insertion sort — kit avoids pulling sort twice; render.go uses sort.Strings.
+	// tiny insertion sort for the few env keys.
 	for i := 1; i < len(s); i++ {
 		for j := i; j > 0 && s[j-1] > s[j]; j-- {
 			s[j-1], s[j] = s[j], s[j-1]
@@ -238,7 +239,7 @@ func ManagedBody(text string) string {
 }
 
 // RemoveManagedBlockAt strips the managed block (tagged with marker) from the file
-// at path, in place. A file left empty is removed; a missing file is a no-op. The
+// at path, in place. A file left empty is deleted; a missing file is a no-op. The
 // file-level counterpart to StripManagedBlock (the pure string op).
 func RemoveManagedBlockAt(path, marker string) error {
 	existing, err := os.ReadFile(path)

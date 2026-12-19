@@ -1,15 +1,16 @@
-package kit
+package stepkit
 
 import (
 	"context"
 	"testing"
 	"time"
 
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
 // A probe KILLED before completing (signal, never produced a result) is re-attempted a
-// bounded number of times in the single-shot (no `eventually:`) path — so a transient
+// bounded number of times in the single-shot (no `retry:`) path — so a transient
 // host-load spike that starves ONE probe does not spuriously fail the check. A probe that
 // RAN and failed is NOT retried; a probe killed on EVERY attempt fails loudly after the cap.
 func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
@@ -18,13 +19,13 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 	defer func() { killedProbeRetryInterval = orig }()
 
 	killed := func() CheckResult {
-		return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Message: "probe failed: process " + SignalKillErrMarker + " (signal: killed)"}}
+		return CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusFail, Message: "probe failed: process " + specexec.SignalKillErrMarker + " (signal: killed)"}}
 	}
 	pass := func() CheckResult {
-		return CheckResult{CheckResult: spec.CheckResult{Status: StatusPass, Message: "ok"}}
+		return CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusPass, Message: "ok"}}
 	}
 	ranAndFailed := func() CheckResult {
-		return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Message: "exists=false, want true"}}
+		return CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusFail, Message: "exists=false, want true"}}
 	}
 
 	t.Run("killed-then-pass retries and passes", func(t *testing.T) {
@@ -37,7 +38,7 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 			return pass() // spike passed → retry succeeds
 		}
 		got := runWithEventuallyNoSleep(t, h)
-		if got.Status != StatusPass {
+		if got.Status != spec.StatusPass {
 			t.Fatalf("killed-then-pass: status = %v, want Pass (retry must re-run a killed probe)", got.Status)
 		}
 		if calls != 2 {
@@ -49,7 +50,7 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 		calls := 0
 		h := func() CheckResult { calls++; return ranAndFailed() }
 		got := runWithEventuallyNoSleep(t, h)
-		if got.Status != StatusFail {
+		if got.Status != spec.StatusFail {
 			t.Fatalf("ran-and-failed: status = %v, want Fail", got.Status)
 		}
 		if calls != 1 {
@@ -61,12 +62,12 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 		calls := 0
 		h := func() CheckResult {
 			calls++
-			// The group-kill in runCaptureCmd surfaces a per-attempt-deadline SIGKILL as a
+			// The group-kill in exec.RunCaptureCmd surfaces a per-attempt-deadline SIGKILL as a
 			// signal-kill, but DeadlineExceeded marks it as the probe's OWN deadline.
-			return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Message: "probe " + SignalKillErrMarker + " (signal: killed)"}, DeadlineExceeded: true}
+			return CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusFail, Message: "probe " + specexec.SignalKillErrMarker + " (signal: killed)"}, DeadlineExceeded: true}
 		}
 		got := runWithEventuallyNoSleep(t, h)
-		if got.Status != StatusFail {
+		if got.Status != spec.StatusFail {
 			t.Fatalf("deadline-killed: status = %v, want Fail", got.Status)
 		}
 		if calls != 1 {
@@ -78,7 +79,7 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 		calls := 0
 		h := func() CheckResult { calls++; return killed() }
 		got := runWithEventuallyNoSleep(t, h)
-		if got.Status != StatusFail {
+		if got.Status != spec.StatusFail {
 			t.Fatalf("always-killed: status = %v, want Fail (must fail loudly, never infinite-retry)", got.Status)
 		}
 		if calls != killedProbeRetries+1 {
@@ -87,13 +88,11 @@ func TestRunWithRetry_RetriesKilledProbe(t *testing.T) {
 	})
 }
 
-// runWithEventuallyNoSleep drives RunWithRetry with an already-cancelled-on-interval
-// context so the bounded retry loop does not actually sleep in the test. The retry loop's
-// select fires on time.After(killedProbeRetryInterval) OR ctx.Done(); we want it to take
-// the time.After branch (retry) but not wall-clock-block, so we pass a background ctx and
-// accept the real (short) sleeps — killedProbeRetries is tiny, so the test stays fast.
+// runWithEventuallyNoSleep drives RunWithRetry's single-shot path (no `retry:`) with a
+// background ctx. The killed-probe retries wait killedProbeRetryInterval, which the tests
+// shrink, and killedProbeRetries is small, so the test stays fast.
 func runWithEventuallyNoSleep(t *testing.T, h func() CheckResult) CheckResult {
 	t.Helper()
-	// No `eventually:` → single-shot path (the one carrying the infra-kill retry).
+	// No `retry:` → single-shot path (the one carrying the infra-kill retry).
 	return RunWithRetry(context.Background(), &spec.Step{}, h)
 }

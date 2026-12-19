@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -10,12 +10,11 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestEffectiveEnv_HostVarsOverlay / TestEffectiveEnv_NoHostVarsReturnsBase: relocated
-// from charly/check_members_test.go (#55 decoupling cone, Batch D) — assert
-// kit.Runner.EffectiveEnv()'s own behavior directly, zero charly coupling.
+// TestEffectiveEnv_HostVarsOverlay / TestEffectiveEnv_NoHostVarsReturnsBase assert
+// stepkit.Runner.EffectiveEnv()'s own behavior directly, zero charly coupling.
 
 // TestEffectiveEnv_HostVarsOverlay: ${HOST:…} addresses overlay onto the active env in
-// kit.Runner.EffectiveEnv — the single injection point that makes cross-member
+// stepkit.Runner.EffectiveEnv — the single injection point that makes cross-member
 // addressing work for the primary AND on:-swapped venues.
 func TestEffectiveEnv_HostVarsOverlay(t *testing.T) {
 	base := map[string]string{"USER": "user"}
@@ -37,7 +36,7 @@ func TestEffectiveEnv_HostVarsOverlay(t *testing.T) {
 }
 
 // TestEffectiveEnv_NoHostVarsReturnsBase: with no HostVars and no Scenario,
-// EffectiveEnv returns the base map directly (behaviour unchanged).
+// EffectiveEnv returns the base map directly.
 func TestEffectiveEnv_NoHostVarsReturnsBase(t *testing.T) {
 	base := map[string]string{"USER": "user"}
 	kr := NewRunner(RunnerConfig{Env: base})
@@ -46,9 +45,7 @@ func TestEffectiveEnv_NoHostVarsReturnsBase(t *testing.T) {
 	}
 }
 
-// TestProbeNeverHang_HonorsAuthorTimeout: relocated from charly's
-// poll_probe_neverhang_test.go TestRunner_ProbeNeverHang_HonorsAuthorTimeout (#55
-// decoupling cone, Batch D) — the per-probe ceiling is the floor (ProbeTimeout) unless the
+// TestProbeNeverHang_HonorsAuthorTimeout: the per-probe ceiling is the floor (ProbeTimeout) unless the
 // author declared a LONGER timeout:, which must be honored (+ a small buffer) so a
 // legitimately-slow probe is never cut short.
 func TestProbeNeverHang_HonorsAuthorTimeout(t *testing.T) {
@@ -71,9 +68,9 @@ func TestProbeNeverHang_HonorsAuthorTimeout(t *testing.T) {
 			}
 		})
 	}
-	// A zero-value RunnerConfig falls back to the kit-internal defensive const.
+	// A zero-value RunnerConfig falls back to the package's defensive const.
 	if got := NewRunner(RunnerConfig{}).ProbeNeverHang(&spec.Step{}); got != runnerProbeNeverHangFallback {
-		t.Errorf("zero-value ProbeTimeout: got %s, want the kit fallback %s", got, runnerProbeNeverHangFallback)
+		t.Errorf("zero-value ProbeTimeout: got %s, want the stepkit fallback %s", got, runnerProbeNeverHangFallback)
 	}
 }
 
@@ -101,11 +98,11 @@ func (b *blockingExecutor) RunCapture(ctx context.Context, cmd string) (string, 
 }
 func (b *blockingExecutor) Kind() string { return "fake" }
 
-// commandVerbResolver is a minimal VerbResolver that dispatches a "command" plugin_input
+// commandVerbResolver is a minimal VerbResolver that dispatches a "command" Input
 // straight to exec.RunCapture — mirroring what the real compiled-in `command` verb
 // (candy/plugin-command) does, so the wedge occurs INSIDE RunOne's per-probe ctx-shadow
 // (the actual mechanism under test), not in test-only plumbing.
-type commandVerbResolver struct{ exec Executor }
+type commandVerbResolver struct{ exec spec.CheckExecutor }
 
 func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
 	cmd, _ := op.Input.(map[string]any)["command"].(string)
@@ -113,8 +110,7 @@ func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.
 	return spec.CheckOutput{ExitStatus: exit, Stdout: stdout, Stderr: stderr}, true, err
 }
 
-// TestRunner_PerProbeNeverHang: relocated from charly's poll_probe_neverhang_test.go (#55
-// decoupling cone, Batch D) — the load-robustness regression guard: a single wedged probe
+// TestRunner_PerProbeNeverHang: a single wedged probe
 // must be cancelled INDIVIDUALLY (at ProbeTimeout) and the pass must continue to the next
 // probe — instead of hanging the whole pass until an outer watchdog kills the whole
 // process. Driven via a tight 100ms ProbeTimeout directly on RunnerConfig (no wire change
@@ -123,7 +119,7 @@ func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.
 func TestRunner_PerProbeNeverHang(t *testing.T) {
 	be := &blockingExecutor{blockOn: "WEDGEPROBE", otherPrefix: "echo healthy", otherStdout: "ok\n", otherExit: 0}
 	r := NewRunner(RunnerConfig{
-		Exec: be, Mode: ModeLive, Env: map[string]string{}, ProbeTimeout: 100 * time.Millisecond,
+		Exec: be, Mode: spec.CheckModeLive, Env: map[string]string{}, ProbeTimeout: 100 * time.Millisecond,
 		Verbs: &commandVerbResolver{exec: be},
 	})
 
@@ -140,11 +136,11 @@ func TestRunner_PerProbeNeverHang(t *testing.T) {
 		if len(results) != 2 {
 			t.Fatalf("want 2 results, got %d", len(results))
 		}
-		if results[0].Status != StatusFail {
-			t.Errorf("wedged probe: want StatusFail (cancelled at per-probe deadline), got %v (%s)", results[0].Status, results[0].Message)
+		if results[0].Status != spec.StatusFail {
+			t.Errorf("wedged probe: want spec.StatusFail (cancelled at per-probe deadline), got %v (%s)", results[0].Status, results[0].Message)
 		}
-		if results[1].Status != StatusPass {
-			t.Errorf("probe after the wedge: want StatusPass (pass continued), got %v (%s)", results[1].Status, results[1].Message)
+		if results[1].Status != spec.StatusPass {
+			t.Errorf("probe after the wedge: want spec.StatusPass (pass continued), got %v (%s)", results[1].Status, results[1].Message)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("r.Run hung on the wedged probe — per-probe never-hang not enforced (the whole-pass-guillotine regression)")

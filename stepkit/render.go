@@ -1,12 +1,12 @@
-package kit
+package stepkit
 
-// render.go — the pure step→shell render helpers, moved here (Part 2) so the ONE copy
-// serves BOTH charly's in-proc deploy targets (package main re-exports via kit_aliases.go)
-// AND an OUT-OF-PROCESS deploy/step plugin's WalkPlans. They operate on spec.Step + plain
-// values only (no executor, no os.*, no provider registry). PRODUCING a rendered document is
-// the host's leg, behind kit.RenderSeam (the CUE-aware renderer is opencharly/sdk#868); the
-// functions here render a step's shell and write the bytes the seam produced, so they stay
-// fully self-contained and importable by a leaf module.
+// render.go — the pure step→shell render helpers: the shell quoting forms, the task preamble,
+// RenderRunCommand and RenderWriteScript. They operate on spec.Step and plain values only (no
+// executor, no os.*, no provider registry), so one copy serves deploykit's Containerfile
+// emitter, kit's host-venue plan walk and an out-of-process plugin's plan walk. Producing a
+// rendered document is the host's leg, behind RenderSeam (planrun.go); the functions here
+// render a step's shell and write the bytes the seam produced, so they stay self-contained
+// and importable by a leaf module.
 
 import (
 	"fmt"

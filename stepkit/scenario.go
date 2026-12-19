@@ -1,27 +1,24 @@
-package kit
+package stepkit
 
 import "sync"
 
 // ScenarioContext carries per-plan-run mutable state across the execution of that run's
-// steps — principally the capture store populated by checks with `capture: <name>`.
-// Instantiated fresh per plan run (and per count expansion) so cross-run state never leaks.
+// steps — the current step id and the PIDs of background processes.
+// Instantiated fresh per plan run (and per member) so cross-run state never leaks.
 //
 // The struct also threads the current step identifier through variable expansion (${STEP_ID})
 // so artifact paths and narrative text can embed stable references without the runner having
 // to know about them.
 //
 // A ScenarioContext is OWNED by one plan run's execution pass. When that pass completes, the
-// context is discarded; the next run gets a fresh one. `capture:` values never survive the
-// run that produced them.
+// context is discarded; the next run gets a fresh one.
 type ScenarioContext struct {
 	// CurrentStepID is rewritten for each step as the plan run executes, so ${STEP_ID}
 	// references resolve to the currently-running step's identifier. Reporters surface this
 	// on failures.
 	CurrentStepID string
 
-	// mu guards Backgrounds + Results when steps execute concurrently within a `parallel:`
-	// group. The default (sequential) path doesn't contend, so the mutex overhead is
-	// negligible.
+	// mu makes AddBackground and SnapshotBackgrounds safe for callers on other goroutines.
 	mu sync.Mutex
 
 	// Backgrounds tracks PIDs of host-side processes spawned by `command:` verbs with
@@ -29,9 +26,7 @@ type ScenarioContext struct {
 	// failure).
 	Backgrounds []int
 
-	// Results accumulates CheckResults from steps that have completed, indexed by step ID.
-	// Used by the `summarize:` verb to walk prior steps' Elapsed durations and compute
-	// distribution metrics.
+	// Results holds the CheckResults of completed steps, indexed by step ID.
 	Results map[string]CheckResult
 }
 
@@ -66,15 +61,15 @@ func (s *ScenarioContext) SnapshotBackgrounds() []int {
 }
 
 // ApplyToEnv merges plan-run-scope variables into an env map for variable expansion. Called
-// by the runner immediately before `Check.ExpandVars(env)` so the existing `${NAME[:arg]}`
-// grammar picks up captures and the step id without knowing about the ScenarioContext type.
+// by the runner before ExpandOpVars so the `${NAME[:arg]}` grammar picks up the step id
+// without knowing about the ScenarioContext type.
 //
 // Keys populated:
 //
 //   - STEP_ID → ctx.CurrentStepID
 //
-// ApplyToEnv overlays — it never overwrites existing keys so a host-level `${STEP_ID}`
-// override (if ever introduced for testing) continues to win. The runner builds env by
+// ApplyToEnv overlays — it never overwrites keys already in env, so a host-level `${STEP_ID}`
+// override wins. The runner builds env by
 // copying its resolver's base env first and then calling ApplyToEnv on the copy.
 func (s *ScenarioContext) ApplyToEnv(env map[string]string) {
 	if s == nil || env == nil {

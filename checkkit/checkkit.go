@@ -1,19 +1,20 @@
 // Package checkkit — the SHARED check-drive pieces every check-driving plugin
 // (plugin-check, plugin-pipeline, ...) consumes: the CheckEnv snapshot a
 // check-driving plugin sends with a verb call, and the ADE agent-check grader.
-// One home (R3): the pieces were plugin-local in plugin-check; they belong in the
-// SDK so any plugin drives the org's check machinery identically.
+// The CheckEnv snapshot and the grader live in the SDK so any check-driving plugin drives the
+// org's check machinery identically.
 package checkkit
 
 import (
 	"context"
 
-	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
 // SnapshotCheckEnv builds the wire CheckEnv snapshot from the runner's state.
-func SnapshotCheckEnv(kr *kit.Runner) spec.CheckEnv {
+func SnapshotCheckEnv(kr *stepkit.Runner) spec.CheckEnv {
 	if kr == nil {
 		return spec.CheckEnv{Mode: "live"}
 	}
@@ -29,9 +30,9 @@ func SnapshotCheckEnv(kr *kit.Runner) spec.CheckEnv {
 	}
 }
 
-func venueKindOf(kr *kit.Runner) string {
+func venueKindOf(kr *stepkit.Runner) string {
 	if de, ok := kr.Exec().(spec.DeployExecutor); ok {
-		if d := kit.DescriptorFromExecutor(de); d.Kind != "" {
+		if d := specexec.DescriptorFromExecutor(de); d.Kind != "" {
 			return d.Kind
 		}
 	}

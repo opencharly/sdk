@@ -3,16 +3,14 @@ package kit
 import (
 	"strings"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
-// hostrefs.go — P12a follow-up: CloseHostCleanups, CollectHostRefs, and
-// SplitHostKey relocated from charly/check_members.go. Pure over spec.Step
-// (StringFields/Input) + the already-kit-native TestVarRefs/
-// CollectAnyStrings/HostVar — zero core state. charly core's callers
-// (resolveHostVarsForChecks, resolveHostVars, check_cmd.go, check_runner_live.go)
-// are themselves GATED (they drive live venue resolution), so they stay core
-// and call kit.CloseHostCleanups / kit.CollectHostRefs / kit.SplitHostKey.
+// hostrefs.go — CloseHostCleanups, CollectHostRefs, and SplitHostKey. Pure over spec.Step
+// (StringFields/Input) and stepkit's TestVarRefs, CollectAnyStrings and HostVar — zero core
+// state. Resolving the collected ${HOST:<member>} references against a live venue is the
+// caller's leg.
 
 // CloseHostCleanups tears down any ssh -L forwards opened while resolving
 // ${HOST:<member>} address variables. Safe to call on a nil/empty slice.
@@ -26,17 +24,17 @@ func CloseHostCleanups(cleanups []func()) {
 
 // CollectHostRefs returns the distinct ${HOST:<member>} variable keys referenced
 // across every string field of every check (keys in the "NAME:arg" form used
-// by ExpandTestVars).
+// by stepkit.ExpandTestVars).
 func CollectHostRefs(checks []spec.Step) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(s string) {
-		for _, key := range TestVarRefs(s) {
+		for _, key := range stepkit.TestVarRefs(s) {
 			name := key
 			if before, _, ok := strings.Cut(key, ":"); ok {
 				name = before
 			}
-			if name != HostVar {
+			if name != stepkit.HostVar {
 				continue
 			}
 			if !seen[key] {
@@ -52,7 +50,7 @@ func CollectHostRefs(checks []spec.Step) []string {
 			}
 		}
 		// A check's verb carries its authored fields in Input, not in StringFields.
-		for _, s := range CollectAnyStrings(checks[i].Input) {
+		for _, s := range stepkit.CollectAnyStrings(checks[i].Input) {
 			add(s)
 		}
 	}
