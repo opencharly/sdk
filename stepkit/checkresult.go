@@ -48,9 +48,9 @@ type CheckResult struct {
 // spec contract module (spec.StepResult, CUE-sourced in spec/schema/checkresult.cue, #55
 // CHECK-ENGINE cone Option A) so charly core's check-run seam + deploy-verify path reference it
 // importing only spec; aliased
-// here (kit.StepResult = spec.StepResult) so every candy call site compiles UNCHANGED. The wire
-// shape is byte-identical: kit.CheckResult embeds spec.CheckResult + the engine-internal
+// here (stepkit.StepResult = spec.StepResult) so a candy call site names the one type. The wire
+// shape is byte-identical: stepkit.CheckResult embeds spec.CheckResult + the engine-internal
 // DeadlineExceeded (json:"-"), so on the wire only spec.CheckResult fields ever crossed —
 // spec.StepResult.Result is spec.CheckResult directly, the SAME wire bytes. Construction sites
-// that wrap a kit.CheckResult extract the embedded spec.CheckResult (.CheckResult).
+// that wrap a stepkit.CheckResult extract the embedded spec.CheckResult (.CheckResult).
 type StepResult = spec.StepResult

@@ -12,10 +12,10 @@ import (
 
 // TestEffectiveEnv_HostVarsOverlay / TestEffectiveEnv_NoHostVarsReturnsBase: relocated
 // from charly/check_members_test.go (#55 decoupling cone, Batch D) — assert
-// kit.Runner.EffectiveEnv()'s own behavior directly, zero charly coupling.
+// stepkit.Runner.EffectiveEnv()'s own behavior directly, zero charly coupling.
 
 // TestEffectiveEnv_HostVarsOverlay: ${HOST:…} addresses overlay onto the active env in
-// kit.Runner.EffectiveEnv — the single injection point that makes cross-member
+// stepkit.Runner.EffectiveEnv — the single injection point that makes cross-member
 // addressing work for the primary AND on:-swapped venues.
 func TestEffectiveEnv_HostVarsOverlay(t *testing.T) {
 	base := map[string]string{"USER": "user"}

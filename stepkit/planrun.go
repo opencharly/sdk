@@ -40,7 +40,7 @@ type StepGrader interface {
 // provider registry. The core impl resolves the op's verb word and runs it (in-proc
 // CheckVerbProvider fast path or out-of-process Invoke envelope), threading the live host
 // CheckContext it owns; the walk never sees a provider type or the registry.
-// VerbResolver's methods return spec.CheckResult (not the richer kit.CheckResult) — FLOOR-SLIM
+// VerbResolver's methods return spec.CheckResult (not the richer stepkit.CheckResult) — FLOOR-SLIM
 // Unit 4: the host-side implementer (charly's hostVerbResolver) dispatches through the
 // core-only provider registry down to package-main's own CheckVerbProvider family, which never
 // sets DeadlineExceeded (an engine-internal retry signal kit's OWN dispatch loop, below, stamps
@@ -101,7 +101,7 @@ type PlanContext interface {
 // LabeledDescription + LabelDescriptionSet are CUE-sourced in spec (boxmetadata.cue, P2B, #60)
 // and ALIASED here — spec.BoxMetadata.Description contains a *LabelDescriptionSet and spec sits
 // below kit, so containment forces them down to spec (like VolumeMount → spec). Consumers keep
-// using kit.LabelDescriptionSet / kit.LabeledDescription unchanged; the IsEmpty method lives in
+// using stepkit.LabelDescriptionSet / stepkit.LabeledDescription; the IsEmpty method lives in
 // spec/labelset_methods.go beside the type.
 type LabeledDescription = spec.LabeledDescription
 

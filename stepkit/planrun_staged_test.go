@@ -11,7 +11,7 @@ import (
 
 // --- the bed-member walk ---
 //
-// TDD coverage for kit.RunPlanStaged: authored member order, each member on
+// TDD coverage for stepkit.RunPlanStaged: authored member order, each member on
 // its OWN Runner (A4), `parallel:` whole-member concurrency, same-member
 // authored order, deterministic venue-keyed result order, mutex-serialized
 // collection (race-safe), and the drain semantics (a member failure never

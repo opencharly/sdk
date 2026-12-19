@@ -1,8 +1,7 @@
 package kit
 
-// profile.go — the PURE shell-profile / env.d helpers, moved here (Part 2) so the ONE copy
-// serves BOTH charly's in-proc deploy targets (package main re-exports via kit_aliases.go)
-// AND an OUT-OF-PROCESS deploy plugin's WalkPlans env.d + managed-block writes. Pure string
+// profile.go — the PURE shell-profile / env.d helpers, so the one copy serves charly's
+// in-proc deploy targets and an out-of-process deploy plugin's env.d + managed-block writes. Pure string
 // functions only — the I/O (read the rc file, write env.d) lives in the caller (package
 // main's shell_profile.go via the executor; the plugin's WalkPlans via the wire Executor).
 

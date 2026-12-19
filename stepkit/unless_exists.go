@@ -1,9 +1,8 @@
 package stepkit
 
-// unless_exists.go — the `unless_exists` capability GATE, the ONE definition of the
-// guard, importable by BOTH the container build emitter (via the deploykit alias) and
-// the host/machine-venue op renderer (RenderOpCommand). Relocated here from deploykit
-// (R3: one copy; the host path previously had NO guard at all — RCA 2026-09-26).
+// unless_exists.go — the `unless_exists` capability GATE, the one definition of the guard.
+// RenderRunCommand applies it to a run step's `creates:` guard, so the container build
+// emitter and the host/machine-venue plan walk, which both render through it, share one copy.
 
 import (
 	"fmt"

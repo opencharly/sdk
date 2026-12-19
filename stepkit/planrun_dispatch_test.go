@@ -9,8 +9,8 @@ import (
 )
 
 // planrun_dispatch_test.go — additional RunOne/RunPlan semantics coverage relocated from
-// charly/*_test.go (the #55 decoupling cone, Batch D): these tests assert kit.RunOne/
-// kit.RunPlan's OWN wrapper behavior (variable expansion, empty-verb/no-verb handling,
+// charly/*_test.go (the #55 decoupling cone, Batch D): these tests assert stepkit.RunOne/
+// stepkit.RunPlan's OWN wrapper behavior (variable expansion, empty-verb/no-verb handling,
 // unresolved-var fail-vs-skip, SkipDeterministicRun, agent-run not swept as a deterministic
 // install, and per-step Origin re-stamping) — zero charly dispatch coupling once driven
 // through the existing fakePlanContext/fakeVerbResolver fixtures (planrun_test.go, R3: no

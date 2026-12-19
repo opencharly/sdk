@@ -9,9 +9,8 @@ package kit
 // Passthrough / Score pointers). The SDD wire-mandate exception is narrowed to EXACTLY
 // stepkit.CheckResult's engine-internal `DeadlineExceeded bool json:"-"` (gengotypes cannot emit
 // json:"-"), the one field with no gengotypes equivalent: the reply wire form carries the
-// spec.CheckResult fields only and the DeadlineExceeded flag lives on the kit-internal engine
-// CheckResult, dropped at the StepResult boundary exactly as it was on the wire before —
-// byte-identical output, R3.
+// spec.CheckResult fields only and the DeadlineExceeded flag lives on stepkit.CheckResult,
+// dropped at the StepResult boundary — byte-identical output, R3.
 // charly core's former check-run seam referenced spec.CheckRunReply importing only spec; kit
 // re-exports each here so every existing kit.CheckRunReply / kit.StepPass call
 // site (the candies) is untouched. The reply carries []StepResult VERBATIM so the
