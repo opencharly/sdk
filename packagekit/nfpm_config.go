@@ -31,6 +31,10 @@ type BuildOptions struct {
 	SigningKey string   // deb/rpm GPG key file (passphrase via NFPM_PASSPHRASE)
 	MSIXPFX    string   // msix PFX cert file (passphrase via NFPM_MSIX_PASSPHRASE)
 	MSIXLogo   string   // msix logo file (required by the msix packager)
+	// SystemConfig is the generated system configuration the package installs at /etc/charly/charly.yml
+	// (D-PLUG-5): the top-level `plugin:` map of the plugins every project's registry holds. "" ships none;
+	// msix (Windows) has no /etc and ships none.
+	SystemConfig string
 }
 
 // BuildInfo constructs the nfpm.Info for one (format, variant) from the packaging
@@ -48,6 +52,13 @@ func BuildInfo(pkg *spec.Packaging, format string, opts BuildOptions) (info *nfp
 	contents, err := buildContents(opts.Binary, opts.PluginsDir, variant.Plugin)
 	if err != nil {
 		return nil, func() {}, err
+	}
+	if opts.SystemConfig != "" && systemdFormats[format] {
+		sys, err := systemConfigContent(opts.SystemConfig)
+		if err != nil {
+			return nil, func() {}, err
+		}
+		contents = append(contents, sys)
 	}
 	// Depends = what core itself needs in this package format (`depend`) ∪ the OS
 	// packages declared by every plugin the variant ships (`plugin`) or needs
@@ -271,4 +282,22 @@ func unionNames(a, b []string) []string {
 		}
 	}
 	return out
+}
+
+// systemConfigPath is where the package installs the system configuration the loader reads as its
+// system layer (loaderkit's config stack).
+const systemConfigPath = "/etc/charly/charly.yml"
+
+// systemConfigContent ships the generated system configuration at /etc/charly/charly.yml. It is a
+// config file the host owns after install, so an upgrade never overwrites an edit (`noreplace`).
+func systemConfigContent(src string) (*files.Content, error) {
+	if _, err := os.Stat(src); err != nil {
+		return nil, fmt.Errorf("system config %s: %w", src, err)
+	}
+	return &files.Content{
+		Source:      src,
+		Destination: systemConfigPath,
+		Type:        files.TypeConfigNoReplace,
+		FileInfo:    &files.ContentFileInfo{Mode: 0o644},
+	}, nil
 }
