@@ -43,24 +43,24 @@ func DeployTargetForDisc(d string, t spec.Threaded) string {
 	return d // pod | vm | kubernetes | local | an external deploy substrate word
 }
 
-// SetDeployCrossRef sets the deploy's cross-ref from a scalar discriminator value
-// (EDGE-INHERIT cutover B): DATA-driven via t.DeployTraits' ImageBacked trait (declared true for
-// pod alone, per the canonical #DeployTraits table) rather than a kind-word switch — an
-// image-backed substrate's scalar is the IMAGE it runs; every other substrate's scalar is the
-// same-kind template it inherits (`from:`). A targetless word (traits == nil) sets neither.
+// SetDeployCrossRef sets the deploy's cross-ref from a scalar discriminator value: the scalar
+// of every substrate word is its `from:` (D-LAW-1 — one concept, one name, one form; D-DEP-1 —
+// the `from:` of a `pod` and of a `vm` is the same field). For an image-backed substrate (a pod)
+// it names the box, the source or the pod it is an instance of (D-DEP-9) and carries no snapshot;
+// for every other substrate it is the unified `name:tag` spelling (tag = snapshot name), split on
+// the LAST `:` — a VM entity name may not contain `:`, so the split is unambiguous. The decision
+// is DATA-driven via t.DeployTraits' ImageBacked trait, never a kind-word switch. A targetless
+// word (traits == nil) sets nothing.
 func SetDeployCrossRef(dn *spec.DeployNode, disc, ref string, t spec.Threaded) {
 	traits := t.DeployTraits[disc]
 	if traits == nil {
 		return
 	}
 	if traits.ImageBacked {
-		dn.Image = ref
-	} else {
-		// The unified `from: name:tag` spelling (tag = snapshot name — Cutover A
-		// addendum): split on the LAST `:`; a VM entity name may not contain `:`,
-		// so the split is unambiguous. Image refs never reach this arm.
-		dn.From, dn.FromSnapshot = splitVMSnapshotRef(ref)
+		dn.From = ref
+		return
 	}
+	dn.From, dn.FromSnapshot = splitVMSnapshotRef(ref)
 }
 
 // splitVMSnapshotRef splits a VM deploy cross-ref of the unified `name:tag` spelling on the
