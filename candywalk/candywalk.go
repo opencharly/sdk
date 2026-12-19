@@ -479,7 +479,7 @@ var (
 // is a stale ref swept by the box repos' own cutover). The BARE repo-root form
 // (@github.com/opencharly/charly:<ref>) is NOT that form and IS collected: it is a corpus SOURCE,
 // the shape `opencharly/opencharly`, `spec` and `sdk` are already pinned as, and `charly` authors
-// its skills at `<root>/.agents/skills/` beside the code they describe. Keying the skip on
+// its skills' files in its own repository, beside the code they describe. Keying the skip on
 // `RepoPath` alone could not tell the two apart — `SubPath` can, and that distinction is the whole
 // predicate in acceptedRef below (opencharly/sdk#468; opencharly/opencharly#600 for the cutover that
 // needed it).
@@ -548,9 +548,9 @@ func acceptedRef(ref string) string {
 	}
 	// The pre-cutover IN-REPO charly form is still refused: it names a candy INSIDE charly at an old
 	// tag, resolves to the LOCAL checkout's candy dir, and is swept by the box repos' own cutover. The
-	// BARE repo-root form is a CORPUS SOURCE — charly authors skills at `.agents/skills/` beside the
-	// code they describe, and the files-only fetch reads its root manifest and those trees and nothing
-	// else (opencharly/sdk#468).
+	// BARE repo-root form is a CORPUS SOURCE — charly authors its skills' files in its own
+	// repository, beside the code they describe, and the files-only fetch reads its root manifest and
+	// those files, and nothing else (opencharly/sdk#468).
 	if pr.RepoPath == "github.com/opencharly/charly" && pr.SubPath != "" {
 		return ""
 	}

@@ -94,11 +94,11 @@ func TestCollectEntitiesRemote_CharlyRepoRootManifestEmitsSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The fetched tree: charly's real shape — routing-only `skill:` nodes in the ROOT manifest, each
-	// owned by the `charly-skill-shelf` concept candy, with the prose under `.agents/skills/<name>/`.
+	// The fetched tree: charly's real shape — `skill:` nodes in the ROOT manifest, each owned by the
+	// `charly-skill-shelf` concept candy, its prose in the file at the node's `location`.
 	tree := t.TempDir()
 	for _, name := range []string{"charly-version", "go", "go-quality", "plugin"} {
-		d := filepath.Join(tree, AgentsSkillsDir, name)
+		d := filepath.Join(tree, ".agents", "skills", name)
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -110,21 +110,25 @@ func TestCollectEntitiesRemote_CharlyRepoRootManifestEmitsSkills(t *testing.T) {
 	rootBody := `charly-version:
     skill:
         description: fixture
+        location: .agents/skills/charly-version/SKILL.md
         family: core
         owner: charly-skill-shelf
 go:
     skill:
         description: fixture
+        location: .agents/skills/go/SKILL.md
         family: internals
         owner: charly-skill-shelf
 go-quality:
     skill:
         description: fixture
+        location: .agents/skills/go-quality/SKILL.md
         family: internals
         owner: charly-skill-shelf
 plugin:
     skill:
         description: fixture
+        location: .agents/skills/plugin/SKILL.md
         family: internals
         owner: charly-skill-shelf
 `

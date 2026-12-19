@@ -7,20 +7,14 @@ import (
 
 // candy_repo_root.go — the ONE definition of "the repo root of the repo that owns this candy".
 //
-// WHY IT IS A SHARED FACT AND NOT A LOCAL DETAIL. A skill body (and a sub-agent definition) lives
-// at `<repo root>/.agents/skills/<name>/SKILL.md` — the repo root, because that is the directory a
-// harness rooted at the repo discovers natively, and it is the base the marketplace corpus reader
-// already resolves against (`plugin-marketplace/…/skillfile.go`, which joins the entity's
-// SourceRoot — the REF root — with the owner's declared tree). A label collector resolving the
-// same file against `<owner candy SourceDir>` gets the same directory ONLY when the candy sits at
-// its repo's root. For a candy under `candy/<name>/` the two bases diverge, and the corpus
-// and the label then read two different trees:
-//
-//	$ charly marketplace: skill "arch-aur-test": no body — neither an inline `content:` nor a
-//	  SKILL.md under [.agents/skills]
-//
-// measured on 48 bodies across 10 whole-repo refs (opencharly/marketplace#522). One base, one
-// layout, two readers is the fix; this file holds the base.
+// WHY IT IS A SHARED FACT AND NOT A LOCAL DETAIL. A skill's file (and an agent definition's) is at
+// `<repo root>/<location>`: a node's `location` is repository-relative (DESIGN §15, D-KIND-6), so its
+// base is the root of the repository that owns the node, and every reader (the marketplace corpus,
+// the docs projection, the kind's own collector) resolves it against that one base. A reader
+// resolving the same `location` against `<owner candy SourceDir>` gets the same file ONLY when the
+// candy sits at its repo's root; for a candy under `candy/<name>/` the two bases diverge, and two
+// readers then read two different files. One base, many readers, is the rule; this file holds the
+// base.
 //
 // THE RULE, in the loader's own terms. A candy's SourceDir is one of exactly two shapes:
 //
