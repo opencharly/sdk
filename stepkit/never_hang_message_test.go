@@ -11,10 +11,8 @@ import (
 // never_hang_message_test.go — a step killed by the never-hang bound must SAY SO.
 //
 // The exec layer reports only "process terminated by signal (signal: killed)". That
-// names the mechanism of death, not its cause, so a step killed by the per-attempt
-// bound is indistinguishable from a step that crashed — and the reader goes hunting a
-// bug in their own command. A slow install that crosses the floor must leave more evidence
-// than "signal: killed".
+// names the mechanism of death, not its cause. The message names the bound and states that
+// the step did not crash, so a kill by the per-attempt bound is distinguishable from a crash.
 
 func TestAnnotateNeverHangKill_NamesTheBoundAndTheRemedy(t *testing.T) {
 	got := AnnotateNeverHangKill("process terminated by signal (signal: killed)", 90*time.Second)

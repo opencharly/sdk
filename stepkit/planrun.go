@@ -16,8 +16,7 @@ import (
 // plugin candy that runs a plan drives the SAME loop the check engine uses. The walk
 // (RunOne / RunPlan / runUnit) reaches the host through three interfaces: PlanContext (the
 // driver surface — mode, distros, env, venue swap, per-verb do-mode), VerbResolver (the
-// verb-dispatch seam, satisfied by the core provider registry — the plan's ONE named
-// blocker), and StepGrader (the agent-step grader). The host-serving atoms
+// verb-dispatch seam, satisfied by the core provider registry), and StepGrader (the agent-step grader). The host-serving atoms
 // (endpoint/venue/container resolution, HTTP-do, the provider registry, the CUE loader) STAY
 // in core behind those seams; only the vocabulary-independent walk lives here.
 
@@ -237,15 +236,12 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		// re-run a probe that will only re-hang and re-hit the same deadline.
 		if ctx.Err() == context.DeadlineExceeded {
 			dr.DeadlineExceeded = true
-			// ENFORCE, not merely annotate. The attempt did not finish, so its verdict is not
-			// evidence — and a step that reports success it never produced is a failure a
-			// gate cannot see. A `command:` step fails on its own: the exec layer turns a
-			// killed process into an error, so the verb returns fail. An IN-PROCESS verb does
-			// not: it returns whatever it computed when its context was cancelled, and the
-			// `task:` hop is that case — the nested walk is cut short, produces no completed
-			// step, and the hop's aggregate branch ("ran 1 task(s), 0 step(s) failed") reports
-			// PASS for a nested run that never produced its evidence. So the deadline decides
-			// the verdict: the attempt is over, and an attempt that was killed has not passed.
+			// The attempt did not finish, so its verdict is not evidence: the deadline decides
+			// the verdict, and an attempt that was killed has not passed. A `command:` step
+			// fails on its own, because the exec layer turns a killed process into an error. An
+			// IN-PROCESS verb returns whatever it computed when its context was cancelled; the
+			// `task:` hop's nested walk, for one, returns no completed step. The dispatch
+			// therefore fails the step whatever the verb returned.
 			dr.Status = spec.StatusFail
 			// NAME the deadline in the message: the exec layer reports only
 			// "process terminated by signal (signal: killed)", which describes the

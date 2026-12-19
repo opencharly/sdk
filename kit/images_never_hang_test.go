@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// The changed path executed live: a REAL local engine command that outlives its bound.
+// Runs a REAL local engine command that outlives its bound.
 // The message must name the absent signal and the pid that was alive at the bound, the
 // process group must be gone afterwards, and the whole thing must return promptly — the
 // seam makes the never-hang provable without waiting for a production bound.

@@ -24,7 +24,7 @@ import (
 // The bound is also where the kill can be DIAGNOSED: a local engine command has a pid, so when
 // the bound fires the message names what was absent — the process was still alive and had
 // produced no output, or it was already gone — instead of reporting only that a bound fired (see
-// never_hang_evidence.go). Liveness is read in OnStop, which runs when the bound fires and before
+// stepkit/never_hang_evidence.go). Liveness is read in OnStop, which runs when the bound fires and before
 // the first signal, so the datum is about the command and not about the stop sequence.
 func runEngineCommand(ctx context.Context, engineBin string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, engineBin, args...)

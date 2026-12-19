@@ -5,9 +5,8 @@ import "testing"
 // runner_bed_actions_test.go — the PRODUCTION accessor behind a bed's own run: steps.
 // The plan walk's exemption is `pc.VerifyOnly() && step.Mutates() && (!pc.BedActions() || !fs.bed)`,
 // so the runner that a real `charly check run` builds is the only thing that makes a bed's
-// own run: steps execute. A `NewRunner` that dropped `bedActions: cfg.BedActions` would leave
-// every plan-walk test green (they drive a fake PlanContext) while production silently
-// stayed verify-only — this asserts the real constructor, both arms.
+// own run: steps execute. The plan-walk tests drive a fake PlanContext, so this test
+// asserts that the real `NewRunner` carries `cfg.BedActions` into `BedActions()`, in both arms.
 
 func TestNewRunnerCarriesBedActions(t *testing.T) {
 	on := NewRunner(RunnerConfig{VerifyOnly: true, BedActions: true})

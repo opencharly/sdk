@@ -7,7 +7,7 @@ package kit
 //   - PLUGIN-RENDERABLE kinds (Op write/cmd/mkdir/link/setcap/download/copy, File,
 //     ShellHook, ShellSnippet, ServicePackaged, ServiceCustom, RepoChange) the plugin
 //     renders + executes ITSELF via the F2 legs (RunSystem/RunUser/PutFile/GetFile), using
-//     the SHARED pure render helpers (render.go / profile.go).
+//     the SHARED pure render helpers (stepkit/render.go, kit/profile.go).
 //   - HOST-ENGINE kinds (Builder, LocalPkgInstall, SystemPackages, Extract, an act-verb Op,
 //     ExternalPlugin, and Reboot) the plugin CANNOT execute itself — they need in-core host
 //     machinery (podman/makepkg, the project DistroConfig, the provider registry, a nested

@@ -108,8 +108,7 @@ func TestRunPlan_SkipDeterministicRunSkipsInstall(t *testing.T) {
 // spec.LabeledDescription (op.Origin = fs.origin) — the candy-group Origin lives ONCE on the
 // spec.LabeledDescription and is NOT baked per-step, so RunPlan must propagate it onto each
 // dispatched Op or a host-side consumer keyed on Origin (a candy-relative file anchor)
-// sees an empty Origin. It asserts the stamping directly via the resolver's captured Op rather than round-tripping
-// through a stub external provider + a scan-error sentinel message.
+// sees an empty Origin. It asserts the stamping directly on the Op the resolver captured.
 func TestRunPlan_StampsStepOrigin(t *testing.T) {
 	vr := &fakeVerbResolver{known: true, result: spec.CheckOutput{}}
 	pc := &fakePlanContext{env: map[string]string{}, verbs: vr}

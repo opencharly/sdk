@@ -1,13 +1,13 @@
 package kit
 
 // grader.go — the Agent Driven Evaluation (ADE) agent grader. AgentGrader is the production StepGrader (the
-// interface + GraderRequest live in planrun.go, in this same package): it drives the
+// interface + GraderRequest live in stepkit's planrun.go): it drives the
 // configured `kind: agent` CLI against a live deployment. candy/plugin-check CONSTRUCTS
 // an `&AgentGrader{}` value directly (feature_run_gather.go's pluginCheckRunFeatureLive,
 // resolving the agent spec via resolveAgentSpec — an InvokeProvider(kind:agent, OpResolve)
-// call off the resolved-project envelope's AgentBodies, K1-unblock wave arm 2, no core
-// round-trip), so AgentGrader lives in sdk/kit where both a plugin candy and (were core
-// ever to need it again) core itself can reference it without a cross-module import.
+// call off the resolved-project envelope's AgentBodies, with no core
+// round-trip), so AgentGrader lives in sdk/kit where a plugin candy and core can both
+// reference it without a cross-module import.
 //
 // ADE binds each plan step to a verifier BY SHAPE: a step that embeds a check verb
 // (file/http/cdp/mcp/command/…) is graded DETERMINISTICALLY by the runner; a

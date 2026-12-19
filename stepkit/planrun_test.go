@@ -326,9 +326,8 @@ func TestRunOne_ActInsideTheCeilingStillPasses(t *testing.T) {
 	}
 }
 
-// TestRunPlan_NeverHangKillFailsTheStep proves it at the boundary a reader actually sees:
-// the plan walk's per-step result: a plan whose step produced no evidence must not read
-// green, so the step result, not the internal flag, is what has to change.
+// TestRunPlan_NeverHangKillFailsTheStep asserts at the boundary a reader sees: the plan
+// walk's per-step result reports FAIL when the step's attempt was killed by its ceiling.
 func TestRunPlan_NeverHangKillFailsTheStep(t *testing.T) {
 	pc := &fakePlanContext{
 		env:       map[string]string{},

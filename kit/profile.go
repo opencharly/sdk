@@ -178,7 +178,7 @@ func StripManagedBlock(existing, marker string) string {
 }
 
 func sortStrings(s []string) {
-	// tiny insertion sort — kit avoids pulling sort twice; render.go uses sort.Strings.
+	// tiny insertion sort — kit avoids pulling sort twice; stepkit/render.go uses sort.Strings.
 	for i := 1; i < len(s); i++ {
 		for j := i; j > 0 && s[j-1] > s[j]; j-- {
 			s[j-1], s[j] = s[j], s[j-1]
