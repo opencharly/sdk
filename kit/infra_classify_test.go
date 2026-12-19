@@ -5,18 +5,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
-// TestClassifyContainerInfraFailure drives the named signature table (the R44 mandate:
-// "the regression test drives the table"). It proves the DISCRIMINATOR that makes the fix
-// safe: a podman container-SETUP failure (the verbatim R44 error, exit-125, the store-churn
-// signatures) is classified INFRA, while a GENUINE in-container "command not found" (bash
-// ran, the command is absent) is NOT — it stays an ordinary check result. Without the fix
-// (no classifier), an infra exit-127 was laundered into a check FAIL; this table is what
-// tells the two apart.
+// TestClassifyContainerInfraFailure drives the named signature table (R44). A podman
+// container-SETUP failure (the verbatim R44 error, exit-125, the store-churn signatures) is
+// classified INFRA, while a GENUINE in-container "command not found" (bash ran, the command
+// is absent) is NOT — it stays an ordinary check result.
 func TestClassifyContainerInfraFailure(t *testing.T) {
-	// The verbatim R44 error (from the p11ab check-sidecar-pod/check-image.log evidence).
+	// A verbatim R44 error.
 	const r44Stderr = "Error: creating temporary passwd file for container " +
 		"abc123: container abc123: ...\nCleaning up container: unmounting container abc123"
 
@@ -83,8 +81,7 @@ func (p *infraStubParent) RunCapture(_ context.Context, _ string) (string, strin
 // CONTAINER jump, a podman infra failure surfaces as a MARKED error (which the verbs
 // propagate via `execution error: %v` and the retry/exit-mapping key on); a genuine
 // command-not-found surfaces as a plain (exit, nil) result; and a NON-container (SSH) jump
-// is never re-typed. This is the point that FAILS pre-fix (RunCapture returned (127, nil)
-// for the infra case) and PASSES post-fix.
+// is never re-typed. The infra case returns a marked error, never (127, nil).
 func TestNestedExecutorRunCapture_ClassifiesContainerInfra(t *testing.T) {
 	ctx := context.Background()
 
@@ -120,24 +117,21 @@ func TestNestedExecutorRunCapture_ClassifiesContainerInfra(t *testing.T) {
 	})
 }
 
-// TestRunWithRetry_DoesNotRetryContainerInfra proves the CLASSIFY-ONLY design (R44,
-// team-lead ruling): a container-setup infra failure is deliberately NOT retried. Option A
-// (the persistent-container box-mode) removes the O(N) setup contention at the root, so a
-// residual setup failure is RARE and MEANINGFUL — a retry would ABSORB and hide it, but the
-// concurrency mandate wants infra events LOUD. So the probe runs exactly once and keeps its
-// infra marker (→ the infra exit class via failErrorFor). Only the signal-kill class is
-// retried (unchanged — a separate infra INTERRUPTION where re-running is correct).
+// TestRunWithRetry_DoesNotRetryContainerInfra proves the CLASSIFY-ONLY design (R44): a
+// container-setup infra failure is NOT retried: the probe runs exactly once and keeps its
+// infra marker (→ the infra exit class), so infra events stay visible. Only
+// the signal-kill class is retried: it is an infra INTERRUPTION, where re-running is correct.
 func TestRunWithRetry_DoesNotRetryContainerInfra(t *testing.T) {
 	calls := 0
-	got := RunWithRetry(context.Background(), &spec.Step{}, func() CheckResult {
+	got := stepkit.RunWithRetry(context.Background(), &spec.Step{}, func() stepkit.CheckResult {
 		calls++
-		return CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Message: "execution error: " + ContainerInfraErrMarker +
+		return stepkit.CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusFail, Message: "execution error: " + ContainerInfraErrMarker +
 			` ["creating temporary passwd file" (…)]: podman exit=127`}}
 	})
 	if calls != 1 {
 		t.Fatalf("a container-setup infra failure must NOT be retried (classify-only keeps residual infra events loud); got %d calls", calls)
 	}
-	if got.Status != StatusFail || !IsContainerInfraResult(got.Message) {
+	if got.Status != spec.StatusFail || !IsContainerInfraResult(got.Message) {
 		t.Fatalf("the infra marker must survive to the exit mapping (→ infra exit class); status=%v msg=%q", got.Status, got.Message)
 	}
 }

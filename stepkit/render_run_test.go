@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -25,8 +25,8 @@ func TestRunOne_RenderStepWritesTheHostsDocument(t *testing.T) {
 			Out:    "/tmp/release.yaml",
 		},
 	}}
-	if r := RunOne(context.Background(), pc, step); r.Status != StatusPass {
-		t.Fatalf("render step → %v %q, want StatusPass", r.Status, r.Message)
+	if r := RunOne(context.Background(), pc, step); r.Status != spec.StatusPass {
+		t.Fatalf("render step → %v %q, want spec.StatusPass", r.Status, r.Message)
 	}
 	script := pc.lastScript
 	if !strings.Contains(script, "cat > /tmp/release.yaml") {
@@ -48,8 +48,8 @@ func TestRunOne_RenderStepWithoutSeamFailsLoudly(t *testing.T) {
 		},
 	}}
 	r := RunOne(context.Background(), pc, step)
-	if r.Status != StatusFail {
-		t.Fatalf("render step without a seam → %v %q, want StatusFail", r.Status, r.Message)
+	if r.Status != spec.StatusFail {
+		t.Fatalf("render step without a seam → %v %q, want spec.StatusFail", r.Status, r.Message)
 	}
 	if !strings.Contains(r.Message, "render") {
 		t.Errorf("message = %q, want it to name the render step", r.Message)
@@ -63,7 +63,7 @@ type renderPlanContext struct {
 	lastScript string
 }
 
-func (p *renderPlanContext) Exec() Executor { return captureExecutor{pc: p} }
+func (p *renderPlanContext) Exec() spec.CheckExecutor { return captureExecutor{pc: p} }
 
 func (p *renderPlanContext) RenderStep(_ context.Context, s *spec.Step) ([]byte, error) {
 	return p.seam(s)

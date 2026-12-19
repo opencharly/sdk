@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -83,7 +84,7 @@ func TestRenderRunCommandGuards(t *testing.T) {
 		"unless fails":   {&spec.Guard{Unless: "false"}, true},
 		"unless holds":   {&spec.Guard{Unless: "true"}, false},
 	} {
-		out, err := runScript(t, RenderRunCommand(&spec.Step{Command: "echo ran-$X", Guard: c.guard}, "", map[string]string{"X": "1"}))
+		out, err := runScript(t, stepkit.RenderRunCommand(&spec.Step{Command: "echo ran-$X", Guard: c.guard}, "", map[string]string{"X": "1"}))
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", name, err, out)
 		}

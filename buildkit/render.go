@@ -12,7 +12,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -44,9 +44,9 @@ func OwnedCacheMount(dst string, uid, gid int) CacheMount {
 }
 
 // String renders the CacheMount as a Containerfile `--mount=type=cache,...`
-// flag, delegating to spec.FormatCacheMount — the single-source formatter (#55
-// coneK3tasks relocated the slice renderers + the per-mount formatter to spec/spec so
-// charly core can render cache mounts without an sdk/buildkit import). The `id=` field
+// flag, delegating to spec.FormatCacheMount — the single-source formatter (the slice renderers and
+// the per-mount formatter live in spec/spec so charly core can render cache mounts without an
+// sdk/buildkit import). The `id=` field
 // is derived from Dst (and UID for owned caches), keeping the cache stable across
 // layer-hash changes during iterative builds.
 func (m CacheMount) String() string {
@@ -88,8 +88,8 @@ func PkgName(s string) string {
 }
 
 // TemplateFuncs provides helper functions for format/builder templates. The cache-mount
-// funcs delegate to spec.RenderCacheMounts/RenderCacheMountsAuto (relocated to spec/spec,
-// #55 coneK3tasks) — buildkit imports spec, so the shared spec primitives are the single
+// funcs delegate to spec.RenderCacheMounts/RenderCacheMountsAuto (they live in spec/spec) —
+// buildkit imports spec, so the shared spec primitives are the single
 // source (R3) for every render site.
 var TemplateFuncs = template.FuncMap{
 	"cacheMounts": func(m []spec.CacheMount) string { return spec.RenderCacheMounts(m, -1, 0, " \\\n    ", false) },
@@ -142,11 +142,11 @@ var TemplateFuncs = template.FuncMap{
 	// printf is a template-accessible Sprintf.
 	"printf": fmt.Sprintf,
 
-	// shquote shell-quotes a single argument (delegates to kit.ShQuoteArg), so a
+	// shquote shell-quotes a single argument (delegates to stepkit.ShQuoteArg), so a
 	// host-venue builder/install template can emit a package or path argument
 	// safely. Used by the aur builder's phase.install.host cell to quote each
 	// AUR package name passed to yay.
-	"shquote": kit.ShQuoteArg,
+	"shquote": stepkit.ShQuoteArg,
 
 	// hasSuffix reports whether a string ends with the given suffix.
 	// Used by the rpm install template to distinguish a URL pointing at

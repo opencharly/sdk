@@ -4,10 +4,11 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
-// checkvars_test.go — P12a: relocated from charly/checkvars_test.go.
+// checkvars_test.go — the build-time check-vars tests.
 
 // Covers the build-time subset: every BoxMetadata field that should populate
 // into Env, and negative checks for runtime-only vars (must not be present).
@@ -201,7 +202,7 @@ func TestRuntimeVars_DockerBridgeIP(t *testing.T) {
 	}
 }
 
-// Exercises the full substitution pipeline: resolver output feeds ExpandTestVars.
+// Exercises the full substitution pipeline: resolver output feeds stepkit.ExpandTestVars.
 func TestResolver_EndToEndExpansion(t *testing.T) {
 	origInspect := InspectContainer
 	defer func() { InspectContainer = origInspect }()
@@ -222,7 +223,7 @@ func TestResolver_EndToEndExpansion(t *testing.T) {
 		t.Fatalf("unexpected: %v", err)
 	}
 	in := "redis-cli -h ${CONTAINER_IP} -p ${HOST_PORT:6379} ${HOME}/.rdb"
-	got, missing := ExpandTestVars(in, r.Env)
+	got, missing := stepkit.ExpandTestVars(in, r.Env)
 	want := "redis-cli -h 10.0.0.5 -p 16379 /home/u/.rdb"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
@@ -309,7 +310,7 @@ func TestResolveTestVarsRuntimeEndpointVars(t *testing.T) {
 	if _, ok := r.Env["ENDPOINT:unbound"]; ok {
 		t.Errorf("unbound endpoint got a variable: %v", r.Env)
 	}
-	out, missing := ExpandTestVars("http://${ENDPOINT:web}/index.html", r.Env)
+	out, missing := stepkit.ExpandTestVars("http://${ENDPOINT:web}/index.html", r.Env)
 	if len(missing) != 0 || out != "http://127.0.0.1:18080/index.html" {
 		t.Errorf("ExpandTestVars = %q, missing %v", out, missing)
 	}
@@ -334,7 +335,7 @@ func TestResolveTestVarsRuntimeEndpointVarsHostNetworked(t *testing.T) {
 }
 
 func TestEndpointVarIsRuntimeOnly(t *testing.T) {
-	if !IsRuntimeOnlyVar("ENDPOINT:ssh") {
+	if !stepkit.IsRuntimeOnlyVar("ENDPOINT:ssh") {
 		t.Error("ENDPOINT:ssh must be runtime-only: a build-scope check has no published endpoint")
 	}
 }

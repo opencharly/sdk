@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"fmt"
@@ -7,9 +7,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// planspec.go — the pure per-step spec helpers the plan walk needs: the keyword→do-mode
-// dispatch, the stable step-id derivation, and the ${HOST:…} cross-member unresolved-var
-// filter. All operate on spec.Step / plain strings, so they live in kit alongside the walk
+// planspec.go — the pure per-step spec helpers the plan walk needs: the stable step-id
+// derivation, the ${HOST:…} cross-member unresolved-var filter, and the unresolved-variable
+// classes. All operate on spec.Step / plain strings, so they live in stepkit alongside the walk
 // (planrun.go) that consumes them, shared with every plugin candy that runs a plan.
 
 // HostVar is the cross-member address variable name — ${HOST:<member>} (+ optional :port).
@@ -56,7 +56,7 @@ func FilterHostVars(missing []string) []string {
 
 // UnresolvedClass says WHY a plan-step variable could not be resolved. The walk must not treat
 // every unresolved name alike: one class is an honest skip, the other is an authoring error that
-// would otherwise be handed to the operator as a PASS (opencharly/charly#865).
+// would otherwise be handed to the operator as a PASS.
 type UnresolvedClass int
 
 const (

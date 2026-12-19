@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/proc"
 )
 
@@ -23,7 +24,7 @@ import (
 // The bound is also where the kill can be DIAGNOSED: a local engine command has a pid, so when
 // the bound fires the message names what was absent — the process was still alive and had
 // produced no output, or it was already gone — instead of reporting only that a bound fired (see
-// never_hang_evidence.go). Liveness is read in OnStop, which runs when the bound fires and before
+// stepkit/never_hang_evidence.go). Liveness is read in OnStop, which runs when the bound fires and before
 // the first signal, so the datum is about the command and not about the stop sequence.
 func runEngineCommand(ctx context.Context, engineBin string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, engineBin, args...)
@@ -37,11 +38,11 @@ func runEngineCommand(ctx context.Context, engineBin string, args ...string) (st
 	})
 	out, err := stop.Output()
 	if err != nil && ctx.Err() == context.DeadlineExceeded {
-		ev := ObserveLocalKill(killedPid, start, time.Now(), func(int) bool { return killedAlive })
+		ev := stepkit.ObserveLocalKill(killedPid, start, time.Now(), func(int) bool { return killedAlive })
 		if dl, ok := ctx.Deadline(); ok {
 			ev.Bound = dl.Sub(start)
 		}
-		return string(out), fmt.Errorf("%s", AnnotateNeverHangKillWithEvidence(err.Error(), ev))
+		return string(out), fmt.Errorf("%s", stepkit.AnnotateNeverHangKillWithEvidence(err.Error(), ev))
 	}
 	return string(out), err
 }
@@ -61,7 +62,7 @@ var engineCommandTimeout = 2 * time.Minute
 // The `--filter reference=<reference>` glob is NOT trusted alone: podman lists EVERY repo:tag of any
 // matched image ID, so a base image or a cross-deploy image that shares content (same image ID as the
 // overlay) leaks into the output. rmi'ing those blindly would destroy the base + unrelated deploys'
-// images. So the emitted repo is re-checked in Go and only the EXACT `<reference>` repo is removed.
+// images. So the emitted repo is re-checked in Go and only the EXACT `<reference>` repo is deleted.
 func RemoveImagesByReference(engineBin, reference string) {
 	if engineBin == "" {
 		engineBin = "podman"

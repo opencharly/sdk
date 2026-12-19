@@ -1,12 +1,11 @@
-package kit
+package stepkit
 
 import (
 	"reflect"
 	"testing"
 )
 
-// TestFilterHostVars: relocated from charly/check_members_test.go (#55 decoupling
-// cone, Batch D) — asserts FilterHostVars' own behavior directly, zero charly
+// TestFilterHostVars asserts FilterHostVars' own behavior directly, zero charly
 // coupling. Only ${HOST:…} keys are selected — the ones whose unresolution must FAIL
 // (not skip) a check. ${HOST_PORT} (a distinct var) is NOT.
 func TestFilterHostVars(t *testing.T) {

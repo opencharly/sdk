@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -18,15 +19,15 @@ import (
 // copy: it holds only what follows placing the bytes, which the caller's transport does.
 // Paths are literal (D-SCH-7), and a download's URL names the one file its sha256 pins.
 func RenderFileScript(dest string, entry spec.File) (string, error) {
-	to := ShQuoteArg(dest)
-	parent := ShQuoteArg(path.Dir(dest))
+	to := stepkit.ShQuoteArg(dest)
+	parent := stepkit.ShQuoteArg(path.Dir(dest))
 	var b strings.Builder
 	switch {
 	case entry.Content != nil, entry.Copy != "":
 	case entry.Dir:
 		fmt.Fprintf(&b, "install -d -m%s %s\n", fileMode(entry, "0755"), to)
 	case entry.Link != "":
-		fmt.Fprintf(&b, "install -d -m0755 %s\nln -sfn %s %s\n", parent, ShQuoteArg(entry.Link), to)
+		fmt.Fprintf(&b, "install -d -m0755 %s\nln -sfn %s %s\n", parent, stepkit.ShQuoteArg(entry.Link), to)
 	case entry.Download != nil, entry.Extract != nil:
 		source := entry.Download
 		if source == nil {
@@ -35,7 +36,7 @@ func RenderFileScript(dest string, entry spec.File) (string, error) {
 		url := string(source.Url)
 		sum := strings.TrimPrefix(string(source.Sha256), "sha256:")
 		b.WriteString("fetch=\"$(mktemp -d)\"\ntrap 'rm -rf \"$fetch\"' EXIT\n")
-		fmt.Fprintf(&b, "curl -fL --retry 3 -o \"$fetch/file\" %s\n", ShDoubleQuote(url))
+		fmt.Fprintf(&b, "curl -fL --retry 3 -o \"$fetch/file\" %s\n", stepkit.ShDoubleQuote(url))
 		fmt.Fprintf(&b, "echo \"%s  $fetch/file\" | sha256sum -c - >/dev/null\n", sum)
 		if entry.Download != nil {
 			fmt.Fprintf(&b, "install -d -m0755 %s\ninstall -m%s \"$fetch/file\" %s\n", parent, fileMode(entry, "0644"), to)
@@ -50,14 +51,14 @@ func RenderFileScript(dest string, entry spec.File) (string, error) {
 		return "", fmt.Errorf("file entry %q names no effect", dest)
 	}
 	if entry.Owner != "" {
-		fmt.Fprintf(&b, "chown -h %s %s\n", ShQuoteArg(entry.Owner), to)
+		fmt.Fprintf(&b, "chown -h %s %s\n", stepkit.ShQuoteArg(entry.Owner), to)
 	}
 	if len(entry.LinuxCapability) > 0 {
 		caps := make([]string, 0, len(entry.LinuxCapability))
 		for _, c := range entry.LinuxCapability {
 			caps = append(caps, "cap_"+strings.TrimPrefix(strings.ToLower(c), "cap_")+"+ep")
 		}
-		fmt.Fprintf(&b, "setcap %s %s\n", ShQuoteArg(strings.Join(caps, " ")), to)
+		fmt.Fprintf(&b, "setcap %s %s\n", stepkit.ShQuoteArg(strings.Join(caps, " ")), to)
 	}
 	return b.String(), nil
 }
@@ -107,7 +108,7 @@ func walkFile(ctx context.Context, exec DeployExecutor, step spec.InstallStepVie
 		content = read
 	}
 	if entry.Content != nil || entry.Copy != "" {
-		if err := exec.PutFile(ctx, step.Dest, content, ParseTaskMode(entry.Mode, 0o644), isSystem(step.Scope)); err != nil {
+		if err := exec.PutFile(ctx, step.Dest, content, stepkit.ParseTaskMode(entry.Mode, 0o644), isSystem(step.Scope)); err != nil {
 			return nil, err
 		}
 	}

@@ -6,8 +6,8 @@ package kit
 //
 //   - PLUGIN-RENDERABLE kinds (Op write/cmd/mkdir/link/setcap/download/copy, File,
 //     ShellHook, ShellSnippet, ServicePackaged, ServiceCustom, RepoChange) the plugin
-//     renders + executes ITSELF via the F2 legs (RunSystem/RunUser/PutFile/GetFile), using
-//     the SHARED pure render helpers (render.go / profile.go).
+//     renders + executes ITSELF via the executor legs (RunSystem/RunUser/PutFile/GetFile), using
+//     the SHARED pure render helpers (stepkit/render.go, kit/profile.go).
 //   - HOST-ENGINE kinds (Builder, LocalPkgInstall, SystemPackages, Extract, an act-verb Op,
 //     ExternalPlugin, and Reboot) the plugin CANNOT execute itself — they need in-core host
 //     machinery (podman/makepkg, the project DistroConfig, the provider registry, a nested
@@ -15,8 +15,8 @@ package kit
 //     runs them against the same venue executor (Reboot only on a charly-owned VM guest).
 //
 // Teardown ops: for the plugin-renderable kinds the host pre-computed step.Reverse() into
-// view.ReverseOps (Fork A), so the plugin ECHOES them — the Reverse() rule stays ONCE in
-// package main (R3). The host-engine kinds return their reverse ops from RunHostStep. The
+// view.ReverseOps, so the plugin ECHOES them — the Reverse() rule stays ONCE on the spec install-step types
+// (spec/spec/install_step_vocab.go) (R3). The host-engine kinds return their reverse ops from RunHostStep. The
 // caller folds the combined slice into its DeployReply.
 
 import (
@@ -27,6 +27,7 @@ import (
 	"io/fs"
 	"strings"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -67,7 +68,7 @@ type WalkOpts struct {
 	// step's `schema:` from the project's loaded CUE context (or fills its `skeleton:` from
 	// `${name}` placeholders) and returns the bytes the walk writes to `out:`. A walk with no
 	// renderer refuses such a step loudly.
-	Render RenderSeam
+	Render stepkit.RenderSeam
 }
 
 // scope mirrors spec.ScopeSystem for the system-vs-user privilege decision.
@@ -151,7 +152,7 @@ func walkStep(ctx context.Context, exec DeployExecutor, step spec.InstallStepVie
 	case "Run":
 		return walkRun(ctx, exec, step, opts)
 
-	// ---- PLUGIN-RENDERABLE kinds → executed here via the F2 legs; echo view.ReverseOps. ----
+	// ---- PLUGIN-RENDERABLE kinds → executed here via the executor legs; echo view.ReverseOps. ----
 	case "File":
 		return walkFile(ctx, exec, step)
 	case "ShellHook":
@@ -200,7 +201,7 @@ func walkRun(ctx context.Context, exec DeployExecutor, step spec.InstallStepView
 	if op.Command == "" {
 		return nil, fmt.Errorf("run step %q carries neither a command nor a render block", op.Run)
 	}
-	script := RenderRunCommand(op, step.CtxPath, step.CandyVars)
+	script := stepkit.RenderRunCommand(op, step.CtxPath, step.CandyVars)
 	if op.Background {
 		script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
 	}
@@ -305,9 +306,9 @@ func runByScope(ctx context.Context, exec DeployExecutor, scope spec.Scope, scri
 // ONE call site (R3).
 func EnableUnit(ctx context.Context, exec DeployExecutor, unit string, scope spec.Scope) error {
 	if scope == spec.ScopeUser {
-		return exec.RunUser(ctx, "systemctl --user enable --now "+ShQuoteArg(unit), nil)
+		return exec.RunUser(ctx, "systemctl --user enable --now "+stepkit.ShQuoteArg(unit), nil)
 	}
-	return exec.RunSystem(ctx, "systemctl enable --now "+ShQuoteArg(unit), nil)
+	return exec.RunSystem(ctx, "systemctl enable --now "+stepkit.ShQuoteArg(unit), nil)
 }
 
 // ReloadDaemon runs `systemctl [--user] daemon-reload` so a freshly-written unit/drop-in is

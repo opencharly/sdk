@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"strings"
@@ -11,11 +11,8 @@ import (
 // never_hang_message_test.go — a step killed by the never-hang bound must SAY SO.
 //
 // The exec layer reports only "process terminated by signal (signal: killed)". That
-// names the mechanism of death, not its cause, so a step killed by the per-attempt
-// bound is indistinguishable from a step that crashed — and the reader goes hunting a
-// bug in their own command. Measured cost: installing charly from a distro repo pulls
-// ~190 packages, `dnf install` crossed the 90s floor, and the only evidence was
-// "signal: killed".
+// names the mechanism of death, not its cause. The message names the bound and states that
+// the step did not crash, so a kill by the per-attempt bound is distinguishable from a crash.
 
 func TestAnnotateNeverHangKill_NamesTheBoundAndTheRemedy(t *testing.T) {
 	got := AnnotateNeverHangKill("process terminated by signal (signal: killed)", 90*time.Second)
@@ -32,8 +29,8 @@ func TestAnnotateNeverHangKill_NamesTheBoundAndTheRemedy(t *testing.T) {
 	if !strings.Contains(got, "timeout:") {
 		t.Errorf("message does not point at `timeout:`: %q", got)
 	}
-	// And it must contradict the crash reading explicitly — that misreading is the
-	// whole cost this annotation exists to remove.
+	// And it must contradict the crash reading explicitly: the message states that the
+	// step did not crash.
 	if !strings.Contains(got, "did not crash") {
 		t.Errorf("message does not rule out the crash reading: %q", got)
 	}

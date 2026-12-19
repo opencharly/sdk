@@ -1,8 +1,7 @@
 package workflowkit
 
-// planrefs.go — the PLAN-ref mechanism, lifted out of the lowering into exported SDK API
-// so it keeps ONE implementation while the `kind: pipeline` lowering moves to the plugin
-// that owns the kind (opencharly/spec#304 unit 1).
+// planrefs.go — the PLAN-ref mechanism, exported SDK API so the `kind: pipeline`
+// lowering in the plugin that owns the kind and any other caller share ONE implementation.
 //
 // WHY IT LIVES HERE AND IS EXPORTED. A plan carried by a pipeline step is lowered to a
 // generated charly task whose `$step.path` references travel as `${REF_n}` environment
@@ -41,7 +40,7 @@ func PlanRefs(plan *yaml.Node) []string {
 
 // RewritePlanRefs rewrites every `$step.path` in a plan to `${REF_<n>}`, the env var the
 // lobster step sets (index i → REF_(i+1), matching PlanRefs' order). The BRACE form is
-// mandatory: the expander that runs the plan (kit.ExpandOpVars, kit.TestVarRefPattern) is
+// mandatory: the expander that runs the plan (stepkit.ExpandOpVars, stepkit.TestVarRefPattern) is
 // brace-only, so a bare `$REF_<n>` would reach a plugin-verb input as literal text.
 func RewritePlanRefs(plan *yaml.Node, refs []string) {
 	index := make(map[string]string, len(refs))

@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 
 // --- the bed-member walk ---
 //
-// TDD coverage for kit.RunPlanStaged: authored member order, each member on
-// its OWN Runner (A4), `parallel:` whole-member concurrency, same-member
+// Coverage for stepkit.RunPlanStaged: authored member order, each member on
+// its OWN Runner, `parallel:` whole-member concurrency, same-member
 // authored order, deterministic venue-keyed result order, mutex-serialized
 // collection (race-safe), and the drain semantics (a member failure never
 // stops other members).
@@ -63,7 +63,7 @@ func memberStep(text string) spec.Step {
 // TestRunPlanStaged_MemberStepsConcurrentIndependentRunners — within one walk,
 // steps of DIFFERENT members run CONCURRENTLY on their own independent Runners.
 // The barrier proves both members entered before either finished (concurrency),
-// and separate fakePlanContext instances prove independent Runners (A4).
+// and separate fakePlanContext instances prove independent Runners.
 func TestRunPlanStaged_MemberStepsConcurrentIndependentRunners(t *testing.T) {
 	ra := &recordingResolver{barrier: make(chan struct{})}
 	rb := &recordingResolver{barrier: make(chan struct{})}
@@ -81,16 +81,16 @@ func TestRunPlanStaged_MemberStepsConcurrentIndependentRunners(t *testing.T) {
 	}()
 
 	members := []MemberRun{
-		{Origin: "deploy:a", Runner: pcA, Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
+		{Origin: "deploy:a", Runner: pcA, Set: &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 			Origin: "deploy:a",
 			Step:   []spec.Step{memberStep("a-step")},
 		}}}},
-		{Origin: "deploy:b", Runner: pcB, Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
+		{Origin: "deploy:b", Runner: pcB, Set: &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 			Origin: "deploy:b",
 			Step:   []spec.Step{memberStep("b-step")},
 		}}}},
 	}
-	done := make(chan []StepResult, 1)
+	done := make(chan []spec.StepResult, 1)
 	go func() { done <- RunPlanStaged(context.Background(), members, true, false) }()
 
 	select {
@@ -106,11 +106,11 @@ func TestRunPlanStaged_MemberFailureDrains(t *testing.T) {
 	ra := &recordingResolver{fail: map[string]bool{"p": true}}
 	rb := &recordingResolver{}
 	members := []MemberRun{
-		{Origin: "deploy:a", Runner: newRecordingPC(ra), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
+		{Origin: "deploy:a", Runner: newRecordingPC(ra), Set: &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 			Origin: "deploy:a",
 			Step:   []spec.Step{memberStep("a-s1")},
 		}}}},
-		{Origin: "deploy:b", Runner: newRecordingPC(rb), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
+		{Origin: "deploy:b", Runner: newRecordingPC(rb), Set: &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 			Origin: "deploy:b",
 			Step:   []spec.Step{memberStep("b-s1"), memberStep("b-s2")},
 		}}}},
@@ -119,14 +119,14 @@ func TestRunPlanStaged_MemberFailureDrains(t *testing.T) {
 	if len(out) != 3 {
 		t.Fatalf("got %d results, want 3 (drain: every step reported)", len(out))
 	}
-	if out[0].Result.Status != StatusFail {
-		t.Errorf("member a s1 -> %v, want StatusFail", out[0].Result.Status)
+	if out[0].Result.Status != spec.StatusFail {
+		t.Errorf("member a s1 -> %v, want spec.StatusFail", out[0].Result.Status)
 	}
-	if out[1].Result.Status != StatusPass {
-		t.Errorf("member b s1 -> %v, want StatusPass (failure of a must not stop b)", out[1].Result.Status)
+	if out[1].Result.Status != spec.StatusPass {
+		t.Errorf("member b s1 -> %v, want spec.StatusPass (failure of a must not stop b)", out[1].Result.Status)
 	}
-	if out[2].Result.Status != StatusPass {
-		t.Errorf("member b s2 -> %v, want StatusPass", out[2].Result.Status)
+	if out[2].Result.Status != spec.StatusPass {
+		t.Errorf("member b s2 -> %v, want spec.StatusPass", out[2].Result.Status)
 	}
 }
 
@@ -144,16 +144,16 @@ func TestRunPlanStaged_ParallelWholeMemberPlans(t *testing.T) {
 		rb.barrier <- struct{}{}
 	}()
 	members := []MemberRun{
-		{Origin: "deploy:a", Runner: pcA, Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
+		{Origin: "deploy:a", Runner: pcA, Set: &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 			Origin: "deploy:a",
 			Step:   []spec.Step{memberStep("a-step")},
 		}}}},
-		{Origin: "deploy:b", Runner: pcB, Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
+		{Origin: "deploy:b", Runner: pcB, Set: &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 			Origin: "deploy:b",
 			Step:   []spec.Step{memberStep("b-step")},
 		}}}},
 	}
-	done := make(chan []StepResult, 1)
+	done := make(chan []spec.StepResult, 1)
 	go func() { done <- RunPlanStaged(context.Background(), members, true, false) }()
 	select {
 	case <-done:
@@ -162,18 +162,17 @@ func TestRunPlanStaged_ParallelWholeMemberPlans(t *testing.T) {
 	}
 }
 
-// TestRunPlanStaged_SequentialWithoutParallel — without `parallel` and without
-// parallel, today's sequential per-member walk: member order preserved, no
-// concurrency (barrier would deadlock => use ordered completion instead).
+// TestRunPlanStaged_SequentialWithoutParallel — without `parallel`, the sequential
+// per-member walk: member order preserved, no concurrency (barrier would deadlock => use ordered completion instead).
 func TestRunPlanStaged_SequentialWithoutParallel(t *testing.T) {
 	ra := &recordingResolver{}
 	rb := &recordingResolver{}
 	members := []MemberRun{
-		{Origin: "deploy:a", Runner: newRecordingPC(ra), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
+		{Origin: "deploy:a", Runner: newRecordingPC(ra), Set: &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 			Origin: "deploy:a",
 			Step:   []spec.Step{memberStep("a1")},
 		}}}},
-		{Origin: "deploy:b", Runner: newRecordingPC(rb), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
+		{Origin: "deploy:b", Runner: newRecordingPC(rb), Set: &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 			Origin: "deploy:b",
 			Step:   []spec.Step{memberStep("b1")},
 		}}}},
@@ -195,11 +194,11 @@ func TestRunPlanStaged_DeterministicVenueKeyedOrder(t *testing.T) {
 		ra := &recordingResolver{delay: 5 * time.Millisecond}
 		rb := &recordingResolver{delay: 50 * time.Millisecond}
 		return []MemberRun{
-			{Origin: "deploy:a", Runner: newRecordingPC(ra), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
+			{Origin: "deploy:a", Runner: newRecordingPC(ra), Set: &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 				Origin: "deploy:a",
 				Step:   []spec.Step{memberStep("a1"), memberStep("a2")},
 			}}}},
-			{Origin: "deploy:b", Runner: newRecordingPC(rb), Set: &LabelDescriptionSet{Deploy: []LabeledDescription{{
+			{Origin: "deploy:b", Runner: newRecordingPC(rb), Set: &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 				Origin: "deploy:b",
 				Step:   []spec.Step{memberStep("b1"), memberStep("b2")},
 			}}}},
@@ -207,7 +206,7 @@ func TestRunPlanStaged_DeterministicVenueKeyedOrder(t *testing.T) {
 	}
 	first := RunPlanStaged(context.Background(), build(), true, false)
 	second := RunPlanStaged(context.Background(), build(), true, false)
-	texts := func(out []StepResult) []string {
+	texts := func(out []spec.StepResult) []string {
 		s := make([]string, 0, len(out))
 		for _, r := range out {
 			s = append(s, r.Text)
@@ -237,7 +236,7 @@ func TestRunPlanStaged_DeterministicVenueKeyedOrder(t *testing.T) {
 func TestRunPlanStaged_EveryStepRuns(t *testing.T) {
 	r := &recordingResolver{}
 	pc := newRecordingPC(r)
-	set := &LabelDescriptionSet{Deploy: []LabeledDescription{{
+	set := &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{
 		Origin: "deploy:a",
 		Step: []spec.Step{
 			memberStep("first"),

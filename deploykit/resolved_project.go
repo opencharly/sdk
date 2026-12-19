@@ -4,26 +4,24 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/opencharly/sdk/buildkit"
-	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/sdk/rawbody"
 	"github.com/opencharly/spec/spec"
 )
 
-// resolved_project.go — the PURE box/candy PROJECTION helpers of the resolved-project envelope
-// (K3 build-engine, Unit 2 body). Relocated from charly/resolved_project_host.go: each is PURE over
+// resolved_project.go — the PURE box/candy PROJECTION helpers of the resolved-project envelope.
+// Each is PURE over
 // (cfg, layers, resolved-box) — no registry, loader, filesystem, or package-main type — so both
 // charly core AND candy/plugin-build (running the build-engine RESOLVE plugin-side) call the ONE
 // copy (R3). The uf-COUPLED assembler + template projection stay in loaderkit (they read
 // *spec.UnifiedFile); the host-coupled leg (resolveResources) stays host, while the namespaced-box
 // resolve runs ENTIRELY plugin-side — see candy/plugin-build/resolve_legs.go's fillNamespacedBoxes +
-// FillNamespaceBoxViews (spec_box_resolve.go). Both of its predecessors (the host namespaced-box fill
-// and the `buildengine-namespaced` host leg) are deleted.
+// FillNamespaceBoxViews (spec_box_resolve.go).
 
 // ProjectResolvedBox projects a resolved box (buildkit.ResolvedBox) into the wire-safe
 // spec.ResolvedBoxView: EXACTLY the non-json:"-" fields `charly box inspect` already serializes
 // (json.MarshalIndent(*ResolvedBox)), in declaration order. The 6 json:"-" host-only compute caches
 // are DROPPED — they are re-derivable by a resolving plugin (or reached via RunHostStep), never wire
-// data (S-K5 verdict, the design key).
+// data.
 func ProjectResolvedBox(b *buildkit.ResolvedBox) spec.ResolvedBoxView {
 	v := spec.ResolvedBoxView{
 		Name:                  b.Name,
@@ -59,7 +57,7 @@ func ProjectResolvedBox(b *buildkit.ResolvedBox) spec.ResolvedBoxView {
 		IsExternalBase:        b.IsExternalBase,
 		FullTag:               b.FullTag,
 	}
-	// build-RENDER caches (#67): copy when present. Filled ONLY in the build-render
+	// build-RENDER caches: copy when present. Filled ONLY in the build-render
 	// projection (render-prep ran); empty for the validate/inspect path.
 	v.BakedMetadata = b.BakedMetadata
 	v.RenderCandyOrder = b.RenderCandyOrder
@@ -97,12 +95,11 @@ func RawCandyPair(r spec.CandyReader) (spec.CandyModel, spec.CandyView, bool) {
 // resolved-project envelope: RawCandyPair plus the `skill:` nodes the candy OWNS (`skill.owner`
 // naming this candy), from `skills`, the skill nodes of the scope that authored the candy.
 //
-// One function because there are two scopes and they drifted: the ROOT scope
-// (loaderkit.ResolveProject) projected ownership while each IMPORT NAMESPACE's fold
-// (plugin-build's FillNamespacedBoxes) copied RawCandyPair alone, so an imported candy whose only
-// content is the skills it owns read as empty — the validator refused it for having no install
-// content, though the generator installs exactly those skills (opencharly/sdk#598). ok is false
-// exactly when RawCandyPair's is.
+// One function serves both scopes, the ROOT scope (loaderkit.ResolveProject) and each IMPORT
+// NAMESPACE's fold (plugin-build's FillNamespacedBoxes), so an imported candy whose only content
+// is the skills it owns projects with those skills; RawCandyPair alone would project it as empty,
+// and the validator would refuse it for having no install content, though the generator installs
+// exactly those skills. ok is false exactly when RawCandyPair's is.
 func ProjectCandy(r spec.CandyReader, name string, skills map[string]json.RawMessage) (spec.CandyModel, spec.CandyView, bool, error) {
 	m, v, ok := RawCandyPair(r)
 	if !ok {
@@ -122,7 +119,7 @@ func ProjectCandy(r spec.CandyReader, name string, skills map[string]json.RawMes
 // preResolvedBoxes by the QUALIFIED name — and are SKIPPED for auto-intermediate boxes
 // (which have no authored config). The aggregates (Endpoints/Volumes/Aliases/Engine) read
 // cfg+layers by name and work for authored boxes AND intermediates — render-prep's
-// buildBakedMetadata already used the same collectors for every gen.Box. A collector error
+// buildBakedMetadata uses the same collectors for every gen.Box. A collector error
 // leaves that aggregate empty, EXCEPT an endpoint conflict (two candies providing one endpoint
 // name differently), which is an authoring error and fails the projection. Shared by
 // the pre-resolved (build-prep), fresh-resolve (validate), and auto-intermediate passes (R3).
@@ -130,7 +127,7 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 	if _, _, img, ok := BoxOwner(cfg, name); ok {
 		view.Step = img.Step
 		view.AuthoredAliases = img.Alias
-		// K5-Unit-1 (#67 keystone): the box-AUTHORED deploy-overlay surfaces ExportAllBox reads
+		// The box-AUTHORED deploy-overlay surfaces ExportAllBox reads
 		// off the envelope instead of the live *Config graph. description is the RAW authored
 		// string (Info above is its descriptionInfo first-line summary); env/env_file/security
 		// are the box-authored deploy-overlay defaults. Filled alongside plan/authored_aliases.
@@ -150,7 +147,7 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 		}
 	}
 	if als, aerr := CollectBoxAlias(cfg, layers, name); aerr == nil && len(als) > 0 {
-		// The box view carries its aliases as OPAQUE BYTES (spec#336), and CollectBoxAlias already
+		// The box view carries its aliases as OPAQUE BYTES, and CollectBoxAlias already
 		// returns the RESOLVED twin's type -- so this encodes `als` DIRECTLY. Converting through
 		// spec.CandyAlias first would keep the AUTHORED def referenced by sdk, which is exactly the
 		// dependency that stops it leaving spec for the plugin that owns the candy body.
@@ -164,7 +161,7 @@ func ProjectBoxAggregates(cfg *spec.Config, layers map[string]spec.CandyReader, 
 // reachable from cfg (its own boxes + every import namespace, recursively), keyed by QUALIFIED
 // name (`fedora.jupyter`). It is EXACTLY the `include: box:<name>` arm: the SAME
 // CollectDescriptions base-chain walk (candy-chain bakeable steps + the box-level bakeable
-// plan) flattened over the three sections, so the relocated plugin box arm reads a byte-equivalent
+// plan) flattened over the three sections, so the plugin box arm reads a byte-equivalent
 // plan without the resolve engine. Only boxes with a non-empty plan are recorded.
 //
 // The guard is PATH-SCOPED (an ancestor stack), NOT a global pointer-visited set: the SAME
@@ -188,7 +185,7 @@ func FillBoxPlans(cfg *spec.Config, layers map[string]spec.CandyReader, prefix s
 			continue
 		}
 		var steps []spec.Step
-		for _, sec := range [][]kit.LabeledDescription{set.Candy, set.Box, set.Deploy} {
+		for _, sec := range [][]spec.LabeledDescription{set.Candy, set.Box, set.Deploy} {
 			for _, ld := range sec {
 				steps = append(steps, ld.Step...)
 			}

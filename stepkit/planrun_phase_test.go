@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"testing"
@@ -12,7 +12,7 @@ func TestObserves(t *testing.T) {
 	deployment := spec.Step{Check: "c", Verb: "http"}
 	run := spec.Step{Run: "r", Command: "true"}
 	for _, c := range []struct {
-		mode RunMode
+		mode spec.CheckRunMode
 		step spec.Step
 		want bool
 	}{

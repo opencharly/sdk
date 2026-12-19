@@ -1,4 +1,4 @@
-package kit
+package stepkit
 
 import (
 	"context"
@@ -10,44 +10,43 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// runner.go — the check-engine driver, relocated from charly core (P12). Runner is the
+// runner.go — the check-engine driver. Runner is the
 // importable library form of the plan walk's host context: it implements PlanContext (the
 // surface RunOne/RunPlan consume) and carries the shared engine state, so any plugin candy that
 // runs a plan drives the SAME loop the check engine uses. The host-coupled surfaces stay in
 // charly core behind TWO injected seams — Verbs (the provider-registry verb dispatch) and
 // TargetResolver (the check_venue host atom for the `on:` per-step venue swap).
 //
-// The live-check VERB surface (kit.CheckContext) and its 5 host-reverse legs (HTTPDo + the four
+// The live-check VERB surface (CheckContext) and its 5 host-reverse legs (HTTPDo + the four
 // Resolve* podman/go-libvirt/ssh ops) are NOT on Runner: they need machinery a plugin module
-// lacks, so charly core keeps a thin host wrapper that WRAPS *Runner (charly's hostCheckContext)
-// and reads Runner's engine state through the exported accessors below. That host wrapper and the
-// out-of-process checkContextReverseServer both consume the SAME core resolveVerb* functions —
-// one source, two consumers, endpoint-identical (R3).
+// lacks, so charly core keeps a thin host wrapper that WRAPS *Runner and reads Runner's engine
+// state through the exported accessors below. That host wrapper and the out-of-process
+// check-context server both consume the SAME core resolve functions — one source, two
+// consumers, endpoint-identical (R3).
 //
 // Runner is CONSTRUCTOR-SHAPED: its state is unexported and its interface methods (Mode/Distros/
-// VerifyOnly/…) would collide with same-named data fields (the exact reason the former
-// runnerPlanContext/runnerCheckContext were wrappers), so the host builds it via NewRunner(cfg)
+// VerifyOnly/…) would collide with same-named data fields (which is why the host-side plan and check contexts wrap a Runner), so the host builds it via NewRunner(cfg)
 // and reaches its state through methods — the genuinely-library-shaped API a plugin gets too.
 
 // runnerProbeNeverHangFallback is the defensive per-probe-attempt ceiling used only when the
 // host leaves cfg.ProbeTimeout zero. The host ALWAYS sets it from its readiness config
 // (loadedReadiness().PerAttemptFor), so this fallback is never hit on the real paths; it exists
-// so a bare NewRunner (a test / a plugin) still bounds a wedged probe. Kept in kit (not a
-// core-const reference) to keep kit standalone (R3 — the host owns its own readiness table).
+// so a bare NewRunner (a test / a plugin) still bounds a wedged probe. It is a constant of
+// this package, not a reference to core's, so stepkit stays standalone (R3 — the host owns its
+// own readiness table).
 const runnerProbeNeverHangFallback = 90 * time.Second
 
 // VenueResolver retargets a per-step venue (the `on:` modifier / venue swap) to a host executor,
 // its resolved variable env, and whether that env carries runtime state. venue→executor is the
 // host check_venue atom and the env is host var resolution — both stay core; Runner drives the
 // swap through this seam. An unknown venue returns a non-nil err.
-type VenueResolver func(venue string) (exec Executor, env map[string]string, hasRuntime bool, err error)
+type VenueResolver func(venue string) (exec spec.CheckExecutor, env map[string]string, hasRuntime bool, err error)
 
-// RunnerConfig carries every field a Runner is built with. The host fills it (folding the former
-// post-construction field-pokes + attachCheckRunnerContext); zero DialTimeout/ProbeTimeout/
+// RunnerConfig carries every field a Runner is built with. The host fills it in one literal; zero DialTimeout/ProbeTimeout/
 // HTTPClient fall back to sensible defaults in NewRunner.
 type RunnerConfig struct {
-	Exec Executor
-	Mode RunMode
+	Exec spec.CheckExecutor
+	Mode spec.CheckRunMode
 
 	// Env is the resolved variable map (the host CheckVarResolver.Env); HasRuntime mirrors
 	// CheckVarResolver.HasRuntime (false → runtime-only vars resolve to an unresolved skip).
@@ -101,8 +100,8 @@ var _ PlanContext = (*Runner)(nil)
 // Runner wires the execution context for one pass of checks. Constructor-shaped: build it with
 // NewRunner and reach its state through the methods below.
 type Runner struct {
-	exec         Executor
-	mode         RunMode
+	exec         spec.CheckExecutor
+	mode         spec.CheckRunMode
 	env          map[string]string
 	hasRuntime   bool
 	distros      []string
@@ -127,8 +126,7 @@ type Runner struct {
 
 	// classifyUnresolved is the HOST's answer to "could this unresolved name resolve in some
 	// other mode or scope?" — only the host knows its own variable vocabulary, so the SDK cannot
-	// derive it. nil means every unresolved name is treated as UnresolvedConditional, i.e. the
-	// pre-opencharly/charly#865 behaviour: the SDK never changes a host's verdicts behind its back.
+	// derive it. nil means every unresolved name is treated as UnresolvedConditional (a skip).
 	classifyUnresolved func(op *spec.Step, name string) UnresolvedClass
 
 	httpClient   *http.Client
@@ -181,10 +179,10 @@ func NewRunner(cfg RunnerConfig) *Runner {
 // Distros is the image's distro tag list, for the exclude_distros: skip.
 func (r *Runner) Distros() []string { return r.distros }
 
-// Mode selects ModeLive vs ModeBox routing.
-func (r *Runner) Mode() RunMode { return r.mode }
+// Mode selects spec.CheckModeLive vs spec.CheckModeBox routing.
+func (r *Runner) Mode() spec.CheckRunMode { return r.mode }
 
-// VerifyOnly restricts the walk to idempotent verify steps (check:/agent-check:).
+// VerifyOnly restricts the walk to idempotent verify steps (check:/harness_check:).
 func (r *Runner) VerifyOnly() bool { return r.verifyOnly }
 
 // BedActions executes the plan's Deploy-section run: steps under VerifyOnly.
@@ -202,8 +200,8 @@ func (r *Runner) Verbs() VerbResolver { return r.verbs }
 func (r *Runner) Grader() StepGrader  { return r.grader }
 
 // EffectiveEnv builds the variable-expansion env for the current step: the resolver base overlaid
-// with cross-deployment ${HOST:…} addresses (per-run, target-independent) then the scenario
-// captures (which win on a key collision). Copy-on-overlay keeps the base map clean across runs.
+// with cross-deployment ${HOST:…} addresses (per-run, target-independent) then the scenario's
+// STEP_ID (never overwriting an existing key). Copy-on-overlay keeps the base map clean across runs.
 func (r *Runner) EffectiveEnv() map[string]string {
 	base := r.env
 	if r.scenario == nil && len(r.hostVars) == 0 {
@@ -221,9 +219,7 @@ func (r *Runner) EffectiveEnv() map[string]string {
 // SetUnresolvedClassifier installs the host's classification of an unresolved variable name. The
 // host is the only party that knows its own variable vocabulary — which names a deploy scope, a
 // mounted volume or the runner itself can supply in SOME mode — so the SDK asks rather than
-// guesses. Without one, every unresolved name is UnresolvedConditional, which is exactly the
-// behaviour that existed before opencharly/charly#865: a host that has not opted in keeps its
-// verdicts, so adopting the classifier is a deliberate cutover rather than a silent change.
+// guesses. Without one, every unresolved name is UnresolvedConditional (a skip).
 func (r *Runner) SetUnresolvedClassifier(f func(op *spec.Step, name string) UnresolvedClass) {
 	r.classifyUnresolved = f
 }
@@ -238,8 +234,8 @@ func (r *Runner) ClassifyUnresolved(op *spec.Step, name string) UnresolvedClass 
 }
 
 // ProbeNeverHang is the per-probe-attempt never-hang ceiling for op. It is NOT the probe's
-// semantic timeout (the http client, dial timeout, a verb's own timeout:, and the eventually:
-// retry all operate INSIDE it) — it is the kill-switch for a probe that wedges in its data phase.
+// semantic timeout (the http client, dial timeout, a verb's own timeout:, and the retry: loop
+// all operate INSIDE it) — it is the kill-switch for a probe that wedges in its data phase.
 // A longer author-declared timeout: is honored over the floor so a slow probe is never cut short.
 func (r *Runner) ProbeNeverHang(op *spec.Step) time.Duration {
 	floor := r.probeTimeout
@@ -257,8 +253,8 @@ func (r *Runner) ProbeNeverHang(op *spec.Step) time.Duration {
 // SwapVenue retargets the executor + env + image to op's per-step venue for the duration of one
 // dispatch, returning a restore func (nil when no swap) and a non-empty failReason when the venue
 // cannot be resolved. It mutates the Runner in place so EffectiveEnv + the verb dispatch (which
-// read exec/env/box) see the swapped venue — the same self-swap guard the classical inline path
-// used (venue set, differs from the active target, and a TargetResolver is wired).
+// read exec/env/box) see the swapped venue. It swaps only when the venue is set, differs from the active
+// target, and a TargetResolver is wired.
 func (r *Runner) SwapVenue(op *spec.Step) (func(), string) {
 	if op.Venue == "" || op.Venue == r.box || r.targetResolver == nil {
 		return nil, ""
@@ -287,9 +283,9 @@ func (r *Runner) SwapVenue(op *spec.Step) (func(), string) {
 // --- engine-state accessors (read by the host CheckContext wrapper + verb dispatch) ----------
 
 // Exec is the venue executor for the current (possibly venue-swapped) target.
-func (r *Runner) Exec() Executor { return r.exec }
+func (r *Runner) Exec() spec.CheckExecutor { return r.exec }
 
-// Box / Instance are the deployment's image + instance names (empty under ModeBox).
+// Box / Instance are the deployment's image + instance names (empty under spec.CheckModeBox).
 func (r *Runner) Box() string      { return r.box }
 func (r *Runner) Instance() string { return r.instance }
 
@@ -330,10 +326,8 @@ func (r *Runner) Run(ctx context.Context, checks []spec.Step) []CheckResult {
 
 // AnnotateNeverHangKill names the per-attempt never-hang bound in a step's failure
 // message. The exec layer reports only "process terminated by signal (signal: killed)",
-// which describes the mechanism of death and not its cause — so a step killed by the
-// bound reads as a crash in whatever the step was running, and the reader goes looking
-// for a bug in their own command. The bound is known at the moment the deadline fires;
-// not saying so is what makes it a diagnostic dead end.
+// which describes the mechanism of death and not its cause. The bound is known at the
+// moment the deadline fires, so the message states it.
 //
 // A legitimately slow step raises the ceiling with `timeout:`, which ProbeNeverHang
 // honours over the floor — the mechanism's own parameter, not a workaround.
