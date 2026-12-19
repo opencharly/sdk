@@ -10,8 +10,11 @@ import (
 func TestSystemPlugins(t *testing.T) {
 	for _, c := range []struct {
 		name, content, want, err string
+		writeEmpty               bool
 	}{
 		{name: "absent"},
+		{name: "present zero-byte file", writeEmpty: true},
+		{name: "no plugin directive", content: "import: {}\n"},
 		{name: "empty directive", content: "plugin: {}\n"},
 		{name: "ordinary ref", content: "plugin:\n  box: {repo: opencharly/plugin-box, release: v2026.276.1100}\n", want: "v2026.276.1100"},
 		{name: "missing release", content: "plugin:\n  box: {repo: opencharly/plugin-box}\n", err: "release"},
@@ -27,7 +30,7 @@ func TestSystemPlugins(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if c.content != "" {
+			if c.writeEmpty || c.content != "" {
 				if err := os.WriteFile(path, []byte(c.content), 0600); err != nil {
 					t.Fatal(err)
 				}
