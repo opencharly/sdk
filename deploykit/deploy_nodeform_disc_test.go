@@ -36,6 +36,11 @@ func TestDeployDiscForEntity_PodWorkloadNotGroup(t *testing.T) {
 		{"no workload -> group", "disposable: true\n", "group"},
 		{"explicit host target -> local", "target: host\n", "local"},
 		{"explicit pod target -> pod", "target: pod\n", "pod"},
+		// A pod's box is its `from:`, the same key a vm names its template with (D-DEP-1), so `from:`
+		// alone indicates no substrate and the entry stays a group; the `target:` a pod entry
+		// carries is what makes it a pod.
+		{"pod from with its target -> pod", "from: web\ntarget: pod\n", "pod"},
+		{"from alone -> group", "from: web\n", "group"},
 		// A deploy body carrying a KUBEVIRT cross-ref key (kubevirt:) is a deploy, not a
 		// group — deployCrossRefKeys must include kubevirt, else this misclassifies as group.
 		{"kubevirt cross-ref -> deploy", "kubevirt: base-vm\n", "deploy"},

@@ -326,7 +326,7 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 	derivePackageSections(m, ly)
 
 	// The distro tags the candy's os_override: sections declare, as the view carries them: a
-	// consumer compiling for a venue that names this candy as its image (a `pod:`'s `image:`)
+	// consumer compiling for a venue that names this candy as its box (a `pod:`'s `from:`)
 	// reads them.
 	v.Distro = distroTags(m.TagSections)
 

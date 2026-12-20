@@ -21,7 +21,7 @@ import (
 // It recurses into EVERY imported NAMESPACE (nested `nsA.nsB`), not just the root map: a namespaced
 // bed resolves from its OWNING namespace's UnifiedFile, so an unstamped namespace node reaches the
 // run with Descent==nil — deploy.IsVmVenue then returns false and a `vm:` root is misclassified as a
-// pod (empty Image → `deploy add` fails). This was the roster defect: `charly.check-agentteams-vm`
+// pod. This was the roster defect: `charly.check-agentteams-vm`
 // resolved IsVM=false from the umbrella root while the SAME bed was IsVM=true run locally.
 //
 // The guard is NamespaceAncestors — the ONE path-scoped ancestor stack (namespace_walk.go) — so a

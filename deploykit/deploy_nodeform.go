@@ -82,7 +82,9 @@ func MarshalDeployNode(node *spec.Deploy) (*yaml.Node, error) {
 // the SAVE path marshals DeployNode.Target, so the disc is that target — an empty
 // target with a POD-WORKLOAD indicator (image/resolved_image/publish/publication/
 // volume_project_checked) is a POD (the DEFAULT substrate), and an empty target with
-// NO workload is a targetless deploy GROUP (`host` is the pre-rename spelling of `local`).
+// NO workload is a targetless deploy GROUP (`host` is the pre-rename spelling of `local`). A pod's
+// `from:` is the key a vm names its template with (D-DEP-1), so `from:` alone indicates no substrate:
+// the `target:` a pod entry carries makes it a pod.
 func deployDiscForEntity(body *yaml.Node) string {
 	if body != nil {
 		for i := 0; i+1 < len(body.Content); i += 2 {
