@@ -6,10 +6,12 @@ package sdk
 // (D-PROTO-11). Each request carries the D-PROTO-12 call header in `header_json`.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 
@@ -456,6 +458,16 @@ func (e *Executor) Closure(ctx context.Context) (spec.ClosureOutput, error) {
 	return report, nil
 }
 
+// validateKindKey refuses a call-header key that is not the key of the node's kind (`kind:<word>`):
+// D-ROLE-7 permits a caller request only under that key, and answers a `driver:` key, a bare word
+// or an identity `denied`.
+func validateKindKey(method, key string) error {
+	if kind, ok := strings.CutPrefix(key, "kind:"); !ok || !wordPattern.MatchString(kind) {
+		return fmt.Errorf("sdk: %s %q: the call-header key is the key of the node's kind (`kind:<word>`), never a driver key or an identity (D-ROLE-7)", method, key)
+	}
+	return nil
+}
+
 // Build starts a stage-driven build: it sends core the `build` caller request (D-ROLE-7), the node
 // and the form of DESIGN's #BuildRequest, under the one `build` key of the #Request envelope, and
 // returns the artifact core's stage sequencer built. It never sends the #BuildInput core derives
@@ -466,8 +478,8 @@ func (e *Executor) Closure(ctx context.Context) (spec.ClosureOutput, error) {
 // answer (`invalid` for a form it does not name), so the sdk carries no second table of them. A
 // reply that is not the `build` reply for the form asked for is a protocol error, never an artifact.
 func (e *Executor) Build(ctx context.Context, key string, in spec.BuildRequest) (spec.BuildOutput, error) {
-	if kind, ok := strings.CutPrefix(key, "kind:"); !ok || !wordPattern.MatchString(kind) {
-		return spec.BuildOutput{}, fmt.Errorf("sdk: build %q: the call-header key is the key of the node's kind (`kind:<word>`), never a driver key or an identity (D-ROLE-7)", key)
+	if err := validateKindKey("build", key); err != nil {
+		return spec.BuildOutput{}, err
 	}
 	if err := validateIdentity(in.Identity); err != nil {
 		return spec.BuildOutput{}, err
@@ -505,6 +517,61 @@ func (e *Executor) Build(ctx context.Context, key string, in spec.BuildRequest) 
 		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: the reply artifact digest %q is not a #Digest", key, reply.Artifact.Digest)
 	}
 	return reply, nil
+}
+
+// Transition starts a transition of a deployment: it sends core the `transition` caller request
+// (D-ROLE-7), the node and the target state of DESIGN's #TransitionRequest, under the one
+// `transition` key of the #Request envelope, and returns once core's stage sequencer has brought the
+// node to that state. The reply is #Done, a result with no body: it must be the `transition` reply,
+// an object with no field, never an empty reply and never a body. It never sends the
+// #TransitionInput core derives for the driver's owner, and no call on this type takes one, so a
+// plain request for `transition` cannot be sent. key is the call-header target, the key of the
+// node's kind (`kind:pod`), never the identity and never a `driver:` key, which core answers
+// `denied`: a caller never selects the driver. The sdk checks the key, the identity (#Ref) and that
+// the state is a #Word; the closed set of target states is core's to answer (`invalid`), so the sdk
+// carries no second table of them.
+func (e *Executor) Transition(ctx context.Context, key string, in spec.TransitionRequest) error {
+	if err := validateKindKey("transition", key); err != nil {
+		return err
+	}
+	if err := validateIdentity(in.Identity); err != nil {
+		return err
+	}
+	if !wordPattern.MatchString(in.To) {
+		return fmt.Errorf("sdk: transition %s: target state %q is not a #Word", key, in.To)
+	}
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return fmt.Errorf("sdk: transition %s: marshal request: %w", key, err)
+	}
+	hdr, err := relayHeader(ctx, key)
+	if err != nil {
+		return err
+	}
+	out, err := e.client.Transition(ctx, &pb.TransitionInput{Transition: payload, HeaderJson: hdr})
+	if err != nil {
+		return err
+	}
+	if err := rowError("transition", key, out.GetErrorJson()); err != nil {
+		return err
+	}
+	raw := out.GetTransition()
+	if len(raw) == 0 {
+		return fmt.Errorf("sdk: transition %s: the reply carries no #Done; core owes the result of the transition (D-ROLE-7)", key)
+	}
+	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '{' {
+		return fmt.Errorf("sdk: transition %s: the reply is not a #Done: an object with no field", key)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var done spec.Done
+	if err := dec.Decode(&done); err != nil {
+		return fmt.Errorf("sdk: transition %s: the reply is not a #Done: %w", key, err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("sdk: transition %s: the reply carries more than one #Done", key)
+	}
+	return nil
 }
 
 // Lease asks core for the `lease` host row: the lease records core holds, recovered or ended by
