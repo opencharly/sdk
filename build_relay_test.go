@@ -36,12 +36,12 @@ func TestBuildSendsTheCallerRequestAndDecodesTheArtifact(t *testing.T) {
 		gotRaw = in.GetBuild()
 		return &pb.BuildOutput{Build: []byte(`{"artifact":{"form":"image","digest":"` + buildTestDigest + `"}}`)}, nil
 	}}
-	out, err := NewInProcExecutor(client, "test").Build(relayTestCtx(), "box", spec.BuildRequest{Identity: "web", Form: "image"})
+	out, err := NewInProcExecutor(client, "test").Build(relayTestCtx(), "kind:pod", spec.BuildRequest{Identity: "web", Form: "image"})
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if gotKey != "box" {
-		t.Fatalf("call-header key = %q, want box", gotKey)
+	if gotKey != "kind:pod" {
+		t.Fatalf("call-header key = %q, want kind:pod", gotKey)
 	}
 	var sent map[string]any
 	if err := json.Unmarshal(gotRaw, &sent); err != nil {
@@ -72,7 +72,7 @@ func TestBuildRefusesWhatIsNotTheBuildReplyAsked(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			client := buildTestClient{build: func(*pb.BuildInput) (*pb.BuildOutput, error) { return tc.out, nil }}
-			_, err := NewInProcExecutor(client, "test").Build(relayTestCtx(), "box", spec.BuildRequest{Identity: "web", Form: "image"})
+			_, err := NewInProcExecutor(client, "test").Build(relayTestCtx(), "kind:pod", spec.BuildRequest{Identity: "web", Form: "image"})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Build error = %v, want it to contain %q", err, tc.want)
 			}
@@ -94,8 +94,23 @@ func TestBuildRefusesAnInvalidRequestBeforeSendingIt(t *testing.T) {
 		{Identity: "web", Form: ""},
 		{Identity: "web", Form: "Image"},
 	} {
-		if _, err := exec.Build(relayTestCtx(), "box", in); err == nil {
+		if _, err := exec.Build(relayTestCtx(), "kind:pod", in); err == nil {
 			t.Fatalf("Build(%+v) was accepted", in)
+		}
+	}
+}
+
+// TestBuildRefusesAKeyThatIsNotTheNodesKind proves the call-header key is the key of the node's
+// kind: a driver key, a bare word and the identity are refused before they reach the wire.
+func TestBuildRefusesAKeyThatIsNotTheNodesKind(t *testing.T) {
+	client := buildTestClient{build: func(*pb.BuildInput) (*pb.BuildOutput, error) {
+		t.Fatal("a request under a key that is not a kind key reached the wire")
+		return nil, nil
+	}}
+	exec := NewInProcExecutor(client, "test")
+	for _, key := range []string{"driver:pod", "pod", "web", "kind:", "kind:Pod", ""} {
+		if _, err := exec.Build(relayTestCtx(), key, spec.BuildRequest{Identity: "web", Form: "image"}); err == nil {
+			t.Fatalf("Build under key %q was accepted", key)
 		}
 	}
 }

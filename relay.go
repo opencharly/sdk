@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
@@ -459,11 +460,15 @@ func (e *Executor) Closure(ctx context.Context) (spec.ClosureOutput, error) {
 // and the form of DESIGN's #BuildRequest, under the one `build` key of the #Request envelope, and
 // returns the artifact core's stage sequencer built. It never sends the #BuildInput core derives
 // for the kind's owner (`start`, `ir`): no call on this type takes one, so a plain request for
-// `build` cannot be sent. key is the call-header target only, never the identity. The sdk checks
-// that the identity is a #Ref and the form a #Word; the closed set of forms is core's to answer
-// (`invalid` for a form it does not name), so the sdk carries no second table of them. A reply that
-// is not the `build` reply for the form asked for is a protocol error, never an artifact.
+// `build` cannot be sent. key is the call-header target, the key of the node's kind (`kind:pod`),
+// never the identity and never a `driver:` key, which core answers `denied`. The sdk checks that the
+// key is a kind key, the identity a #Ref and the form a #Word; the closed set of forms is core's to
+// answer (`invalid` for a form it does not name), so the sdk carries no second table of them. A
+// reply that is not the `build` reply for the form asked for is a protocol error, never an artifact.
 func (e *Executor) Build(ctx context.Context, key string, in spec.BuildRequest) (spec.BuildOutput, error) {
+	if kind, ok := strings.CutPrefix(key, "kind:"); !ok || !wordPattern.MatchString(kind) {
+		return spec.BuildOutput{}, fmt.Errorf("sdk: build %q: the call-header key is the key of the node's kind (`kind:<word>`), never a driver key or an identity (D-ROLE-7)", key)
+	}
 	if err := validateIdentity(in.Identity); err != nil {
 		return spec.BuildOutput{}, err
 	}
