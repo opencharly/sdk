@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
+	"strings"
 
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencontainers/image-spec/specs-go/v1"
@@ -56,14 +58,68 @@ func releaseDocument(store *storekit.Store, selected selectedRelease) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	var document map[string]yaml.Node
-	if err := yaml.Unmarshal(raw, &document); err != nil {
+	if err := readYAMLMapping(raw); err != nil {
 		return nil, fmt.Errorf("decode repository document: %w", err)
 	}
-	if len(document) == 0 {
-		return nil, fmt.Errorf("repository document has no mapping entries")
-	}
 	return raw, nil
+}
+
+func readYAMLMapping(raw []byte) error {
+	var node map[string]yaml.Node
+	if err := yaml.Unmarshal(raw, &node); err != nil {
+		return err
+	}
+	if len(node) == 0 {
+		return fmt.Errorf("expected a non-empty YAML mapping")
+	}
+	return nil
+}
+
+// readSchemaArchive verifies the published archive envelope without extracting it.
+// CUE type checking is performed by the consumer that loads the module.
+func readSchemaArchive(raw []byte) error {
+	files := map[string]bool{}
+	tr := tar.NewReader(bytes.NewReader(raw))
+	foundCUE := false
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("read CUE archive: %w", err)
+		}
+		name := strings.TrimPrefix(h.Name, "./")
+		if h.Typeflag == tar.TypeDir {
+			name = strings.TrimSuffix(name, "/")
+			if name == "" || name == "." {
+				continue
+			}
+		}
+		if name == "." || !fs.ValidPath(name) || strings.Contains(name, "\\") {
+			return fmt.Errorf("invalid CUE archive member %q", h.Name)
+		}
+		if files[name] {
+			return fmt.Errorf("duplicate CUE archive member %q", name)
+		}
+		files[name] = true
+		switch h.Typeflag {
+		case tar.TypeDir:
+		case tar.TypeReg:
+			if _, err := io.Copy(io.Discard, tr); err != nil {
+				return fmt.Errorf("read CUE archive member %q: %w", name, err)
+			}
+			if strings.HasSuffix(name, ".cue") && h.Size > 0 {
+				foundCUE = true
+			}
+		default:
+			return fmt.Errorf("unsupported CUE archive member %q", name)
+		}
+	}
+	if !foundCUE {
+		return fmt.Errorf("CUE archive has no source")
+	}
+	return nil
 }
 
 // releaseExecutable reads the binary from the one selected platform image.

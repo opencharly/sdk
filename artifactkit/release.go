@@ -35,9 +35,15 @@ func ReadRelease(store *storekit.Store, index v1.Descriptor, expected digest.Dig
 	if err != nil {
 		return nil, fmt.Errorf("read plugin candy: %w", err)
 	}
+	if err := readYAMLMapping(candy); err != nil {
+		return nil, fmt.Errorf("decode plugin candy: %w", err)
+	}
 	schema, err := releaseDataPayload(store, selection.Schema, cueType)
 	if err != nil {
 		return nil, fmt.Errorf("read plugin schema: %w", err)
+	}
+	if err := readSchemaArchive(schema); err != nil {
+		return nil, err
 	}
 	executable, err := releaseExecutable(store, selection)
 	if err != nil {

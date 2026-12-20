@@ -1,0 +1,124 @@
+package artifactkit
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/opencharly/sdk/storekit"
+	"github.com/opencontainers/go-digest"
+	"github.com/opencontainers/image-spec/specs-go"
+	"github.com/opencontainers/image-spec/specs-go/v1"
+)
+
+func testArchive(t *testing.T, name string, b []byte) []byte {
+	t.Helper()
+	var output bytes.Buffer
+	tw := tar.NewWriter(&output)
+	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0755, Typeflag: tar.TypeReg, Size: int64(len(b))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return output.Bytes()
+}
+
+func indexWith(t *testing.T, st *storekit.Store, ds []v1.Descriptor) v1.Descriptor {
+	t.Helper()
+	idx := v1.Index{Versioned: specs.Versioned{SchemaVersion: 2}, MediaType: v1.MediaTypeImageIndex, Manifests: ds}
+	raw, err := json.Marshal(idx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return releaseTestBlob(t, st, v1.MediaTypeImageIndex, raw)
+}
+
+func TestReadReleasePublicPath(t *testing.T) {
+	store := storekit.OpenStoreDir(t.TempDir())
+	platform := v1.Platform{OS: "linux", Architecture: "amd64"}
+	bin := []byte("inert executable fixture")
+	candy := []byte("plugin-fixture:\n  provide: {}\n")
+	doc := []byte("config: {}\n")
+	schema := testArchive(t, "./fixture.cue", []byte("package fixture\n#Config: {}\n"))
+	var compressed bytes.Buffer
+	z := gzip.NewWriter(&compressed)
+	if _, err := z.Write(testArchive(t, "plugin", bin)); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := json.Marshal(v1.Image{Platform: platform, Config: v1.ImageConfig{Entrypoint: []string{"/plugin"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := v1.Manifest{Versioned: specs.Versioned{SchemaVersion: 2}, MediaType: v1.MediaTypeImageManifest,
+		Config: releaseTestBlob(t, store, v1.MediaTypeImageConfig, cfg), Layers: []v1.Descriptor{releaseTestBlob(t, store, v1.MediaTypeImageLayerGzip, compressed.Bytes())}}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := releaseTestBlob(t, store, v1.MediaTypeImageManifest, raw)
+	image.Platform = &platform
+	fixtures := []v1.Descriptor{image, releaseTestManifest(t, store, candyType, candy), releaseTestManifest(t, store, cueType, schema), releaseTestManifest(t, store, documentType, doc)}
+	good := indexWith(t, store, fixtures)
+	r, err := ReadRelease(store, good, good.Digest, platform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Index != good.Digest || !bytes.Equal(r.Executable, bin) || !bytes.Equal(r.Candy, candy) || !bytes.Equal(r.Schema, schema) || !bytes.Equal(r.Document, doc) {
+		t.Fatal("wrong release payloads")
+	}
+	for _, c := range []struct {
+		name, want string
+		amend      func([]v1.Descriptor) []v1.Descriptor
+	}{
+		{"duplicate platform", "duplicate release descriptor", func(d []v1.Descriptor) []v1.Descriptor { return append(d, d[0]) }},
+		{"duplicate document", "duplicate release descriptor", func(d []v1.Descriptor) []v1.Descriptor { return append(d, d[3]) }},
+		{"missing candy", "has no candy", func(d []v1.Descriptor) []v1.Descriptor { return append(d[:1], d[2:]...) }},
+		{"missing schema", "has no CUE module", func(d []v1.Descriptor) []v1.Descriptor { return append(d[:2], d[3:]...) }},
+		{"missing document", "has no repository document", func(d []v1.Descriptor) []v1.Descriptor { return d[:3] }},
+		{"invalid candy", "decode plugin candy", func(d []v1.Descriptor) []v1.Descriptor {
+			d[1] = releaseTestManifest(t, store, candyType, []byte("not a mapping"))
+			return d
+		}},
+		{"invalid schema", "read CUE archive", func(d []v1.Descriptor) []v1.Descriptor {
+			d[2] = releaseTestManifest(t, store, cueType, []byte("not a tar"))
+			return d
+		}},
+		{"empty schema", "CUE archive has no source", func(d []v1.Descriptor) []v1.Descriptor {
+			d[2] = releaseTestManifest(t, store, cueType, testArchive(t, "README", []byte("not CUE")))
+			return d
+		}},
+		{"invalid document", "decode repository document", func(d []v1.Descriptor) []v1.Descriptor {
+			d[3] = releaseTestManifest(t, store, documentType, []byte("module github.com/opencharly/plugin-fixture\n"))
+			return d
+		}},
+		{"manifest size", "does not match its OCI descriptor", func(d []v1.Descriptor) []v1.Descriptor { d[3].Size++; return d }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			changed := indexWith(t, store, c.amend(append([]v1.Descriptor(nil), fixtures...)))
+			r, err := ReadRelease(store, changed, changed.Digest, platform)
+			if r != nil || err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("expected refusal %q, got %v, %v", c.want, r, err)
+			}
+		})
+	}
+	t.Run("wrong pinned digest", func(t *testing.T) {
+		if r, err := ReadRelease(store, good, digest.FromString("wrong digest"), platform); r != nil || err == nil {
+			t.Fatal("wrong pin accepted")
+		}
+	})
+	t.Run("wrong platform", func(t *testing.T) {
+		if r, err := ReadRelease(store, good, good.Digest, v1.Platform{OS: "linux", Architecture: "riscv64"}); r != nil || err == nil {
+			t.Fatal("wrong platform accepted")
+		}
+	})
+}
