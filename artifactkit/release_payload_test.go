@@ -17,17 +17,19 @@ func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 	for _, tc := range []struct {
 		name, arch, path, variant, configOS, entrypoint, configMedia, layerMedia string
 		mode                                                                     int64
-		want, second, trailer                                                    bool
+		want, second, trailer, nonRegular, extraArg                              bool
 	}{
 		{name: "matching", arch: "amd64", path: "plugin", mode: 0755, want: true},
 		{name: "wrong platform", arch: "arm64", path: "plugin", mode: 0755},
 		{name: "wrong config OS", arch: "amd64", configOS: "windows", path: "plugin", mode: 0755},
 		{name: "wrong config variant", arch: "amd64", path: "plugin", variant: "v2", mode: 0755},
 		{name: "wrong entry point", arch: "amd64", entrypoint: "/not-plugin", path: "plugin", mode: 0755},
+		{name: "extra entry point argument", arch: "amd64", path: "plugin", mode: 0755, extraArg: true},
 		{name: "wrong config media type", arch: "amd64", configMedia: v1.MediaTypeEmptyJSON, path: "plugin", mode: 0755},
 		{name: "wrong layer media type", arch: "amd64", layerMedia: v1.MediaTypeImageLayer, path: "plugin", mode: 0755},
 		{name: "wrong name", arch: "amd64", path: "not-plugin", mode: 0755},
 		{name: "not executable", arch: "amd64", path: "plugin", mode: 0644},
+		{name: "non-regular member with data", arch: "amd64", path: "plugin", mode: 0755, nonRegular: true},
 		{name: "extra archive member", arch: "amd64", path: "plugin", mode: 0755, second: true},
 		{name: "trailing bytes", arch: "amd64", path: "plugin", mode: 0755, trailer: true},
 	} {
@@ -37,7 +39,13 @@ func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 			z := gzip.NewWriter(&layer)
 			tw := tar.NewWriter(z)
 			payload := []byte("fixture, never executed")
-			if err := tw.WriteHeader(&tar.Header{Name: tc.path, Typeflag: tar.TypeReg, Mode: tc.mode, Size: int64(len(payload))}); err != nil {
+			typeflag := byte(tar.TypeReg)
+			if tc.nonRegular {
+				// Unlike a directory or link, this tar type can carry bytes
+				// so it isolates the regular-file check from the size check.
+				typeflag = tar.TypeCont
+			}
+			if err := tw.WriteHeader(&tar.Header{Name: tc.path, Typeflag: typeflag, Mode: tc.mode, Size: int64(len(payload))}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := tw.Write(payload); err != nil {
@@ -73,7 +81,11 @@ func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 			if layerMedia == "" {
 				layerMedia = v1.MediaTypeImageLayerGzip
 			}
-			image := v1.Image{Platform: v1.Platform{OS: configOS, Architecture: tc.arch, Variant: tc.variant}, Config: v1.ImageConfig{Entrypoint: []string{entrypoint}}}
+			args := []string{entrypoint}
+			if tc.extraArg {
+				args = append(args, "extra")
+			}
+			image := v1.Image{Platform: v1.Platform{OS: configOS, Architecture: tc.arch, Variant: tc.variant}, Config: v1.ImageConfig{Entrypoint: args}}
 
 			config, err := json.Marshal(image)
 			if err != nil {

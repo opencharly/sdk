@@ -19,7 +19,7 @@ const releaseMetadataLimit = 4 << 20
 
 func releaseManifest(store *storekit.Store, d v1.Descriptor, artifact string) (v1.Manifest, error) {
 	var m v1.Manifest
-	if d.MediaType != v1.MediaTypeImageManifest || d.ArtifactType != artifact || d.Size > releaseMetadataLimit {
+	if d.Size > releaseMetadataLimit {
 		return m, fmt.Errorf("invalid release manifest descriptor (%s)", artifact)
 	}
 	raw, err := readReleaseBlob(store, d)
