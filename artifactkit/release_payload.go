@@ -165,13 +165,13 @@ func releaseExecutable(store *storekit.Store, selected selectedRelease) ([]byte,
 	if header.Name != "plugin" || header.Typeflag != tar.TypeReg || header.Mode&0111 == 0 || header.Size < 1 || header.Size > payloadLimit {
 		return nil, fmt.Errorf("plugin image has no valid executable member")
 	}
-	executable, err := io.ReadAll(io.LimitReader(member, header.Size+1))
+	// tar.Reader bounds the read by Header.Size and returns ErrUnexpectedEOF on
+	// a short member. The member size above was already checked before allocation.
+	executable, err := io.ReadAll(member)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read plugin executable: %w", err)
 	}
-	if int64(len(executable)) != header.Size {
-		return nil, fmt.Errorf("truncated executable member")
-	}
+
 	if _, err := member.Next(); err != io.EOF {
 		return nil, fmt.Errorf("plugin image must contain only its executable")
 	}
