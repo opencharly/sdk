@@ -1,0 +1,116 @@
+package sdk
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
+	"google.golang.org/grpc"
+)
+
+// buildTestClient is a pb.CharlyClient double for the `build` row alone: the embedded nil interface
+// makes any other RPC panic loudly.
+type buildTestClient struct {
+	pb.CharlyClient
+	build func(*pb.BuildInput) (*pb.BuildOutput, error)
+}
+
+func (c buildTestClient) Build(_ context.Context, in *pb.BuildInput, _ ...grpc.CallOption) (*pb.BuildOutput, error) {
+	return c.build(in)
+}
+
+const buildTestDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// TestBuildSendsTheCallerRequestAndDecodesTheArtifact proves the executor starts a build with
+// DESIGN's #BuildRequest, the node and the form and nothing core derives, under the call header of
+// the key it names, and returns the artifact of the form it asked for (D-ROLE-7).
+func TestBuildSendsTheCallerRequestAndDecodesTheArtifact(t *testing.T) {
+	var gotKey string
+	var gotRaw []byte
+	client := buildTestClient{build: func(in *pb.BuildInput) (*pb.BuildOutput, error) {
+		gotKey = relayKeyOf(t, in.GetHeaderJson())
+		gotRaw = in.GetBuild()
+		return &pb.BuildOutput{Build: []byte(`{"artifact":{"form":"image","digest":"` + buildTestDigest + `"}}`)}, nil
+	}}
+	out, err := NewInProcExecutor(client, "test").Build(relayTestCtx(), "box", spec.BuildRequest{Identity: "web", Form: "image"})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if gotKey != "box" {
+		t.Fatalf("call-header key = %q, want box", gotKey)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(gotRaw, &sent); err != nil {
+		t.Fatalf("the request is not JSON: %v", err)
+	}
+	if len(sent) != 2 || sent["identity"] != "web" || sent["form"] != "image" {
+		t.Fatalf("the request is %v, want exactly the node and the form of #BuildRequest", sent)
+	}
+	if out.Artifact.Form != "image" || string(out.Artifact.Digest) != buildTestDigest {
+		t.Fatalf("decoded artifact = %+v", out.Artifact)
+	}
+}
+
+// TestBuildRefusesWhatIsNotTheBuildReplyAsked proves the executor refuses, rather than returns, a
+// reply that is not the `build` reply for the form it asked for, and surfaces core's own answer.
+func TestBuildRefusesWhatIsNotTheBuildReplyAsked(t *testing.T) {
+	cases := []struct {
+		name string
+		out  *pb.BuildOutput
+		want string
+	}{
+		{"no payload", &pb.BuildOutput{}, "no artifact"},
+		{"another form", &pb.BuildOutput{Build: []byte(`{"artifact":{"form":"disk","digest":"` + buildTestDigest + `"}}`)}, `not the "image" asked for`},
+		{"not a digest", &pb.BuildOutput{Build: []byte(`{"artifact":{"form":"image","digest":"latest"}}`)}, "is not a #Digest"},
+		{"not json", &pb.BuildOutput{Build: []byte(`not json`)}, "decode reply"},
+		{"core denies", &pb.BuildOutput{ErrorJson: []byte(`{"code":"denied","message":"the identity is not a node of the project"}`)}, "denied: the identity is not a node of the project"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := buildTestClient{build: func(*pb.BuildInput) (*pb.BuildOutput, error) { return tc.out, nil }}
+			_, err := NewInProcExecutor(client, "test").Build(relayTestCtx(), "box", spec.BuildRequest{Identity: "web", Form: "image"})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Build error = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestBuildRefusesAnInvalidRequestBeforeSendingIt proves a registry key or a path is never sent as
+// the node identity and a form that is not a #Word never crosses the wire.
+func TestBuildRefusesAnInvalidRequestBeforeSendingIt(t *testing.T) {
+	client := buildTestClient{build: func(*pb.BuildInput) (*pb.BuildOutput, error) {
+		t.Fatal("an invalid request reached the wire")
+		return nil, nil
+	}}
+	exec := NewInProcExecutor(client, "test")
+	for _, in := range []spec.BuildRequest{
+		{Identity: "kind:local", Form: "image"},
+		{Identity: "/tmp/derived-view", Form: "image"},
+		{Identity: "web", Form: ""},
+		{Identity: "web", Form: "Image"},
+	} {
+		if _, err := exec.Build(relayTestCtx(), "box", in); err == nil {
+			t.Fatalf("Build(%+v) was accepted", in)
+		}
+	}
+}
+
+// TestNoCallSendsABuildInput proves a plain request for `build` cannot be sent: no exported method
+// of the executor takes the #BuildInput core derives for the kind's owner (D-ROLE-7).
+func TestNoCallSendsABuildInput(t *testing.T) {
+	typ := reflect.TypeOf(&Executor{})
+	input := reflect.TypeOf(spec.BuildInput{})
+	for i := 0; i < typ.NumMethod(); i++ {
+		m := typ.Method(i)
+		for j := 0; j < m.Type.NumIn(); j++ {
+			if m.Type.In(j) == input {
+				t.Fatalf("Executor.%s takes a spec.BuildInput: a plain request for build could be sent", m.Name)
+			}
+		}
+	}
+}

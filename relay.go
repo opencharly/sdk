@@ -455,6 +455,53 @@ func (e *Executor) Closure(ctx context.Context) (spec.ClosureOutput, error) {
 	return report, nil
 }
 
+// Build starts a stage-driven build: it sends core the `build` caller request (D-ROLE-7), the node
+// and the form of DESIGN's #BuildRequest, under the one `build` key of the #Request envelope, and
+// returns the artifact core's stage sequencer built. It never sends the #BuildInput core derives
+// for the kind's owner (`start`, `ir`): no call on this type takes one, so a plain request for
+// `build` cannot be sent. key is the call-header target only, never the identity. The sdk checks
+// that the identity is a #Ref and the form a #Word; the closed set of forms is core's to answer
+// (`invalid` for a form it does not name), so the sdk carries no second table of them. A reply that
+// is not the `build` reply for the form asked for is a protocol error, never an artifact.
+func (e *Executor) Build(ctx context.Context, key string, in spec.BuildRequest) (spec.BuildOutput, error) {
+	if err := validateIdentity(in.Identity); err != nil {
+		return spec.BuildOutput{}, err
+	}
+	if !wordPattern.MatchString(in.Form) {
+		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: form %q is not a #Word", key, in.Form)
+	}
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: marshal request: %w", key, err)
+	}
+	hdr, err := relayHeader(ctx, key)
+	if err != nil {
+		return spec.BuildOutput{}, err
+	}
+	out, err := e.client.Build(ctx, &pb.BuildInput{Build: payload, HeaderJson: hdr})
+	if err != nil {
+		return spec.BuildOutput{}, err
+	}
+	if err := rowError("build", key, out.GetErrorJson()); err != nil {
+		return spec.BuildOutput{}, err
+	}
+	raw := out.GetBuild()
+	if len(raw) == 0 {
+		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: the reply carries no artifact; core owes the built artifact reference (D-ROLE-7)", key)
+	}
+	var reply spec.BuildOutput
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: decode reply: %w", key, err)
+	}
+	if reply.Artifact.Form != in.Form {
+		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: the reply is an artifact of form %q, not the %q asked for", key, reply.Artifact.Form, in.Form)
+	}
+	if !digestPattern.MatchString(string(reply.Artifact.Digest)) {
+		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: the reply artifact digest %q is not a #Digest", key, reply.Artifact.Digest)
+	}
+	return reply, nil
+}
+
 // Lease asks core for the `lease` host row: the lease records core holds, recovered or ended by
 // name (D-HW-4, D-HW-13, D-HW-14, §4.6). The request is one key of spec.LeaseInput: `recover`
 // runs recovery and answers for every record, `end` is the named end of the one claimant it
