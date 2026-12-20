@@ -9,14 +9,6 @@ package loaderkit
 // charly/refs.go's thin wrapper functions now take `*spec.Config` directly, so this relocation adds
 // no new dependency, just repoints through the ALREADY spec-legal underlying type.
 //
-// sdk/kit/refs_downloader.go's own doc comment ("the host keeps the fetch ORCHESTRATION... the
-// boundary is the backend that turns a (repoPath, version) into a populated local cache tree") is
-// P7-era prose predating this relocation — that boundary was correct for P7's own time (plugins
-// could not yet touch host state), but the v2 end-state ("core does not parse config, resolve,
-// build, deploy, or check") supersedes it exactly the way K1 unit 1 already superseded
-// materialize.go's own former "stays core, clause M" self-classification (the canonical
-// boundary-law precedent for this exact situation). The kit comment is fixed in the same cutover.
-//
 // The TWO genuinely registry-coupled calls this mechanism used to make directly — the local-template
 // substrate-plugin resolve and the command:migrate dispatch — thread in as callback parameters,
 // exactly like MaterializeSeams.DecodeEntity/BuildDeployEntity thread the registry-touching kind
@@ -269,9 +261,8 @@ func EnsureRepoDownloaded(repoPath, version string, seams spec.RefsCollectSeams)
 	if cached && !refs.IsMutableRef(version) {
 		path, err = refs.RepoCachePath(repoPath, version)
 	} else {
-		// The cache-miss DOWNLOAD dispatches through the registered refs backend (P7): the
-		// compiled-in candy/plugin-refs (git) by default, swappable for an OCI/S3 plugin. A
-		// MUTABLE ref (a branch such as main, or the unversioned default branch) always delegates:
+		// The cache-miss DOWNLOAD is the seams' Downloader, the in-process git fetch
+		// (kit.DefaultDownloader). A MUTABLE ref (a branch such as main, or the unversioned default branch) always delegates:
 		// the downloader re-resolves the ref's current commit and refreshes a stale export (the
 		// refs.DownloadRepo provenance check) — a plain cache hit would freeze the branch at its
 		// first-download content forever (the pre-#146 @main protocol skew). Immutable coordinates

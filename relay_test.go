@@ -102,8 +102,8 @@ func TestResolveSendsDesignNodeInput(t *testing.T) {
 	var gotRaw []byte
 	client := relayTestClient{resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
 		gotRaw = in.GetResolve()
-		if key := relayKeyOf(t, in.GetHeaderJson()); key != "kind:refs" {
-			t.Fatalf("call-header key = %q, want kind:refs", key)
+		if key := relayKeyOf(t, in.GetHeaderJson()); key != "kind:local" {
+			t.Fatalf("call-header key = %q, want kind:local", key)
 		}
 		return &pb.ResolveOutput{Resolve: []byte(`{"value":{"dir":"/cache/x"}}`)}, nil
 	}}
@@ -112,7 +112,7 @@ func TestResolveSendsDesignNodeInput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewNodeInput: %v", err)
 	}
-	value, err := ex.Resolve(relayTestCtx(), "kind:refs", in)
+	value, err := ex.Resolve(relayTestCtx(), "kind:local", in)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestResolveSendsDesignNodeInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	if identity != "web-node" {
-		t.Fatalf("identity = %q, want authored node web-node, never the registry key kind:refs", identity)
+		t.Fatalf("identity = %q, want authored node web-node, never the registry key kind:local", identity)
 	}
 	var refs map[string]spec.Resolved
 	if err := json.Unmarshal(got["reference"], &refs); err != nil {
@@ -179,9 +179,9 @@ func TestRelayRefusesInventedIdentity(t *testing.T) {
 	}
 	ex := NewInProcExecutor(client, "test")
 	body := spec.Opaque{"x": 1}
-	for _, identity := range []spec.Ref{"kind:refs", "/tmp/derived-view", ""} {
+	for _, identity := range []spec.Ref{"kind:local", "/tmp/derived-view", ""} {
 		in := spec.NodeInput{Identity: identity, Body: body, Reference: map[string]spec.Resolved{}}
-		if _, err := ex.Resolve(relayTestCtx(), "kind:refs", in); err == nil || !strings.Contains(err.Error(), "#Ref") {
+		if _, err := ex.Resolve(relayTestCtx(), "kind:local", in); err == nil || !strings.Contains(err.Error(), "#Ref") {
 			t.Errorf("Resolve identity %q: err = %v, want a #Ref refusal", identity, err)
 		}
 		mig := MigrateInput{Identity: identity, Body: body}
