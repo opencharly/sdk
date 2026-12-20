@@ -8,7 +8,6 @@ import (
 
 	"cuelabs.dev/go/oci/ociregistry"
 	"cuelabs.dev/go/oci/ociregistry/ociref"
-
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencontainers/go-digest"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -25,8 +24,9 @@ type ReleaseTransferBudget struct {
 // ReadRegistryRelease fetches the complete OCI graph named by ref through the
 // caller's registry connection, verifies it with ReadRelease, then publishes
 // its exact index in images. A pinned, published match can be reopened offline.
-// The caller owns registry selection, authentication, and the request deadline and graph budget. A published pinned reference with missing data is
-// reported as an error, not silently replaced.
+// The caller owns registry selection, authentication, the request deadline,
+// and the graph budget. Missing data under a published pin is returned as an
+// error, not silently replaced.
 func ReadRegistryRelease(ctx context.Context, registry ociregistry.Interface, images *storekit.ImageStore, ref ociref.Reference, expected digest.Digest, platform v1.Platform, budget ReleaseTransferBudget) (*Release, error) {
 	if budget.MaxManifests < 1 || budget.MaxBytes < 1 {
 		return nil, fmt.Errorf("a positive release transfer budget is required")
