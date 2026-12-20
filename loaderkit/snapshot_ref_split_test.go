@@ -23,8 +23,8 @@ func TestSplitVMSnapshotRef(t *testing.T) {
 }
 
 // TestSetDeployCrossRefSplitsVMSnapshot — the scalar deploy form: a vm deploy's cross-ref
-// base:golden splits into From+FromSnapshot; an image-backed pod ref (whose tags
-// legitimately contain ':') is NEVER split into the snapshot fields.
+// base:golden splits into From+FromSnapshot; a pod's `from:` (an image-backed
+// substrate) is its box, source or source pod and is NEVER split into the snapshot fields.
 func TestSetDeployCrossRefSplitsVMSnapshot(t *testing.T) {
 	threaded := spec.Threaded{
 		DeployTraits: map[string]*spec.DeployTraits{
@@ -44,10 +44,10 @@ func TestSetDeployCrossRefSplitsVMSnapshot(t *testing.T) {
 	if vm.From != "base" || vm.FromSnapshot != "" {
 		t.Errorf("vm plain ref: got From=%q FromSnapshot=%q, want base/empty", vm.From, vm.FromSnapshot)
 	}
-	// pod: ghcr.io/foo/bar:1.2 → Image carries the FULL ref (never split), From/FromSnapshot empty
+	// pod: web → From names the box, source or pod (D-DEP-9); never an Image, never a snapshot
 	var pod spec.DeployNode
-	SetDeployCrossRef(&pod, "pod", "ghcr.io/foo/bar:1.2", threaded)
-	if pod.Image != "ghcr.io/foo/bar:1.2" || pod.From != "" || pod.FromSnapshot != "" {
-		t.Errorf("pod image ref: got Image=%q From=%q FromSnapshot=%q, want the full ref un-split", pod.Image, pod.From, pod.FromSnapshot)
+	SetDeployCrossRef(&pod, "pod", "web", threaded)
+	if pod.From != "web" || pod.Image != "" || pod.FromSnapshot != "" {
+		t.Errorf("pod cross-ref: got From=%q Image=%q FromSnapshot=%q, want From=web alone", pod.From, pod.Image, pod.FromSnapshot)
 	}
 }

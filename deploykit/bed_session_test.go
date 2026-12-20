@@ -111,3 +111,45 @@ func TestPersistBedDeployOverrides_PersistsVmCrossRef(t *testing.T) {
 		t.Fatalf("the next save was refused by the degraded-load guard: %v", err)
 	}
 }
+
+// TestPersistBedDeployOverrides_PersistsPodFrom proves a bed member declared `from: <box>` on a
+// pod keeps its box across the persist→load round-trip: the box is the member's `From`, the
+// entry names no `image:`, and the loaded entry still carries it.
+func TestPersistBedDeployOverrides_PersistsPodFrom(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "charly.yml")
+	t.Setenv(kit.DeployConfigEnv, dest)
+	prev := DeployStateHost
+	DeployStateHost = nil // the out-of-process plugin shape: the caller injects its reader
+	t.Cleanup(func() { DeployStateHost = prev })
+
+	reader := func() (*DeployConfig, error) { return loadNodeForm(t, dest) }
+	marshalNode := func(_ string, node *DeployNode) (*yaml.Node, error) {
+		return MarshalDeployNode(node)
+	}
+
+	node := DeployNode{From: "web", Target: "pod"}
+	PersistBedDeployOverrides(context.Background(), "check-web", node, false, marshalNode, reader)
+
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatalf("read overlay: %v", err)
+	}
+	var doc map[string]map[string]spec.Deploy
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("decode overlay: %v", err)
+	}
+	member, ok := doc["check-web"]["pod"]
+	if !ok {
+		t.Fatalf("persisted pod member missing; overlay:\n%s", data)
+	}
+	if member.From != "web" || member.Image != "" {
+		t.Fatalf("persisted pod member From=%q Image=%q, want From=web and no image; overlay:\n%s", member.From, member.Image, data)
+	}
+	loaded, err := reader()
+	if err != nil {
+		t.Fatalf("reload overlay: %v", err)
+	}
+	if got := loaded.Deploy["check-web"].From; got != "web" {
+		t.Fatalf("loaded pod member From = %q, want web", got)
+	}
+}

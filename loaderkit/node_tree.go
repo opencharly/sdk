@@ -155,8 +155,8 @@ func BuildDeployNode(pn spec.ParsedNode, t spec.Threaded) (*spec.DeployNode, err
 	// EDGE-INHERIT cutover B: the substrate kind at the EDGE is the target directly (no
 	// inference from a cross-ref). group:/host: are targetless venues.
 	dn.Target = DeployTargetForDisc(pn.Disc, t)
-	// A scalar discriminator value (`vm: pg-vm` / `pod: img`) is the deploy's cross-ref: pod →
-	// the image it runs; vm/kubernetes/local → the same-kind template it inherits (`from:`).
+	// A scalar discriminator value (`vm: pg-vm` / `pod: web`) is the deploy's `from:` — the one
+	// cross-ref of every substrate word (SetDeployCrossRef).
 	dv, err := discValue(pn)
 	if err != nil {
 		return nil, err
@@ -167,9 +167,9 @@ func BuildDeployNode(pn spec.ParsedNode, t spec.Threaded) (*spec.DeployNode, err
 	// The mapping deploy form (`vm: {from: "base:golden"}`) decodes `from` into dn.From
 	// via yaml DIRECTLY (bypassing SetDeployCrossRef) — normalize the unified name:tag split
 	// here so BOTH authored forms produce From+FromSnapshot. Guarded to the non-ImageBacked
-	// arm (an image ref with a `:` tag is never split); the scalar form is already split
+	// arm (a pod's `from:` names a node and is never split); the scalar form is already split
 	// (FromSnapshot set) and passes through untouched.
-	if dn.From != "" && dn.FromSnapshot == "" && dn.Image == "" {
+	if traits := t.DeployTraits[pn.Disc]; dn.From != "" && dn.FromSnapshot == "" && (traits == nil || !traits.ImageBacked) {
 		dn.From, dn.FromSnapshot = splitVMSnapshotRef(dn.From)
 	}
 

@@ -199,11 +199,11 @@ func TestConfigStack_DeployOverlayIsNotALayer(t *testing.T) {
 	project := t.TempDir()
 	// The project: a bed root with a NESTED member.
 	writeLayer(t, project, spec.UnifiedFileName,
-		"version: 2026.249.2125\nbed:\n    pod:\n        image: img\n        disposable: true\n    holder:\n        pod:\n            image: img\n            preemptible:\n                holds: [test-lock]\n")
+		"version: 2026.249.2125\nbed:\n    pod:\n        from: img\n        disposable: true\n    holder:\n        pod:\n            from: img\n            preemptible:\n                holds: [test-lock]\n")
 	// The overlay: the same member persisted TOP-LEVEL (MarshalDeployNode unwraps the
 	// member tree to siblings so a member's own `charly config` can address it by name).
 	overlay := writeLayer(t, tmp, "overlay.yml",
-		"version: 2026.249.2125\nholder:\n    pod:\n        image: img\n        preemptible:\n            holds: [test-lock]\n")
+		"version: 2026.249.2125\nholder:\n    pod:\n        from: img\n        preemptible:\n            holds: [test-lock]\n")
 	t.Setenv(SystemConfigEnv, filepath.Join(tmp, "absent.yml"))
 	t.Setenv(spec.DeployConfigEnv, overlay)
 

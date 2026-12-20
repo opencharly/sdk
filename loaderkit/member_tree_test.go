@@ -42,7 +42,7 @@ bed:
     from: golden
     inbed:
       pod:
-        image: img
+        from: img
   alpha:
     vm:
       from: vm-b
@@ -78,8 +78,8 @@ bed:
 	if inBody == nil || inBody.Position != spec.PositionInSubstrate || !inBody.InSubstrate() {
 		t.Fatalf("in-body member position = %+v, want in-substrate", inBody)
 	}
-	if inBody.Node == nil || inBody.Node.Target != "pod" || inBody.Node.Image != "img" {
-		t.Fatalf("in-body member node = %+v, want pod/img", inBody.Node)
+	if inBody.Node == nil || inBody.Node.Target != "pod" || inBody.Node.From != "img" {
+		t.Fatalf("in-body member node = %+v, want pod/from img", inBody.Node)
 	}
 	sibling := dn.MemberByName("alpha")
 	if sibling == nil || sibling.Position != spec.PositionDeployLevel || !sibling.Alongside() {
@@ -95,7 +95,7 @@ bed:
     from: golden
     inbed:
       pod:
-        image: img
+        from: img
         inner:
           local:
             from: hostbox
@@ -128,7 +128,7 @@ bed:
     from: golden
     inbed:
       pod:
-        image: img
+        from: img
 `), vmBedThreaded)
 	if err != nil {
 		t.Fatalf("ParseDoc: %v", err)
@@ -219,7 +219,7 @@ bad:
     from: base
   mem:
     pod:
-      image: i
+      from: i
 `), vmBedThreaded); err == nil {
 		t.Fatal("want a parent-allow error for a member under a non-member kind")
 	}
