@@ -79,11 +79,11 @@ func PersistBedDeployOverrides(ctx context.Context, name string, node DeployNode
 		Network:  node.Network,
 		Box:      node.Image,
 		Target:   node.Target,
-		// The same-kind cross-ref a `from:` member inherits (a template-backed substrate has
-		// NO image, so Box above is empty): persisting it is what keeps the written entry
-		// loadable. Without it the entry is `vm: {disposable: true}` with no source, the next
-		// load drops it as a degraded entry, and the save guard refuses the following write
-		// ("holds 2 deploy entr(y|ies) but only 1 load") — opencharly/charly#1299.
+		// The cross-ref a member's `from:` names — a vm's template, a pod's box. A member that
+		// authors it has no Image, so Box above is empty and this field alone names the source:
+		// persisting it is what keeps the written entry loadable. Without it the entry is
+		// `vm: {disposable: true}` with no source, the next load drops it as a degraded entry, and
+		// the save guard refuses the following write ("holds 2 deploy entr(y|ies) but only 1 load").
 		VmCrossRef:    node.From,
 		SetDisposable: true,
 		Disposable:    node.IsDisposable(),
