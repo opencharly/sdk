@@ -1,10 +1,9 @@
 # The sdk module's project manifest — the MINIMUM a repo needs to AUTHOR a skill.
 #
-# This file exists for ONE reason. A skill's routing metadata (`family`/`owner`/
-# `triggers`) is authored as a `skill:` node beside a `candy:` node in the owning repo's
-# `charly.yml` (AGENTS.md Part II #5, `spec/schema/skill.cue`), so a repo that owns
-# skills must be a charly project. Before this file sdk held 0 authored skills and was
-# no project at all — `charly box validate` here printed "checked nothing to check".
+# This file exists for ONE reason. A skill is authored as a `skill:` node (its
+# `description`, `location`, `family`, `owner` and `trigger`, `spec/schema/skill.cue`)
+# beside a `candy:` node in the owning repo's `charly.yml`, so a repo that owns skills
+# must be a charly project.
 #
 # What this manifest is NOT. sdk is the plugin SDK (`github.com/opencharly/sdk`): a Go
 # module of mechanism packages (`deploykit`, `buildkit`, `vmshared`, `kit`, `candywalk`,
@@ -15,10 +14,11 @@
 # `plan:` that executes a real step); `go build ./...` / `go test ./...` / `gofmt` are
 # untouched, which the PR proves.
 #
-# The skill bodies are FILES at `.agents/skills/<name>/SKILL.md`; nothing here inlines a
-# `description:` or a `content:`. An inline body that disagrees with its file is a hard
-# error in the marketplace generator, and copying a body back into a node is exactly how
-# a skill drifts from the file that is its source.
+# Each skill's prose is its own file under `.agents/skills/`, at the `location` its node
+# names (DESIGN D-KIND-6); the file's text is never written in the node, since a copy in
+# the node is exactly how a skill drifts from the file it copies. The move of
+# these nodes to the schema's shape (`description`, `location`, `trigger`) is
+# opencharly/sdk#961.
 #
 # WHICH skills live here is decided by what the module CONTAINS, never by what a skill is
 # about: each one below documents a mechanism package of this module, and that destination
@@ -41,8 +41,8 @@ sdk-skill-shelf:
         description: |-
             Concept candy owning the SDK's own skills — the ones whose source of truth is a
             mechanism package in this module (`deploykit`, `vmshared`, `kit`, `candywalk`). It
-            ships no install content and composes no image; it carries the `skill:` routing nodes,
-            and the prose lives in `.agents/skills/<name>/SKILL.md` at this repo's root.
+            ships no install content and composes no image; it carries the `skill:` nodes, and each
+            skill's prose is its own file under `.agents/skills/` at this repo's root.
         plan:
             - check: validate-satisfying no-op — this assertion is NOT performed by the command, the real body-existence gate is `charly box validate`
               id: sdk-skill-shelf-present

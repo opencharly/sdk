@@ -3,15 +3,9 @@
 //
 // The gate (`rejectUnknownCandyTopLevelKeys`) exists because the load-time CUE decode is LENIENT
 // (DecodeEntityViaCUE does BuildFile+Decode with no Unify against the schema), so a plural/singular
-// typo or a retired field would be silently dropped at load and only caught by `charly box validate`.
-// Its admitted set used to be a hand-written copy of the same keys, and nothing tied that copy to
-// `#Candy` — so it drifted in BOTH directions: it still admitted four fields the schema had retired
-// (`version`, `from`, `libvirt`, `localpkg`) and it rejected five fields the schema declares
-// (`external_builder`, `skills`, `packaging`, `agent_provide`, `terminal_profile`), making a legacy
-// manifest that used any of those five fail to load under a bogus typo message.
-//
-// These tests pin both directions against the SCHEMA, so a future field lands (or retires) in one
-// place: the CUE contract.
+// typo or a field `#Candy` does not declare would be silently dropped at load and only caught by
+// `charly box validate`. Its admitted set is `#Candy`'s own field set, so these tests pin both
+// directions against the SCHEMA: a field `#Candy` declares loads, and one it does not is refused.
 package loaderkit
 
 import (
@@ -87,14 +81,13 @@ func TestCandyBodyFieldsAreTheClosedSchema(t *testing.T) {
 // typo diagnosis. TestCandyRetirementDiagnosisRefused proves each retirement message.
 
 // TestParseCandyManifest_AdmitsEverySchemaField is the other direction: a field the CLOSED schema
-// declares must load. The four sampled here (`skills`, `packaging`, `external_builder`,
-// `agent_provide`) were all refused by the hand-maintained list.
+// declares must load: four of its fields are sampled here.
 func TestParseCandyManifest_AdmitsEverySchemaField(t *testing.T) {
 	cases := map[string]string{
-		"skills":           "    skills: [custom/skills]\n",
 		"packaging":        "    packaging: {}\n",
 		"external_builder": "    external_builder: mise\n",
 		"agent_provide":    "    agent_provide: []\n",
+		"terminal_profile": "    terminal_profile: {}\n",
 	}
 	for _, th := range legacyCandyThreadeds() {
 		for field, body := range cases {

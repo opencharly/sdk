@@ -12,7 +12,7 @@ import (
 //
 // A dead ref anywhere in the transitive closure used to abort the WHOLE corpus walk. Measured:
 // `pod-crabbox:v2026.274.0652` was deleted from its repo (its commit no longer exists), and
-// because ~230 corpus sources pin refs transitively, one stale pin kept
+// because ~230 inputs of the corpus pin refs transitively, one stale pin kept
 // `charly marketplace generate` red for five days — every skill in the org stopped being
 // republished, and the daily refresh failed every night.
 //

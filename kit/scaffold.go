@@ -85,41 +85,38 @@ func ScaffoldCandy(dir, name string) error {
               file: /etc/os-release
 
 # ---- HARNESS SKILL (optional) ----
-# Declare this candy's harness skill as a sibling skill: node (FULL inline definition: every
-# metadata field + the markdown content). The charly marketplace generator (charly marketplace
-# generate) emits plugins/<family>/skills/<name>/SKILL.md from it, and the composed image's
-# ai.opencharly.skill label carries it (readable via charly box labels). family must be
-# declared in the repo's marketplace entity (candy/charly-marketplace/charly.yml); owner is
-# this candy's name.
+# Declare this candy's harness skill as a sibling skill: node. The node carries the routing and
+# names the skill's file by its location; the prose is that file, never the node (DESIGN §15). The
+# file's frontmatter name is the skill's moniker, and a harness reaches it as /<bundle>:<moniker>.
+# family names a family of the repo's marketplace: node; owner is this candy's name.
 #   %s-skill:
 #       skill:
-#           name: %s
+#           description: one-line "use when …" dispatch keyword
+#           location: .agents/skills/%s/SKILL.md
 #           family: <marketplace-family>
 #           owner: %s
-#           description: one-line "use when …" dispatch keyword
-#           content: |
-#               # %s
-#               …markdown body…
+#           trigger: [<the words that load the skill>]
 #
-# ---- MARKETPLACE FAMILY (once per repo, in candy/charly-marketplace/charly.yml) ----
-#   marketplace:
+# ---- MARKETPLACE (once per repo) ----
+#   <marketplace-name>:
 #       marketplace:
-#           name: charly-plugins
-#           version: 3.2.0
-#           description: The opencharly plugin marketplace.
-#           families:
-#               <family>: {category: images|commands|kind|development, description: …, keywords: […], profiles: [developer|user|container]}
+#           description: The skill corpus this repo publishes.
+#           caption: <the words a harness shows>
+#           imprint: <the name harness installers distribute it under>
+#           keeper: <who answers for the corpus>
+#           codebase: <owner>/<repo the corpus is published in>
+#           license: <license>
+#           family:
+#               <family>: {bundle: <the name a harness installs it as>, category: images|commands|kind|development, description: …, keyword: […], profile: [developer|user|container]}
 #
-# ---- HARNESS HOOKS (in candy/charly-hooks/charly.yml) ----
+# ---- HARNESS HOOK (optional) ----
 #   <hook-name>:
 #       hook:
-#           name: <hook-name>.sh
-#           trigger: PreToolUse
+#           description: what the hook does
+#           location: .agents/hooks/<script file>
+#           event: pre_tool_use
 #           matcher: Bash
-#           content: |
-#               #!/usr/bin/env bash
-#               …script…
-`, name, name, name, name, name, name, name, name)
+`, name, name, name, name, name, name, name)
 	if err := os.WriteFile(candyYml, []byte(candyContent), 0644); err != nil {
 		return fmt.Errorf("creating %s: %w", spec.UnifiedFileName, err)
 	}

@@ -9,9 +9,8 @@ import (
 
 // candy_repo_root_test.go — candyRepoRoot, the ONE derivation of "the root of the repo that authors
 // this candy", which every owned-content request carries as a candy's repo_root (the base a kind
-// resolves a derived body against). These cases were covered through the label collector before it
-// moved to kind:skill (opencharly/sdk#598); the derivation stayed here, so its coverage does too —
-// each of the loader's SourceDir shapes, and the disagreement it must refuse rather than paper over.
+// resolves a node's `location` against). Its coverage is each of the loader's SourceDir shapes, and
+// the disagreement it must refuse rather than paper over.
 func TestCandyRepoRoot_EveryLoaderShape(t *testing.T) {
 	repo := t.TempDir()
 	cases := []struct {
