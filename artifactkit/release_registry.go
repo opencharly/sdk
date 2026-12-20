@@ -14,11 +14,23 @@ import (
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
+// ReleaseTransferBudget bounds the registry operations a caller allows for one
+// release. MaxBytes counts distinct child manifest and blob bytes, excluding
+// the index (bounded by the reader's existing metadata limit).
+type ReleaseTransferBudget struct {
+	MaxManifests int
+	MaxBytes     int64
+}
+
 // ReadRegistryRelease fetches the complete OCI graph named by ref through the
 // caller's registry connection, verifies it with ReadRelease, then publishes
 // its exact index in images. A pinned, published match can be reopened offline.
-// The caller owns registry selection, authentication, and the request deadline.
-func ReadRegistryRelease(ctx context.Context, registry ociregistry.Interface, images *storekit.ImageStore, ref ociref.Reference, expected digest.Digest, platform v1.Platform) (*Release, error) {
+// The caller owns registry selection, authentication, and the request deadline and graph budget. A published pinned reference with missing data is
+// reported as an error, not silently replaced.
+func ReadRegistryRelease(ctx context.Context, registry ociregistry.Interface, images *storekit.ImageStore, ref ociref.Reference, expected digest.Digest, platform v1.Platform, budget ReleaseTransferBudget) (*Release, error) {
+	if budget.MaxManifests < 1 || budget.MaxBytes < 1 {
+		return nil, fmt.Errorf("a positive release transfer budget is required")
+	}
 	if images == nil || ref.Host == "" || ref.Repository == "" || ref.Tag == "" || ref.Digest != "" {
 		return nil, fmt.Errorf("a tagged registry release and image store are required")
 	}
@@ -49,14 +61,14 @@ func ReadRegistryRelease(ctx context.Context, registry ociregistry.Interface, im
 		return nil, err
 	}
 	index := b.Descriptor()
-	raw, err := checkedRead(b, index, 1<<20)
+	raw, err := checkedRead(b, index, releaseMetadataLimit)
 	if err != nil {
 		return nil, err
 	}
 	if index.MediaType != v1.MediaTypeImageIndex || (expected != "" && index.Digest != expected) {
 		return nil, fmt.Errorf("image index does not match the declared release")
 	}
-	pull := releaseGraphReader{registry: registry, repo: ref.Repository, store: st, remaining: 512 << 20, seen: map[digest.Digest]int64{}}
+	pull := releaseGraphReader{registry: registry, repo: ref.Repository, store: st, remaining: budget.MaxBytes, maxManifests: budget.MaxManifests, seen: map[digest.Digest]int64{}}
 	if err := pull.read(ctx, raw); err != nil {
 		return nil, err
 	}
@@ -87,11 +99,12 @@ func readCachedRelease(images *storekit.ImageStore, store *storekit.Store, key s
 }
 
 type releaseGraphReader struct {
-	registry  ociregistry.Interface
-	repo      string
-	store     *storekit.Store
-	remaining int64
-	seen      map[digest.Digest]int64
+	registry     ociregistry.Interface
+	repo         string
+	store        *storekit.Store
+	remaining    int64
+	maxManifests int
+	seen         map[digest.Digest]int64
 }
 
 func (r *releaseGraphReader) read(ctx context.Context, raw []byte) error {
@@ -99,14 +112,14 @@ func (r *releaseGraphReader) read(ctx context.Context, raw []byte) error {
 	if err := json.Unmarshal(raw, &graph); err != nil {
 		return err
 	}
-	if len(graph.Manifests) == 0 || len(graph.Manifests) > 64 {
+	if len(graph.Manifests) == 0 || len(graph.Manifests) > r.maxManifests {
 		return fmt.Errorf("invalid number of release manifests")
 	}
 	for _, child := range graph.Manifests {
 		if child.MediaType != v1.MediaTypeImageManifest {
 			return fmt.Errorf("unexpected release child manifest type")
 		}
-		data, err := r.fetch(ctx, child, true)
+		data, err := r.fetch(ctx, child, true, releaseMetadataLimit)
 		if err != nil {
 			return err
 		}
@@ -114,8 +127,15 @@ func (r *releaseGraphReader) read(ctx context.Context, raw []byte) error {
 		if err := json.Unmarshal(data, &image); err != nil {
 			return err
 		}
-		for _, part := range append([]v1.Descriptor{image.Config}, image.Layers...) {
-			if _, err := r.fetch(ctx, part, false); err != nil {
+		if _, err := r.fetch(ctx, image.Config, false, releaseMetadataLimit); err != nil {
+			return err
+		}
+		layerLimit := int64(releaseMetadataLimit)
+		if child.Platform != nil && child.ArtifactType == "" {
+			layerLimit = releaseExecutableLimit
+		}
+		for _, layer := range image.Layers {
+			if _, err := r.fetch(ctx, layer, false, layerLimit); err != nil {
 				return err
 			}
 		}
@@ -123,11 +143,11 @@ func (r *releaseGraphReader) read(ctx context.Context, raw []byte) error {
 	return nil
 }
 
-func (r *releaseGraphReader) fetch(ctx context.Context, d v1.Descriptor, manifest bool) ([]byte, error) {
+func (r *releaseGraphReader) fetch(ctx context.Context, d v1.Descriptor, manifest bool, maxBytes int64) ([]byte, error) {
 	if err := d.Digest.Validate(); err != nil {
 		return nil, err
 	}
-	if d.Size < 1 || d.Size > 64<<20 {
+	if d.Size < 1 || d.Size > maxBytes {
 		return nil, fmt.Errorf("invalid release descriptor size")
 	}
 	if size, ok := r.seen[d.Digest]; ok {
@@ -149,7 +169,7 @@ func (r *releaseGraphReader) fetch(ctx context.Context, d v1.Descriptor, manifes
 	if err != nil {
 		return nil, err
 	}
-	data, err := checkedRead(body, d, 64<<20)
+	data, err := checkedRead(body, d, maxBytes)
 	if err != nil {
 		return nil, err
 	}
