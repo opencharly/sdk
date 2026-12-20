@@ -78,13 +78,12 @@ func MarshalDeployNode(node *spec.Deploy) (*yaml.Node, error) {
 
 // deployDiscForEntity picks the node-form discriminator for a deploy/check entity
 // whose `target:` key is about to be dropped. A same-kind cross-ref (box/vm/local/
-// kubernetes) uses `deploy:` (buildDeployNode infers the workload target from it);
-// the SAVE path marshals DeployNode.Target, so the disc is that target — an empty
-// target with a POD-WORKLOAD indicator (image/resolved_image/publish/publication/
-// volume_project_checked) is a POD (the DEFAULT substrate), and an empty target with
-// NO workload is a targetless deploy GROUP (`host` is the pre-rename spelling of `local`). A pod's
-// `from:` is the key a vm names its template with (D-DEP-1), so `from:` alone indicates no substrate:
-// the `target:` a pod entry carries makes it a pod.
+// kubernetes) uses `deploy:`; the SAVE path marshals DeployNode.Target, so the disc is
+// that target. An empty target with a POD-WORKLOAD indicator (image/resolved_image/
+// publish/publication/volume_project_checked) is a POD (the DEFAULT substrate), and an
+// empty target with NO workload is a targetless deploy GROUP. A target of `host` is
+// read as `local`. A pod's `from:` is the key a vm names its template with (D-DEP-1), so
+// `from:` alone indicates no substrate: the `target:` a pod entry carries makes it a pod.
 func deployDiscForEntity(body *yaml.Node) string {
 	if body != nil {
 		for i := 0; i+1 < len(body.Content); i += 2 {
@@ -97,27 +96,20 @@ func deployDiscForEntity(body *yaml.Node) string {
 	case "host":
 		return "local"
 	case "":
-		// An empty target with a POD indicator (an image: field, a realized publication
-		// record, an authored publish:, a resolved_image: — the add_candy: overlay ref a pod's
-		// PrepareVenue persists — volume_project_checked: — the project-declared volume persist
-		// marker — or engine: — the pod-only container-engine selector a no-overlay PrepareVenue
-		// persists) is a POD — the DEFAULT substrate — NOT a targetless group. A `group:` deploy
-		// carries only MEMBERS and no own workload; misclassifying an image-backed pod as a group
-		// writes its pod-only field under `group:`, which #GroupInput rejects at the next load (the
-		// 2026-07 `charly config <image-ref>` config corruption; its sibling for resolved_image; and
-		// the VolumeProjectChecked one — a BRAND-NEW pod deploy's FIRST-EVER `charly config` persists
-		// a State patch carrying ONLY VolumeProjectChecked before Image/publish ever land). A truly
-		// targetless deploy (members only, no workload) stays a group.
+		// An empty target with a POD indicator is a POD — the DEFAULT substrate — not a targetless
+		// group. The indicators are an `image:` key, a realized `publication`, an authored
+		// `publish:`, a `resolved_image:` (the add_candy: overlay ref a pod persists),
+		// `volume_project_checked:` (the project-declared volume persist marker) and `engine:` (the
+		// pod-only container-engine selector). A `group:` deploy carries only MEMBERS and no own
+		// workload, so an entry with a pod indicator is never a group; a deploy with members only
+		// and no workload stays a group.
 		if kit.FindMappingValue(body, "image") != nil ||
 			kit.FindMappingValue(body, "resolved_image") != nil ||
 			kit.FindMappingValue(body, "publication") != nil ||
 			kit.FindMappingValue(body, "publish") != nil ||
 			kit.FindMappingValue(body, "volume_project_checked") != nil ||
-			// engine is a POD-ONLY selector (#DeployTraits.selectors: pod carries
-			// engine; #GroupInput rejects it). A patch carrying ONLY the authored engine
-			// (a plain no-overlay deploy, opencharly/charly#1109) therefore IS a pod entry;
-			// without this it would be written as a targetless `group:` and reject `engine`
-			// on the next load.
+			// engine is a POD-ONLY selector (the pod row of #DeployTraits lists it under selectors),
+			// so a patch carrying only an authored engine is a pod entry.
 			kit.FindMappingValue(body, "engine") != nil {
 			return "pod"
 		}

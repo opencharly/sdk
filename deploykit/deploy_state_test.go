@@ -745,8 +745,8 @@ func TestCleanDeployEntry_KeepsTheDocumentsOtherNodes(t *testing.T) {
 }
 
 // TestApplyDeployState_PodBoxIsFrom proves applyDeployState records a pod's box as the entry's
-// From and leaves its Image empty: a pod's loaded node carries no Image, so the save input
-// names no Box, and the cross-ref is the one field that holds the box. A node that still names
+// From and leaves its Image empty: a pod authored with `from:` loads with no Image, so the save
+// input names no Box, and the cross-ref is the one field that holds the box. A node that still names
 // its image (a kubernetes deployment) seeds the entry's Image from Box, and an Image an entry
 // already holds is never overwritten.
 func TestApplyDeployState_PodBoxIsFrom(t *testing.T) {
