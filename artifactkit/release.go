@@ -27,7 +27,7 @@ func ReadRelease(store *storekit.Store, index v1.Descriptor, expected digest.Dig
 	if err != nil {
 		return nil, err
 	}
-	document, err := releaseDocument(store, selection)
+	document, err := releaseDocument(store, selection.Document)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func ReadRelease(store *storekit.Store, index v1.Descriptor, expected digest.Dig
 	if err := readSchemaArchive(schema); err != nil {
 		return nil, err
 	}
-	executable, err := releaseExecutable(store, selection)
+	executable, err := releaseExecutable(store, selection.Image, platform)
 	if err != nil {
 		return nil, err
 	}

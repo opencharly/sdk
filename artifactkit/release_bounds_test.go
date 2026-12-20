@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/sdk/storekit"
+	"github.com/opencontainers/go-digest"
 	"github.com/opencontainers/image-spec/specs-go"
 	"github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -73,6 +74,12 @@ func TestReadReleaseMetadataAndLayerBounds(t *testing.T) {
 		{"metadata config over limit", "invalid release manifest", func(i *v1.Index) {
 			i.Manifests[1] = candy(func(m *v1.Manifest) { m.Config.Size = releaseMetadataLimit + 1 })
 		}},
+		{"missing metadata config blob", "verify release metadata config", func(i *v1.Index) {
+			i.Manifests[1] = candy(func(m *v1.Manifest) { m.Config.Digest = digest.FromString("not stored") })
+		}},
+		{"metadata config size mismatch", "does not match its OCI descriptor", func(i *v1.Index) {
+			i.Manifests[1] = candy(func(m *v1.Manifest) { m.Config.Size++ })
+		}},
 		{"metadata layer over limit", "invalid release metadata layer", func(i *v1.Index) {
 			i.Manifests[1] = candy(func(m *v1.Manifest) { m.Layers[0].Size = releaseMetadataLimit + 1 })
 		}},
@@ -109,7 +116,7 @@ func mustRejectRelease(t *testing.T, store *storekit.Store, d v1.Descriptor, pla
 	t.Helper()
 	got, err := ReadRelease(store, d, d.Digest, platform)
 	if got != nil || err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("expected refusal %q; got %v, %v", want, got, err)
+		t.Fatalf("expected refusal %q; returned release: %t, error: %v", want, got != nil, err)
 	}
 }
 
@@ -150,7 +157,7 @@ func TestReleaseExecutableMemberSize(t *testing.T) {
 			}
 			img := releaseTestBlob(t, store, v1.MediaTypeImageManifest, raw)
 			img.Platform = &platform
-			got, err := releaseExecutable(store, selectedRelease{Index: img.Digest, Image: img})
+			got, err := releaseExecutable(store, img, platform)
 			if got != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected %q; got %v, %v", tc.want, got, err)
 			}

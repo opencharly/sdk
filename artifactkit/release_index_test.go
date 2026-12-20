@@ -56,7 +56,7 @@ func TestSelectReleaseIndexAndVerifyDocument(t *testing.T) {
 	if selection.Index != d.Digest {
 		t.Fatal("did not preserve release identity")
 	}
-	b, err := releaseDocument(st, selection)
+	b, err := releaseDocument(st, selection.Document)
 	if err != nil || string(b) != string(good) {
 		t.Fatalf("document bytes %q, err=%v", b, err)
 	}
@@ -71,7 +71,7 @@ func TestSelectReleaseIndexAndVerifyDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := releaseDocument(st, selection); err == nil {
+	if _, err := releaseDocument(st, selection.Document); err == nil {
 		t.Fatal("correctly addressed go.mod accepted as YAML")
 	}
 }

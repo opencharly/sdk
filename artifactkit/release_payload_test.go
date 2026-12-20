@@ -88,7 +88,7 @@ func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 			}
 			selected := releaseTestBlob(t, st, v1.MediaTypeImageManifest, manifest)
 			selected.Platform = &platform
-			got, err := releaseExecutable(st, selectedRelease{Index: selected.Digest, Image: selected})
+			got, err := releaseExecutable(st, selected, platform)
 			if tc.want && (err != nil || !bytes.Equal(got, payload)) {
 				t.Fatalf("selected binary %q: %v", got, err)
 			}

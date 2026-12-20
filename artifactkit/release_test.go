@@ -118,6 +118,14 @@ func TestReadReleasePublicPath(t *testing.T) {
 			d[1] = releaseTestManifest(t, store, candyType, []byte("not a mapping"))
 			return d
 		}},
+		{"empty candy mapping", "decode plugin candy: expected a non-empty YAML mapping", func(d []v1.Descriptor) []v1.Descriptor {
+			d[1] = releaseTestManifest(t, store, candyType, []byte("{}\n"))
+			return d
+		}},
+		{"empty document mapping", "decode repository document: expected a non-empty YAML mapping", func(d []v1.Descriptor) []v1.Descriptor {
+			d[3] = releaseTestManifest(t, store, documentType, []byte("{}\n"))
+			return d
+		}},
 		{"invalid schema", "read CUE archive", func(d []v1.Descriptor) []v1.Descriptor {
 			d[2] = releaseTestManifest(t, store, cueType, []byte("not a tar"))
 			return d
@@ -140,6 +148,44 @@ func TestReadReleasePublicPath(t *testing.T) {
 			}
 		})
 	}
+	t.Run("CUE archive members", func(t *testing.T) {
+		const cue = "package fixture\n"
+		for _, tc := range []struct {
+			name, member, link, want string
+			kind                     byte
+		}{
+			{"root regular member", ".", "", "invalid CUE archive member", tar.TypeReg},
+			{"absolute path", "/extra.cue", "", "invalid CUE archive member", tar.TypeReg},
+			{"parent traversal", "a/../extra.cue", "", "invalid CUE archive member", tar.TypeReg},
+			{"backslash path", "dir\\extra.cue", "", "invalid CUE archive member", tar.TypeReg},
+			{"normalized duplicate", "./fixture.cue", "", "duplicate CUE archive member", tar.TypeReg},
+			{"symbolic link", "extra.cue", "fixture.cue", "unsupported CUE archive member", tar.TypeSymlink},
+			{"hard link", "extra.cue", "fixture.cue", "unsupported CUE archive member", tar.TypeLink},
+			{"zero-length CUE", "empty.cue", "", "CUE archive has no source", tar.TypeReg},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var raw bytes.Buffer
+				tw := tar.NewWriter(&raw)
+				if tc.name != "zero-length CUE" {
+					if err := tw.WriteHeader(&tar.Header{Name: "fixture.cue", Mode: 0644, Typeflag: tar.TypeReg, Size: int64(len(cue))}); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := tw.Write([]byte(cue)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := tw.WriteHeader(&tar.Header{Name: tc.member, Typeflag: tc.kind, Linkname: tc.link, Mode: 0644}); err != nil {
+					t.Fatal(err)
+				}
+				if err := tw.Close(); err != nil {
+					t.Fatal(err)
+				}
+				changed := append([]v1.Descriptor(nil), fixtures...)
+				changed[2] = releaseTestManifest(t, store, cueType, raw.Bytes())
+				mustRejectRelease(t, store, indexWith(t, store, changed), platform, tc.want)
+			})
+		}
+	})
 	t.Run("wrong pinned digest", func(t *testing.T) {
 		if r, err := ReadRelease(store, good, digest.FromString("wrong digest"), platform); r != nil || err == nil {
 			t.Fatal("wrong pin accepted")

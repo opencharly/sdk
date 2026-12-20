@@ -50,11 +50,8 @@ func releaseDataPayload(store *storekit.Store, d v1.Descriptor, artifact string)
 }
 
 // A correctly addressed arbitrary text file cannot stand in for charly.yml.
-func releaseDocument(store *storekit.Store, selected selectedRelease) ([]byte, error) {
-	if selected.Index == "" {
-		return nil, fmt.Errorf("release document has no selected index")
-	}
-	raw, err := releaseDataPayload(store, selected.Document, documentType)
+func releaseDocument(store *storekit.Store, d v1.Descriptor) ([]byte, error) {
+	raw, err := releaseDataPayload(store, d, documentType)
 	if err != nil {
 		return nil, err
 	}
@@ -124,12 +121,8 @@ func readSchemaArchive(raw []byte) error {
 
 // releaseExecutable reads the binary from the one selected platform image.
 // It never extracts a filesystem tree or runs an entry point.
-func releaseExecutable(store *storekit.Store, selected selectedRelease) ([]byte, error) {
+func releaseExecutable(store *storekit.Store, d v1.Descriptor, platform v1.Platform) ([]byte, error) {
 	const payloadLimit = 128 << 20
-	d := selected.Image
-	if selected.Index == "" || d.Platform == nil {
-		return nil, fmt.Errorf("release executable has no selected platform")
-	}
 	m, err := releaseManifest(store, d, "")
 	if err != nil {
 		return nil, err
@@ -145,7 +138,7 @@ func releaseExecutable(store *storekit.Store, selected selectedRelease) ([]byte,
 	if err := json.Unmarshal(config, &image); err != nil {
 		return nil, fmt.Errorf("decode plugin image config: %w", err)
 	}
-	if image.OS != d.Platform.OS || image.Architecture != d.Platform.Architecture || image.Variant != d.Platform.Variant || len(image.Config.Entrypoint) != 1 || image.Config.Entrypoint[0] != "/plugin" {
+	if image.OS != platform.OS || image.Architecture != platform.Architecture || image.Variant != platform.Variant || len(image.Config.Entrypoint) != 1 || image.Config.Entrypoint[0] != "/plugin" {
 		return nil, fmt.Errorf("plugin image config does not match the selected platform and entry point")
 	}
 	compressed, err := readReleaseBlob(store, m.Layers[0])
