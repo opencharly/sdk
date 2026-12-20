@@ -40,13 +40,12 @@ func indexWith(t *testing.T, st *storekit.Store, ds []v1.Descriptor) v1.Descript
 	return releaseTestBlob(t, st, v1.MediaTypeImageIndex, raw)
 }
 
-func TestReadReleasePublicPath(t *testing.T) {
-	store := storekit.OpenStoreDir(t.TempDir())
-	platform := v1.Platform{OS: "linux", Architecture: "amd64"}
-	bin := []byte("inert executable fixture")
-	candy := []byte("plugin-fixture:\n  provide: {}\n")
-	doc := []byte("config: {}\n")
-	schema := testArchive(t, "./fixture.cue", []byte("package fixture\n#Config: {}\n"))
+func publicPathFixture(t *testing.T, store *storekit.Store, platform v1.Platform) (fixtures []v1.Descriptor, bin, candy, schema, doc []byte) {
+	t.Helper()
+	bin = []byte("inert executable fixture")
+	candy = []byte("plugin-fixture:\n  provide: {}\n")
+	doc = []byte("config: {}\n")
+	schema = testArchive(t, "./fixture.cue", []byte("package fixture\n#Config: {}\n"))
 	var compressed bytes.Buffer
 	z := gzip.NewWriter(&compressed)
 	if _, err := z.Write(testArchive(t, "plugin", bin)); err != nil {
@@ -67,7 +66,13 @@ func TestReadReleasePublicPath(t *testing.T) {
 	}
 	image := releaseTestBlob(t, store, v1.MediaTypeImageManifest, raw)
 	image.Platform = &platform
-	fixtures := []v1.Descriptor{image, releaseTestManifest(t, store, candyType, candy), releaseTestManifest(t, store, cueType, schema), releaseTestManifest(t, store, documentType, doc)}
+	return []v1.Descriptor{image, releaseTestManifest(t, store, candyType, candy), releaseTestManifest(t, store, cueType, schema), releaseTestManifest(t, store, documentType, doc)}, bin, candy, schema, doc
+}
+
+func TestReadReleasePublicPath(t *testing.T) {
+	store := storekit.OpenStoreDir(t.TempDir())
+	platform := v1.Platform{OS: "linux", Architecture: "amd64"}
+	fixtures, bin, candy, schema, doc := publicPathFixture(t, store, platform)
 	good := indexWith(t, store, fixtures)
 	r, err := ReadRelease(store, good, good.Digest, platform)
 	if err != nil {

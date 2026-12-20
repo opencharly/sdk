@@ -15,7 +15,11 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-const releaseMetadataLimit = 4 << 20
+const (
+	// The same payload bounds apply when the bytes come from a registry or StoreKit.
+	releaseMetadataLimit   = 4 << 20
+	releaseExecutableLimit = 128 << 20
+)
 
 func releaseManifest(store *storekit.Store, d v1.Descriptor, artifact string) (v1.Manifest, error) {
 	var m v1.Manifest
@@ -122,12 +126,11 @@ func readSchemaArchive(raw []byte) error {
 // releaseExecutable reads the binary from the one selected platform image.
 // It never extracts a filesystem tree or runs an entry point.
 func releaseExecutable(store *storekit.Store, d v1.Descriptor, platform v1.Platform) ([]byte, error) {
-	const payloadLimit = 128 << 20
 	m, err := releaseManifest(store, d, "")
 	if err != nil {
 		return nil, err
 	}
-	if m.Config.MediaType != v1.MediaTypeImageConfig || len(m.Layers) != 1 || m.Layers[0].MediaType != v1.MediaTypeImageLayerGzip || m.Layers[0].Size > payloadLimit {
+	if m.Config.MediaType != v1.MediaTypeImageConfig || len(m.Layers) != 1 || m.Layers[0].MediaType != v1.MediaTypeImageLayerGzip || m.Layers[0].Size > releaseExecutableLimit {
 		return nil, fmt.Errorf("invalid plugin platform image")
 	}
 	config, err := readReleaseBlob(store, m.Config)
@@ -155,7 +158,7 @@ func releaseExecutable(store *storekit.Store, d v1.Descriptor, platform v1.Platf
 	if err != nil {
 		return nil, fmt.Errorf("read plugin image member: %w", err)
 	}
-	if header.Name != "plugin" || header.Typeflag != tar.TypeReg || header.Mode&0111 == 0 || header.Size < 1 || header.Size > payloadLimit {
+	if header.Name != "plugin" || header.Typeflag != tar.TypeReg || header.Mode&0111 == 0 || header.Size < 1 || header.Size > releaseExecutableLimit {
 		return nil, fmt.Errorf("plugin image has no valid executable member")
 	}
 	// tar.Reader bounds the read by Header.Size and returns ErrUnexpectedEOF on
