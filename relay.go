@@ -87,7 +87,7 @@ var (
 )
 
 // validateIdentity refuses anything that is not DESIGN's authored #Ref: a registry key
-// (`kind:refs`, `kind:migrate`) or a filesystem path (`/tmp/derived-view`) is never a node
+// (`kind:local`, `kind:migrate`) or a filesystem path (`/tmp/derived-view`) is never a node
 // identity.
 func validateIdentity(identity spec.Ref) error {
 	if !refPattern.MatchString(string(identity)) {
