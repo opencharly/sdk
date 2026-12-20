@@ -76,6 +76,35 @@ func TestReadReleasePublicPath(t *testing.T) {
 	if r.Index != good.Digest || !bytes.Equal(r.Executable, bin) || !bytes.Equal(r.Candy, candy) || !bytes.Equal(r.Schema, schema) || !bytes.Equal(r.Document, doc) {
 		t.Fatal("wrong release payloads")
 	}
+	t.Run("unpinned digest", func(t *testing.T) {
+		got, err := ReadRelease(store, good, "", platform)
+		if err != nil || got == nil || got.Index != good.Digest {
+			t.Fatalf("unpinned valid index lost identity: %v, %v", got, err)
+		}
+	})
+	t.Run("exact platform", func(t *testing.T) {
+		variant := v1.Platform{OS: "linux", Architecture: "amd64", Variant: "v2"}
+		alternate := append([]v1.Descriptor(nil), fixtures...)
+		alternate[0].Platform = &variant
+		variantIndex := indexWith(t, store, alternate)
+		for _, c := range []struct {
+			name  string
+			index v1.Descriptor
+			want  v1.Platform
+		}{
+			{"variant descriptor refuses default", variantIndex, platform},
+			{"default descriptor refuses explicit variant", good, variant},
+			{"different OS with same architecture", good, v1.Platform{OS: "windows", Architecture: "amd64"}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				got, err := ReadRelease(store, c.index, c.index.Digest, c.want)
+				if got != nil || err == nil || !strings.Contains(err.Error(), "no image") {
+					t.Fatalf("platform match with wrong request: %v, %v", got, err)
+				}
+			})
+		}
+	})
+
 	for _, c := range []struct {
 		name, want string
 		amend      func([]v1.Descriptor) []v1.Descriptor

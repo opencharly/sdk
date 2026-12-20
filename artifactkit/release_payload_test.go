@@ -15,14 +15,17 @@ import (
 func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 	platform := v1.Platform{OS: "linux", Architecture: "amd64"}
 	for _, tc := range []struct {
-		name, arch, path string
-		mode             int64
-		want             bool
+		name, arch, path, variant string
+		mode                      int64
+		want, second, trailer     bool
 	}{
-		{"matching", "amd64", "plugin", 0755, true},
-		{"wrong platform", "arm64", "plugin", 0755, false},
-		{"wrong name", "amd64", "not-plugin", 0755, false},
-		{"not executable", "amd64", "plugin", 0644, false},
+		{name: "matching", arch: "amd64", path: "plugin", mode: 0755, want: true},
+		{name: "wrong platform", arch: "arm64", path: "plugin", mode: 0755},
+		{name: "wrong config variant", arch: "amd64", path: "plugin", variant: "v2", mode: 0755},
+		{name: "wrong name", arch: "amd64", path: "not-plugin", mode: 0755},
+		{name: "not executable", arch: "amd64", path: "plugin", mode: 0644},
+		{name: "extra archive member", arch: "amd64", path: "plugin", mode: 0755, second: true},
+		{name: "trailing bytes", arch: "amd64", path: "plugin", mode: 0755, trailer: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := storekit.OpenStoreDir(t.TempDir())
@@ -36,13 +39,23 @@ func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 			if _, err := tw.Write(payload); err != nil {
 				t.Fatal(err)
 			}
+			if tc.second {
+				if err := tw.WriteHeader(&tar.Header{Name: "extra", Typeflag: tar.TypeReg, Mode: 0644}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := tw.Close(); err != nil {
 				t.Fatal(err)
+			}
+			if tc.trailer {
+				if _, err := z.Write([]byte("unexpected trailer")); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := z.Close(); err != nil {
 				t.Fatal(err)
 			}
-			image := v1.Image{Platform: v1.Platform{OS: "linux", Architecture: tc.arch}, Config: v1.ImageConfig{Entrypoint: []string{"/plugin"}}}
+			image := v1.Image{Platform: v1.Platform{OS: "linux", Architecture: tc.arch, Variant: tc.variant}, Config: v1.ImageConfig{Entrypoint: []string{"/plugin"}}}
 			config, err := json.Marshal(image)
 			if err != nil {
 				t.Fatal(err)
