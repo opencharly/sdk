@@ -743,3 +743,30 @@ func TestCleanDeployEntry_KeepsTheDocumentsOtherNodes(t *testing.T) {
 		t.Fatalf("a document that held only the deployment stays:\n%s", got)
 	}
 }
+
+// TestApplyDeployState_PodBoxIsFrom proves applyDeployState records a pod's box as the entry's
+// From and leaves its Image empty: a pod's loaded node carries no Image, so the save input
+// names no Box, and the cross-ref is the one field that holds the box. A node that still names
+// its image (a kubernetes deployment) seeds the entry's Image from Box, and an Image an entry
+// already holds is never overwritten.
+func TestApplyDeployState_PodBoxIsFrom(t *testing.T) {
+	dc := &DeployConfig{Deploy: map[string]DeployNode{}}
+	if !applyDeployState(dc, "web", "", SaveDeployStateInput{VmCrossRef: "web-box", Target: "pod"}) {
+		t.Fatal("applyDeployState reported nothing to persist for a pod")
+	}
+	if got := dc.Deploy["web"]; got.From != "web-box" || got.Image != "" {
+		t.Fatalf("pod entry From=%q Image=%q, want From=web-box and no Image", got.From, got.Image)
+	}
+
+	if !applyDeployState(dc, "kube", "", SaveDeployStateInput{Box: "registry/app:1", Target: "kubernetes"}) {
+		t.Fatal("applyDeployState reported nothing to persist for a kubernetes node")
+	}
+	if got := dc.Deploy["kube"].Image; got != "registry/app:1" {
+		t.Fatalf("kubernetes entry Image = %q, want registry/app:1", got)
+	}
+
+	applyDeployState(dc, "kube", "", SaveDeployStateInput{Box: "registry/other:2", Target: "kubernetes"})
+	if got := dc.Deploy["kube"].Image; got != "registry/app:1" {
+		t.Fatalf("an entry's Image was overwritten: %q, want registry/app:1", got)
+	}
+}

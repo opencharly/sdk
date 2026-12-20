@@ -65,8 +65,8 @@ func SetDeployCrossRef(dn *spec.DeployNode, disc, ref string, t spec.Threaded) {
 
 // splitVMSnapshotRef splits a VM deploy cross-ref of the unified `name:tag` spelling on the
 // LAST `:` — a VM entity name may not contain `:`, so the split is unambiguous; no `:`
-// → the plain name with no snapshot. pod/kubernetes IMAGE refs (the ImageBacked arm) never
-// reach this helper: image tags legitimately contain `:`.
+// → the plain name with no snapshot. The ImageBacked arm assigns its ref whole and never
+// reaches this helper.
 func splitVMSnapshotRef(ref string) (name, snapshot string) {
 	if i := strings.LastIndex(ref, ":"); i >= 0 {
 		return ref[:i], ref[i+1:]
