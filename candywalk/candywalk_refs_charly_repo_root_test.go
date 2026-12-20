@@ -20,13 +20,13 @@ import (
 // because the subpath arm IS the regression guard: a box submodule that still carries the pre-cutover
 // ref must not start resolving it through the network.
 
-// TestCollectRefs_CharlyRepoRootIsACorpusSource is the R7 gate on opencharly/sdk#468: the BARE
+// TestCollectRefs_CharlyRepoRootIsAnInputOfTheCorpus is the R7 gate on opencharly/sdk#468: the BARE
 // repo-root ref must be COLLECTED (it is an input of the corpus) while BOTH spellings of the pre-cutover
 // subpath form stay refused, and a sibling ref in the same list is untouched.
 //
 // Pre-fix this test collects one ref where two were declared: the charly repo-root pin vanished with
 // no error and no message, which is what made three skills unreachable from the corpus.
-func TestCollectRefs_CharlyRepoRootIsACorpusSource(t *testing.T) {
+func TestCollectRefs_CharlyRepoRootIsAnInputOfTheCorpus(t *testing.T) {
 	const (
 		repoRoot    = "@github.com/opencharly/charly:v2026.296.2303"
 		subpath     = "@github.com/opencharly/charly/candy/charly-core:v2026.296.2303"

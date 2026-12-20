@@ -26,8 +26,9 @@ import (
 //
 // A file's MONIKER — the name a harness knows it by — is its frontmatter `name`, authored once,
 // there (DESIGN §15). It is required: a file without one has no name a harness could reach it by.
-// Whether the moniker is a `#Name`, and whether two files share one, is the `skill` kind's
-// validation (D-VAL-27, D-VAL-29), which holds the schema; this reader only returns it.
+// Whether the moniker is a `#Name`, and whether two skills a stack composes share one, is the `skill`
+// kind's validation (D-VAL-27); whether two skills of one family of a marketplace's corpus share one
+// is the marketplace's (D-VAL-29). This reader only returns the moniker.
 //
 // The shape read here is BOTH the marketplace corpus's (banner included) and the bare shape a repo
 // authors: the generator's DO-NOT-EDIT marker is stripped either way, so a corpus file and the file
