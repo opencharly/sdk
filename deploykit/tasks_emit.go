@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/sdk/buildkit"
-	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -103,7 +103,7 @@ func BuildStepShellHeredoc() string {
 	return `sh -c 'SH=/bin/sh; [ -x /bin/bash ] && SH=/bin/bash; exec "$SH"' sh`
 }
 
-// emitRun emits one RUN for a run step: its command under its guard (kit.RenderRunCommand, the
+// emitRun emits one RUN for a run step: its command under its guard (stepkit.RenderRunCommand, the
 // renderer the venue walk uses), with the candy's scratch stage at /ctx and the cache mounts of
 // its user.
 func emitRun(b *strings.Builder, step *spec.Step, layerStage string, img *buildkit.ResolvedBox, userIsRoot bool) {
@@ -118,13 +118,10 @@ func emitRun(b *strings.Builder, step *spec.Step, layerStage string, img *buildk
 		mounts = append(mounts, buildkit.OwnedCacheMount(npmCacheDir, img.UID, img.GID).String())
 	}
 	fmt.Fprintf(b, "RUN %s %s <<'OVCMD'\nset -e\n%s\nOVCMD\n", strings.Join(mounts, " "), BuildStepShellHeredoc(),
-		strings.TrimRight(kit.RenderRunCommand(step, "", nil), "\n"))
+		strings.TrimRight(stepkit.RenderRunCommand(step, "", nil), "\n"))
 }
 
-// Build-mode Containerfile emit helpers, relocated verbatim from charly/tasks.go
-// (P8). vmshared.Step = spec.Step; ResolvedBox = buildkit.ResolvedBox. Behaviour is
-// charly keeps thin var-alias shims (var buildArchExports = deploykit.BuildArchExports, …) so the
-// other build/check/deploy callers stay unchanged until they relocate.
+// Build-mode Containerfile emit helpers. ResolvedBox = buildkit.ResolvedBox.
 
 // BuildArchExports emits the shell prelude that maps `uname -m` to a Go-style
 // ARCH (amd64/arm64/arm) for download/build steps.

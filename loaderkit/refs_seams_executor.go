@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/opencharly/sdk"
+	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/refs"
 	"github.com/opencharly/spec/spec"
@@ -24,8 +25,10 @@ import (
 // builder is hoisted here and candy/plugin-loader now calls it. Same consolidation the sdk kit
 // already applies to LoaderExecutor (load_via_executor.go's doc comment records the precedent).
 //
-// Every leg goes through the ONE dispatch any plugin uses to reach a peer — the host's
-// InvokeProvider, retrieved from the in-proc executor the host threads onto ctx
+// The download is the one in-process git fetch (kit.DefaultDownloader): fetching a repository into
+// the store is the host's own step, so no peer serves it. The legs that need a registry (migrating
+// the fresh cache, resolving a local template) go through the ONE dispatch any plugin uses to reach
+// a peer — the host's InvokeProvider, retrieved from the in-proc executor the host threads onto ctx
 // (sdk.ExecutorFromContext). The host's own InvokeProvider lazily connects an unregistered target,
 // so a peer not yet reached in this process still resolves.
 
@@ -45,7 +48,7 @@ func RefsSeamsFromContext(ctx context.Context, identity spec.Ref, reference map[
 // back off ctx.
 func RefsSeamsFromExecutor(ctx context.Context, ex *sdk.Executor, identity spec.Ref, reference map[string]spec.Resolved) spec.RefsCollectSeams {
 	return spec.RefsCollectSeams{
-		Downloader:   peerDownloader{ctx: ctx, ex: ex, identity: identity, reference: reference},
+		Downloader:   kit.DefaultDownloader{},
 		MigrateCache: func(path string) error { return migrateCacheViaPeer(ctx, ex, identity, path) },
 		ResolveLocal: func(body json.RawMessage) (*spec.ResolvedLocal, error) {
 			return resolveLocalViaPeer(ctx, ex, identity, reference, body)
@@ -86,39 +89,6 @@ func gitClient() *refs.GitClient {
 		gitClientInstance = refs.NewGitClient("")
 	})
 	return gitClientInstance
-}
-
-// peerDownloader is the spec.RefsDownloader face of the registered refs BACKEND, reached over
-// a relayed resolve instead of a typed in-proc handle. The backend itself is unchanged and unaware:
-// candy/plugin-refs serves the same Download behind both its typed method and its OpResolve leg.
-// Swapping the refs plugin still swaps the backend — that is the whole point of the seam, and it
-// survives this move intact.
-type peerDownloader struct {
-	ctx       context.Context
-	ex        *sdk.Executor
-	identity  spec.Ref
-	reference map[string]spec.Resolved
-}
-
-func (d peerDownloader) Download(repoPath, version string) (string, error) {
-	nodeIn, err := sdk.NewNodeInput(d.identity, d.reference, spec.RefsDownloadInput{RepoPath: repoPath, Version: version})
-	if err != nil {
-		return "", fmt.Errorf("refs download: %w", err)
-	}
-	resJSON, err := d.ex.Resolve(d.ctx, "kind:refs", nodeIn)
-	if err != nil {
-		return "", err
-	}
-	var reply spec.RefsDownloadReply
-	if len(resJSON) > 0 {
-		if uerr := json.Unmarshal(resJSON, &reply); uerr != nil {
-			return "", fmt.Errorf("refs download: decode reply: %w", uerr)
-		}
-	}
-	if reply.Dir == "" {
-		return "", fmt.Errorf("refs download: backend returned no cache dir for %s@%s", repoPath, version)
-	}
-	return reply.Dir, nil
 }
 
 // migrateCacheViaPeer brings a freshly-fetched remote-repo cache's PROJECT files up to the head

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,20 +46,11 @@ func refsTestReferences() map[string]spec.Resolved {
 	}
 }
 
-// TestRefsSeamsCarryAuthoredNodeIdentity proves the refs relay legs send DESIGN's #NodeInput and
-// #MigrateInput with the caller's authored node identity and linked references — never the
-// registry key or the derived-view cache path.
+// TestRefsSeamsCarryAuthoredNodeIdentity proves the refs relay leg sends DESIGN's #MigrateInput
+// with the caller's authored node identity — never the derived-view cache path.
 func TestRefsSeamsCarryAuthoredNodeIdentity(t *testing.T) {
-	refs := refsTestReferences()
-	var resolveNode spec.NodeInput
 	var migratePayload map[string]json.RawMessage
 	client := refsIdentityClient{
-		resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
-			if err := json.Unmarshal(in.GetResolve(), &resolveNode); err != nil {
-				t.Fatal(err)
-			}
-			return &pb.ResolveOutput{Resolve: []byte(`{"value":{"dir":"/cache/repo"}}`)}, nil
-		},
 		migrate: func(in *pb.MigrateInput) (*pb.MigrateOutput, error) {
 			if err := json.Unmarshal(in.GetMigrate(), &migratePayload); err != nil {
 				t.Fatal(err)
@@ -67,21 +59,7 @@ func TestRefsSeamsCarryAuthoredNodeIdentity(t *testing.T) {
 		},
 	}
 	ex := sdk.NewInProcExecutor(client, "test")
-	seams := RefsSeamsFromExecutor(refsTestCtx(), ex, "cache-node", refs)
-
-	dir, err := seams.Downloader.Download("github.com/o/r", "v1")
-	if err != nil {
-		t.Fatalf("Download: %v", err)
-	}
-	if dir != "/cache/repo" {
-		t.Fatalf("Download dir = %q, want /cache/repo", dir)
-	}
-	if resolveNode.Identity != "cache-node" {
-		t.Fatalf("refs resolve identity = %q, want authored cache-node", resolveNode.Identity)
-	}
-	if len(resolveNode.Reference) != 1 || resolveNode.Reference["base"].Kind != "source" {
-		t.Fatalf("refs resolve reference = %+v, want the caller's linked references", resolveNode.Reference)
-	}
+	seams := RefsSeamsFromExecutor(refsTestCtx(), ex, "cache-node", refsTestReferences())
 
 	// DeriveRepoView drives MigrateCache over a private derived-view temp path. The payload's
 	// identity must be the authored node, never that path; the path stays inside the body's args.
@@ -158,5 +136,50 @@ func TestSubstrateResolveCarriesAuthoredNodeIdentity(t *testing.T) {
 	}
 	if len(got.Reference) != 1 || got.Reference["base"].Kind != "source" {
 		t.Fatalf("substrate resolve reference = %+v, want the caller's linked references", got.Reference)
+	}
+}
+
+// TestRefsSeamsDownloadIsInProcess proves the download leg is the in-process git fetch: it fetches
+// a real local repository (git's own insteadOf rewrites the https URL to a file:// directory, with an
+// isolated cache) through an executor whose client has no Resolve method, so a download that asked
+// a peer for a word would fail.
+func TestRefsSeamsDownloadIsInProcess(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "o", "r.git")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = src
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(src, "charly.yml"), []byte("repo: o/r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", ".")
+	runGit("commit", "-q", "-m", "fixture")
+	runGit("tag", "v1")
+	gitConfig := filepath.Join(root, "gitconfig")
+	if err := os.WriteFile(gitConfig, []byte("[url \"file://"+root+"/\"]\n\tinsteadOf = https://github.com/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+
+	ex := sdk.NewInProcExecutor(refsIdentityClient{}, "test")
+	seams := RefsSeamsFromExecutor(refsTestCtx(), ex, "cache-node", refsTestReferences())
+	dir, err := seams.Downloader.Download("github.com/o/r", "v1")
+	if err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "charly.yml")); err != nil {
+		t.Fatalf("download dir %q has no charly.yml: %v", dir, err)
 	}
 }

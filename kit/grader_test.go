@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
-// grader_test.go — unit tests for the grader mechanism itself (P12a: relocated from
-// charly/check_feature_grader_test.go). The RunPlan-dispatch-through-a-live-Runner
-// tests stayed in charly (check_feature_grader_test.go) since they need the core
-// Runner/LabelDescriptionSet machinery.
+// grader_test.go — unit tests for the grader mechanism itself. The RunPlan-dispatch-through-a-live-Runner
+// tests live in charly (check_feature_grader_test.go) since they need the core
+// Runner/spec.LabelDescriptionSet machinery.
 
 // --- parseVerdict --------------------------------------------------------
 
@@ -98,7 +98,7 @@ func TestRunAIOnce_NoCommand(t *testing.T) {
 func TestAgentGrader_GradeFail(t *testing.T) {
 	ai := &spec.Harness{Argv: []spec.Text{"sh", "-c", `echo '{"verdict":"fail","evidence":"port closed"}'`}}
 	g := &AgentGrader{Agent: ai, Target: "check-pod"}
-	res := g.Grade(context.Background(), GraderRequest{Keyword: "Then", Text: "the port answers"})
+	res := g.Grade(context.Background(), stepkit.GraderRequest{Keyword: "Then", Text: "the port answers"})
 	if res.Status != StatusFail {
 		t.Fatalf("want StatusFail, got %v", res.Status)
 	}
@@ -110,7 +110,7 @@ func TestAgentGrader_GradeFail(t *testing.T) {
 func TestAgentGrader_UnparseableIsFail(t *testing.T) {
 	ai := &spec.Harness{Argv: []spec.Text{"sh", "-c", `echo "I have no idea"`}}
 	g := &AgentGrader{Agent: ai, Target: "check-pod"}
-	res := g.Grade(context.Background(), GraderRequest{Keyword: "Then", Text: "x"})
+	res := g.Grade(context.Background(), stepkit.GraderRequest{Keyword: "Then", Text: "x"})
 	if res.Status != StatusFail {
 		t.Fatalf("unparseable grader output must FAIL (never silent pass), got %v", res.Status)
 	}
@@ -121,7 +121,7 @@ func TestAgentGrader_UnparseableIsFail(t *testing.T) {
 // TestBuildGraderPrompt_PillarName is the check-coverage gate for the grader
 // system prompt naming the ADE pillar ("Agent Driven Evaluation").
 func TestBuildGraderPrompt_PillarName(t *testing.T) {
-	prompt := buildGraderPrompt(GraderRequest{Keyword: "agent-check", Text: "the port answers"}, "check-pod", "")
+	prompt := buildGraderPrompt(stepkit.GraderRequest{Keyword: "agent-check", Text: "the port answers"}, "check-pod", "")
 	if !strings.Contains(prompt, "Agent Driven Evaluation") {
 		t.Fatalf("grader prompt must name the pillar 'Agent Driven Evaluation'; got:\n%s", prompt)
 	}

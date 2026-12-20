@@ -51,6 +51,13 @@ const SystemConfigEnv = "CHARLY_SYSTEM_CONFIG"
 // DefaultSystemConfigPath is the system config layer path.
 const DefaultSystemConfigPath = "/etc/charly/charly.yml"
 
+func systemConfigPath() string {
+	if path := os.Getenv(SystemConfigEnv); path != "" {
+		return path
+	}
+	return DefaultSystemConfigPath
+}
+
 // retiredSystemDirectives are top-level keys an OLDER charly PACKAGE wrote into the
 // SYSTEM layer that the current contract no longer accepts there. `version` is the
 // first: spec #183 removed the field from the closed #NodeDoc, so a leftover stamp at
@@ -68,17 +75,13 @@ var retiredSystemDirectives = []string{"version"}
 // layer left empty once its retired directives are dropped. The per-host deploy
 // overlay is NOT a layer here — see the file header for why.
 func readConfigStack(dir string) ([]byte, bool, error) {
-	systemPath := os.Getenv(SystemConfigEnv)
-	if systemPath == "" {
-		systemPath = DefaultSystemConfigPath
-	}
 	projectPath := filepath.Join(dir, spec.UnifiedFileName)
 
 	var layers [][]byte
 	for _, l := range []struct {
 		path   string
 		system bool
-	}{{systemPath, true}, {projectPath, false}} {
+	}{{systemConfigPath(), true}, {projectPath, false}} {
 		if l.path == "" || !kit.FileExists(l.path) {
 			continue
 		}

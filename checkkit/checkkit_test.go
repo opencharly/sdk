@@ -3,7 +3,7 @@ package checkkit
 import (
 	"testing"
 
-	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
 )
 
 func TestSnapshotCheckEnvNilRunner(t *testing.T) {
@@ -17,12 +17,9 @@ func TestSnapshotCheckEnvNilRunner(t *testing.T) {
 // anchoring on the plugin→host wire leg: SnapshotCheckEnv MUST carry the runner's CandyDirs,
 // or the host sees an empty map and a step that names a file relative to its authoring candy
 // fails with `candy "…" is absent from the source scan (0 candies scanned)`.
-// (The host→plugin snapshot already carries CandyDirs; only this leg was missing it —
-// a regression from the R3 checkkit one-home cutover, which replaced the plugin-local
-// snapshot that DID set it.)
 func TestSnapshotCheckEnvCarriesCandyDirs(t *testing.T) {
 	dirs := map[string]string{"github.com/opencharly/layer-example": "/cache/layer-example"}
-	kr := kit.NewRunner(kit.RunnerConfig{CandyDirs: dirs})
+	kr := stepkit.NewRunner(stepkit.RunnerConfig{CandyDirs: dirs})
 
 	ce := SnapshotCheckEnv(kr)
 	if len(ce.CandyDirs) != len(dirs) {

@@ -32,9 +32,10 @@ import (
 //     (EmitOwnedContent), reading nothing but the box — the plugin-build render runs with Config nil.
 //
 // The first content kind is `kind:skill` (opencharly/plugin-harness-kind): a skill a composed candy
-// owns is installed at ~/.agents/skills/<name>/ and labelled ai.opencharly.skill. That used to be a
-// carrier candy's `copy: .agents/skills` step, which could never reach its own repo root
-// (opencharly/sdk#444) and failed every remote import (distro-arch#73).
+// owns installs into the skill tree of each harness service the stack composes, as
+// `<skill_dir>/<moniker>/SKILL.md`, an agent definition into that service's `agent_dir` as
+// `<agent_dir>/<moniker>.md` (DESIGN §15), and the skill is labelled ai.opencharly.skill. The kind
+// decides the files; this package stages and installs what it answers.
 //
 // THE STAGE. Each file is copied out of its host source (a remote candy's repo@version cache sits
 // OUTSIDE the build context) into `<buildDir>/_content/<box>/`, laid out as the image user's home

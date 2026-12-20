@@ -21,6 +21,8 @@ type relayTestClient struct {
 	migrate  func(*pb.MigrateInput) (*pb.MigrateOutput, error)
 	check    func(*pb.CheckInput) (*pb.CheckOutput, error)
 	venue    func(*pb.VenueInput) (*pb.VenueOutput, error)
+	closure  func(*pb.ClosureInput) (*pb.ClosureOutput, error)
+	lease    func(*pb.LeaseInput) (*pb.LeaseOutput, error)
 }
 
 func (c relayTestClient) Resolve(_ context.Context, in *pb.ResolveInput, _ ...grpc.CallOption) (*pb.ResolveOutput, error) {
@@ -65,6 +67,20 @@ func (c relayTestClient) Venue(_ context.Context, in *pb.VenueInput, _ ...grpc.C
 	return c.venue(in)
 }
 
+func (c relayTestClient) Closure(_ context.Context, in *pb.ClosureInput, _ ...grpc.CallOption) (*pb.ClosureOutput, error) {
+	if c.closure == nil {
+		return nil, &unexpectedRPCCall{name: "closure"}
+	}
+	return c.closure(in)
+}
+
+func (c relayTestClient) Lease(_ context.Context, in *pb.LeaseInput, _ ...grpc.CallOption) (*pb.LeaseOutput, error) {
+	if c.lease == nil {
+		return nil, &unexpectedRPCCall{name: "lease"}
+	}
+	return c.lease(in)
+}
+
 type unexpectedRPCCall struct{ name string }
 
 func (e *unexpectedRPCCall) Error() string { return "unexpected RPC: " + e.name }
@@ -86,8 +102,8 @@ func TestResolveSendsDesignNodeInput(t *testing.T) {
 	var gotRaw []byte
 	client := relayTestClient{resolve: func(in *pb.ResolveInput) (*pb.ResolveOutput, error) {
 		gotRaw = in.GetResolve()
-		if key := relayKeyOf(t, in.GetHeaderJson()); key != "kind:refs" {
-			t.Fatalf("call-header key = %q, want kind:refs", key)
+		if key := relayKeyOf(t, in.GetHeaderJson()); key != "kind:local" {
+			t.Fatalf("call-header key = %q, want kind:local", key)
 		}
 		return &pb.ResolveOutput{Resolve: []byte(`{"value":{"dir":"/cache/x"}}`)}, nil
 	}}
@@ -96,7 +112,7 @@ func TestResolveSendsDesignNodeInput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewNodeInput: %v", err)
 	}
-	value, err := ex.Resolve(relayTestCtx(), "kind:refs", in)
+	value, err := ex.Resolve(relayTestCtx(), "kind:local", in)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -115,7 +131,7 @@ func TestResolveSendsDesignNodeInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	if identity != "web-node" {
-		t.Fatalf("identity = %q, want authored node web-node, never the registry key kind:refs", identity)
+		t.Fatalf("identity = %q, want authored node web-node, never the registry key kind:local", identity)
 	}
 	var refs map[string]spec.Resolved
 	if err := json.Unmarshal(got["reference"], &refs); err != nil {
@@ -163,9 +179,9 @@ func TestRelayRefusesInventedIdentity(t *testing.T) {
 	}
 	ex := NewInProcExecutor(client, "test")
 	body := spec.Opaque{"x": 1}
-	for _, identity := range []spec.Ref{"kind:refs", "/tmp/derived-view", ""} {
+	for _, identity := range []spec.Ref{"kind:local", "/tmp/derived-view", ""} {
 		in := spec.NodeInput{Identity: identity, Body: body, Reference: map[string]spec.Resolved{}}
-		if _, err := ex.Resolve(relayTestCtx(), "kind:refs", in); err == nil || !strings.Contains(err.Error(), "#Ref") {
+		if _, err := ex.Resolve(relayTestCtx(), "kind:local", in); err == nil || !strings.Contains(err.Error(), "#Ref") {
 			t.Errorf("Resolve identity %q: err = %v, want a #Ref refusal", identity, err)
 		}
 		mig := MigrateInput{Identity: identity, Body: body}
@@ -411,5 +427,126 @@ func TestVenueSurfacesHostDenialAndRefusesEmptyReply(t *testing.T) {
 	}}
 	if _, err := NewInProcExecutor(empty, "test").Venue(relayTestCtx(), "kind:vm", in); err == nil || !strings.Contains(err.Error(), "empty #VenueOutput") {
 		t.Fatalf("empty reply error = %v, want a protocol error naming the empty #VenueOutput", err)
+	}
+}
+
+// TestClosureAsksTheClosureRowAndDecodesTheReport proves Executor.Closure sends the empty
+// #ClosureInput under the call header's `host:closure` key and decodes the reply into the typed
+// spec.ClosureOutput (D-PLUG-6, §4.6): every field of a closure plugin survives the wire.
+func TestClosureAsksTheClosureRowAndDecodesTheReport(t *testing.T) {
+	var gotIn, gotHdr []byte
+	client := relayTestClient{closure: func(in *pb.ClosureInput) (*pb.ClosureOutput, error) {
+		gotIn, gotHdr = in.GetClosure(), in.GetHeaderJson()
+		return &pb.ClosureOutput{Closure: []byte(`{"plugin":[{"word":"vm","repo":"opencharly/plugin-vm","release":"v2026.276.1100","via":[["vm"]],"provide":["kind:vm"],"used":true,"run":"binary"}]}`)}, nil
+	}}
+	out, err := NewInProcExecutor(client, "test").Closure(relayTestCtx())
+	if err != nil {
+		t.Fatalf("Closure: %v", err)
+	}
+	if string(gotIn) != "{}" {
+		t.Errorf("closure payload = %s, want the empty #ClosureInput {}", gotIn)
+	}
+	if !strings.Contains(string(gotHdr), `"key":"host:closure"`) {
+		t.Errorf("closure header = %s, want key host:closure", gotHdr)
+	}
+	if len(out.Plugin) != 1 {
+		t.Fatalf("closure plugins = %+v, want exactly one", out.Plugin)
+	}
+	p := out.Plugin[0]
+	if p.Word != "vm" || p.Repo != "opencharly/plugin-vm" || p.Release != "v2026.276.1100" || !p.Used || p.Run != "binary" ||
+		len(p.Via) != 1 || len(p.Via[0]) != 1 || p.Via[0][0] != "vm" || len(p.Provide) != 1 || p.Provide[0] != "kind:vm" {
+		t.Errorf("decoded plugin = %+v, want every field of the reply", p)
+	}
+}
+
+// TestClosureReportsAnEmptyProjectAsAnEmptyList proves an empty project's reply `{"plugin":[]}` is
+// accepted as a non-nil empty list, while a reply with no plugin list (`{}`, `{"plugin":null}`, no
+// payload at all) is refused with an error naming the closure row: core owes an initialized list,
+// and a null or absent one is a protocol error, never a success (D-PLUG-6).
+func TestClosureReportsAnEmptyProjectAsAnEmptyList(t *testing.T) {
+	ask := func(raw string) (spec.ClosureOutput, error) {
+		client := relayTestClient{closure: func(*pb.ClosureInput) (*pb.ClosureOutput, error) {
+			return &pb.ClosureOutput{Closure: []byte(raw)}, nil
+		}}
+		return NewInProcExecutor(client, "test").Closure(relayTestCtx())
+	}
+	out, err := ask(`{"plugin":[]}`)
+	if err != nil || out.Plugin == nil || len(out.Plugin) != 0 {
+		t.Fatalf(`{"plugin":[]} = %+v, err=%v; want a non-nil empty list and no error`, out, err)
+	}
+	for _, raw := range []string{`{"plugin":null}`, `{}`, ``} {
+		if _, err := ask(raw); err == nil || !strings.Contains(err.Error(), "closure") {
+			t.Errorf("reply %q: err = %v, want an error naming the closure row", raw, err)
+		}
+	}
+}
+
+// TestClosureSurfacesHostDenial proves a #Error the host returns on the closure row is the
+// call's error, not an empty closure.
+func TestClosureSurfacesHostDenial(t *testing.T) {
+	client := relayTestClient{closure: func(*pb.ClosureInput) (*pb.ClosureOutput, error) {
+		return &pb.ClosureOutput{ErrorJson: []byte(`{"code":"denied","message":"no project"}`)}, nil
+	}}
+	if _, err := NewInProcExecutor(client, "test").Closure(relayTestCtx()); err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Fatalf("host denial error = %v, want the host's #Error surfaced", err)
+	}
+}
+
+// TestLeaseAsksTheLeaseRowAndDecodesTheAnswer proves Executor.Lease sends the request key under
+// the call header's `host:lease` key and decodes the answer into the typed spec.LeaseOutput
+// (D-HW-4, §4.6): a stranded record with its reason, a resumed holder and a left holder survive
+// the wire.
+func TestLeaseAsksTheLeaseRowAndDecodesTheAnswer(t *testing.T) {
+	var gotIn, gotHdr []byte
+	client := relayTestClient{lease: func(in *pb.LeaseInput) (*pb.LeaseOutput, error) {
+		gotIn, gotHdr = in.GetLease(), in.GetHeaderJson()
+		return &pb.LeaseOutput{Lease: []byte(`{"lease":[{"state":{"claimant":"check-web","resource":"gpu0","mode":"exclusive","process":{"id":4242,"started":"12345","boot":"boot-1"},"progress":"ending","holder":["pod.web"]},"stranded":"another claim holds gpu0"}],"resumed":["pod.api"],"left":[{"claimant":"check-web","holder":"pod.web","reason":"another claim holds gpu0"}]}`)}, nil
+	}}
+	out, err := NewInProcExecutor(client, "test").Lease(relayTestCtx(), spec.LeaseInput{"end": map[string]any{"claimant": "check-web"}})
+	if err != nil {
+		t.Fatalf("Lease: %v", err)
+	}
+	if string(gotIn) != `{"end":{"claimant":"check-web"}}` {
+		t.Errorf("lease payload = %s, want the end request", gotIn)
+	}
+	if !strings.Contains(string(gotHdr), `"key":"host:lease"`) {
+		t.Errorf("lease header = %s, want key host:lease", gotHdr)
+	}
+	if len(out.Lease) != 1 || out.Lease[0].State.Claimant != "check-web" || out.Lease[0].State.Progress != "ending" ||
+		out.Lease[0].State.Process.Id != 4242 || out.Lease[0].Stranded != "another claim holds gpu0" ||
+		len(out.Resumed) != 1 || out.Resumed[0] != "pod.api" || len(out.Left) != 1 || out.Left[0].Holder != "pod.web" || out.Left[0].Reason == "" {
+		t.Errorf("decoded answer = %+v, want every field of the reply", out)
+	}
+}
+
+// TestLeaseRefusesAnEmptyReplyAndAcceptsAnEmptyAnswer proves a reply with no payload at all is a
+// protocol error naming the lease row, while a payload of `{}` is the answer of a call with
+// nothing to report, as DESIGN writes the three lists without `!`.
+func TestLeaseRefusesAnEmptyReplyAndAcceptsAnEmptyAnswer(t *testing.T) {
+	ask := func(raw string) (spec.LeaseOutput, error) {
+		client := relayTestClient{lease: func(*pb.LeaseInput) (*pb.LeaseOutput, error) {
+			return &pb.LeaseOutput{Lease: []byte(raw)}, nil
+		}}
+		return NewInProcExecutor(client, "test").Lease(relayTestCtx(), spec.LeaseInput{"recover": map[string]any{}})
+	}
+	if _, err := ask(`{}`); err != nil {
+		t.Fatalf(`{} = err %v; want an answer with nothing to report`, err)
+	}
+	if _, err := ask(``); err == nil || !strings.Contains(err.Error(), "lease") {
+		t.Errorf("empty payload: err = %v, want an error naming the lease row", err)
+	}
+	if _, err := ask(`{"lease": 3}`); err == nil || !strings.Contains(err.Error(), "decode") {
+		t.Errorf("malformed payload: err = %v, want a decode error", err)
+	}
+}
+
+// TestLeaseSurfacesHostDenial proves a #Error the host returns on the lease row is the call's
+// error, not an empty answer: a call from any command but `charly preempt` is denied (D-ROLE-7).
+func TestLeaseSurfacesHostDenial(t *testing.T) {
+	client := relayTestClient{lease: func(*pb.LeaseInput) (*pb.LeaseOutput, error) {
+		return &pb.LeaseOutput{ErrorJson: []byte(`{"code":"denied","message":"only charly preempt"}`)}, nil
+	}}
+	if _, err := NewInProcExecutor(client, "test").Lease(relayTestCtx(), spec.LeaseInput{"recover": map[string]any{}}); err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Fatalf("host denial error = %v, want the host's #Error surfaced", err)
 	}
 }

@@ -1,17 +1,17 @@
 package deploykit
 
 import (
-	"github.com/opencharly/sdk/kit"
 	"strings"
 
 	"github.com/opencharly/sdk/buildkit"
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/spec"
 )
 
-// Generator is the build-mode RENDER engine, homed in sdk/deploykit (P8).
+// Generator is the build-mode RENDER engine, homed in sdk/deploykit.
 //
 // WHY deploykit and not buildkit: the render calls the build-compile helpers
-// resolveCascadePackages / compileLocalPkgStep / compileShellSnippetSteps
+// CompileLocalPkgStep / CompileShellSnippetSteps
 // (sdk/deploykit/install_build.go) and reads deploykit.CandyModel. The import
 // DAG is one-way deploykit→buildkit, so a buildkit-hosted render would cycle.
 // deploykit already holds the build-compile foundation, so the render belongs
@@ -21,10 +21,10 @@ import (
 // buildkit.ResolvedBox. Every host-coupled dependency the render needs — the
 // Config/Candy-graph label aggregators (CollectBox*/Collect*/Aggregate*), init
 // resolution (ActiveInit/ResolveInitSystem), the registry/plugin Invoke legs
-// (ensureBuildersConnected, OpResolve/OpEmit), the registry image probe
+// (OpResolve/OpEmit), the registry image probe
 // (InspectImageUser), and the few Config/BoxConfig reads — is threaded
-// in as a function-value SEAM field (added compiler-driven as each render
-// method is relocated onto this type). The charly-side resolve half
+// in as a function-value SEAM field (one per host dependency a render
+// method reaches). The charly-side resolve half
 // (NewGenerator: LoadConfig/ScanAllCandy/loadProjectPlugins/ResolveAllBox/
 // ComputeIntermediates/GlobalCandyOrder) constructs this value and wires the
 // seams from the existing core functions; the podman orchestration
@@ -49,7 +49,7 @@ type Generator struct {
 	// the step's `schema:` from the project's loaded CUE context (or fills its `skeleton:` from
 	// `${name}` placeholders) and returns the bytes; the emitter writes them to `out:` in the
 	// image. A generator with no renderer refuses such a step.
-	Render kit.RenderSeam
+	Render stepkit.RenderSeam
 
 	// LocalPkgBuild is the dev-local-pkg build context: the in-development binary
 	// + plugins + CalVer + arch + charly.yml the release-package plugin builds
@@ -60,7 +60,7 @@ type Generator struct {
 	LocalPkgBuild *spec.LocalPkgBuildContext
 
 	// Config + InitConfig are the RESOLVE-side inputs the host render-prep pass
-	// (RenderPrepBox/RenderPrepAll in render_prep.go, K3-U3) reads to fill the
+	// (RenderPrepBox/RenderPrepAll in render_prep.go) reads to fill the
 	// per-box build-render caches (RenderCandyOrder/CandyCaps/ActiveInits/
 	// InitSystem/InitDef/BakedMetadata) before the resolved-project envelope is
 	// projected. The host (charly's toDeploykit) sets both from its resolved state;
@@ -82,7 +82,7 @@ type Generator struct {
 	// OpResolve reply for ONE image (Invoked once per (candy, builder)); RESET per image.
 	detectionBuilderReplies map[string]spec.BuilderResolveReply
 
-	// --- HOST-COUPLED SEAMS (P8) ---
+	// --- HOST-COUPLED SEAMS ---
 	// The render's host-side dependencies, threaded as function values by the core
 	// resolve half (charly's g.toDeploykit()). Each wraps a core mechanism the render
 	// reaches THROUGH the seam so no render-specific per-kind code stays in charly.
@@ -102,7 +102,7 @@ type Generator struct {
 	// ValidateTextEgress gates a rendered TEXT artifact (the Containerfile — rejects the
 	// "<no value>" template-failure marker) against the rendered_text constraint — mode
 	// "text". Distinct from ValidateEgress (bytes) because the Containerfile is a rendered
-	// string, not a YAML/JSON blob (#67 render-DRIVE move). Same wiring/dispatch mechanism
+	// string, not a YAML/JSON blob. Same wiring/dispatch mechanism
 	// as ValidateEgress above, just the "text" mode.
 	ValidateTextEgress func(label, text string) error
 
@@ -137,10 +137,10 @@ type Generator struct {
 	RenderLocalPkgImageInstall func(step *LocalPkgInstallStep, localPkgBuild *spec.LocalPkgBuildContext, imageDir, boxName string) (string, error)
 
 	// ResolveInlineBuilder OpResolves an externalized INLINE builder and returns its in-candy
-	// fragment (C10 InlineFragment) — plugin-side peer-dispatch since K-wave 2 cone R1, sharing the
-	// ONE resolveBuilderStage its detection/external siblings below use (R3). The builder plugin is
-	// connected from its declared manifest, which is why no
-	// separate EnsureBuildersConnected seam sits beside it any more. Used by WriteCandySteps.
+	// fragment — plugin-side peer-dispatch, sharing the
+	// ONE resolveBuilderStage its detection/external siblings below use. The builder plugin is
+	// connected from its declared manifest, so no separate EnsureBuildersConnected seam exists.
+	// Used by WriteCandySteps.
 	ResolveInlineBuilder func(candyName, builderName string, bDef *buildkit.BuilderDef, ctx *spec.BuildStageContext, img *spec.ResolvedBox) (inlineFragment string, err error)
 
 	// ResolveDetectionBuilderStage resolves + Invokes an externalized DETECTION-builder

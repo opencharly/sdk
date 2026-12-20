@@ -330,15 +330,8 @@ func SingleCandyMappingNode(path string, data []byte) (*yaml.Node, error) {
 // candyBodyFields is the admitted top-level key set of a candy BODY: the CLOSED `#Candy` schema's OWN
 // field set projected from the compiled contract (cueKindDefs["candy"] → cueDefFields, the same
 // contract-declared-field extraction the parse's declared-fields floor uses). ONE source — the
-// schema — so the load-time field gate cannot drift from the thing it gates.
-//
-// It replaces a hand-maintained list of the same keys that had drifted BOTH ways, because nothing
-// tied it to the schema it duplicated: that list still admitted four fields `#Candy` had retired
-// (`version`, `from`, `libvirt`, `localpkg`) and it rejected five fields `#Candy` declares
-// (`external_builder`, `skills`, `packaging`, `agent_provide`, `terminal_profile`) — so a legacy
-// manifest using any of those five failed to load with a bogus plural/singular-typo message. A
-// retired field now stops being admitted the moment the schema drops it, and a new field is
-// admissible the moment the schema declares it.
+// schema — so the load-time field gate cannot drift from the thing it gates: a field is admitted
+// exactly while `#Candy` declares it.
 //
 // LAZY (sync.OnceValue) like the schema itself, so a command that parses no candy manifest pays
 // nothing. It cannot be nil-where-a-map-is-needed: cueDefFields only returns nil for a def absent

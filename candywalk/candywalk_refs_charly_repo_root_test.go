@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// candywalk_refs_charly_repo_root_test.go — the BARE charly repo-root ref as a corpus SOURCE
+// candywalk_refs_charly_repo_root_test.go — the BARE charly repo-root ref as an input of the corpus
 // (opencharly/sdk#468).
 //
 // The refusal this file guards was added for ONE form: `@github.com/opencharly/charly/candy/<name>`,
@@ -20,13 +20,13 @@ import (
 // because the subpath arm IS the regression guard: a box submodule that still carries the pre-cutover
 // ref must not start resolving it through the network.
 
-// TestCollectRefs_CharlyRepoRootIsACorpusSource is the R7 gate on opencharly/sdk#468: the BARE
-// repo-root ref must be COLLECTED (it is a corpus source) while BOTH spellings of the pre-cutover
+// TestCollectRefs_CharlyRepoRootIsAnInputOfTheCorpus is the R7 gate on opencharly/sdk#468: the BARE
+// repo-root ref must be COLLECTED (it is an input of the corpus) while BOTH spellings of the pre-cutover
 // subpath form stay refused, and a sibling ref in the same list is untouched.
 //
 // Pre-fix this test collects one ref where two were declared: the charly repo-root pin vanished with
 // no error and no message, which is what made three skills unreachable from the corpus.
-func TestCollectRefs_CharlyRepoRootIsACorpusSource(t *testing.T) {
+func TestCollectRefs_CharlyRepoRootIsAnInputOfTheCorpus(t *testing.T) {
 	const (
 		repoRoot    = "@github.com/opencharly/charly:v2026.296.2303"
 		subpath     = "@github.com/opencharly/charly/candy/charly-core:v2026.296.2303"
@@ -59,7 +59,7 @@ func TestCollectRefs_CharlyRepoRootIsACorpusSource(t *testing.T) {
 	}
 	for ref, seen := range want {
 		if !seen {
-			t.Fatalf("collectRefs DROPPED %q — the bare repo-root form is a corpus SOURCE "+
+			t.Fatalf("collectRefs DROPPED %q — the bare repo-root form is an input of the corpus "+
 				"(opencharly/sdk#468) and a sibling declared ref must never vanish silently "+
 				"(opencharly/sdk#322); got %v", ref, got)
 		}
@@ -94,11 +94,11 @@ func TestCollectEntitiesRemote_CharlyRepoRootManifestEmitsSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The fetched tree: charly's real shape — routing-only `skill:` nodes in the ROOT manifest, each
-	// owned by the `charly-skill-shelf` concept candy, with the prose under `.agents/skills/<name>/`.
+	// The fetched tree: charly's real shape — `skill:` nodes in the ROOT manifest, each owned by the
+	// `charly-skill-shelf` concept candy, its prose in the file at the node's `location`.
 	tree := t.TempDir()
 	for _, name := range []string{"charly-version", "go", "go-quality", "plugin"} {
-		d := filepath.Join(tree, AgentsSkillsDir, name)
+		d := filepath.Join(tree, ".agents", "skills", name)
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -110,21 +110,25 @@ func TestCollectEntitiesRemote_CharlyRepoRootManifestEmitsSkills(t *testing.T) {
 	rootBody := `charly-version:
     skill:
         description: fixture
+        location: .agents/skills/charly-version/SKILL.md
         family: core
         owner: charly-skill-shelf
 go:
     skill:
         description: fixture
+        location: .agents/skills/go/SKILL.md
         family: internals
         owner: charly-skill-shelf
 go-quality:
     skill:
         description: fixture
+        location: .agents/skills/go-quality/SKILL.md
         family: internals
         owner: charly-skill-shelf
 plugin:
     skill:
         description: fixture
+        location: .agents/skills/plugin/SKILL.md
         family: internals
         owner: charly-skill-shelf
 `
