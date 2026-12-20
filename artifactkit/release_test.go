@@ -157,9 +157,7 @@ func TestReadReleasePublicPath(t *testing.T) {
 		}
 	})
 	t.Run("wrong platform", func(t *testing.T) {
-		if r, err := ReadRelease(store, good, good.Digest, v1.Platform{OS: "linux", Architecture: "riscv64"}); r != nil || err == nil {
-			t.Fatal("wrong platform accepted")
-		}
+		mustRejectRelease(t, store, good, v1.Platform{OS: "linux", Architecture: "riscv64"}, "plugin release has no image for linux/riscv64")
 	})
 }
 

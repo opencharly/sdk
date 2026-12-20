@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/opencharly/sdk/storekit"
@@ -18,6 +19,7 @@ func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 		name, arch, path, variant, configOS, entrypoint, configMedia, layerMedia string
 		mode                                                                     int64
 		want, second, trailer, nonRegular, extraArg                              bool
+		wantError                                                                string
 	}{
 		{name: "matching", arch: "amd64", path: "plugin", mode: 0755, want: true},
 		{name: "wrong platform", arch: "arm64", path: "plugin", mode: 0755},
@@ -29,9 +31,9 @@ func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 		{name: "wrong layer media type", arch: "amd64", layerMedia: v1.MediaTypeImageLayer, path: "plugin", mode: 0755},
 		{name: "wrong name", arch: "amd64", path: "not-plugin", mode: 0755},
 		{name: "not executable", arch: "amd64", path: "plugin", mode: 0644},
-		{name: "non-regular member with data", arch: "amd64", path: "plugin", mode: 0755, nonRegular: true},
-		{name: "extra archive member", arch: "amd64", path: "plugin", mode: 0755, second: true},
-		{name: "trailing bytes", arch: "amd64", path: "plugin", mode: 0755, trailer: true},
+		{name: "non-regular member with data", arch: "amd64", path: "plugin", mode: 0755, nonRegular: true, wantError: "plugin image has no valid executable member"},
+		{name: "extra archive member", arch: "amd64", path: "plugin", mode: 0755, second: true, wantError: "plugin image must contain only its executable"},
+		{name: "trailing bytes", arch: "amd64", path: "plugin", mode: 0755, trailer: true, wantError: "invalid trailer after the plugin image archive"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := storekit.OpenStoreDir(t.TempDir())
@@ -104,7 +106,7 @@ func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 			if tc.want && (err != nil || !bytes.Equal(got, payload)) {
 				t.Fatalf("selected binary %q: %v", got, err)
 			}
-			if !tc.want && (err == nil || got != nil) {
+			if !tc.want && (err == nil || got != nil || (tc.wantError != "" && !strings.Contains(err.Error(), tc.wantError))) {
 				t.Fatalf("bad platform image admitted: %q, %v", got, err)
 			}
 		})
