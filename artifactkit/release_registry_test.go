@@ -21,6 +21,11 @@ import (
 
 func releaseRegistryFixture(t *testing.T, store *storekit.Store, index v1.Descriptor, drop, corrupt digest.Digest) (*httptest.Server, ociregistry.Interface, ociref.Reference, *atomic.Int64) {
 	t.Helper()
+	return releaseRegistryMutableFixture(t, store, func() v1.Descriptor { return index }, drop, corrupt)
+}
+
+func releaseRegistryMutableFixture(t *testing.T, store *storekit.Store, index func() v1.Descriptor, drop, corrupt digest.Digest) (*httptest.Server, ociregistry.Interface, ociref.Reference, *atomic.Int64) {
+	t.Helper()
 	const prefix = "/v2/test/plugin/"
 	var requests atomic.Int64
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +37,7 @@ func releaseRegistryFixture(t *testing.T, store *storekit.Store, index v1.Descri
 			return
 		}
 		if id == "v2026.1.1" && kind == "manifests" {
-			id = index.Digest.String()
+			id = index().Digest.String()
 		}
 		if id == drop.String() {
 			http.NotFound(w, r)
@@ -176,5 +181,54 @@ func TestReadRegistryReleaseOfflineMiss(t *testing.T) {
 	got, err := ReadRegistryRelease(t.Context(), nil, images, ref, digest.FromString("uncached fixture"), platform, fixtureTransferBudget)
 	if got != nil || err == nil || !strings.Contains(err.Error(), "not cached and no registry") {
 		t.Fatalf("offline miss returned %v, %v", got, err)
+	}
+}
+
+func TestReadRegistryReleaseReusesOnlyCurrentUnpinnedIndex(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	source := storekit.OpenStoreDir(t.TempDir())
+	platform := v1.Platform{OS: "linux", Architecture: "amd64"}
+	original, bin, _, _, _ := publicPathFixture(t, source, platform)
+	first := indexWith(t, source, original)
+	arm, _, _, _, _ := publicPathFixture(t, source, v1.Platform{OS: "linux", Architecture: "arm64"})
+	second := indexWith(t, source, slices.Concat(original, arm[:1]))
+	var current atomic.Pointer[v1.Descriptor]
+	current.Store(&first)
+	srv, client, ref, requests := releaseRegistryMutableFixture(t, source, func() v1.Descriptor { return *current.Load() }, "", "")
+	images, err := storekit.OpenImageStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(want v1.Descriptor) {
+		t.Helper()
+		got, err := ReadRegistryRelease(t.Context(), client, images, ref, "", platform, fixtureTransferBudget)
+		if err != nil || got == nil || got.Index != want.Digest || !bytes.Equal(got.Executable, bin) {
+			t.Fatalf("want %s, got %v, %v", want.Digest, got, err)
+		}
+		have, ok, err := images.Lookup(ref.String())
+		if err != nil || !ok || have != want.Digest.String() {
+			t.Fatalf("tag cache points to %q, want %s: %v", have, want.Digest, err)
+		}
+	}
+	read(first)
+	cold := requests.Load()
+	if cold <= 1 {
+		t.Fatalf("cold graph was not transferred: %d", cold)
+	}
+	read(first)
+	if warm := requests.Load() - cold; warm != 1 {
+		t.Errorf("warm request count=%d, want 1 tag verification", warm)
+	}
+	before := requests.Load()
+	current.Store(&second)
+	read(second)
+	if requests.Load()-before <= 1 {
+		t.Fatal("moved tag did not fetch its new graph")
+	}
+	srv.Close()
+	got, err := ReadRegistryRelease(t.Context(), client, images, ref, "", platform, fixtureTransferBudget)
+	if got != nil || err == nil {
+		t.Fatalf("unverifiable tag reused the cache: got=%v err=%v", got, err)
 	}
 }
