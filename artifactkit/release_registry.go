@@ -68,6 +68,15 @@ func ReadRegistryRelease(ctx context.Context, registry ociregistry.Interface, im
 	if index.MediaType != v1.MediaTypeImageIndex || (expected != "" && index.Digest != expected) {
 		return nil, fmt.Errorf("image index does not match the declared release")
 	}
+	// A caller that did not pin the release still has to resolve the current
+	// tag. Once the registry's index bytes verify, the exact already-published
+	// graph can satisfy that identity without transferring its children again.
+	if expected == "" {
+		cached, err := readCachedRelease(images, st, key, index.Digest, platform)
+		if err != nil || cached != nil {
+			return cached, err
+		}
+	}
 	pull := releaseGraphReader{registry: registry, repo: ref.Repository, store: st, remaining: budget.MaxBytes, maxManifests: budget.MaxManifests, seen: map[digest.Digest]int64{}}
 	if err := pull.read(ctx, raw); err != nil {
 		return nil, err
