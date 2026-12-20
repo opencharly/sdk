@@ -26,7 +26,7 @@ type selectedRelease struct {
 
 func selectReleaseIndex(store *storekit.Store, index v1.Descriptor, expected digest.Digest, platform v1.Platform) (selectedRelease, error) {
 	var out selectedRelease
-	if index.Size > 4<<20 {
+	if index.Size > releaseMetadataLimit {
 		return out, fmt.Errorf("plugin release index is too large")
 	}
 	if index.MediaType != v1.MediaTypeImageIndex {

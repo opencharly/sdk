@@ -15,13 +15,17 @@ import (
 func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 	platform := v1.Platform{OS: "linux", Architecture: "amd64"}
 	for _, tc := range []struct {
-		name, arch, path, variant string
-		mode                      int64
-		want, second, trailer     bool
+		name, arch, path, variant, configOS, entrypoint, configMedia, layerMedia string
+		mode                                                                     int64
+		want, second, trailer                                                    bool
 	}{
 		{name: "matching", arch: "amd64", path: "plugin", mode: 0755, want: true},
 		{name: "wrong platform", arch: "arm64", path: "plugin", mode: 0755},
+		{name: "wrong config OS", arch: "amd64", configOS: "windows", path: "plugin", mode: 0755},
 		{name: "wrong config variant", arch: "amd64", path: "plugin", variant: "v2", mode: 0755},
+		{name: "wrong entry point", arch: "amd64", entrypoint: "/not-plugin", path: "plugin", mode: 0755},
+		{name: "wrong config media type", arch: "amd64", configMedia: v1.MediaTypeEmptyJSON, path: "plugin", mode: 0755},
+		{name: "wrong layer media type", arch: "amd64", layerMedia: v1.MediaTypeImageLayer, path: "plugin", mode: 0755},
 		{name: "wrong name", arch: "amd64", path: "not-plugin", mode: 0755},
 		{name: "not executable", arch: "amd64", path: "plugin", mode: 0644},
 		{name: "extra archive member", arch: "amd64", path: "plugin", mode: 0755, second: true},
@@ -55,14 +59,29 @@ func TestReleaseExecutableMatchesSelectedImage(t *testing.T) {
 			if err := z.Close(); err != nil {
 				t.Fatal(err)
 			}
-			image := v1.Image{Platform: v1.Platform{OS: "linux", Architecture: tc.arch, Variant: tc.variant}, Config: v1.ImageConfig{Entrypoint: []string{"/plugin"}}}
+			configOS, entrypoint := tc.configOS, tc.entrypoint
+			if configOS == "" {
+				configOS = "linux"
+			}
+			if entrypoint == "" {
+				entrypoint = "/plugin"
+			}
+			configMedia, layerMedia := tc.configMedia, tc.layerMedia
+			if configMedia == "" {
+				configMedia = v1.MediaTypeImageConfig
+			}
+			if layerMedia == "" {
+				layerMedia = v1.MediaTypeImageLayerGzip
+			}
+			image := v1.Image{Platform: v1.Platform{OS: configOS, Architecture: tc.arch, Variant: tc.variant}, Config: v1.ImageConfig{Entrypoint: []string{entrypoint}}}
+
 			config, err := json.Marshal(image)
 			if err != nil {
 				t.Fatal(err)
 			}
 			m := v1.Manifest{Versioned: specs.Versioned{SchemaVersion: 2}, MediaType: v1.MediaTypeImageManifest,
-				Config: releaseTestBlob(t, st, v1.MediaTypeImageConfig, config),
-				Layers: []v1.Descriptor{releaseTestBlob(t, st, v1.MediaTypeImageLayerGzip, layer.Bytes())}}
+				Config: releaseTestBlob(t, st, configMedia, config),
+				Layers: []v1.Descriptor{releaseTestBlob(t, st, layerMedia, layer.Bytes())}}
 			manifest, err := json.Marshal(m)
 			if err != nil {
 				t.Fatal(err)
