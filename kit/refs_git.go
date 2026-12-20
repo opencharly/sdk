@@ -13,8 +13,8 @@ import (
 // extraction); charly core reaches them via spec/refs directly. This file keeps ONLY:
 //   - DiscoverRemoteCandy, which needs the kit-local layout constant DefaultCandyDir; and
 //   - thin re-export shims for the primitives with a remaining sdk/candy caller (sdk/loaderkit +
-//     candy/plugin-refs's DefaultDownloader), so those keep compiling unchanged. The shims are
-//     tracked residue that die when loaderkit + plugin-refs migrate onto spec/refs in their cones.
+//     DefaultDownloader), so those keep compiling unchanged. The shims are tracked residue that
+//     die when loaderkit migrates onto spec/refs in its cone.
 var (
 	RepoGitURL       = refs.RepoGitURL       // sdk/loaderkit
 	GitDefaultBranch = refs.GitDefaultBranch // sdk/loaderkit
