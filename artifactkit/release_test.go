@@ -149,42 +149,7 @@ func TestReadReleasePublicPath(t *testing.T) {
 		})
 	}
 	t.Run("CUE archive members", func(t *testing.T) {
-		const cue = "package fixture\n"
-		for _, tc := range []struct {
-			name, member, link, want string
-			kind                     byte
-		}{
-			{"root regular member", ".", "", "invalid CUE archive member", tar.TypeReg},
-			{"absolute path", "/extra.cue", "", "invalid CUE archive member", tar.TypeReg},
-			{"parent traversal", "a/../extra.cue", "", "invalid CUE archive member", tar.TypeReg},
-			{"backslash path", "dir\\extra.cue", "", "invalid CUE archive member", tar.TypeReg},
-			{"normalized duplicate", "./fixture.cue", "", "duplicate CUE archive member", tar.TypeReg},
-			{"symbolic link", "extra.cue", "fixture.cue", "unsupported CUE archive member", tar.TypeSymlink},
-			{"hard link", "extra.cue", "fixture.cue", "unsupported CUE archive member", tar.TypeLink},
-			{"zero-length CUE", "empty.cue", "", "CUE archive has no source", tar.TypeReg},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				var raw bytes.Buffer
-				tw := tar.NewWriter(&raw)
-				if tc.name != "zero-length CUE" {
-					if err := tw.WriteHeader(&tar.Header{Name: "fixture.cue", Mode: 0644, Typeflag: tar.TypeReg, Size: int64(len(cue))}); err != nil {
-						t.Fatal(err)
-					}
-					if _, err := tw.Write([]byte(cue)); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if err := tw.WriteHeader(&tar.Header{Name: tc.member, Typeflag: tc.kind, Linkname: tc.link, Mode: 0644}); err != nil {
-					t.Fatal(err)
-				}
-				if err := tw.Close(); err != nil {
-					t.Fatal(err)
-				}
-				changed := append([]v1.Descriptor(nil), fixtures...)
-				changed[2] = releaseTestManifest(t, store, cueType, raw.Bytes())
-				mustRejectRelease(t, store, indexWith(t, store, changed), platform, tc.want)
-			})
-		}
+		checkCUEArchiveMembers(t, store, platform, fixtures)
 	})
 	t.Run("wrong pinned digest", func(t *testing.T) {
 		if r, err := ReadRelease(store, good, digest.FromString("wrong digest"), platform); r != nil || err == nil {
@@ -196,4 +161,44 @@ func TestReadReleasePublicPath(t *testing.T) {
 			t.Fatal("wrong platform accepted")
 		}
 	})
+}
+
+func checkCUEArchiveMembers(t *testing.T, store *storekit.Store, platform v1.Platform, fixtures []v1.Descriptor) {
+	t.Helper()
+	const cue = "package fixture\n"
+	for _, tc := range []struct {
+		name, member, link, want string
+		kind                     byte
+	}{
+		{"root regular member", ".", "", "invalid CUE archive member", tar.TypeReg},
+		{"absolute path", "/extra.cue", "", "invalid CUE archive member", tar.TypeReg},
+		{"parent traversal", "a/../extra.cue", "", "invalid CUE archive member", tar.TypeReg},
+		{"backslash path", "dir\\extra.cue", "", "invalid CUE archive member", tar.TypeReg},
+		{"normalized duplicate", "./fixture.cue", "", "duplicate CUE archive member", tar.TypeReg},
+		{"symbolic link", "extra.cue", "fixture.cue", "unsupported CUE archive member", tar.TypeSymlink},
+		{"hard link", "extra.cue", "fixture.cue", "unsupported CUE archive member", tar.TypeLink},
+		{"zero-length CUE", "empty.cue", "", "CUE archive has no source", tar.TypeReg},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var raw bytes.Buffer
+			tw := tar.NewWriter(&raw)
+			if tc.name != "zero-length CUE" {
+				if err := tw.WriteHeader(&tar.Header{Name: "fixture.cue", Mode: 0644, Typeflag: tar.TypeReg, Size: int64(len(cue))}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tw.Write([]byte(cue)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tw.WriteHeader(&tar.Header{Name: tc.member, Typeflag: tc.kind, Linkname: tc.link, Mode: 0644}); err != nil {
+				t.Fatal(err)
+			}
+			if err := tw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			changed := append([]v1.Descriptor(nil), fixtures...)
+			changed[2] = releaseTestManifest(t, store, cueType, raw.Bytes())
+			mustRejectRelease(t, store, indexWith(t, store, changed), platform, tc.want)
+		})
+	}
 }
