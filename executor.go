@@ -14,17 +14,18 @@ import (
 )
 
 // Executor is the plugin-side handle to the host's rows. An out-of-process plugin runs commands on
-// the venue and reaches the stores through the host service at CHARLY_HOST_SOCKET; the plugin
-// never holds the venue executor itself.
+// the venue and reaches the stores through the host service on the descriptor CHARLY_HOST_SOCKET
+// numbers; the plugin never holds the venue executor itself.
 type Executor struct {
 	*exec.Executor
 	client pb.CharlyClient
 }
 
-// ExecutorFromHost dials the host's Charly service at CHARLY_HOST_SOCKET (D-PROTO-2) and returns
-// the plugin-side executor for identity. The caller owns the connection for the plugin process.
+// ExecutorFromHost returns the plugin-side executor for identity over the process's one host
+// client, which dials the descriptor CHARLY_HOST_SOCKET numbers (D-PROTO-2). The connection is
+// shared by every caller of the process, so no caller closes it.
 func ExecutorFromHost(identity string) (*Executor, error) {
-	client, _, err := transport.HostClient()
+	client, err := transport.HostClient()
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +55,7 @@ func ExecutorFromContext(ctx context.Context) (*Executor, bool) {
 }
 
 // ExecutorForInvoke resolves the host executor for a plugin's call: an in-proc compiled-in plugin
-// gets it from the context; an out-of-process plugin dials CHARLY_HOST_SOCKET.
+// gets it from the context; an out-of-process plugin uses the host client of its inherited descriptor.
 func ExecutorForInvoke(ctx context.Context, identity string) (*Executor, error) {
 	if e, ok := ExecutorFromContext(ctx); ok {
 		return e, nil

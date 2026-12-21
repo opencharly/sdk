@@ -46,7 +46,7 @@ type Plugin struct {
 type Registry map[string]Plugin
 
 // pluginMain is transport.Main, indirected through a var so tests can observe
-// argv[0] dispatch without starting a socket server. Production never reassigns it.
+// argv[0] dispatch without starting a transport server. Production never reassigns it.
 var pluginMain = transport.Main
 
 // Run dispatches to the plugin named by filepath.Base(os.Args[0]) and delegates
