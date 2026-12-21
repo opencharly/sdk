@@ -45,10 +45,16 @@ func TestDescribeRefusesWhatIsNotADescribeOutput(t *testing.T) {
 	noModule.Module = ""
 	twice := cleanDescribe()
 	twice.Method.Subcommand["clean"] = []spec.Word{"run", "run"}
+	otherRole := cleanDescribe()
+	otherRole.Method.Subcommand["clean"] = []spec.Word{"build"}
 	for name, c := range map[string]struct {
 		in    spec.DescribeOutput
 		field string
-	}{"no module": {noModule, "module"}, "a method listed twice": {twice, "clean"}} {
+	}{
+		"no module":              {noModule, "module"},
+		"a method listed twice":  {twice, "clean"},
+		"a method of a kind key": {otherRole, "clean"},
+	} {
 		out, err := NewMeta(c.in).Describe(context.Background(), &pb.Empty{})
 		if err == nil {
 			t.Fatalf("%s: answered %s", name, out.GetDescribe())
