@@ -1,23 +1,23 @@
 package sdk
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
-	"sort"
+	"sync"
 	"time"
 
-	"github.com/opencharly/spec/checkhost"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/opencharly/spec/climodel"
-	specexec "github.com/opencharly/spec/exec"
 	spechttp "github.com/opencharly/spec/http"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"github.com/opencharly/spec/transport"
 )
 
 // CheckRow serves the method table's `check` row for a fetched (out-of-process) verb plugin
@@ -57,20 +57,37 @@ func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutpu
 	if err != nil {
 		return checkRowError(callID, "invalid", "check input: "+err.Error()), nil
 	}
-	cc := newCheckContext(ctx, check)
-	defer cc.close()
 	step := &spec.Step{
 		Verb:  r.verb.Reserved(),
 		Input: map[string]any(check.Config),
 		Phase: check.Phase,
 		RunAs: string(check.Run_as),
 	}
+	cc := newCheckContext(check)
 	out := r.verb.RunVerb(ctx, cc, step)
+	if err := cmp.Or(ctx.Err(), cc.unserved()); err != nil {
+		return checkRowError(callID, errorCode(err), status.Convert(err).Message()), nil
+	}
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return checkRowError(callID, "internal", "encode check output: "+err.Error()), nil
 	}
 	return &pb.CheckOutput{Check: raw, CallId: callID}, nil
+}
+
+// errorCode is the `_errorCode` word of a call that did not do its work (D-PROTO-7, D-PROTO-8).
+func errorCode(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), status.Code(err) == codes.DeadlineExceeded:
+		return "deadline"
+	case errors.Is(err, context.Canceled), status.Code(err) == codes.Canceled:
+		return "cancelled"
+	case status.Code(err) == codes.PermissionDenied:
+		return "denied"
+	case status.Code(err) == codes.InvalidArgument:
+		return "invalid"
+	}
+	return "unavailable"
 }
 
 func checkRowError(callID, code, message string) *pb.CheckOutput {
@@ -81,49 +98,61 @@ func checkRowError(callID, code, message string) *pb.CheckOutput {
 	return &pb.CheckOutput{ErrorJson: raw, CallId: callID}
 }
 
-// checkContext is the plugin-side CheckContext built from a validated #CheckInput: the venue
-// executor for Exec (D-VENUE-5), the resolved context scalars (D-VERB-9), the stack's resolved
-// endpoints, the display endpoint and the host service for a display secret.
+// checkContext is the CheckContext a verb gets, built from a validated #CheckInput: the resolved
+// context scalars, endpoints and display (D-VERB-9). What only core can do, running a command in the
+// check's venue, reaching one of its ports and reading a secret, it asks core for (D-VENUE-5).
+//
+// It keeps the first access the check did not get. Such a check observed nothing, so Check answers with
+// that error and never with what the verb made of it, which could match what the check expects.
 type checkContext struct {
-	in       spec.CheckInput
-	executor spec.CheckExecutor
-	opened   []*checkhost.CheckEndpoint
-	host     *Executor
+	in spec.CheckInput
+
+	mu   sync.Mutex
+	fail error
 }
 
-func newCheckContext(ctx context.Context, in spec.CheckInput) *checkContext {
-	c := &checkContext{in: in}
-	ex, err := specexec.VenueFromOutput(in.Venue)
-	if err != nil {
-		c.executor = failingExecutor{err: err}
-	} else {
-		c.executor = ex
+func newCheckContext(in spec.CheckInput) *checkContext { return &checkContext{in: in} }
+
+func (c *checkContext) unserved() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fail
+}
+
+// served records err, the outcome of asking for an access, and returns it.
+func (c *checkContext) served(err error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fail == nil {
+		c.fail = err
 	}
+	return err
+}
+
+// host is the handle to core's rows for the check being served: the executor its call context
+// carries for a built-in verb, else the process's one host client. It names no identity, because a
+// check asks for the venue core resolved for it.
+func host(ctx context.Context) (*Executor, error) {
 	if e, ok := ExecutorFromContext(ctx); ok {
-		c.host = e
-	} else if client, herr := transport.HostClient(); herr == nil {
-		c.host = NewInProcExecutor(client, "")
+		return NewInProcExecutor(e.client, ""), nil
 	}
-	return c
+	return ExecutorFromHost("")
 }
 
-func (c *checkContext) close() {
-	for _, ep := range c.opened {
-		ep.Close()
+// venueExecutor runs a verb's commands in the check's venue as the check's `run_as`.
+type venueExecutor struct{ c *checkContext }
+
+func (v venueExecutor) RunCapture(ctx context.Context, script string) (stdout, stderr string, exit int, err error) {
+	h, err := host(ctx)
+	if err == nil {
+		stdout, stderr, exit, err = h.RunCaptureAs(ctx, script, v.c.in.Run_as)
 	}
+	return stdout, stderr, exit, v.c.served(err)
 }
 
-// failingExecutor carries the venue refusal to the verb's first Exec call (D-VENUE-2): Exec has
-// no error return, so the RunCapture error names the venue and the lacking access.
-type failingExecutor struct{ err error }
+func (venueExecutor) Kind() string { return "" }
 
-func (f failingExecutor) RunCapture(context.Context, string) (string, string, int, error) {
-	return "", "", 0, f.err
-}
-
-func (f failingExecutor) Kind() string { return "" }
-
-func (c *checkContext) Exec() spec.CheckExecutor { return c.executor }
+func (c *checkContext) Exec() spec.CheckExecutor { return venueExecutor{c} }
 
 func (c *checkContext) Mode() spec.CheckRunMode {
 	if c.in.Phase == "artifact" {
@@ -155,39 +184,29 @@ func (c *checkContext) Distros() []string {
 	return out
 }
 
+// ResolveEndpoint asks core for a port of the check's venue, on the host its stack's endpoint names
+// for it, else on the loopback.
 func (c *checkContext) ResolveEndpoint(ctx context.Context, port int) (string, error) {
+	var on spec.Hostname
 	for _, ep := range c.in.Endpoint {
-		if int(ep.Port) == port && ep.Host != "" {
-			return fmt.Sprintf("%s:%d", ep.Host, ep.Port), nil
+		if int(ep.Port) == port {
+			on = ep.Host
 		}
 	}
-	arm, fields, err := venueArm(c.in.Venue)
+	h, err := host(ctx)
 	if err != nil {
-		return "", err
+		return "", c.served(err)
 	}
-	accesses, err := venueAccesses(c.in.Venue, arm)
-	if err != nil {
-		return "", err
-	}
-	if !slices.Contains(accesses, "forward") {
-		return "", fmt.Errorf("venue %s does not serve forward (serves %v)", arm, accesses)
-	}
-	if via, ok := c.in.Venue["via"]; ok && via != nil {
-		return "", fmt.Errorf("venue %s: forward is resolved for a single-hop venue and no provided endpoint matches port %d", arm, port)
-	}
-	desc, err := venueForwardDescriptor(arm, fields)
-	if err != nil {
-		return "", err
-	}
-	ep, err := openForward(desc, port)
-	if err != nil {
-		return "", err
-	}
-	c.opened = append(c.opened, ep)
-	return ep.Addr, nil
+	addr, err := h.Forward(ctx, on, spec.Port(port))
+	return string(addr), c.served(err)
 }
 
-func (c *checkContext) ResolveGraphicsEndpoint(ctx context.Context, kind string) (spec.CheckGraphicsEndpoint, error) {
+func (c *checkContext) ResolveGraphicsEndpoint(ctx context.Context, _ string) (spec.CheckGraphicsEndpoint, error) {
+	ep, err := c.display(ctx)
+	return ep, c.served(err)
+}
+
+func (c *checkContext) display(ctx context.Context) (spec.CheckGraphicsEndpoint, error) {
 	arm, _, err := venueArm(c.in.Venue)
 	if err != nil {
 		return spec.CheckGraphicsEndpoint{}, err
@@ -226,10 +245,11 @@ func (c *checkContext) ResolveGraphicsEndpoint(ctx context.Context, kind string)
 }
 
 func (c *checkContext) secret(ctx context.Context, name string) (string, error) {
-	if c.host == nil {
-		return "", errors.New("no host service to read the secret")
+	h, err := host(ctx)
+	if err != nil {
+		return "", err
 	}
-	val, err := c.host.Get(ctx, spec.StoreKeyWire{Secret: spec.Name(name)})
+	val, err := h.Get(ctx, spec.StoreKeyWire{Secret: spec.Name(name)})
 	if err != nil {
 		return "", err
 	}
@@ -252,10 +272,6 @@ func (c *checkContext) AddBackground(pid int) {}
 func (c *checkContext) InvokeProvider(ctx context.Context, class, word, op string, paramsJSON, env []byte) ([]byte, error) {
 	return nil, errors.New("sdk: InvokeProvider is retired by DESIGN D-VERB-6: a plugin's internal operation is an api method called through the host call row")
 }
-
-// openForward resolves an in-venue port through checkhost; a package variable so a test can
-// drive the venue-to-descriptor construction without an engine or an ssh process.
-var openForward = checkhost.EndpointForVenue
 
 var venueArms = []string{"container", "ssh", "shell", "kvm", "kube", "script"}
 
@@ -292,104 +308,5 @@ func venueAccesses(v spec.VenueOutput, arm string) ([]string, error) {
 		return out, nil
 	default:
 		return nil, fmt.Errorf("venue %s: access is %T, not a list", arm, raw)
-	}
-}
-
-func venueForwardDescriptor(arm string, fields any) (spec.VenueDescriptor, error) {
-	obj, ok := fields.(map[string]any)
-	if !ok {
-		return spec.VenueDescriptor{}, fmt.Errorf("venue %s: arm is %T, not an object", arm, fields)
-	}
-	switch arm {
-	case "shell":
-		return spec.VenueDescriptor{Kind: "shell"}, nil
-	case "container":
-		driver, _ := obj["driver"].(string)
-		name, _ := obj["name"].(string)
-		if driver == "" || name == "" {
-			return spec.VenueDescriptor{}, fmt.Errorf("venue container: driver or name is missing")
-		}
-		return spec.VenueDescriptor{Kind: "container", Engine: driver, ContainerName: name}, nil
-	case "ssh":
-		host, _ := obj["host"].(string)
-		if host == "" {
-			return spec.VenueDescriptor{}, fmt.Errorf("venue ssh: host is missing")
-		}
-		port := 22
-		if p, ok := obj["port"]; ok {
-			n, err := venueInt(p)
-			if err != nil {
-				return spec.VenueDescriptor{}, fmt.Errorf("venue ssh: port: %w", err)
-			}
-			port = n
-		}
-		user, _ := obj["user"].(string)
-		args, err := sshOptionArgs(obj["option"])
-		if err != nil {
-			return spec.VenueDescriptor{}, err
-		}
-		return spec.VenueDescriptor{Kind: "ssh", Host: host, Port: port, User: user, Args: args}, nil
-	default:
-		return spec.VenueDescriptor{}, fmt.Errorf("venue %s: forward is not defined for this arm", arm)
-	}
-}
-
-func sshOptionArgs(raw any) ([]string, error) {
-	if raw == nil {
-		return nil, nil
-	}
-	opts := map[string]string{}
-	switch m := raw.(type) {
-	case map[string]any:
-		for k, v := range m {
-			s, ok := v.(string)
-			if !ok {
-				return nil, fmt.Errorf("venue ssh: option %q is %T, not text", k, v)
-			}
-			opts[k] = s
-		}
-	case map[string]string:
-		maps.Copy(opts, m)
-	default:
-		return nil, fmt.Errorf("venue ssh: option is %T, not a map", raw)
-	}
-	if len(opts) == 0 {
-		return nil, nil
-	}
-	keys := make([]string, 0, len(opts))
-	for k := range opts {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	args := make([]string, 0, len(keys)*2)
-	for _, k := range keys {
-		args = append(args, "-o", k+"="+opts[k])
-	}
-	return args, nil
-}
-
-func venueInt(raw any) (int, error) {
-	switch n := raw.(type) {
-	case int:
-		return n, nil
-	case int64:
-		return int(n), nil
-	case int32:
-		return int(n), nil
-	case uint64:
-		return int(n), nil
-	case float64:
-		if n != float64(int(n)) {
-			return 0, fmt.Errorf("not an integer: %v", n)
-		}
-		return int(n), nil
-	case json.Number:
-		i, err := n.Int64()
-		if err != nil {
-			return 0, err
-		}
-		return int(i), nil
-	default:
-		return 0, fmt.Errorf("not a number: %T", raw)
 	}
 }

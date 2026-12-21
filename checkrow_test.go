@@ -4,20 +4,23 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"reflect"
+	"os/exec"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
-	"github.com/opencharly/spec/checkhost"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -86,15 +89,19 @@ func TestCheckRowRunsVerbFromCheckInput(t *testing.T) {
 			t.Errorf("ResolveEndpoint: %v", err)
 		}
 		gotEndpoint = addr
+		if addr, err := cc.ResolveEndpoint(ctx, 9222); err != nil || addr != "127.0.0.1:41236" {
+			t.Errorf("an undeclared port = %q, %v", addr, err)
+		}
 		resp, err := cc.HTTPDo(ctx, spec.CheckHTTPRequest{Method: "GET", URL: srv.URL})
 		if err != nil || resp.Status != 200 || string(resp.Body) != "pong" {
 			t.Errorf("HTTPDo = %+v, %v", resp, err)
 		}
 		return spec.CheckOutput{Stdout: "observed", ExitStatus: 0}
 	}}
+	h := &venueHost{forward: map[string]string{"10.0.0.4:8080": "127.0.0.1:41235", "127.0.0.1:9222": "127.0.0.1:41236"}}
 	row := NewCheckRow(verb)
-	wire := `{"config":{"port":22},"venue":{"shell":{},"access":["exec","forward"]},"run_as":"arch","phase":"deployment","os":["fedora-43","fedora"],"dial_timeout":"5s","endpoint":{"page":{"host":"127.0.0.1","port":8080,"transport":"tcp","protocol":"http","path":"/"}}}`
-	out, err := row.Check(context.Background(), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
+	wire := `{"config":{"port":22},"venue":{"shell":{},"access":["exec","forward"]},"run_as":"arch","phase":"deployment","os":["fedora-43","fedora"],"dial_timeout":"5s","endpoint":{"page":{"host":"10.0.0.4","port":8080,"transport":"tcp","protocol":"http","path":"/"}}}`
+	out, err := row.Check(hostContext(t, h), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +121,16 @@ func TestCheckRowRunsVerbFromCheckInput(t *testing.T) {
 	if gotMode != spec.CheckModeLive || len(gotDistros) != 2 || gotDistros[0] != "fedora-43" || gotDial != 5*time.Second {
 		t.Errorf("context = mode %v distros %v dial %v", gotMode, gotDistros, gotDial)
 	}
-	if !strings.Contains(gotExec, "hello") || gotEndpoint != "127.0.0.1:8080" {
+	if !strings.Contains(gotExec, "hello") || gotEndpoint != "127.0.0.1:41235" {
 		t.Errorf("exec %q endpoint %q", gotExec, gotEndpoint)
+	}
+	want := []string{
+		`exec {"command":["sh","-c","echo hello"],"run_as":"arch"}`,
+		`forward {"host":"10.0.0.4","port":8080}`,
+		`forward {"host":"127.0.0.1","port":9222}`,
+	}
+	if got := h.asked(); !slices.Equal(got, want) {
+		t.Errorf("the verb asked core %q, want %q", got, want)
 	}
 }
 
@@ -192,28 +207,27 @@ func TestCheckRowVenueRefusalsAndDisplay(t *testing.T) {
 		return spec.CheckOutput{}
 	}}
 	wire := `{"config":{},"venue":{"shell":{},"access":["copy"]},"phase":"deployment"}`
-	out, err := NewCheckRow(verb).Check(context.Background(), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
-	if err != nil || len(out.GetErrorJson()) != 0 {
-		t.Fatalf("err=%v reply=%s", err, out.GetErrorJson())
+	out, err := NewCheckRow(verb).Check(hostContext(t, &venueHost{refuse: "venue shell does not serve exec"}), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
+	if want := `{"code":"denied","message":"venue shell does not serve exec"}`; err != nil || string(out.GetErrorJson()) != want || len(out.GetCheck()) != 0 {
+		t.Fatalf("err=%v error=%s observed=%s, want %s", err, out.GetErrorJson(), out.GetCheck(), want)
 	}
 
 	displayVerb := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
 		if _, err := cc.ResolveGraphicsEndpoint(ctx, "vnc"); err == nil || !strings.Contains(err.Error(), "vmi-ticket") {
 			t.Errorf("ResolveGraphicsEndpoint without a host service = %v, want the secret refusal", err)
 		}
-		addr, err := cc.ResolveEndpoint(ctx, 1234)
-		if err != nil || addr != "127.0.0.1:1234" {
-			t.Errorf("forward = %q, %v", addr, err)
+		if _, err := cc.ResolveEndpoint(ctx, 1234); err == nil {
+			t.Error("a port was resolved without core")
+		}
+		if _, _, _, err := cc.Exec().RunCapture(ctx, "true"); err == nil {
+			t.Error("a command ran without core")
 		}
 		return spec.CheckOutput{Stdout: "ok"}
 	}}
 	displayWire := `{"config":{},"venue":{"shell":{},"access":["exec","forward","display"],"display":{"socket":"/run/vnc.sock","secret":"vmi-ticket"}},"phase":"deployment"}`
 	out, err = NewCheckRow(displayVerb).Check(context.Background(), &pb.CheckInput{Check: []byte(displayWire), HeaderJson: probeHeader(t, "verb:probe")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err != nil || len(out.GetErrorJson()) != 0 {
-		t.Fatalf("err=%v reply=%s", err, out.GetErrorJson())
+	if err != nil || !strings.Contains(string(out.GetErrorJson()), `"code":"unavailable"`) || len(out.GetCheck()) != 0 {
+		t.Fatalf("err=%v error=%s observed=%s, want unavailable", err, out.GetErrorJson(), out.GetCheck())
 	}
 	// A display without a secret resolves both forms.
 	noSecretVerb := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
@@ -234,44 +248,129 @@ func TestCheckRowVenueRefusalsAndDisplay(t *testing.T) {
 	}
 }
 
-type secretHost struct {
-	pb.UnimplementedCharlyServer
-	value []byte
+// A check whose command did not run, or was ended at the deadline, is an error. An observation with
+// a status of its own could match `expect_non_zero` or `exit_status: 1`.
+func TestCheckRowAnswersAnErrorWhenNothingWasObserved(t *testing.T) {
+	verb := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
+		_, _, exit, err := cc.Exec().RunCapture(ctx, "sleep 30")
+		if err != nil {
+			return spec.CheckOutput{ExitStatus: 1, Stderr: err.Error()}
+		}
+		return spec.CheckOutput{ExitStatus: exit}
+	}}
+	wire := `{"config":{},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
+	for code, h := range map[string]*venueHost{"denied": {refuse: "venue shell does not serve exec"}, "deadline": {}} {
+		t.Run(code, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(hostContext(t, h), 300*time.Millisecond)
+			defer cancel()
+			out, err := NewCheckRow(verb).Check(ctx, &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(out.GetErrorJson()), `"code":"`+code+`"`) || len(out.GetCheck()) != 0 {
+				t.Errorf("error=%s observed=%s, want the code %s and no observation", out.GetErrorJson(), out.GetCheck(), code)
+			}
+		})
+	}
 }
 
-func (h *secretHost) Get(_ context.Context, in *pb.GetInput) (*pb.GetOutput, error) {
-	var key struct {
-		Secret string `json:"secret"`
+// venueHost is core as a check sees it: it runs commands on this machine, forwards the ports it is
+// told, holds one secret, and records the requests.
+type venueHost struct {
+	pb.UnimplementedCharlyServer
+	forward map[string]string // an asked "host:port" and the address that reaches it
+	secret  []byte
+	refuse  string
+
+	mu   sync.Mutex
+	asks []string
+}
+
+func (h *venueHost) record(row string, in []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.asks = append(h.asks, row+" "+string(in))
+}
+
+func (h *venueHost) asked() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.asks)
+}
+
+func (h *venueHost) Exec(stream pb.Charly_ExecServer) error {
+	first, err := stream.Recv()
+	if err != nil {
+		return err
 	}
-	if err := json.Unmarshal(in.GetGet(), &key); err != nil {
+	h.record("exec", first.GetInputJson())
+	if h.refuse != "" {
+		return status.Error(codes.PermissionDenied, h.refuse)
+	}
+	var in spec.ExecInput
+	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
+		return err
+	}
+	argv := make([]string, len(in.Command))
+	for i, a := range in.Command {
+		argv[i] = string(a)
+	}
+	out, err := exec.CommandContext(stream.Context(), argv[0], argv[1:]...).Output()
+	exit := 0
+	if e := (*exec.ExitError)(nil); errors.As(err, &e) {
+		exit = e.ExitCode()
+	} else if err != nil {
+		return err
+	}
+	chunk, _ := json.Marshal(map[string]any{"chunk": map[string]any{"stream": "stdout", "data": out}})
+	if err := stream.Send(&pb.TerminalFrame{StreamJson: chunk}); err != nil {
+		return err
+	}
+	return stream.Send(&pb.TerminalFrame{StreamJson: fmt.Appendf(nil, `{"exit":{"exit_status":%d}}`, exit)})
+}
+
+func (h *venueHost) Forward(_ context.Context, in *pb.ForwardInput) (*pb.ForwardOutput, error) {
+	h.record("forward", in.GetForward())
+	var req spec.ForwardInput
+	if err := json.Unmarshal(in.GetForward(), &req); err != nil {
 		return nil, err
 	}
-	raw, _ := json.Marshal(map[string]string{"secret": base64.StdEncoding.EncodeToString(h.value)})
-	return &pb.GetOutput{Get: raw}, nil
+	addr, ok := h.forward[fmt.Sprintf("%s:%d", req.Host, req.Port)]
+	if !ok {
+		return &pb.ForwardOutput{ErrorJson: []byte(`{"code":"denied","message":"venue shell does not serve forward"}`)}, nil
+	}
+	out, err := json.Marshal(spec.ForwardOutput{Address: spec.Address(addr)})
+	return &pb.ForwardOutput{Forward: out}, err
 }
 
-func TestCheckRowResolvesDisplaySecretFromHost(t *testing.T) {
-	dir, err := os.MkdirTemp("", "cr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	sock := dir + "/host.sock"
-	ln, err := net.Listen("unix", sock)
+func (h *venueHost) Get(_ context.Context, in *pb.GetInput) (*pb.GetOutput, error) {
+	h.record("get", in.GetGet())
+	raw, err := json.Marshal(map[string]string{"secret": base64.StdEncoding.EncodeToString(h.secret)})
+	return &pb.GetOutput{Get: raw}, err
+}
+
+// hostContext returns a call context whose executor reaches h, as core's is for a built-in verb. Its
+// executor names a deployment, which a check must not ask for.
+func hostContext(t *testing.T, h pb.CharlyServer) context.Context {
+	t.Helper()
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := grpc.NewServer()
-	pb.RegisterCharlyServer(srv, &secretHost{value: []byte("ticket-1")})
+	pb.RegisterCharlyServer(srv, h)
 	go func() { _ = srv.Serve(ln) }()
-	defer srv.Stop()
-	// The check row reaches the host's secret row through the executor its call context carries.
-	conn, err := grpc.NewClient("unix://"+sock, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient(ln.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	hostCtx := ContextWithExecutor(context.Background(), NewInProcExecutor(pb.NewCharlyClient(conn), ""))
+	return ContextWithExecutor(t.Context(), NewInProcExecutor(pb.NewCharlyClient(conn), "pod.web"))
+}
+
+func TestCheckRowResolvesDisplaySecretFromHost(t *testing.T) {
+	hostCtx := hostContext(t, &venueHost{secret: []byte("ticket-1")})
 
 	verb := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
 		ep, err := cc.ResolveGraphicsEndpoint(ctx, "vnc")
@@ -345,76 +444,6 @@ func TestCheckRowRefusesMissingHeaderOrKey(t *testing.T) {
 			code, msg := checkErrorCode(t, out)
 			if code != "invalid" || !strings.Contains(msg, tc.want) {
 				t.Fatalf("error = %s %q, want invalid containing %q", code, msg, tc.want)
-			}
-		})
-	}
-}
-
-func TestCheckRowForwardDescriptorForContainerAndSSH(t *testing.T) {
-	orig := openForward
-	defer func() { openForward = orig }()
-
-	cases := []struct {
-		name     string
-		wire     string
-		wantAddr string
-		wantDesc spec.VenueDescriptor
-	}{
-		{
-			name:     "container",
-			wire:     `{"config":{},"venue":{"container":{"driver":"podman","name":"web"},"access":["exec","forward"]},"phase":"deployment"}`,
-			wantAddr: "127.0.0.1:4321",
-			wantDesc: spec.VenueDescriptor{Kind: "container", Engine: "podman", ContainerName: "web"},
-		},
-		{
-			name:     "ssh_options_port_user",
-			wire:     `{"config":{},"venue":{"ssh":{"host":"fixture.invalid","port":2222,"user":"arch","option":{"StrictHostKeyChecking":"accept-new","ServerAliveInterval":"30"}},"access":["exec","forward"]},"phase":"deployment"}`,
-			wantAddr: "127.0.0.1:4322",
-			wantDesc: spec.VenueDescriptor{
-				Kind: "ssh", Host: "fixture.invalid", Port: 2222, User: "arch",
-				Args: []string{"-o", "ServerAliveInterval=30", "-o", "StrictHostKeyChecking=accept-new"},
-			},
-		},
-		{
-			name:     "ssh_default_port",
-			wire:     `{"config":{},"venue":{"ssh":{"host":"fixture.invalid"},"access":["exec","forward"]},"phase":"deployment"}`,
-			wantAddr: "127.0.0.1:4322",
-			wantDesc: spec.VenueDescriptor{Kind: "ssh", Host: "fixture.invalid", Port: 22},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var gotDesc spec.VenueDescriptor
-			var gotPort int
-			openForward = func(desc spec.VenueDescriptor, port int) (*checkhost.CheckEndpoint, error) {
-				gotDesc = desc
-				gotPort = port
-				return &checkhost.CheckEndpoint{Addr: tc.wantAddr}, nil
-			}
-			verb := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
-				addr, err := cc.ResolveEndpoint(ctx, 8080)
-				if err != nil {
-					t.Errorf("ResolveEndpoint: %v", err)
-					return spec.CheckOutput{}
-				}
-				return spec.CheckOutput{Stdout: addr}
-			}}
-			out, err := NewCheckRow(verb).Check(context.Background(), &pb.CheckInput{Check: []byte(tc.wire), HeaderJson: probeHeader(t, "verb:probe")})
-			if err != nil || len(out.GetErrorJson()) != 0 {
-				t.Fatalf("err=%v reply=%s", err, out.GetErrorJson())
-			}
-			var verdict spec.CheckOutput
-			if err := json.Unmarshal(out.GetCheck(), &verdict); err != nil {
-				t.Fatal(err)
-			}
-			if verdict.Stdout != tc.wantAddr {
-				t.Fatalf("addr = %q, want %q", verdict.Stdout, tc.wantAddr)
-			}
-			if gotPort != 8080 {
-				t.Errorf("forward port = %d, want 8080", gotPort)
-			}
-			if !reflect.DeepEqual(gotDesc, tc.wantDesc) {
-				t.Errorf("descriptor = %+v, want %+v", gotDesc, tc.wantDesc)
 			}
 		})
 	}
