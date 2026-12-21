@@ -1,7 +1,6 @@
 package sdk
 
 import (
-	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -19,13 +18,6 @@ func TestSchemaValidatorComposesImportedSchema(t *testing.T) {
  #OciProbe: or([for _, a in #OciProbeAlt {a}])
  `
 	fs := fstest.MapFS{"schema/oci.cue": {Data: []byte(src)}}
-	caps, err := BuildCapabilities("fixture", []ProvidedCapability{{Class: "api", Word: "oci", InputDef: "#OciProbe"}}, fs, "schema")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(caps.GetProvided()) != 1 || !strings.Contains(caps.GetSchemaCue(), `import "github.com/opencharly/spec/schema"`) {
-		t.Fatalf("missing one capability or import")
-	}
 	v, err := NewSchemaValidator(fs, "schema")
 	if err != nil {
 		t.Fatal(err)

@@ -437,7 +437,7 @@ func TestClosureAsksTheClosureRowAndDecodesTheReport(t *testing.T) {
 	var gotIn, gotHdr []byte
 	client := relayTestClient{closure: func(in *pb.ClosureInput) (*pb.ClosureOutput, error) {
 		gotIn, gotHdr = in.GetClosure(), in.GetHeaderJson()
-		return &pb.ClosureOutput{Closure: []byte(`{"plugin":[{"word":"vm","repo":"opencharly/plugin-vm","release":"v2026.276.1100","via":[["vm"]],"provide":["kind:vm"],"used":true,"run":"binary"}]}`)}, nil
+		return &pb.ClosureOutput{Closure: []byte(`{"plugin":[{"word":"vm","repo":"opencharly/plugin-vm","rev":"3f1c0a9d2b4e6f8091a2b3c4d5e6f708192a3b4c","tag":["main","v2026.276.1100"],"via":[["vm"]],"provide":["kind:vm"],"used":true,"run":"binary"}]}`)}, nil
 	}}
 	out, err := NewInProcExecutor(client, "test").Closure(relayTestCtx())
 	if err != nil {
@@ -453,7 +453,7 @@ func TestClosureAsksTheClosureRowAndDecodesTheReport(t *testing.T) {
 		t.Fatalf("closure plugins = %+v, want exactly one", out.Plugin)
 	}
 	p := out.Plugin[0]
-	if p.Word != "vm" || p.Repo != "opencharly/plugin-vm" || p.Release != "v2026.276.1100" || !p.Used || p.Run != "binary" ||
+	if p.Word != "vm" || p.Repo != "opencharly/plugin-vm" || p.Rev != "3f1c0a9d2b4e6f8091a2b3c4d5e6f708192a3b4c" || len(p.Tag) != 2 || p.Tag[0] != "main" || p.Tag[1] != "v2026.276.1100" || !p.Used || p.Run != "binary" ||
 		len(p.Via) != 1 || len(p.Via[0]) != 1 || p.Via[0][0] != "vm" || len(p.Provide) != 1 || p.Provide[0] != "kind:vm" {
 		t.Errorf("decoded plugin = %+v, want every field of the reply", p)
 	}

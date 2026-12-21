@@ -8,8 +8,8 @@ NOT own or generate them). What this repo owns:
 
 - **`/` (package `sdk`)** — the D-PROTO-2 descriptor serve surface (`Serve`,
   `CheckRow`, `Main`, `IsServeMode`), the host-descriptor executor client (`Executor`,
-  `ExecutorFromHost`, `ExecutorForInvoke`), capability building
-  (`BuildCapabilities`, `ProvidedCapability`, `StepContract`), and the streaming
+  `ExecutorFromHost`, `ExecutorForInvoke`), the `describe` answer (`Meta`,
+  `NewMeta`: the plugin's module and its methods per key), and the streaming
   channel primitives (`RelayChannel`, `SequenceGate`, `ReplayBuffer`). It
   consumes the wire types + proto stubs from `github.com/opencharly/spec`
   (`spec`, `proto`) and the schema-concatenation contract
@@ -42,11 +42,9 @@ Mapping example: superproject `v2026.185.0751` ⇄ sdk `v0.2026185.751`. Tags ar
 immutable and add-only; minor (`YYYYDDD`) and patch (minutes-of-day) sort
 chronologically under semver comparison.
 
-The wireframe contract is the plugin's served CUE schema, spliced onto the host base
-by the loader (a real capability gap is a hard schema error). The schema CalVer
-(`kit.LatestSchemaVersion()`, which reads the CUE-owned `spec.SchemaVersion` const from
-the `github.com/opencharly/spec` module) is advertised in `Capabilities.calver`. The
-transport is owned by `github.com/opencharly/spec/transport`: the plugin serves on the
+No version decides whether a plugin fits (D-SCH-5): every message is validated against its
+definition (D-PROTO-6), and a plugin's CUE module comes from the image or the tree of its
+rev (D-SCH-8). The transport is owned by `github.com/opencharly/spec/transport`: the plugin serves on the
 descriptor `CHARLY_PLUGIN_SOCKET` numbers and reaches core on the descriptor
 `CHARLY_HOST_SOCKET` numbers (D-PROTO-2).
 

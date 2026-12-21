@@ -34,7 +34,7 @@ func (c *callHeaderCaptureClient) Commit(_ context.Context, in *pb.CommitInput, 
 func TestContextWithCallHeaderThreadsToStoreRows(t *testing.T) {
 	client := &callHeaderCaptureClient{}
 	ex := NewInProcExecutor(client, "test")
-	ctx := ContextWithCallHeader(context.Background(), []byte(`{"call_id":"call-store","key":"subcommand:check:run","project":"proj"}`))
+	ctx := ContextWithCallHeader(context.Background(), []byte(`{"call_id":"call-store","key":"subcommand:check","project":"proj"}`))
 
 	if _, err := ex.Get(ctx, spec.StoreKeyWire{Config: &struct{}{}}); err != nil {
 		t.Fatalf("Get: %v", err)
@@ -51,8 +51,8 @@ func TestContextWithCallHeaderThreadsToStoreRows(t *testing.T) {
 		if err := json.Unmarshal(raw, &got); err != nil {
 			t.Fatalf("%s header_json = %q: %v", name, raw, err)
 		}
-		if string(got.CallID) != "call-store" || string(got.Key) != "subcommand:check:run" || string(got.Project) != "proj" {
-			t.Errorf("%s header = %+v, want call_id call-store key subcommand:check:run project proj", name, got)
+		if string(got.CallID) != "call-store" || string(got.Key) != "subcommand:check" || string(got.Project) != "proj" {
+			t.Errorf("%s header = %+v, want call_id call-store key subcommand:check project proj", name, got)
 		}
 	}
 }
@@ -60,7 +60,7 @@ func TestContextWithCallHeaderThreadsToStoreRows(t *testing.T) {
 func TestContextWithCallHeaderWithoutCallIDThreadsNoExecHeader(t *testing.T) {
 	client := &callHeaderCaptureClient{}
 	ex := NewInProcExecutor(client, "test")
-	ctx := ContextWithCallHeader(context.Background(), []byte(`{"key":"subcommand:check:run"}`))
+	ctx := ContextWithCallHeader(context.Background(), []byte(`{"key":"subcommand:check"}`))
 	if _, ok := exec.CallHeaderFromContext(ctx); ok {
 		t.Fatal("exec header was threaded without a call_id")
 	}

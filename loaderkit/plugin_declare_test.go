@@ -6,16 +6,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opencharly/spec/refs"
 	"github.com/opencharly/spec/spec"
 )
 
-func declaration(release, digest string) spec.PluginRef {
-	return spec.PluginRef{Repo: "opencharly/plugin-x", Release: spec.Release(release), Digest: spec.Digest(digest)}
+func declaration(tagOrRev string) spec.RepositoryRef {
+	return spec.RepositoryRef("@github.com/opencharly/plugin-x:" + tagOrRev)
 }
 
 // pluginTrees gives each named repository a working tree whose charly.yml is the given document,
-// and returns the CHARLY_REPO_OVERRIDE value that resolves every release of it there (D-REF-9):
+// and returns the CHARLY_REPO_OVERRIDE value that resolves every tag and rev of it there (D-REF-9):
 // the plugin documents the closure reads, with no fetch.
 func pluginTrees(t *testing.T, docs map[string]string) spec.RefsCollectSeams {
 	t.Helper()
@@ -30,7 +29,7 @@ func pluginTrees(t *testing.T, docs map[string]string) spec.RefsCollectSeams {
 	return spec.RefsCollectSeams{OverrideEnvValue: strings.Join(pairs, ",")}
 }
 
-// downloadsByRepo indexes the collected downloads by repository and release.
+// downloadsByRepo indexes the collected downloads by repository and tag or rev.
 func downloadsByRepo(got []spec.RemoteDownload) map[string]spec.RemoteDownload {
 	out := map[string]spec.RemoteDownload{}
 	for _, dl := range got {
@@ -40,13 +39,12 @@ func downloadsByRepo(got []spec.RemoteDownload) map[string]spec.RemoteDownload {
 }
 
 // TestDeclaredPluginsAreCollectedWithoutComposing — the `plugin:` entries of a project and of its
-// imports are fetched, each download carrying its declared digest (D-PLUG-4, D-REF-3), and the
+// imports are fetched at the tag each one writes (D-PLUG-4, D-REF-3), and the
 // plugin candy is named for its repository whatever key binds it (D-PLUG-1).
 func TestDeclaredPluginsAreCollectedWithoutComposing(t *testing.T) {
-	digest := "sha256:" + strings.Repeat("a", 64)
 	cfg := &spec.Config{
-		Plugin:     map[string]spec.PluginRef{"x": declaration("v2026.001.0000", digest)},
-		Namespaces: map[string]*spec.Config{"ns": {Plugin: map[string]spec.PluginRef{"x": declaration("v2026.002.0000", digest)}}},
+		Plugin:     map[string]spec.RepositoryRef{"x": declaration("v2026.001.0000")},
+		Namespaces: map[string]*spec.Config{"ns": {Plugin: map[string]spec.RepositoryRef{"x": declaration("v2026.002.0000")}}},
 	}
 	got, err := CollectRemoteRefs(cfg, nil, pluginTrees(t, map[string]string{"opencharly/plugin-x": "repo: opencharly/plugin-x\n"}))
 	if err != nil {
@@ -54,7 +52,7 @@ func TestDeclaredPluginsAreCollectedWithoutComposing(t *testing.T) {
 	}
 	seen := map[string]string{}
 	for _, dl := range got {
-		if dl.Digest != digest || len(dl.Refs) != 1 || dl.Refs[0] != "github.com/opencharly/plugin-x/candy/plugin-x" {
+		if len(dl.Refs) != 1 || dl.Refs[0] != "github.com/opencharly/plugin-x/candy/plugin-x" {
 			t.Fatalf("download = %+v", dl)
 		}
 		seen[dl.Version] = dl.RepoPath
@@ -64,40 +62,12 @@ func TestDeclaredPluginsAreCollectedWithoutComposing(t *testing.T) {
 	}
 }
 
-func TestOneReleaseDeclaredWithTwoDigestsFails(t *testing.T) {
-	cfg := &spec.Config{
-		Plugin:     map[string]spec.PluginRef{"x": declaration("v2026.001.0000", "sha256:"+strings.Repeat("a", 64))},
-		Namespaces: map[string]*spec.Config{"ns": {Plugin: map[string]spec.PluginRef{"x": declaration("v2026.001.0000", "sha256:"+strings.Repeat("b", 64))}}},
-	}
-	_, err := CollectRemoteRefs(cfg, nil, pluginTrees(t, map[string]string{"opencharly/plugin-x": "repo: opencharly/plugin-x\n"}))
-	if err == nil || !strings.Contains(err.Error(), "declared with two digests") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-// TestATrustedTagNeverWeakensAPinnedDigest — a release declared once with a digest and once
-// without is one release held to the digest (D-REF-3): no conflict, and the download keeps it.
-func TestATrustedTagNeverWeakensAPinnedDigest(t *testing.T) {
-	digest := "sha256:" + strings.Repeat("a", 64)
-	cfg := &spec.Config{
-		Plugin:     map[string]spec.PluginRef{"x": declaration("v2026.001.0000", "")},
-		Namespaces: map[string]*spec.Config{"ns": {Plugin: map[string]spec.PluginRef{"x": declaration("v2026.001.0000", digest)}}},
-	}
-	got, err := CollectRemoteRefs(cfg, nil, pluginTrees(t, map[string]string{"opencharly/plugin-x": "repo: opencharly/plugin-x\n"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].Digest != digest {
-		t.Fatalf("downloads = %+v", got)
-	}
-}
-
 // TestADeclaredPluginBringsItsOwnPlugins — the plugin closure (D-PLUG-4, D-PLUG-8): a project that
-// declares only vm collects every plugin vm's own document declares, at the releases it pins,
+// declares only vm collects every plugin vm's own document declares, at the tags it writes,
 // recursively, cycles included, each in the scope of the plugin that declared it.
 func TestADeclaredPluginBringsItsOwnPlugins(t *testing.T) {
-	ref := func(word, release string) string {
-		return "{repo: opencharly/plugin-" + word + ", release: " + release + "}"
+	ref := func(word, tag string) string {
+		return "'@github.com/opencharly/plugin-" + word + ":" + tag + "'"
 	}
 	seams := pluginTrees(t, map[string]string{
 		"opencharly/plugin-vm":    "plugin:\n  candy: " + ref("candy", "v2026.276.1100") + "\n  check: " + ref("check", "v2026.276.1100") + "\n",
@@ -105,7 +75,7 @@ func TestADeclaredPluginBringsItsOwnPlugins(t *testing.T) {
 		"opencharly/plugin-check": "plugin:\n  vm: " + ref("vm", "v2026.276.1100") + "\n",
 		"opencharly/plugin-os":    "repo: opencharly/plugin-os\n",
 	})
-	cfg := &spec.Config{Plugin: map[string]spec.PluginRef{"vm": {Repo: "opencharly/plugin-vm", Release: "v2026.276.1100"}}}
+	cfg := &spec.Config{Plugin: map[string]spec.RepositoryRef{"vm": "@github.com/opencharly/plugin-vm:v2026.276.1100"}}
 	got, err := CollectRemoteRefs(cfg, nil, seams)
 	if err != nil {
 		t.Fatal(err)
@@ -122,59 +92,22 @@ func TestADeclaredPluginBringsItsOwnPlugins(t *testing.T) {
 	}
 }
 
-// TestAPluginWithoutItsDocumentFailsTheLoad — a declared plugin whose release cannot be read fails,
+// TestAPluginWithoutItsDocumentFailsTheLoad — a declared plugin whose tree cannot be read fails,
 // naming the declaration, rather than leaving its closure out.
 func TestAPluginWithoutItsDocumentFailsTheLoad(t *testing.T) {
 	seams := spec.RefsCollectSeams{OverrideEnvValue: "opencharly/plugin-x=" + t.TempDir()}
-	cfg := &spec.Config{Plugin: map[string]spec.PluginRef{"x": declaration("v2026.001.0000", "")}}
+	cfg := &spec.Config{Plugin: map[string]spec.RepositoryRef{"x": declaration("v2026.001.0000")}}
 	_, err := CollectRemoteRefs(cfg, nil, seams)
 	if err == nil || !strings.Contains(err.Error(), "plugin x:") || !strings.Contains(err.Error(), "reading its document") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-// TestFetchedReleaseIsHeldToItsDeclaredDigest — the pristine export and a view derived from it are
-// verified; a tree outside the cache (a local override) is not the release.
-func TestFetchedReleaseIsHeldToItsDeclaredDigest(t *testing.T) {
-	t.Setenv("CHARLY_REPO_CACHE", t.TempDir())
-	dl := spec.RemoteDownload{RepoPath: "github.com/opencharly/plugin-x", Version: "v2026.001.0000"}
-	pristine, err := refs.RepoCachePath(dl.RepoPath, dl.Version)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(pristine, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(pristine, "charly.yml"), []byte("one"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if dl.Digest, err = refs.TreeDigest(pristine); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{pristine, pristine + ".view.abc"} {
-		if err := verifyFetchedRelease(dl, path); err != nil {
-			t.Fatalf("%s: %v", path, err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(pristine, "charly.yml"), []byte("two"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{pristine, pristine + ".view.abc"} {
-		if err := verifyFetchedRelease(dl, path); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
-			t.Fatalf("%s: a tampered release passed: %v", path, err)
-		}
-	}
-	if err := verifyFetchedRelease(dl, t.TempDir()); err != nil {
-		t.Fatalf("an override tree was held to the digest: %v", err)
-	}
-}
-
 // TestDeclaredPluginsOnACyclicImportAreCollectedOnce — namespaces that import each other end the
 // walk, and each declaration is collected.
 func TestDeclaredPluginsOnACyclicImportAreCollectedOnce(t *testing.T) {
-	digest := "sha256:" + strings.Repeat("a", 64)
-	root := &spec.Config{Plugin: map[string]spec.PluginRef{"x": declaration("v2026.001.0000", digest)}}
-	other := &spec.Config{Plugin: map[string]spec.PluginRef{"x": declaration("v2026.002.0000", digest)}}
+	root := &spec.Config{Plugin: map[string]spec.RepositoryRef{"x": declaration("v2026.001.0000")}}
+	other := &spec.Config{Plugin: map[string]spec.RepositoryRef{"x": declaration("v2026.002.0000")}}
 	root.Namespaces = map[string]*spec.Config{"other": other}
 	other.Namespaces = map[string]*spec.Config{"root": root}
 	got, err := CollectRemoteRefs(root, nil, pluginTrees(t, map[string]string{"opencharly/plugin-x": "repo: opencharly/plugin-x\n"}))
@@ -208,9 +141,8 @@ func (d recordingDownloader) Download(repoPath, _ string) (string, error) {
 	return d.dir, nil
 }
 
-// TestThePluginDocumentIsFetchedByTheHostQualifiedRepository — a `plugin:` entry writes a GitHub
-// repository as `owner/name` (D-REF-3); its own document is fetched by the host-qualified path,
-// the one a download turns into a URL.
+// TestThePluginDocumentIsFetchedByTheHostQualifiedRepository — a plugin's own document is fetched
+// by the path its reference writes, host included (D-REF-3), the one a download turns into a URL.
 func TestThePluginDocumentIsFetchedByTheHostQualifiedRepository(t *testing.T) {
 	t.Setenv("CHARLY_REPO_CACHE", t.TempDir())
 	tree := t.TempDir()
@@ -222,7 +154,7 @@ func TestThePluginDocumentIsFetchedByTheHostQualifiedRepository(t *testing.T) {
 		Downloader:   recordingDownloader{dir: tree, asked: &asked},
 		MigrateCache: func(string) error { return nil },
 	}
-	cfg := &spec.Config{Plugin: map[string]spec.PluginRef{"x": declaration("v2026.001.0000", "")}}
+	cfg := &spec.Config{Plugin: map[string]spec.RepositoryRef{"x": declaration("v2026.001.0000")}}
 	if _, err := CollectRemoteRefs(cfg, nil, seams); err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +164,34 @@ func TestThePluginDocumentIsFetchedByTheHostQualifiedRepository(t *testing.T) {
 	for _, repo := range asked {
 		if repo != "github.com/opencharly/plugin-x" {
 			t.Errorf("fetched %q; want github.com/opencharly/plugin-x", repo)
+		}
+	}
+}
+
+// TestAPluginIsCollectedAtAnyTagOrRev — a `plugin:` entry names a git tag, a branch, `latest` or a
+// commit, on any host (D-REF-3, D-REF-11), and two of them of one plugin are two downloads (D-PLUG-8).
+func TestAPluginIsCollectedAtAnyTagOrRev(t *testing.T) {
+	const rev = "3f1c0a9d2b4e6f8091a2b3c4d5e6f708192a3b4c"
+	refs := []string{"v2026.276.1100", "main", "latest", "feat/x", rev}
+	for _, host := range []string{"github.com", "gitlab.com"} {
+		root := &spec.Config{Namespaces: map[string]*spec.Config{}}
+		for _, v := range refs {
+			root.Namespaces["ns-"+v] = &spec.Config{Plugin: map[string]spec.RepositoryRef{
+				"x": spec.RepositoryRef("@" + host + "/opencharly/plugin-x:" + v)}}
+		}
+		repo := host + "/opencharly/plugin-x"
+		got, err := CollectRemoteRefs(root, nil, pluginTrees(t, map[string]string{repo: "description: x\n"}))
+		if err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+		by := downloadsByRepo(got)
+		for _, v := range refs {
+			if _, ok := by[repo+":"+v]; !ok {
+				t.Errorf("%s at %s was not collected: %+v", repo, v, got)
+			}
+		}
+		if len(got) != len(refs) {
+			t.Errorf("%s: %d downloads, want %d", host, len(got), len(refs))
 		}
 	}
 }

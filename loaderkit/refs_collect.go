@@ -280,23 +280,23 @@ func EnsureRepoDownloaded(repoPath, version string, seams spec.RefsCollectSeams)
 	return DeriveRepoView(path, seams.MigrateCache)
 }
 
-// pluginDocumentPlugins reads the `plugin:` of a plugin's own repository document at a release:
-// what that plugin declares for itself, the next step of the plugin closure (D-PLUG-4). The release
-// is fetched as any other (EnsureRepoDownloaded: the cache, a download, or a repository override).
-func pluginDocumentPlugins(repo, release string, seams spec.RefsCollectSeams) (map[string]spec.PluginRef, error) {
-	dir, err := EnsureRepoDownloaded(repo, release, seams)
+// pluginDocumentPlugins reads the `plugin:` of a plugin's own repository document at a tag or a rev:
+// what that plugin declares for itself, the next step of the plugin closure (D-PLUG-4). It is
+// fetched as any other (EnsureRepoDownloaded: the cache, a download, or a repository override).
+func pluginDocumentPlugins(repo, version string, seams spec.RefsCollectSeams) (map[string]spec.RepositoryRef, error) {
+	dir, err := EnsureRepoDownloaded(repo, version, seams)
 	if err != nil {
 		return nil, err
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "charly.yml"))
 	if err != nil {
-		return nil, fmt.Errorf("%s:%s: reading its document: %w", repo, release, err)
+		return nil, fmt.Errorf("%s:%s: reading its document: %w", repo, version, err)
 	}
 	var doc struct {
-		Plugin map[string]spec.PluginRef `yaml:"plugin"`
+		Plugin map[string]spec.RepositoryRef `yaml:"plugin"`
 	}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("%s:%s: decoding its plugin: %w", repo, release, err)
+		return nil, fmt.Errorf("%s:%s: decoding its plugin: %w", repo, version, err)
 	}
 	return doc.Plugin, nil
 }
@@ -596,37 +596,28 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 
 	// D-PLUG-4: the plugins a project and its imports declare in `plugin:` are fetched and scanned
 	// without being composed, and so are the plugins each declared plugin's own repository document
-	// declares, recursively: the plugin closure. Each declaration is its own scope, so two releases
-	// never conflict (D-PLUG-8). Namespaces may import each other and plugins may declare each other
-	// in a cycle, so each config and each (repo, release) is walked once.
-	digests := map[repoVer]string{}
+	// declares, recursively: the plugin closure. Each declaration is its own scope, so two tags or
+	// revs never conflict (D-PLUG-8). Namespaces may import each other and plugins may declare each other
+	// in a cycle, so each config and each (repository, tag or rev) is walked once.
 	declared := map[*spec.Config]bool{}
 	walkedPlugin := map[repoVer]bool{}
 	var declare func(c *spec.Config, ns string) error
-	var declarePlugins func(plugins map[string]spec.PluginRef, ns string) error
-	declarePlugins = func(plugins map[string]spec.PluginRef, ns string) error {
-		for name, p := range plugins {
-			repo, _ := spec.NormalizeRepoSpec(string(p.Repo))
-			key := repoVer{repo, string(p.Release)}
-			// D-REF-3: a digest is optional; a release pinned by two different digests is an error,
-			// and a pinned one is never weakened by a declaration that trusts the tag.
-			if other := digests[key]; other != "" && p.Digest != "" && other != string(p.Digest) {
-				return fmt.Errorf("plugin %s%s: %s:%s is declared with two digests, %s and %s", ns, name, repo, p.Release, other, p.Digest)
-			}
-			if p.Digest != "" {
-				digests[key] = string(p.Digest)
-			}
+	var declarePlugins func(plugins map[string]spec.RepositoryRef, ns string) error
+	declarePlugins = func(plugins map[string]spec.RepositoryRef, ns string) error {
+		for name, ref := range plugins {
+			p := spec.ParseRemoteRef(string(ref))
+			key := repoVer{p.RepoPath, p.Version}
 			// The plugin candy is named for its repository (D-PLUG-1: `plugin-<word>`), whatever the
 			// key a document binds it to.
-			ref := fmt.Sprintf("@%s/candy/%s:%s", repo, path.Base(repo), p.Release)
-			if err := addRef(ref, "plugin="+ns+name); err != nil {
+			candy := fmt.Sprintf("@%s/candy/%s:%s", p.RepoPath, path.Base(p.RepoPath), p.Version)
+			if err := addRef(candy, "plugin="+ns+name); err != nil {
 				return err
 			}
 			if walkedPlugin[key] {
 				continue
 			}
 			walkedPlugin[key] = true
-			own, err := pluginDocumentPlugins(repo, string(p.Release), seams)
+			own, err := pluginDocumentPlugins(p.RepoPath, p.Version, seams)
 			if err != nil {
 				return fmt.Errorf("plugin %s%s: %w", ns, name, err)
 			}
@@ -667,7 +658,6 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 		result = append(result, spec.RemoteDownload{
 			RepoPath:     key.repo,
 			Version:      key.ver,
-			Digest:       digests[key],
 			Refs:         refList,
 			RefReferrers: referrers[key],
 		})

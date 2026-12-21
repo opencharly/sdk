@@ -14,7 +14,7 @@ require (
 	github.com/goreleaser/nfpm/v2 v2.47.0
 	github.com/klauspost/compress v1.20.0
 	github.com/openai/openai-go/v3 v3.61.0
-	github.com/opencharly/spec v0.2026355.429
+	github.com/opencharly/spec v0.2026355.1534
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/pelletier/go-toml/v2 v2.4.3
@@ -24,7 +24,6 @@ require (
 	golang.org/x/mod v0.44.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0
-	google.golang.org/protobuf v1.36.12
 )
 
 require (
@@ -85,6 +84,7 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
+	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	software.sslmate.com/src/go-pkcs12 v0.7.1 // indirect
 )

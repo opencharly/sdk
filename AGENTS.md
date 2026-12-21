@@ -25,8 +25,9 @@ Canonical files:
 
 - `go.mod` — the module (`github.com/opencharly/sdk`) and its pinned
   `require github.com/opencharly/spec`.
-- `sdk.go`, `verb.go`, `executor.go`, `channel.go`, `schema.go` — the root-package
-  serve surface, host-descriptor executor client, capability and streaming primitives.
+- `sdk.go`, `describe.go`, `verb.go`, `executor.go`, `relay.go` — the root-package
+  serve surface, the `describe` answer, the host-descriptor executor client and the
+  streaming primitives.
 - `kit/`, `deploykit/`, `buildkit/`, `enginekit/`, `loaderkit/`, `agentkit/`,
   `vmshared/` — the per-surface mechanism packages.
 - `.github/workflows/ci.yml` — the Go gates (gofmt, vet, test, cross-compile
