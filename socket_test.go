@@ -121,7 +121,7 @@ func TestExecutorForInvokePrefersContextExecutor(t *testing.T) {
 		t.Fatal("ExecutorForInvoke did not return the context executor")
 	}
 	if _, err := ExecutorForInvoke(context.Background(), "demo"); err == nil {
-		t.Fatal("ExecutorForInvoke without a context executor or host socket returned no error")
+		t.Fatal("ExecutorForInvoke without a context executor or host descriptor returned no error")
 	}
 }
 

@@ -6,8 +6,8 @@ CUE schema source it all derives from live in a SEPARATE contract module,
 **`github.com/opencharly/spec`**; this SDK is a CONSUMER of that module (it does
 NOT own or generate them). What this repo owns:
 
-- **`/` (package `sdk`)** — the D-PROTO-2 Unix-socket serve surface (`Serve`,
-  `CheckRow`, `Main`, `IsServeMode`), the host-socket executor client (`Executor`,
+- **`/` (package `sdk`)** — the D-PROTO-2 descriptor serve surface (`Serve`,
+  `CheckRow`, `Main`, `IsServeMode`), the host-descriptor executor client (`Executor`,
   `ExecutorFromHost`, `ExecutorForInvoke`), capability building
   (`BuildCapabilities`, `ProvidedCapability`, `StepContract`), and the streaming
   channel primitives (`RelayChannel`, `SequenceGate`, `ReplayBuffer`). It
@@ -46,8 +46,9 @@ The wireframe contract is the plugin's served CUE schema, spliced onto the host 
 by the loader (a real capability gap is a hard schema error). The schema CalVer
 (`kit.LatestSchemaVersion()`, which reads the CUE-owned `spec.SchemaVersion` const from
 the `github.com/opencharly/spec` module) is advertised in `Capabilities.calver`. The
-transport is owned by `github.com/opencharly/spec/transport`: the plugin serves on
-`CHARLY_PLUGIN_SOCKET` and reaches core on `CHARLY_HOST_SOCKET` (D-PROTO-2).
+transport is owned by `github.com/opencharly/spec/transport`: the plugin serves on the
+descriptor `CHARLY_PLUGIN_SOCKET` numbers and reaches core on the descriptor
+`CHARLY_HOST_SOCKET` numbers (D-PROTO-2).
 
 ## Schema + wire types
 

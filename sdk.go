@@ -1,7 +1,7 @@
 // Package sdk is the importable surface an out-of-tree charly plugin builds
 // against. An external plugin serves the rows of the ONE Charly service
 // (github.com/opencharly/spec/proto) it provides and calls sdk.Main or sdk.Serve
-// from its main; charly connects to it over the D-PROTO-2 Unix-socket transport.
+// from its main; charly connects to it over the D-PROTO-2 descriptor transport.
 // The transport definitions live once in spec/transport so both charly and an
 // external plugin share ONE definition.
 package sdk
