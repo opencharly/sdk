@@ -11,15 +11,15 @@
 //     is the ACT, and the caller names it: `Append(act, event)` writes once per act, and a SECOND
 //     append for the same act fails loudly with ErrDuplicateAct — neither duplicated (which inflates
 //     an audit) nor absorbed (which hides a double-apply). The contract expresses the same rule from
-//     the other side: `#AuditAppendInput` is `{event!: #AuditEvent}`, one required, singular event,
+//     the other side: `#AuditInput` is `{event!: #AuditEvent}`, one required, singular event,
 //     so the wire has no form that carries zero or two.
 //
 //     THE ACT ID IS THE PROTOCOL'S `call_id`, not a name invented for this call: every `#Request`
 //     carries a `#CallHeader` whose `call_id` is a 128-bit per-invocation id (`#CallId`,
-//     `=~"^[0-9a-f]{32}$"`; DESIGN.cue:1144 and :1329-1334), and `audit_append` is a host method
-//     (DESIGN.md §4.6), so the wiring is `Append(req.Header.CallId, req.AuditAppendInput.Event)`.
-//     No field is needed on `#AuditAppendInput` for it — a second per-invocation identity beside the
-//     one the header already mandates would be exactly the duplication that header prevents.
+//     `=~"^[0-9a-f]{32}$"`, D-PROTO-12), and `audit` is a host method (D-PROTO-1), so the wiring
+//     is `Append(header.CallID, input.Event)`. No field is needed on `#AuditInput` for it — a second
+//     per-invocation identity beside the one the header already mandates would be exactly the
+//     duplication that header prevents.
 //
 //   - D-AUDIT-4, "append-only". A record is ONE immutable file, created `O_CREATE|O_EXCL` and never
 //     reopened for writing. The exported surface has no update, delete or truncate, and

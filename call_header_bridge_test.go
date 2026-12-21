@@ -42,7 +42,7 @@ func TestContextWithCallHeaderThreadsToStoreRows(t *testing.T) {
 	if _, err := ex.Put(ctx, spec.PutInputWire{State: &spec.Opaque{"phase": "ready"}, Key: spec.StateKey{Identity: "app", Name: "binding"}}); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	if err := ex.Commit(ctx, spec.StateCommitInput{Identity: "app", Revision: spec.Digest("sha256:0000000000000000000000000000000000000000000000000000000000000000")}); err != nil {
+	if err := ex.Commit(ctx, spec.CommitInput{Identity: "app", Revision: spec.Digest("sha256:0000000000000000000000000000000000000000000000000000000000000000")}); err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
 
