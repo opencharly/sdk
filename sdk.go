@@ -15,14 +15,15 @@ import (
 var IsServeMode = transport.IsServeMode
 
 // Main is the dual-mode entry point a plugin's main() delegates to. In serve mode it serves the
-// plugin's rows of the one Charly service on CHARLY_PLUGIN_SOCKET (D-PROTO-1, D-PROTO-2).
+// plugin's rows of the one Charly service on the descriptor CHARLY_PLUGIN_SOCKET numbers
+// (D-PROTO-1, D-PROTO-2).
 // Otherwise pluginMain runs cli with os.Args[1:] and exits with its status.
 //
 //	func main() { sdk.Main(NewServer(), cliMain) }
 var Main = transport.Main
 
-// Serve exposes a plugin's rows of the one Charly service on CHARLY_PLUGIN_SOCKET and blocks
-// serving. A plugin with no CLI mode may call it directly:
+// Serve exposes a plugin's rows of the one Charly service on the descriptor CHARLY_PLUGIN_SOCKET
+// numbers and blocks serving. A plugin with no CLI mode may call it directly:
 //
 //	func main() { sdk.Serve(NewServer()) }
 var Serve = transport.Serve

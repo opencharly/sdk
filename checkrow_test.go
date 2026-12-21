@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/opencharly/spec/checkhost"
 	pb "github.com/opencharly/spec/proto"
@@ -264,7 +265,13 @@ func TestCheckRowResolvesDisplaySecretFromHost(t *testing.T) {
 	pb.RegisterCharlyServer(srv, &secretHost{value: []byte("ticket-1")})
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Stop()
-	t.Setenv("CHARLY_HOST_SOCKET", sock)
+	// The check row reaches the host's secret row through the executor its call context carries.
+	conn, err := grpc.NewClient("unix://"+sock, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	hostCtx := ContextWithExecutor(context.Background(), NewInProcExecutor(pb.NewCharlyClient(conn), ""))
 
 	verb := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
 		ep, err := cc.ResolveGraphicsEndpoint(ctx, "vnc")
@@ -278,7 +285,7 @@ func TestCheckRowResolvesDisplaySecretFromHost(t *testing.T) {
 		return spec.CheckOutput{Stdout: "ok"}
 	}}
 	wire := `{"config":{},"venue":{"shell":{},"access":["display"],"display":{"address":"127.0.0.1:5900","secret":"vmi-ticket"}},"phase":"deployment"}`
-	out, err := NewCheckRow(verb).Check(context.Background(), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
+	out, err := NewCheckRow(verb).Check(hostCtx, &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
 	if err != nil || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("err=%v reply=%s", err, out.GetErrorJson())
 	}

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"sort"
@@ -90,7 +89,6 @@ type checkContext struct {
 	executor spec.CheckExecutor
 	opened   []*checkhost.CheckEndpoint
 	host     *Executor
-	conn     io.Closer
 }
 
 func newCheckContext(ctx context.Context, in spec.CheckInput) *checkContext {
@@ -103,9 +101,8 @@ func newCheckContext(ctx context.Context, in spec.CheckInput) *checkContext {
 	}
 	if e, ok := ExecutorFromContext(ctx); ok {
 		c.host = e
-	} else if client, conn, herr := transport.HostClient(); herr == nil {
+	} else if client, herr := transport.HostClient(); herr == nil {
 		c.host = NewInProcExecutor(client, "")
-		c.conn = conn
 	}
 	return c
 }
@@ -113,9 +110,6 @@ func newCheckContext(ctx context.Context, in spec.CheckInput) *checkContext {
 func (c *checkContext) close() {
 	for _, ep := range c.opened {
 		ep.Close()
-	}
-	if c.conn != nil {
-		_ = c.conn.Close()
 	}
 }
 
