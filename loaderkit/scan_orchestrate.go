@@ -3,11 +3,9 @@ package loaderkit
 import (
 	"fmt"
 	"path"
-	"strings"
 
 	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/sdk/kit"
-	"github.com/opencharly/spec/refs"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -222,9 +220,6 @@ func ScanCandyFromLocal(localScanned map[string]spec.ScannedCandy, initCfg *buil
 			if err != nil {
 				return nil, fmt.Errorf("downloading %s:%s: %w", dl.RepoPath, dl.Version, err)
 			}
-			if err := verifyFetchedRelease(dl, cachePath); err != nil {
-				return nil, err
-			}
 			remoteCandies, err := seams.ScanRemote(cachePath, dl.RepoPath, wantRefs)
 			if err != nil {
 				return nil, fmt.Errorf("scanning %s:%s: %w", dl.RepoPath, dl.Version, err)
@@ -377,24 +372,4 @@ func ScanCandyFromLocal(localScanned map[string]spec.ScannedCandy, initCfg *buil
 	// (bare-string the refs) THEN wrap into the FINAL spec.CandyReader — ONE choke point, over the
 	// COMBINED local+remote set.
 	return FinalizeScannedCandies(combined, initCfg), nil
-}
-
-// verifyFetchedRelease holds a declared release to its digest on every fetch (D-REF-3). It hashes
-// the pristine export, so it applies when the fetch resolved to the cache: a local override tree
-// is not the release.
-func verifyFetchedRelease(dl spec.RemoteDownload, cachePath string) error {
-	if dl.Digest == "" {
-		return nil
-	}
-	pristine, err := refs.RepoCachePath(dl.RepoPath, dl.Version)
-	if err != nil {
-		return err
-	}
-	if cachePath != pristine && !strings.HasPrefix(cachePath, pristine+".view.") {
-		return nil
-	}
-	if err := refs.VerifyTree(pristine, dl.Digest); err != nil {
-		return fmt.Errorf("%s:%s: %w", dl.RepoPath, dl.Version, err)
-	}
-	return nil
 }

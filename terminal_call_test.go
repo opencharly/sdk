@@ -67,7 +67,7 @@ type terminalTestClient interface {
 
 func TestReceiveTerminalCall(t *testing.T) {
 	id := strings.Repeat("a", 32)
-	raw := []byte(`{"call_id":"` + id + `","key":"subcommand:hop:comment","project":"sha256:` + strings.Repeat("b", 64) + `","deadline":"1m"}`)
+	raw := []byte(`{"call_id":"` + id + `","key":"subcommand:hop","project":"sha256:` + strings.Repeat("b", 64) + `","deadline":"1m"}`)
 	first := func() *pb.TerminalFrame {
 		return &pb.TerminalFrame{HeaderJson: raw, CallId: id, InputJson: []byte("{}")}
 	}

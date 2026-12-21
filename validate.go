@@ -18,14 +18,14 @@ import (
 	"github.com/opencharly/spec/schemacompose"
 )
 
-// SchemaValidator validates plugin-owned generated values against the same
-// embedded CUE source that the plugin publishes through Describe.
+// SchemaValidator validates plugin-owned generated values against the CUE source the plugin embeds,
+// which is the CUE module its release publishes (D-SCH-8).
 type SchemaValidator struct {
 	ctx   *cue.Context
 	value cue.Value
 }
 
-// NewSchemaValidator composes the plugin schema with the same module resolution as Describe.
+// NewSchemaValidator composes the plugin schema with the module resolution core uses.
 func NewSchemaValidator(schemaFS fs.FS, dir string) (*SchemaValidator, error) {
 	ctx := cuecontext.New()
 	value, err := schemacompose.ServedSchema(ctx, schemaFS, dir)
