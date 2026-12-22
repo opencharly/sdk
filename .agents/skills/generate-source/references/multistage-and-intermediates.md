@@ -90,59 +90,24 @@ mounts a scratch stage that was never emitted, and BuildKit resolves the mount s
 fixed by opencharly/sdk#635 / #636 / #637. The stage may be empty when the candy has no file
 sources; `emitScratchStage` already handles that without a whole-project COPY.
 
-## Auto-Intermediate Images — grouping by `(Base, UID)`
+## Auto-Intermediate Images — one account per intermediate
 
-Sibling images that share the same base are grouped by
-`ComputeIntermediates` in `sdk/deploykit/intermediates.go` (moved from `charly/intermediates.go`; the former `charly/intermediates_shim.go` is DELETED, K-wave 2 — nothing in the kernel delegates here any more) so repeated layer
-prefixes become shared intermediate images (the `fedora-nonfree-ssh-client-dbus`
-pattern). The grouping key is `siblingKey{base, uid}`, not a bare base
-string: grouping on base alone would collapse images with **different
-UIDs** into one intermediate whose resolved `HOME` is always the
-default (`/home/user`), so a child image with `uid: 0` (`/home/root`)
-would inherit `/home/user/.pixi/bin` as dead `ENV PATH` entries it
-can't override.
+`ComputeIntermediates` (`deploykit/intermediates_compute.go`) turns the candies that sibling images
+share into intermediate images. Images are siblings when they have the same base and the same
+account: `SiblingKey` holds the base, the user, the uid and the gid.
 
-Per-UID sibling groups get their own intermediate chains. When the UID
-differs from `cfg.Defaults.UID` (typically 1000), `pickAutoName`
-appends `-uid<N>` to the intermediate name so OCI tags don't collide
-with the default-UID variant.
+The intermediate runs as that account and has its home. A candy that moves into it therefore writes to the
+home its consumers use, and an `env:` or `path_append:` that names `HOME` is right in every
+consumer. Images with two accounts get two intermediates, also when both accounts have one uid.
 
-```go
-// sdk/deploykit/intermediates.go (abridged)
-type siblingKey struct {
-    base string
-    uid  int
-}
-siblingGroups := make(map[siblingKey][]string)
-for name, img := range images {
-    if builderNames[name] {
-        continue
-    }
-    k := siblingKey{img.Base, img.UID}
-    siblingGroups[k] = append(siblingGroups[k], name)
-}
-```
+`pickAutoName` names it `<base>-<last shared candy>`. It adds `-uid<N>` when the uid is not 1000, and
+after that `-2`, `-3` when the name is taken.
 
-`createIntermediate()` then derives `User/GID/Home` from the group's
-UID (uid=0 → `root`/`/root`; else default user + `/home/<user>`)
-instead of always using defaults. This keeps HOME-relative
-`env:` / `path_append:` expansion consistent with the child images.
-
-Blast radius: uid=1000 images (the overwhelming majority) share their
-intermediates as usual. Uid=0 images get their own `-uid0`-suffixed
-intermediates. The ecosystem's coder/charly images run as uid=1000 + sudo
-(see the coder images), so the per-UID split is dormant
-protection against any future uid=0 image — it stays in place because
-the defensive grouping is cheap (one extra struct field) and prevents
-a whole class of silent PATH regressions.
-
-Covered by `sdk/deploykit/intermediates_move_test.go` (the test images construct
-`ResolvedBox{}` without an explicit UID, so they trip `uid=0` →
-`-uid0` naming; the former `charly/intermediates_test.go` is DELETED, K-wave 2).
+Tests: `deploykit/intermediates_account_test.go`, `deploykit/intermediates_move_test.go`.
 
 ## Intermediate Images
 
-Auto-generated at branch points where multiple images share common layer prefixes:
+Auto-generated where siblings, as defined above, share their first candies and then differ:
 
 ```
 fedora (external)
@@ -153,68 +118,54 @@ fedora (external)
 
 `ComputeIntermediates()` uses a prefix trie to detect divergence points. `GlobalCandyOrder()` prioritizes popular layers for cache efficiency.
 
-### Parent-vs-defaults inheritance (critical)
+### Distro and formats of an intermediate
 
-`createIntermediate()` must inherit `Distro` and `BuildFormats` **from the parent image first**, with `cfg.Defaults.*` as the fallback only when the parent is external or empty. The inverse — defaults winning over an explicit parent — is a silent-failure bug: an `arch`-rooted auto-intermediate would get re-tagged as `build: [rpm]` (because `defaults.Build=[rpm]` in `charly.yml`), then the layer emitter would scan each layer for an `rpm:` section and find nothing (the layers only declare `pac:`) — emitting empty RUN steps. Symptom: the intermediate built fine but shipped without any of its layers' packages (e.g. `arch-ssh-client` without direnv/gnupg/openssh).
+An intermediate takes `Distro` and `BuildFormats` from its parent image first, then adds the ones
+its consumers have. The parent's first format stays first. A parent that is a registry image has none, so there
+the consumers' values are all of them. A candy section for a format that only a consumer has
+therefore still installs its packages in the intermediate.
 
-The current code resolves `inheritedDistro` / `inheritedBuilds` from the parent first and only falls back to defaults when both are empty. Regression guard: `TestComputeIntermediates_InheritDistroFromParent` constructs a config with `defaults.Build=[rpm]` but an `arch` parent carrying `[pac]`, and asserts that the auto-intermediate comes out `[pac]`. See `/charly-internals:go` `intermediates.go` row for the file-level note.
+Tests: `TestComputeIntermediates_InheritDistroFromParent`,
+`TestComputeIntermediates_UnionChildBuildFormats`.
 
-## User Resolution
+## The account a box runs as
 
-Configurable via `user`, `uid`, `gid`, and `user_policy` fields in `charly.yml` (defaults: `"user"`, 1000, 1000, `"auto"`).
+`ResolveBox` (`buildkit/config_resolve.go`) resolves it. The account is one value: `user`, `uid`,
+`gid` and `user_policy` come together from the nearest box that writes any of them, first the box
+itself, then the boxes of its `from:` chain. `platform` and `tag` come from the nearest box that
+writes that field.
 
-### Declarative adopt: the embedded `distro.<name>.base_user:`
+A part of the account that this box leaves out has its default, never the value of a box further
+down the chain: the name `user`, uid 1000, gid 1000, policy `auto`. The home is `/home/<name>`, and
+`/root` for `root`. One case differs: a box that repeats the user name of that nearest box has the
+same account, so the uid and gid it leaves out are that box's.
 
-Some base images ship a pre-existing uid-1000 account (Ubuntu 24.04 ships `ubuntu:ubuntu`). The `base_user:` declaration in the embedded build vocabulary tells charly about it:
+The source at the end of the `from:` chain names the `os` of every box of the chain. An `os` node may
+name an account its images ship, in `base_user`. The policy says what to do with it:
 
-```yaml
-distro:
-  ubuntu:
-    base_user: { name: ubuntu, uid: 1000, gid: 1000, home: /home/ubuntu }
-```
+| `user_policy` | Effect |
+|---|---|
+| `auto` | the box runs as `base_user` when there is one and the account writes no `user`, else as `create` |
+| `adopt` | the box runs as `base_user`; an `os` without one is an error |
+| `create` | the box does not run as `base_user` |
 
-`sdk/buildkit/config_resolve.go:ResolveBox` reconciles this against the image's `user_policy:`:
+Here, running as `base_user` changes the name and the home, not the uid and the gid, and sets
+`UserAdopted` on the resolved box.
 
-- `auto` (default) — adopt `base_user` when declared AND image didn't explicitly set `user:`.
-- `adopt` — always adopt; hard-errors without a declaration.
-- `create` — always create via useradd.
+`EmitBaseBootstrap` (`deploykit/bootstrap.go`) decides where the account is created:
 
-When adopt fires, `resolved.User` / `UID` / `GID` / `Home` are overwritten and `resolved.UserAdopted = true`.
+| The box starts from | What the Containerfile gets |
+|---|---|
+| an image of a registry | the bootstrap, then the account as `WriteAccount` writes it |
+| another box with the same user name | nothing: the base has the account |
+| another box with another user name | the account as `WriteAccount` writes it |
 
-### WriteBootstrap — two emission branches
+`WriteAccount` writes it: a `RUN` that creates the name when the image does not have it, then the
+`WORKDIR` of its home. For a box with `UserAdopted` it writes the `WORKDIR` alone.
 
-`sdk/deploykit` `WriteBootstrap` (relocated from `charly/generate.go` in #67) keys on `img.UserAdopted`:
+`candy/plugin-build` in `opencharly/plugin-build` asks last, for a box on a registry image and
+with every policy, which account of the image has the uid, through `candy/plugin-oci`. When there is
+one, its name, gid and home replace the values above.
 
-**Adopt (no useradd):**
-```dockerfile
-# User ubuntu (uid=1000) adopted from base image (declared in the embedded distro.base_user vocabulary) — no useradd needed
-
-WORKDIR /home/ubuntu
-USER 1000
-```
-
-**Create (idempotent useradd):**
-```dockerfile
-RUN if ! getent passwd <UID> >/dev/null 2>&1; then \
-      LOGIN_SHELL=/bin/sh; [ -x /bin/bash ] && LOGIN_SHELL=/bin/bash; \
-      if command -v useradd >/dev/null 2>&1; then \
-        (getent group <GID> >/dev/null 2>&1 || groupadd -g <GID> <user>) && \
-        useradd -m -u <UID> -g <GID> -s "$LOGIN_SHELL" <user>; \
-      else \
-        (getent group <GID> >/dev/null 2>&1 || addgroup -g <GID> <user>) && \
-        adduser -D -h <home> -u <UID> -G <user> -s "$LOGIN_SHELL" <user>; \
-      fi; \
-    fi
-
-WORKDIR /home/<user>
-USER <UID>
-```
-
-The create branch uses the `if !` form (rather than a `getent passwd <UID> >/dev/null 2>&1 ||` short-circuit) because it composes better with the adopt branch — no risk of silently short-circuiting on an unexpectedly-pre-existing user.
-
-### Fallback path: the external-base probe (`oci_op=inspect-user`)
-
-Pulls the base image via go-containerregistry and extracts `/etc/passwd` to auto-detect the home dir. The declarative `base_user:` approach is preferred (simpler, no network round-trip, explicit intent); for an EXTERNAL base image that declares no `base_user:`, the probe runs OUT-OF-PROCESS and is still live: `plugin-build`'s `inspectUserLeg` (`candy/plugin-build/resolve_legs.go`) calls `InvokeProvider("verb","oci", sdk.OpRun, …)` with `env {"oci_op": "inspect-user"}`, served by `candy/plugin-oci/inspect_user.go` over the `spec.ImageUserInput` → `spec.UserInfo` contract in `spec/spec/cue_types_gen.go`. The former host-side `charly/registry.go:InspectImageUser` is DELETED (K-wave 2) — the probe moved out of core with the rest of the engine.
-
-Source: `sdk/buildkit/config_resolve.go:ResolveBox` (policy reconciliation, relocated out of `charly/config.go`), `sdk/deploykit/bootstrap.go:WriteBootstrap` (emission, relocated in #67), `sdk/vmshared/spec_aliases.go:BaseUserDef` (struct, an alias of `spec.BaseUser`; `charly/format_config.go` is DELETED, and the `charly/registry.go` `InspectImageUser` host-side probe went with it — the adopted user is read off the resolved box, and the external-base probe now runs out-of-process, see "Fallback path" above).
-
+Tests: `buildkit/base_fields_test.go`, `buildkit/config_resolve_baseuser_test.go`,
+`deploykit/base_account_live_test.go`.

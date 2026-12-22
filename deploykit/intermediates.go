@@ -299,19 +299,21 @@ func AbsoluteCandySequence(boxName string, boxes map[string]*buildkit.ResolvedBo
 }
 
 // SiblingKey identifies a sibling-grouping equivalence class for intermediate
-// computation. Grouping by (Base, UID) — not just Base — ensures that images
-// with different user contexts (e.g. uid=1000 default vs. uid=0 root) don't
+// computation. Grouping by the base and the account — not just the base — ensures that images
+// with different user contexts (e.g. uid=1000 default vs. uid=0 root, or two names) don't
 // share an auto-intermediate. Sharing would bake one group's HOME-relative
 // paths (path_append `~/.foo/bin`, env vars using `~` or `$HOME`) into the
 // intermediate's `ENV PATH` directives, leaving the other group with dead
 // PATH entries that can't be overridden by its own ENV emission.
 type SiblingKey struct {
 	Base string
+	User string
 	UID  int
+	GID  int
 }
 
 // SortedSiblingKeys returns the sibling-group keys in a deterministic order —
-// by base name, then UID. Used to make auto-intermediate creation independent of
+// by base name, then UID, user and GID. Used to make auto-intermediate creation independent of
 // Go's randomized map iteration (see ComputeIntermediates).
 func SortedSiblingKeys(m map[SiblingKey][]string) []SiblingKey {
 	keys := make([]SiblingKey, 0, len(m))
@@ -322,7 +324,13 @@ func SortedSiblingKeys(m map[SiblingKey][]string) []SiblingKey {
 		if keys[i].Base != keys[j].Base {
 			return keys[i].Base < keys[j].Base
 		}
-		return keys[i].UID < keys[j].UID
+		if keys[i].UID != keys[j].UID {
+			return keys[i].UID < keys[j].UID
+		}
+		if keys[i].User != keys[j].User {
+			return keys[i].User < keys[j].User
+		}
+		return keys[i].GID < keys[j].GID
 	})
 	return keys
 }
