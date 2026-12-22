@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -115,6 +116,21 @@ func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, pa
 			return nil, err
 		}
 		out[name] = spec.ScannedCandy{Model: m, View: v, Refs: refs}
+	}
+	for name, raw := range uf.Box {
+		img, ok := spec.DecodeBox(raw)
+		if !ok {
+			continue
+		}
+		own, body, ok := buildkit.OwnCandy(name, img)
+		if !ok {
+			continue
+		}
+		m, v, refs, err := ScanInlineCandy(own, rootDir, body)
+		if err != nil {
+			return nil, fmt.Errorf("the content of box %q: %w", name, err)
+		}
+		out[own] = spec.ScannedCandy{Model: m, View: v, Refs: refs}
 	}
 	// Fold the mounted namespaces' candies into the scan (root-wins): a namespace image
 	// (pulled via resolveNamespacedBases) composes its candies by BARE name, and those

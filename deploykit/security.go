@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -272,7 +273,7 @@ func ResourceCapArgs(sec spec.SecurityConfig) []string {
 // core-min wave-3 build-cluster split (Config = spec.Config, BoxDirectCandies is an sdk mechanism,
 // so the whole aggregator is pure).
 func CollectSecurity(cfg *spec.Config, layers map[string]CandyModel, boxName string) SecurityConfig {
-	_, _, img, ok := BoxOwner(cfg, boxName)
+	_, leaf, img, ok := BoxOwner(cfg, boxName)
 	if !ok {
 		return SecurityConfig{}
 	}
@@ -282,7 +283,7 @@ func CollectSecurity(cfg *spec.Config, layers map[string]CandyModel, boxName str
 	// resolution error, as before.
 	allCandies, err := BoxDirectCandies(cfg, layers, boxName)
 	if err != nil {
-		allCandies = img.Require
+		allCandies = buildkit.BoxCandies(leaf, img)
 	}
 
 	candies := make([]CandyModel, 0, len(allCandies))

@@ -3,6 +3,7 @@ package deploykit
 import (
 	"fmt"
 
+	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -65,7 +66,7 @@ func BoxCandyChain(cfg *spec.Config, layers map[string]CandyModel, boxName strin
 		return nil, nil
 	}
 	for _, node := range owner.WalkBaseChain(leaf) {
-		resolved, err := ResolveCandyOrder(node.Img.Require, layers, nil)
+		resolved, err := ResolveCandyOrder(buildkit.BoxCandies(node.Name, node.Img), layers, nil)
 		if err != nil {
 			return out, err
 		}
@@ -85,9 +86,9 @@ func BoxCandyChain(cfg *spec.Config, layers map[string]CandyModel, boxName strin
 // (CollectSecurity, CollectBoxAlias) that intentionally do NOT inherit from a base box.
 // boxName may be namespace-qualified (BoxOwner).
 func BoxDirectCandies(cfg *spec.Config, layers map[string]CandyModel, boxName string) ([]string, error) {
-	_, _, img, ok := BoxOwner(cfg, boxName)
+	_, leaf, img, ok := BoxOwner(cfg, boxName)
 	if !ok {
 		return nil, fmt.Errorf("box %q not found in charly.yml", boxName)
 	}
-	return ResolveCandyOrder(img.Require, layers, nil)
+	return ResolveCandyOrder(buildkit.BoxCandies(leaf, img), layers, nil)
 }

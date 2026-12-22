@@ -74,11 +74,7 @@ func CollectBoxAlias(cfg *spec.Config, layers map[string]spec.CandyReader, boxNa
 // DeployNode.Engine via ResolveBoxEngineForDeploy / ResolveBoxEngineFromMeta. Relocated from
 // charly/engine.go (build-side resolve; distinct from the deploy-side ForDeploy/FromMeta twins).
 func ResolveBoxEngine(cfg *spec.Config, layers map[string]spec.CandyReader, boxName string, globalRunEngine string) string {
-	_, _, img, ok := BoxOwner(cfg, boxName)
-	if !ok {
-		return globalRunEngine
-	}
-	resolved, err := ResolveCandyOrder(img.Require, layers, nil)
+	resolved, err := BoxDirectCandies(cfg, layers, boxName)
 	if err == nil {
 		for _, candyName := range resolved {
 			if layer, ok := layers[candyName]; ok && layer.Engine() != "" {
