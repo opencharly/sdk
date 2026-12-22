@@ -13,7 +13,7 @@ import (
 // and return; the caller prints.
 
 // scaffoldCharlyYAML is the root document of a new project. `repo:` makes its directory a project
-// (DESIGN §11.2); the author replaces both placeholders.
+// (DESIGN, *Parse rules*); the author replaces both placeholders.
 const scaffoldCharlyYAML = `# The root document of this project. https://github.com/opencharly/charly
 #
 #   box/<name>/charly.yml    one box per directory
@@ -45,7 +45,7 @@ const scaffoldGitignore = `# Build artefacts
 // candy's name.
 const scaffoldHarnessExamples = `# ---- HARNESS SKILL (optional) ----
 # Declare this candy's harness skill as a sibling skill: node. The node carries the routing and
-# names the skill's file by its location; the prose is that file, never the node (DESIGN §15). The
+# names the skill's file by its location; the prose is that file, never the node. The
 # file's frontmatter name is the skill's moniker, and a harness reaches it as /<bundle>:<moniker>.
 # family names a family of the repo's marketplace: node; owner is this candy's name.
 #   %[1]s-skill:
@@ -121,9 +121,8 @@ func ScaffoldProject(dir string) error {
 	return nil
 }
 
-// AddBox writes a new box to box/<name>/charly.yml, starting from the named source node (DESIGN
-// §14.1, §16.1): the source names its os, and the os fixes the package format. candies, when there are
-// any, become its `require:` list. Errors if source is empty or the box exists.
+// AddBox writes a new box to box/<name>/charly.yml, starting from the named source node (`from:`).
+// candies, when there are any, become its `require:` list. Errors if source is empty or the box exists.
 func AddBox(dir, name, source string, candies []string) error {
 	if source == "" {
 		return fmt.Errorf("box %q: name the source node it starts from (from), e.g. arch-image", name)

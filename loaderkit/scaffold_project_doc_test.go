@@ -45,7 +45,7 @@ func document(t *testing.T, path string, into any) {
 }
 
 // TestScaffoldProject_IsAProject: the root document names its repository, which makes the directory a
-// project (DESIGN §11.2), lists the directories its nodes are discovered in as paths (`#TextSet`), and
+// project (DESIGN, *Parse rules*), lists the directories its nodes are discovered in as paths (`#TextSet`), and
 // says where boxes are published (D-CANDY-10).
 func TestScaffoldProject_IsAProject(t *testing.T) {
 	dir := scaffolded(t)
