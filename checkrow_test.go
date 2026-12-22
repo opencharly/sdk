@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
+	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -46,19 +47,14 @@ func probeHeader(t *testing.T, key string) []byte {
 	return raw
 }
 
-func checkErrorCode(t *testing.T, out *pb.CheckOutput) (string, string) {
+// checkErrorCode is the code and the message of the #Error a check ended with.
+func checkErrorCode(t *testing.T, out *pb.CheckOutput, err error) (string, string) {
 	t.Helper()
-	if len(out.GetErrorJson()) == 0 {
-		t.Fatalf("want an #Error reply, got check output %q", out.GetCheck())
+	var e *callerror.Error
+	if out != nil || !errors.As(callerror.Received(err, nil), &e) {
+		t.Fatalf("the check ended with %v and the reply %v, want an #Error alone", err, out)
 	}
-	var e struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal(out.GetErrorJson(), &e); err != nil {
-		t.Fatalf("decode #Error: %v", err)
-	}
-	return e.Code, e.Message
+	return e.Said.Code, string(e.Said.Message)
 }
 
 func TestCheckRowRunsVerbFromCheckInput(t *testing.T) {
@@ -169,15 +165,9 @@ func TestCheckRowRefusesInvalidInput(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := row.Check(context.Background(), &pb.CheckInput{Check: []byte(tc.wire), HeaderJson: probeHeader(t, "verb:probe")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			code, msg := checkErrorCode(t, out)
+			code, msg := checkErrorCode(t, out, err)
 			if code != "invalid" || !strings.Contains(msg, tc.wantMsg) {
 				t.Fatalf("error = %s %q, want invalid containing %q", code, msg, tc.wantMsg)
-			}
-			if out.GetCallId() != "call-1" {
-				t.Errorf("CallId = %q on the error reply", out.GetCallId())
 			}
 		})
 	}
@@ -204,12 +194,22 @@ func TestCheckRowRefusesWrongKey(t *testing.T) {
 	}})
 	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
 	out, err := row.Check(context.Background(), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:other")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, msg := checkErrorCode(t, out)
+	code, msg := checkErrorCode(t, out, err)
 	if code != "invalid" || !strings.Contains(msg, "verb:other") {
 		t.Fatalf("error = %s %q", code, msg)
+	}
+}
+
+// A venue that does not list `display` refuses it: that is no failure to reach core.
+func TestAVenueWithoutADisplayIsDenied(t *testing.T) {
+	blind := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
+		_, _ = cc.ResolveGraphicsEndpoint(ctx, "vnc")
+		return spec.CheckOutput{Stdout: "ok"}
+	}}
+	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["copy"]},"phase":"deployment"}`
+	out, err := NewCheckRow(blind).Check(hostContext(t, &venueHost{}), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
+	if code, msg := checkErrorCode(t, out, err); code != "denied" || !strings.Contains(msg, "venue shell does not serve display") {
+		t.Fatalf("error = %s %q, want denied for a venue without a display", code, msg)
 	}
 }
 
@@ -228,8 +228,8 @@ func TestCheckRowVenueRefusalsAndDisplay(t *testing.T) {
 	}}
 	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["copy"]},"phase":"deployment"}`
 	out, err := NewCheckRow(verb).Check(hostContext(t, &venueHost{refuse: "venue shell does not serve exec"}), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
-	if want := `{"code":"denied","message":"venue shell does not serve exec"}`; err != nil || string(out.GetErrorJson()) != want || len(out.GetCheck()) != 0 {
-		t.Fatalf("err=%v error=%s observed=%s, want %s", err, out.GetErrorJson(), out.GetCheck(), want)
+	if code, msg := checkErrorCode(t, out, err); code != "denied" || msg != "venue shell does not serve exec" {
+		t.Fatalf("error = %s %q, want core's", code, msg)
 	}
 
 	displayVerb := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
@@ -246,8 +246,8 @@ func TestCheckRowVenueRefusalsAndDisplay(t *testing.T) {
 	}}
 	displayWire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec","forward","display"],"display":{"socket":"/run/vnc.sock","secret":"vmi-ticket"}},"phase":"deployment"}`
 	out, err = NewCheckRow(displayVerb).Check(context.Background(), &pb.CheckInput{Check: []byte(displayWire), HeaderJson: probeHeader(t, "verb:probe")})
-	if err != nil || !strings.Contains(string(out.GetErrorJson()), `"code":"unavailable"`) || len(out.GetCheck()) != 0 {
-		t.Fatalf("err=%v error=%s observed=%s, want unavailable", err, out.GetErrorJson(), out.GetCheck())
+	if code, msg := checkErrorCode(t, out, err); code != "unavailable" {
+		t.Fatalf("error = %s %q, want unavailable", code, msg)
 	}
 	// A display without a secret resolves both forms.
 	noSecretVerb := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
@@ -284,11 +284,8 @@ func TestCheckRowAnswersAnErrorWhenNothingWasObserved(t *testing.T) {
 			ctx, cancel := context.WithTimeout(hostContext(t, h), 300*time.Millisecond)
 			defer cancel()
 			out, err := NewCheckRow(verb).Check(ctx, &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(string(out.GetErrorJson()), `"code":"`+code+`"`) || len(out.GetCheck()) != 0 {
-				t.Errorf("error=%s observed=%s, want the code %s and no observation", out.GetErrorJson(), out.GetCheck(), code)
+			if got, msg := checkErrorCode(t, out, err); got != code {
+				t.Errorf("error = %s %q, want the code %s", got, msg, code)
 			}
 		})
 	}
@@ -357,7 +354,7 @@ func (h *venueHost) Forward(_ context.Context, in *pb.ForwardInput) (*pb.Forward
 	}
 	addr, ok := h.forward[fmt.Sprintf("%s:%d", req.Host, req.Port)]
 	if !ok {
-		return &pb.ForwardOutput{ErrorJson: []byte(`{"code":"denied","message":"venue shell does not serve forward"}`)}, nil
+		return nil, callerror.Errorf("denied", "venue shell does not serve forward")
 	}
 	out, err := json.Marshal(spec.ForwardOutput{Address: spec.Address(addr)})
 	return &pb.ForwardOutput{Forward: out}, err
@@ -458,10 +455,7 @@ func TestCheckRowRefusesMissingHeaderOrKey(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := row.Check(context.Background(), &pb.CheckInput{Check: []byte(wire), HeaderJson: tc.header})
-			if err != nil {
-				t.Fatal(err)
-			}
-			code, msg := checkErrorCode(t, out)
+			code, msg := checkErrorCode(t, out, err)
 			if code != "invalid" || !strings.Contains(msg, tc.want) {
 				t.Fatalf("error = %s %q, want invalid containing %q", code, msg, tc.want)
 			}

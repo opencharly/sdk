@@ -9,10 +9,9 @@ import (
 	"io"
 	"sync"
 
+	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 // Command is one call of a plugin's command: what the person typed after the word, where they typed
@@ -38,11 +37,11 @@ func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Cont
 		return err
 	}
 	if want := "subcommand:" + word; string(call.Header().Key) != want {
-		return status.Errorf(codes.InvalidArgument, "run: the call is for %q, and this command is %q", call.Header().Key, want)
+		return callerror.Errorf("invalid", "run: the call is for %q, and this command is %q", call.Header().Key, want)
 	}
 	c, err := readCommand(call.Input())
 	if err != nil {
-		return status.Errorf(codes.InvalidArgument, "%s: %v", word, err)
+		return callerror.Errorf("invalid", "%s: %v", word, err)
 	}
 
 	var mu sync.Mutex // a stream takes one message at a time, and a command may write from several goroutines

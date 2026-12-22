@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"google.golang.org/grpc"
@@ -61,17 +62,18 @@ func TestBuildRefusesWhatIsNotTheBuildReplyAsked(t *testing.T) {
 	cases := []struct {
 		name string
 		out  *pb.BuildOutput
+		err  error
 		want string
 	}{
-		{"no payload", &pb.BuildOutput{}, "no artifact"},
-		{"another form", &pb.BuildOutput{Build: []byte(`{"artifact":{"form":"disk","digest":"` + buildTestDigest + `"}}`)}, `not the "image" asked for`},
-		{"not a digest", &pb.BuildOutput{Build: []byte(`{"artifact":{"form":"image","digest":"latest"}}`)}, "is not a #Digest"},
-		{"not json", &pb.BuildOutput{Build: []byte(`not json`)}, "decode reply"},
-		{"core denies", &pb.BuildOutput{ErrorJson: []byte(`{"code":"denied","message":"the identity is not a node of the project"}`)}, "denied: the identity is not a node of the project"},
+		{"no payload", &pb.BuildOutput{}, nil, "no artifact"},
+		{"another form", &pb.BuildOutput{Build: []byte(`{"artifact":{"form":"disk","digest":"` + buildTestDigest + `"}}`)}, nil, `not the "image" asked for`},
+		{"not a digest", &pb.BuildOutput{Build: []byte(`{"artifact":{"form":"image","digest":"latest"}}`)}, nil, "is not a #Digest"},
+		{"not json", &pb.BuildOutput{Build: []byte(`not json`)}, nil, "decode reply"},
+		{"core denies", nil, callerror.Errorf("denied", "the identity is not a node of the project"), "denied: the identity is not a node of the project"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			client := buildTestClient{build: func(*pb.BuildInput) (*pb.BuildOutput, error) { return tc.out, nil }}
+			client := buildTestClient{build: func(*pb.BuildInput) (*pb.BuildOutput, error) { return tc.out, tc.err }}
 			_, err := NewInProcExecutor(client, "test").Build(relayTestCtx(), "kind:pod", spec.BuildRequest{Identity: "web", Form: "image"})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Build error = %v, want it to contain %q", err, tc.want)

@@ -12,9 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
+	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
 	spechttp "github.com/opencharly/spec/http"
 	pb "github.com/opencharly/spec/proto"
@@ -38,30 +36,30 @@ func NewCheckRow(verb spec.CheckVerbProvider) *CheckRow {
 // Check answers the `check` row: it validates the call header and the #CheckInput envelope, builds
 // the context from the input, runs the verb's one observation (D-ROLE-5) and returns its
 // #CheckOutput JSON. The step's input is what `config` holds under the verb's word (D-VERB-9). A decode
-// or key error, any other key in `config` among them, is a #Error reply with code `invalid`.
+// or key error, any other key in `config` among them, ends the call with the code `invalid`.
 func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutput, error) {
 	if len(in.GetHeaderJson()) == 0 {
-		return checkRowError("", "invalid", "check: missing call header (D-PROTO-6)"), nil
+		return nil, callerror.Errorf("invalid", "check: missing call header (D-PROTO-6)")
 	}
 	var header spec.CallHeader
 	if err := json.Unmarshal(in.GetHeaderJson(), &header); err != nil {
-		return checkRowError("", "invalid", "check header: "+err.Error()), nil
+		return nil, callerror.Errorf("invalid", "check header: %s", err)
 	}
 	callID := string(header.CallID)
 	if string(header.Key) == "" {
-		return checkRowError(callID, "invalid", "check: call header carries no key (D-ROLE-2)"), nil
+		return nil, callerror.Errorf("invalid", "check: call header carries no key (D-ROLE-2)")
 	}
 	if want := "verb:" + r.verb.Reserved(); string(header.Key) != want {
-		return checkRowError(callID, "invalid", fmt.Sprintf("check key %q is not the verb %q this server answers", header.Key, r.verb.Reserved())), nil
+		return nil, callerror.Errorf("invalid", "check key %q is not the verb %q this server answers", header.Key, r.verb.Reserved())
 	}
 	ctx = ContextWithCallHeader(ctx, in.GetHeaderJson())
 	check, err := climodel.DecodeCheckInputJSON(in.GetCheck())
 	if err != nil {
-		return checkRowError(callID, "invalid", "check input: "+err.Error()), nil
+		return nil, callerror.Errorf("invalid", "check input: %s", err)
 	}
 	input, ok := check.Config[r.verb.Reserved()]
 	if !ok || len(check.Config) != 1 {
-		return checkRowError(callID, "invalid", fmt.Sprintf("check input: config holds %q, want the word of the verb %q alone (D-VERB-9)", slices.Sorted(maps.Keys(check.Config)), r.verb.Reserved())), nil
+		return nil, callerror.Errorf("invalid", "check input: config holds %q, want the word of the verb %q alone (D-VERB-9)", slices.Sorted(maps.Keys(check.Config)), r.verb.Reserved())
 	}
 	step := &spec.Step{
 		Verb:  r.verb.Reserved(),
@@ -72,36 +70,13 @@ func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutpu
 	cc := newCheckContext(check)
 	out := r.verb.RunVerb(ctx, cc, step)
 	if err := cmp.Or(ctx.Err(), cc.unserved()); err != nil {
-		return checkRowError(callID, errorCode(err), status.Convert(err).Message()), nil
+		return nil, callerror.Answer(err)
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {
-		return checkRowError(callID, "internal", "encode check output: "+err.Error()), nil
+		return nil, callerror.Errorf("internal", "encode check output: %s", err)
 	}
 	return &pb.CheckOutput{Check: raw, CallId: callID}, nil
-}
-
-// errorCode is the `_errorCode` word of a call that did not do its work (D-PROTO-7, D-PROTO-8).
-func errorCode(err error) string {
-	switch {
-	case errors.Is(err, context.DeadlineExceeded), status.Code(err) == codes.DeadlineExceeded:
-		return "deadline"
-	case errors.Is(err, context.Canceled), status.Code(err) == codes.Canceled:
-		return "cancelled"
-	case status.Code(err) == codes.PermissionDenied:
-		return "denied"
-	case status.Code(err) == codes.InvalidArgument:
-		return "invalid"
-	}
-	return "unavailable"
-}
-
-func checkRowError(callID, code, message string) *pb.CheckOutput {
-	raw, _ := json.Marshal(struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	}{code, message})
-	return &pb.CheckOutput{ErrorJson: raw, CallId: callID}
 }
 
 // checkContext is the CheckContext a verb gets, built from a validated #CheckInput: the resolved
@@ -142,7 +117,11 @@ func host(ctx context.Context) (*Executor, error) {
 	if e, ok := ExecutorFromContext(ctx); ok {
 		return NewInProcExecutor(e.client, ""), nil
 	}
-	return ExecutorFromHost("")
+	e, err := ExecutorFromHost("")
+	if err != nil {
+		return nil, callerror.Errorf("unavailable", "%s", err)
+	}
+	return e, nil
 }
 
 // venueExecutor runs a verb's commands in the check's venue as the check's `run_as`.
@@ -222,15 +201,15 @@ func (c *checkContext) display(ctx context.Context) (spec.CheckGraphicsEndpoint,
 		return spec.CheckGraphicsEndpoint{}, err
 	}
 	if !slices.Contains(accesses, "display") {
-		return spec.CheckGraphicsEndpoint{}, fmt.Errorf("venue %s does not serve display (serves %v)", arm, accesses)
+		return spec.CheckGraphicsEndpoint{}, callerror.Errorf("denied", "venue %s does not serve display (serves %v)", arm, accesses)
 	}
 	raw, ok := c.in.Venue["display"]
 	if !ok {
-		return spec.CheckGraphicsEndpoint{}, fmt.Errorf("venue %s serves display but carries no display endpoint", arm)
+		return spec.CheckGraphicsEndpoint{}, callerror.Errorf("invalid", "venue %s serves display but carries no display endpoint", arm)
 	}
 	disp, ok := raw.(map[string]any)
 	if !ok {
-		return spec.CheckGraphicsEndpoint{}, fmt.Errorf("venue %s: display is %T, not an object", arm, raw)
+		return spec.CheckGraphicsEndpoint{}, callerror.Errorf("invalid", "venue %s: display is %T, not an object", arm, raw)
 	}
 	var out spec.CheckGraphicsEndpoint
 	if addr, _ := disp["address"].(string); addr != "" {
@@ -238,7 +217,7 @@ func (c *checkContext) display(ctx context.Context) (spec.CheckGraphicsEndpoint,
 	} else if sock, _ := disp["socket"].(string); sock != "" {
 		out.Socket = sock
 	} else {
-		return spec.CheckGraphicsEndpoint{}, fmt.Errorf("venue %s: display carries neither address nor socket", arm)
+		return spec.CheckGraphicsEndpoint{}, callerror.Errorf("invalid", "venue %s: display carries neither address nor socket", arm)
 	}
 	if secretName, _ := disp["secret"].(string); secretName != "" {
 		pw, err := c.secret(ctx, secretName)
@@ -289,7 +268,7 @@ func venueArm(v spec.VenueOutput) (string, any, error) {
 		}
 	}
 	if len(found) != 1 {
-		return "", nil, fmt.Errorf("venue output: want exactly one venue arm, found %v", found)
+		return "", nil, callerror.Errorf("invalid", "venue output: want exactly one venue arm, found %v", found)
 	}
 	return found[0], v[found[0]], nil
 }
@@ -297,7 +276,7 @@ func venueArm(v spec.VenueOutput) (string, any, error) {
 func venueAccesses(v spec.VenueOutput, arm string) ([]string, error) {
 	raw, ok := v["access"]
 	if !ok {
-		return nil, fmt.Errorf("venue %s: no access list", arm)
+		return nil, callerror.Errorf("invalid", "venue %s: no access list", arm)
 	}
 	switch list := raw.(type) {
 	case []string:
@@ -307,12 +286,12 @@ func venueAccesses(v spec.VenueOutput, arm string) ([]string, error) {
 		for _, item := range list {
 			s, ok := item.(string)
 			if !ok {
-				return nil, fmt.Errorf("venue %s: access entry %v is %T, not a word", arm, item, item)
+				return nil, callerror.Errorf("invalid", "venue %s: access entry %v is %T, not a word", arm, item, item)
 			}
 			out = append(out, s)
 		}
 		return out, nil
 	default:
-		return nil, fmt.Errorf("venue %s: access is %T, not a list", arm, raw)
+		return nil, callerror.Errorf("invalid", "venue %s: access is %T, not a list", arm, raw)
 	}
 }
