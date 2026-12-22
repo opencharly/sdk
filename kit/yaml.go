@@ -9,50 +9,31 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// yaml.go — generic comment-preserving yaml.Node utilities shared by plugins and charly core (no
-// charly/candy specifics). SetByDotPath backs `charly box set` (core) and `charly candy set`
-// (candy/plugin-candy); MappingChild is the shared mapping-node lookup both the candy plugin and
-// `charly box scaffold` use. Living in kit keeps ONE copy (R3) without walling generic yaml logic in
-// core behind a seam — a plugin editing yaml owns that itself.
+// yaml.go — helpers for authored YAML that every plugin and core share, without a word of any kind.
 
-// SetByDotPath edits the file at path, navigating into the YAML structure via dotpath (dot-separated
-// keys) and replacing the leaf value with valueYAML (parsed as YAML so callers can pass scalars,
-// lists, or maps). Comments and key order are preserved.
+// SetByDotPath sets the field at dotpath (dot-separated keys) of the file at path to valueYAML,
+// parsed as YAML so callers can pass scalars, lists, or maps. Only the lines of that field change
+// (EditYAML).
 func SetByDotPath(path, dotpath, valueYAML string) error {
+	parts := strings.Split(dotpath, ".")
+	if parts[0] == "" {
+		return fmt.Errorf("empty dotpath")
+	}
+	var value yaml.Node
+	if err := yaml.Unmarshal([]byte(valueYAML), &value); err != nil {
+		return fmt.Errorf("parsing value %q as YAML: %w", valueYAML, err)
+	}
+	leaf := &value
+	if leaf.Kind == yaml.DocumentNode && len(leaf.Content) > 0 {
+		leaf = leaf.Content[0]
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
-	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
-		return fmt.Errorf("parsing %s: %w", path, err)
-	}
-	// Parse the value as YAML so callers can use lists, maps, scalars.
-	var valueNode yaml.Node
-	if err := yaml.Unmarshal([]byte(valueYAML), &valueNode); err != nil {
-		return fmt.Errorf("parsing value %q as YAML: %w", valueYAML, err)
-	}
-	// yaml.Unmarshal wraps in a DocumentNode; peel it.
-	leaf := &valueNode
-	if leaf.Kind == yaml.DocumentNode && len(leaf.Content) > 0 {
-		leaf = leaf.Content[0]
-	}
-
-	parts := strings.Split(dotpath, ".")
-	if len(parts) == 0 || parts[0] == "" {
-		return fmt.Errorf("empty dotpath")
-	}
-	doc := &root
-	if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 {
-		doc = doc.Content[0]
-	}
-	if err := setNodeByPath(doc, parts, leaf); err != nil {
-		return fmt.Errorf("setting %s in %s: %w", dotpath, path, err)
-	}
-
-	out, err := yaml.Marshal(&root)
+	out, err := EditYAML(data, func(root *yaml.Node) error { return setNodeByPath(root, parts, leaf) })
 	if err != nil {
-		return fmt.Errorf("marshalling %s: %w", path, err)
+		return fmt.Errorf("setting %s in %s: %w", dotpath, path, err)
 	}
 	if err := os.WriteFile(path, out, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
@@ -81,6 +62,9 @@ func setNodeByPath(node *yaml.Node, parts []string, newValue *yaml.Node) error {
 	if len(rest) == 0 {
 		// Leaf assignment.
 		if childIdx >= 0 {
+			if newValue.LineComment == "" {
+				newValue.LineComment = node.Content[childIdx].LineComment
+			}
 			node.Content[childIdx] = newValue
 			return nil
 		}
