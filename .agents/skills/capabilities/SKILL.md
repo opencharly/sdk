@@ -23,9 +23,9 @@ code that projects a project or the local document into them.
 4. **A missing label a consumer needs is never guessed** (D-LAW-5): the image is rebuilt. An image that names an init and has no
    `ai.opencharly.init_def` gets no assumed init system: its container only sleeps, and every service command
    fails naming the rebuild.
-5. **The gathered need never changes its source.** `buildBakedMetadata` unions the box's need with its
-   candies' in candy-name order, and `unionNeed` writes to neither of them; for a key two of them declare, the first
-   entry stays. The box is the shared entry of every other build in the process.
+5. **The gathered need never changes its source.** `buildBakedMetadata` unions the box's need with those of
+   its candies in install order (a candy after the ones it requires), and `unionNeed` writes to neither of its
+   arguments; of a key that two of them declare, the first entry stays. The box is the shared entry of every other build in the process.
 6. **A read that feeds a save returns the document's own entries** (D-DOC-3). `ProjectDeployConfig` also lists
    the deployments of imported namespaces, as `ns.name`; `LoadDeployConfigViaExecutor` drops those first,
    because a save writes back what was read.
