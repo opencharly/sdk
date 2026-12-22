@@ -45,7 +45,6 @@ type (
 	DeployStorage            = spec.DeployStorage
 	DistroDef                = spec.ResolvedDistro
 	EnvDependency            = spec.EnvDependency
-	EphemeralLifetime        = spec.EphemeralLifetime
 	EphemeralRuntime         = spec.EphemeralRuntime
 	ExtractYAML              = spec.ExtractYAML
 	FormatRule               = spec.FormatRule

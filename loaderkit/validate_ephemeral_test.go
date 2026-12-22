@@ -40,7 +40,7 @@ func TestValidateVmNamingGuard(t *testing.T) {
 func TestFillEphemeralDefaults_PromotesAndValidatorReadOnly(t *testing.T) {
 	uf := &spec.UnifiedFile{
 		Deploy: map[string]spec.DeployNode{
-			"eph":  {Ephemeral: &spec.EphemeralLifetime{TTL: "30m"}},
+			"eph":  {Ephemeral: &spec.Ephemeral{TTL: "30m"}},
 			"bare": {Target: "pod"},
 		},
 	}
