@@ -47,8 +47,8 @@ func deriveMemberNeeds(parent *spec.Deploy) {
 			continue
 		}
 		if m.Position == spec.PositionInSubstrate && nestingHostVenue(parent.Descent) {
-			if m.Node.Descent != nil && m.Node.Descent.Host != nil {
-				parent.Need = unionNeed(parent.Need, *m.Node.Descent.Host)
+			if m.Node.Descent != nil {
+				parent.Need = unionNeed(parent.Need, m.Node.Descent.Host)
 			}
 		}
 		deriveMemberNeeds(m.Node)

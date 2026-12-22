@@ -9,26 +9,29 @@ package loaderkit
 // (sdk/loaderkit/repo_identity.go), never here. See memory cue-loader-switch-design.
 //
 // This mechanism is zero-registry-coupled: pure reflect+yaml v4+CUE, consulting only spec.* types
-// for its shorthand expanders. It owns its OWN cue.Context (decodeEntityCueCtx below), separate
-// from charly core's process-wide cueSchemaCtx (charly/cue_schema.go) — DecodeEntityViaCUE never
-// Unifies its built value against the shared base schema (only BuildFile+Decode), so two
-// independent CUE contexts never need to interoperate.
+// for its shorthand expanders, and the composed schema for the fields whose Go type is open
+// (checkCapabilities). It owns its OWN cue.Context (decodeEntityCueCtx below): a decode reads only the
+// entity, and what is held to the schema crosses over as JSON.
 
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
+	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/errors"
 	cueyaml "cuelang.org/go/encoding/yaml"
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
 
 // decodeEntityCueCtx is the CUE context this mechanism uses to ingest+decode entity bodies — a
-// SEPARATE instance from charly core's process-wide cueSchemaCtx (never Unified against it).
+// SEPARATE instance from the schema's cueSchemaCtx.
 var decodeEntityCueCtx = cuecontext.New()
 
 // DecodeEntityViaCUE normalizes a single entity node against its Go type, then CUE-ingests +
@@ -56,8 +59,37 @@ func DecodeEntityViaCUE(node *yaml.Node, t reflect.Type, out any, label string) 
 	if cv.Err() != nil {
 		return fmt.Errorf("%s: cue build: %w", label, cv.Err())
 	}
+	if err := checkCapabilities(cv); err != nil {
+		return fmt.Errorf("%s: %w", label, err)
+	}
 	if err := cv.Decode(out); err != nil {
 		return fmt.Errorf("%s: cue decode: %w", label, err)
+	}
+	return nil
+}
+
+// capabilityShapes names the fields of an entity whose shape core composes (D-SCH-12). In Go they are
+// open maps, so the decode itself refuses nothing in them.
+var capabilityShapes = map[string]string{"need": "#Need", "use": "#Use", "provide": "#Provide"}
+
+// checkCapabilities holds an entity's needs, uses and provides to their composed shapes. A field that is
+// missing is no error here: a load reads incomplete entities, and `charly box validate` requires them
+// complete.
+func checkCapabilities(entity cue.Value) error {
+	for _, field := range slices.Sorted(maps.Keys(capabilityShapes)) {
+		written := entity.LookupPath(cue.ParsePath(field))
+		if !written.Exists() {
+			continue
+		}
+		// The shape lives in the schema's own context, so the value crosses over as JSON.
+		body, err := written.MarshalJSON()
+		if err != nil {
+			return fmt.Errorf("%s: %w", field, err)
+		}
+		shape := sharedCueSchema().LookupPath(cue.ParsePath(capabilityShapes[field]))
+		if err := shape.Unify(cueSchemaCtx().CompileBytes(body)).Validate(); err != nil {
+			return fmt.Errorf("%s: %s", field, strings.TrimSpace(errors.Details(err, nil)))
+		}
 	}
 	return nil
 }

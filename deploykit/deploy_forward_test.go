@@ -46,12 +46,18 @@ func TestPublishedGuestPorts(t *testing.T) {
 	if err := yaml.Unmarshal([]byte("publication:\n  ssh: {address: 127.0.0.1, port: 41022, mode: derived}\n  k8s-api: {address: 127.0.0.1, port: 41443, mode: auto}\n  ghost: {address: 127.0.0.1, port: 41999, mode: pinned}\n"), &state); err != nil {
 		t.Fatalf("yaml: %v", err)
 	}
-	got := PublishedGuestPorts(state.Publication, authored.Provide)
+	got, err := PublishedGuestPorts(state.Publication, authored.Provide)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != 2 || got["22"] != 41022 || got["6443"] != 41443 {
 		t.Fatalf("PublishedGuestPorts = %v, want 22→41022 and 6443→41443", got)
 	}
-	if PublishedGuestPorts(nil, authored.Provide) != nil {
-		t.Fatal("nothing published must be nil")
+	if none, err := PublishedGuestPorts(nil, authored.Provide); none != nil || err != nil {
+		t.Fatalf("nothing published = %v, %v, want nil", none, err)
+	}
+	if _, err := PublishedGuestPorts(state.Publication, spec.Provide{"endpoint": map[string]any{"web": map[string]any{"port": "none"}}}); err == nil || !strings.Contains(err.Error(), "provide: endpoint: ") {
+		t.Fatalf("an endpoint whose port is no number: %v", err)
 	}
 	// The k3s kubeconfig rewrite composes with it: guest 6443 → the published host port.
 	m := map[string]string{}

@@ -123,11 +123,9 @@ func readPluginCandy(pluginsDir, word string) (spec.CandyModel, spec.CandyView, 
 	if err := body.Decode(&ly); err != nil {
 		return spec.CandyModel{}, spec.CandyView{}, fmt.Errorf("decode %s: %w", path, err)
 	}
-	// ScanInlineCandy's third return is the candy's composition refs (spec.CandyRefs:
-	// require/inner/bake_plugin), not an error; they are deliberately outside the
-	// union (see PluginDepends).
-	m, v, _ := loaderkit.ScanInlineCandy(plugin, pluginsDir, &ly)
-	return m, v, nil
+	// The candy's composition refs are deliberately outside the union (see PluginDepends).
+	m, v, _, err := loaderkit.ScanInlineCandy(plugin, pluginsDir, &ly)
+	return m, v, err
 }
 
 // candyBody returns the `<name>: {candy: …}` body node of a candy document, or nil.

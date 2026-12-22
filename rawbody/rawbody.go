@@ -54,6 +54,25 @@ func DecodeMap[V any](body spec.RawBody, what string) map[string]V {
 	return out
 }
 
+// Entries reads the entries of one capability type from an open need, use or provide (D-SCH-12),
+// by name. It is nil when the type is not written, and empty but not nil when it is written with no
+// entry, as `gpu: {}` is. The values come from an author, so entries of another shape are an error.
+func Entries[V any](open map[string]any, word string) (map[string]V, error) {
+	written, ok := open[word]
+	if !ok {
+		return nil, nil
+	}
+	body, err := json.Marshal(written)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", word, err)
+	}
+	entries := map[string]V{}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, fmt.Errorf("%s: %w", word, err)
+	}
+	return entries, nil
+}
+
 // HasPtr reports whether a POINTER field should produce a body. A pointer's only "absent" is nil;
 // `len()` does not apply. Two functions rather than one because `[]T` does not accept a `*T`.
 func HasPtr[T any](v *T) bool { return v != nil }

@@ -22,7 +22,9 @@ func TestPopulateFromYAMLWritesVolumesAndAliases(t *testing.T) {
 			Mount: map[string]spec.MountPoint{"workspace": {Path: "/workspace"}},
 			Alias: []spec.CandyAlias{{Name: "app", Command: "/opt/app"}},
 		}
-		populateFromYAML(m, &spec.CandyView{}, ly)
+		if _, err := populateFromYAML(m, &spec.CandyView{}, ly); err != nil {
+			t.Fatal(err)
+		}
 
 		if len(m.Volumes) == 0 {
 			t.Fatal("m.Volumes is empty — the producer dropped the authored mount points")
@@ -49,7 +51,9 @@ func TestPopulateFromYAMLWritesVolumesAndAliases(t *testing.T) {
 
 	t.Run("no authored lists leave the bodies empty", func(t *testing.T) {
 		m := &spec.CandyModel{}
-		populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo"})
+		if _, err := populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo"}); err != nil {
+			t.Fatal(err)
+		}
 		if len(m.Volumes) != 0 || len(m.Aliases) != 0 {
 			t.Fatalf("m.Volumes=%q m.Aliases=%q for a candy with neither, want empty bodies", m.Volumes, m.Aliases)
 		}
@@ -58,11 +62,13 @@ func TestPopulateFromYAMLWritesVolumesAndAliases(t *testing.T) {
 	// The empty-non-nil case: the guard rule these two fields share with every other slice.
 	t.Run("EMPTY non-nil lists are also no bodies", func(t *testing.T) {
 		m := &spec.CandyModel{}
-		populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{
+		if _, err := populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{
 			Name:  "demo",
 			Mount: map[string]spec.MountPoint{},
 			Alias: []spec.CandyAlias{},
-		})
+		}); err != nil {
+			t.Fatal(err)
+		}
 		if len(m.Volumes) != 0 || len(m.Aliases) != 0 {
 			t.Fatalf("m.Volumes=%q m.Aliases=%q for EMPTY non-nil lists, want empty bodies", m.Volumes, m.Aliases)
 		}
@@ -81,7 +87,9 @@ func TestPopulateFromYAMLWritesTheVIEWVolumesAndAliases(t *testing.T) {
 		Mount: map[string]spec.MountPoint{"workspace": {Path: "/workspace"}},
 		Alias: []spec.CandyAlias{{Name: "app", Command: "/opt/app"}},
 	}
-	populateFromYAML(m, v, ly)
+	if _, err := populateFromYAML(m, v, ly); err != nil {
+		t.Fatal(err)
+	}
 
 	if len(v.Volumes) == 0 || len(v.Aliases) == 0 {
 		t.Fatalf("the view bodies are empty (volumes=%q aliases=%q) — the producer dropped them", v.Volumes, v.Aliases)
@@ -108,7 +116,9 @@ func TestPopulateFromYAMLWritesTheVIEWVolumesAndAliases(t *testing.T) {
 
 	// And an empty list leaves BOTH empty.
 	m2, v2 := &spec.CandyModel{}, &spec.CandyView{}
-	populateFromYAML(m2, v2, &spec.CandyYAML{Name: "demo"})
+	if _, err := populateFromYAML(m2, v2, &spec.CandyYAML{Name: "demo"}); err != nil {
+		t.Fatal(err)
+	}
 	if len(m2.Volumes) != 0 || len(v2.Volumes) != 0 || len(m2.Aliases) != 0 || len(v2.Aliases) != 0 {
 		t.Fatalf("empty lists produced bodies: model(v=%q a=%q) view(v=%q a=%q)", m2.Volumes, m2.Aliases, v2.Volumes, v2.Aliases)
 	}

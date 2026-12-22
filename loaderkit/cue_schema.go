@@ -1,21 +1,12 @@
 package loaderkit
 
-// cue_schema.go — the loader's OWN compiled CUE schema handle (K-wave 2, cone R1, ruling 1).
+// cue_schema.go — the loader's OWN compiled CUE schema handle.
 //
-// Before this cutover the CUE-validate mechanism below took a `cs spec.CueSchema` parameter on
-// every call: charly core owned the compiled schema (charly/cue_schema.go's cueSchemaCtx /
-// sharedCueSchema / cueKindDefs) and threaded a handle through the ProjectLoader seam. That made
-// the CUE schema — a per-kind DATA table plus a compiled schema value the loader is the only
-// consumer of — a kernel possession, which the boundary law places with the capability that reads
-// it (clause R): the loader validates config, so the loader owns the schema it validates against.
+// The loader validates config, so it owns the schema it validates against, and its CUE-validate entry
+// points take no schema parameter. The schema is spec's embedded *.cue, with a shape in the place of
+// each placeholder (composedShapes, D-SCH-12); the generated Go types leave those values open.
 //
-// So the schema is compiled HERE now, from the SAME single source every other consumer uses
-// (spec/schema's embedded *.cue via the shared schemaconcat.ConcatSchema contract — R3, so the
-// compiled schema can never drift from the generated Go types), and the six exported CUE-validate
-// entry points take no schema parameter at all.
-//
-// The kind→def table below absorbs the nine former charly/cue_kind_<name>.go init() registrations
-// verbatim. It is clause-D kind-recognition DATA — a name→def-path mapping consulted by word,
+// The kind→def table below is clause-D kind-recognition DATA — a name→def-path mapping consulted by word,
 // never a per-kind code branch — and it belongs beside the schema it indexes into.
 //
 // LAZY by construction (sync.OnceValue): a full compile measures ~11ms over a ~398KB concatenated
@@ -97,16 +88,37 @@ var cueKindDefs = map[string]string{
 // them.
 var cueSchemaCtx = sync.OnceValue(func() *cue.Context { return cuecontext.New() })
 
-// sharedCueSchema is every schema/*.cue file unified into one compiled value (the files carry no
-// package clause, so they share one scope and the per-kind defs reference the shared #Step /
+// composedShapes is the shape of each placeholder of spec, which a composed document schema gives
+// (D-SCH-12), from the tables spec ships. Both compositions of this file use it: sharedCueSchema and
+// compileGateSource. It goes when core composes the schema from its registry. #InnerCandyName is a #Name only: spec does not list the kinds and the fields of
+// a candy, which it must not repeat.
+const composedShapes = `
+#Need: {for t, c in _capability if c.need != _|_ {
+	(t)?: {[c.key]: {c.need..., if c.lease {#LeaseFields...}}}
+}}
+#Use: {for t, c in _capability if c.use != _|_ {
+	(t)?: {[c.key]: {c.use..., if c.lease {#LeaseFields...}}}
+}}
+#Provide:        {for t, c in _capability if c.provide != _|_ {(t)?: {[c.key]: c.provide}}}
+#Step:           or([for _, a in #StepAlt {a}])
+#DeploymentStep: or([for _, a in #DeploymentStepAlt {a}])
+_buildManagerWord: [for w, r in _manager if r.time == "build" {w}]
+#BuildManager:   or(_buildManagerWord)
+#PackageManager: or(_packageManagerWord)
+#DriverWord:     or(_driverWord)
+#InnerCandyName: #Name
+`
+
+// sharedCueSchema is every schema/*.cue file, with composedShapes in place of the placeholders, unified
+// into one compiled value (the files carry no package clause, so they share one scope and the per-kind defs reference the shared #Step /
 // #Context). Panics on a malformed or non-compiling schema: the schema is embedded in the binary,
 // so a failure here is a build-time invariant violated, never a runtime input.
 var sharedCueSchema = sync.OnceValue(func() cue.Value {
-	body, _, err := schemaconcat.ConcatSchema(sdkschema.FS, ".", nil)
+	body, _, err := schemaconcat.ConcatSchema(sdkschema.FS, ".", func(name string) bool { return name == "placeholder.cue" })
 	if err != nil {
 		panic(fmt.Sprintf("loaderkit: read embedded schema: %v", err))
 	}
-	v := cueSchemaCtx().CompileString(body)
+	v := cueSchemaCtx().CompileString(body + composedShapes)
 	if v.Err() != nil {
 		panic(fmt.Sprintf("loaderkit: CUE schema failed to compile: %v", errors.Details(v.Err(), nil)))
 	}
@@ -128,8 +140,8 @@ var sharedCueSchema = sync.OnceValue(func() cue.Value {
 // plugin, without a registry query and without a second private copy of the schema
 // (D-SCH-1, D-SCH-3).
 // compileGateSource loads a gate's served CUE source as a FILE OF THE SPEC SCHEMA PACKAGE in the
-// same assembled module the base is composed from: the embedded schema, the module's own cue.mod
-// declaration, and the gate file. Everything the source imports then resolves the way it does at
+// same assembled module the base is composed from: the embedded schema with the composed shapes in
+// place of its placeholders, the module's own cue.mod declaration, and the gate file. Everything the source imports then resolves the way it does at
 // build time, and a source that is genuinely invalid still fails loudly.
 func compileGateSource(kind, source string) (cue.Value, error) {
 	overlay := map[string]load.Source{}
@@ -139,6 +151,7 @@ func compileGateSource(kind, source string) (cue.Value, error) {
 	if err := overlayFSTree(overlay, specmodule.FS, "."); err != nil {
 		return cue.Value{}, fmt.Errorf("kind %q: read the module declaration: %w", kind, err)
 	}
+	overlay["/schema/placeholder.cue"] = load.FromString("package schema\n" + composedShapes)
 	// The gate's file lives in its OWN package: a served schema that imports the spec schema
 	// cannot sit INSIDE that package (CUE refuses the import cycle), so the gate is loaded from
 	// `./gate` — which imports `schema` — and the def is looked up there.

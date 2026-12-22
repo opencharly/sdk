@@ -25,7 +25,10 @@ os_override:
 `), &ly); err != nil {
 		t.Fatal(err)
 	}
-	m, v, _ := ScanInlineCandy("tag-svc-only", t.TempDir(), &ly)
+	m, v, _, err := ScanInlineCandy("tag-svc-only", t.TempDir(), &ly)
+	if err != nil {
+		t.Fatal(err)
+	}
 	sc := spec.ScannedCandy{Model: m, View: v}
 	def := &spec.ResolvedInit{
 		CandyFields:   []string{"service"},

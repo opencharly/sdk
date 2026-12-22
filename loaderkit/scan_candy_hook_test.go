@@ -21,7 +21,9 @@ func TestPopulateFromYAMLWritesTheHookAsJSON(t *testing.T) {
 			Name: "demo",
 			Hook: &spec.CandyHook{PostEnable: "echo up", PreRemove: "echo down"},
 		}
-		populateFromYAML(m, &spec.CandyView{}, ly)
+		if _, err := populateFromYAML(m, &spec.CandyView{}, ly); err != nil {
+			t.Fatal(err)
+		}
 
 		if len(m.Hook) == 0 {
 			t.Fatal("m.Hook is empty — the producer dropped the authored hook")
@@ -37,7 +39,9 @@ func TestPopulateFromYAMLWritesTheHookAsJSON(t *testing.T) {
 
 	t.Run("no authored hook leaves the body empty", func(t *testing.T) {
 		m := &spec.CandyModel{}
-		populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo"})
+		if _, err := populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo"}); err != nil {
+			t.Fatal(err)
+		}
 		if len(m.Hook) != 0 {
 			t.Fatalf("m.Hook = %q for a candy with no hook, want empty", m.Hook)
 		}

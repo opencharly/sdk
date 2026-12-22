@@ -110,7 +110,10 @@ func projectCandiesScanned(uf *spec.UnifiedFile, rootDir, projectRoot string, pa
 		}
 		// Inline candy — synthesize. Always LOCAL (declared directly in this charly.yml), so no
 		// remote-sibling qualification is needed — mirrors the W9 spike's local-candy case.
-		m, v, refs := ScanInlineCandy(name, rootDir, &il.CandyYAML)
+		m, v, refs, err := ScanInlineCandy(name, rootDir, &il.CandyYAML)
+		if err != nil {
+			return nil, err
+		}
 		out[name] = spec.ScannedCandy{Model: m, View: v, Refs: refs}
 	}
 	// Fold the mounted namespaces' candies into the scan (root-wins): a namespace image

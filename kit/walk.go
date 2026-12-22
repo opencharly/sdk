@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/opencharly/sdk/stepkit"
@@ -104,6 +105,9 @@ func WalkPlans(ctx context.Context, exec DeployExecutor, plans []spec.InstallPla
 			}
 			resolveStepHome(&plans[i].Steps[j], home)
 		}
+	}
+	if err := resolveVenueNames(ctx, exec, plans, home); err != nil {
+		return nil, err
 	}
 	// The host steps' options, marshalled once in the reverse channel's EmitOpts form (the
 	// optsJSON every DeployExecutor leg takes). The wire-built EmitOpts carries no live field.
@@ -427,11 +431,71 @@ func resolveStepHome(step *spec.InstallStepView, home string) {
 	}
 }
 
+// resolveVenueNames substitutes the names charly supplies (D-SCH-7) in the paths of every file and
+// run step, and in what undoes them. The venue is asked once, and only when a path names one.
+func resolveVenueNames(ctx context.Context, exec DeployExecutor, plans []spec.InstallPlanView, home string) error {
+	var names map[string]string
+	var probeErr error
+	sub := func(s string) string {
+		if home != "" {
+			s = stepkit.SubstNames(s, map[string]string{"HOME": home})
+		}
+		if probeErr != nil || !stepkit.NameRefPattern.MatchString(s) {
+			return s
+		}
+		if names == nil {
+			if names, probeErr = probeVenueNames(ctx, exec); probeErr != nil {
+				return s
+			}
+		}
+		return stepkit.SubstNames(s, names)
+	}
+	for i := range plans {
+		for j := range plans[i].Steps {
+			step := &plans[i].Steps[j]
+			switch {
+			case step.Kind == "File" && step.FileEntry != nil:
+				dest, entry := SubstFile(step.Dest, *step.FileEntry, sub)
+				step.Dest, step.FileEntry = dest, &entry
+			case step.Kind == "Run" && step.Step != nil:
+				run := stepkit.SubstStepPaths(*step.Step, sub)
+				step.Step = &run
+			default:
+				continue
+			}
+			for k := range step.ReverseOps {
+				for l, target := range step.ReverseOps[k].Targets {
+					step.ReverseOps[k].Targets[l] = sub(target)
+				}
+			}
+		}
+	}
+	return probeErr
+}
+
+// probeVenueNames asks the venue for the names charly supplies: those of its user and processor.
+func probeVenueNames(ctx context.Context, exec DeployExecutor) (map[string]string, error) {
+	keys := []string{"HOME", "USER", "UID", "GID", "ARCH", "BUILD_ARCH"}
+	out, stderr, exit, err := exec.RunCapture(ctx, stepkit.BuildArchExports()+
+		`printf '%s\n' "$HOME" "$(id -un)" "$(id -u)" "$(id -g)" "$ARCH" "$BUILD_ARCH"`)
+	if err != nil {
+		return nil, fmt.Errorf("probe venue names: %w", err)
+	}
+	values := strings.Split(strings.TrimSpace(out), "\n")
+	if exit != 0 || len(values) != len(keys) || slices.Contains(values, "") {
+		return nil, fmt.Errorf("probe venue names: exit %d, got %q: %s", exit, out, stderr)
+	}
+	names := make(map[string]string, len(keys))
+	for i, key := range keys {
+		names[key] = values[i]
+	}
+	return names, nil
+}
+
 // homeBearingFields is the ONE list of scalar view fields that may carry the token —
 // kept in one place so stepCarriesHomeToken and resolveStepHome cannot drift apart.
 func homeBearingFields(step *spec.InstallStepView) []*string {
 	return []*string{
-		&step.Dest,        // FileStep destination
 		&step.ExtractDest, // Extract destination
 		&step.UnitPath,    // ServiceCustom unit install path (user scope lives under HOME)
 		&step.UnitText,    // ServiceCustom unit body (ExecStart/WorkingDirectory)

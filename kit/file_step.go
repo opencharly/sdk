@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -17,17 +16,21 @@ import (
 
 // RenderFileScript returns the shell script that applies entry at dest. For content: and
 // copy: it holds only what follows placing the bytes, which the caller's transport does.
-// Paths are literal (D-SCH-7), and a download's URL names the one file its sha256 pins.
+// The script runs as the account the file belongs to (D-IR-8), which also owns the directories it
+// creates. The caller has substituted every name but the processor's (D-SCH-7).
 func RenderFileScript(dest string, entry spec.File) (string, error) {
-	to := stepkit.ShQuoteArg(dest)
-	parent := stepkit.ShQuoteArg(path.Dir(dest))
+	to := stepkit.ShQuotePath(dest)
+	parent := stepkit.ShMakeParent(dest)
 	var b strings.Builder
+	if stepkit.NamesArch(filePaths(dest, entry)...) {
+		b.WriteString(stepkit.BuildArchExports())
+	}
 	switch {
 	case entry.Content != nil, entry.Copy != "":
 	case entry.Dir:
-		fmt.Fprintf(&b, "install -d -m%s %s\n", fileMode(entry, "0755"), to)
+		fmt.Fprintf(&b, "%sinstall -d -m%s %s\n", parent, fileMode(entry, "0755"), to)
 	case entry.Link != "":
-		fmt.Fprintf(&b, "install -d -m0755 %s\nln -sfn %s %s\n", parent, stepkit.ShQuoteArg(entry.Link), to)
+		fmt.Fprintf(&b, "%sln -sfn %s %s\n", parent, stepkit.ShQuotePath(entry.Link), to)
 	case entry.Download != nil, entry.Extract != nil:
 		source := entry.Download
 		if source == nil {
@@ -39,14 +42,24 @@ func RenderFileScript(dest string, entry spec.File) (string, error) {
 		fmt.Fprintf(&b, "curl -fL --retry 3 -o \"$fetch/file\" %s\n", stepkit.ShDoubleQuote(url))
 		fmt.Fprintf(&b, "echo \"%s  $fetch/file\" | sha256sum -c - >/dev/null\n", sum)
 		if entry.Download != nil {
-			fmt.Fprintf(&b, "install -d -m0755 %s\ninstall -m%s \"$fetch/file\" %s\n", parent, fileMode(entry, "0644"), to)
+			fmt.Fprintf(&b, "%sinstall -m%s \"$fetch/file\" %s\n", parent, fileMode(entry, "0644"), to)
 			break
 		}
 		unpack, err := unpackCommand(url)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "install -d -m%s %s\n"+unpack+"\n", fileMode(entry, "0755"), to, to)
+		fmt.Fprintf(&b, "%sinstall -d -m%s %s\n", parent, fileMode(entry, "0755"), to)
+		if entry.Owner == "" {
+			fmt.Fprintf(&b, unpack+"\n", to)
+		} else {
+			// The owner gets what the archive holds, and nothing else that lies in the destination.
+			tree := "\"$fetch/tree\""
+			fmt.Fprintf(&b, "mkdir %s\n"+unpack+"\nchown -hR %s %s\ncp -a \"$fetch/tree/.\" %s\n", tree, tree, stepkit.ShQuoteArg(entry.Owner), tree, to)
+		}
+		if entry.Mode != "" { // an archive may carry a mode for its top directory
+			fmt.Fprintf(&b, "chmod %s %s\n", entry.Mode, to)
+		}
 	default:
 		return "", fmt.Errorf("file entry %q names no effect", dest)
 	}
@@ -63,13 +76,38 @@ func RenderFileScript(dest string, entry spec.File) (string, error) {
 	return b.String(), nil
 }
 
-// unpackCommand is the archive command for url's format, taking the destination directory.
+// filePaths are the paths and URLs of a file: entry that may name a variable (D-SCH-7).
+func filePaths(dest string, entry spec.File) []string {
+	paths := []string{dest, entry.Link}
+	for _, d := range []*spec.Download{entry.Download, entry.Extract} {
+		if d != nil {
+			paths = append(paths, string(d.Url))
+		}
+	}
+	return paths
+}
+
+// SubstFile returns the entry at dest with sub applied to every path and URL it names.
+func SubstFile(dest string, entry spec.File, sub func(string) string) (string, spec.File) {
+	entry.Link = sub(entry.Link)
+	for _, d := range []**spec.Download{&entry.Download, &entry.Extract} {
+		if *d != nil {
+			download := **d
+			download.Url = spec.Url(sub(string(download.Url)))
+			*d = &download
+		}
+	}
+	return sub(dest), entry
+}
+
+// unpackCommand is the archive command for url's format, taking the destination directory. What
+// it unpacks belongs to the account that runs it, not to the ids the archive carries (D-IR-8).
 func unpackCommand(url string) (string, error) {
 	for _, format := range []struct{ suffix, command string }{
-		{".tar.gz", "tar -xzf \"$fetch/file\" -C %s"},
-		{".tgz", "tar -xzf \"$fetch/file\" -C %s"},
-		{".tar.xz", "tar -xJf \"$fetch/file\" -C %s"},
-		{".tar.zst", "tar --zstd -xf \"$fetch/file\" -C %s"},
+		{".tar.gz", "tar -xozf \"$fetch/file\" -C %s"},
+		{".tgz", "tar -xozf \"$fetch/file\" -C %s"},
+		{".tar.xz", "tar -xoJf \"$fetch/file\" -C %s"},
+		{".tar.zst", "tar --zstd -xof \"$fetch/file\" -C %s"},
 		{".zip", "unzip -oq \"$fetch/file\" -d %s"},
 	} {
 		if strings.HasSuffix(url, format.suffix) {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/opencharly/sdk/internal/needtest"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -42,7 +43,7 @@ func TestNewRenderGeneratorFromProject_CarriesNeedOnCandies(t *testing.T) {
 	if !ok {
 		t.Fatal("RawCandyPair returned no view for the envelope candy")
 	}
-	if _, ok := view.Need.Device["kvm"]; !ok {
-		t.Fatalf("the view's Need lacks the declared device kvm: %+v", view.Need.Device)
+	if _, ok := needtest.Entries(t, view.Need, "device")["kvm"]; !ok {
+		t.Fatalf("the view's Need lacks the declared device kvm: %+v", needtest.Entries(t, view.Need, "device"))
 	}
 }

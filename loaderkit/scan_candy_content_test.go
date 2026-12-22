@@ -102,7 +102,10 @@ func contentCascadeCandy(t *testing.T) (spec.CandyModel, deploykit.CandyModel) {
 	if viaCUE.OSOverride["cachyos"].File["/etc/cachy.conf"].Content == nil {
 		t.Fatalf("CUE-decoded os_override cachyos file = %#v, want /etc/cachy.conf carried", viaCUE.OSOverride["cachyos"].File)
 	}
-	m, v, _ := ScanInlineCandy("content-candy", t.TempDir(), &ly)
+	m, v, _, err := ScanInlineCandy("content-candy", t.TempDir(), &ly)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return m, deploykit.NewSpecCandyModel(m, v)
 }
 
@@ -245,7 +248,7 @@ func TestResolveContent_FamilyAndBaseFallback(t *testing.T) {
 func compiledFileSteps(t *testing.T, model deploykit.CandyModel, img *deploykit.ResolvedBox) map[string]*spec.FileStep {
 	t.Helper()
 	out := map[string]*spec.FileStep{}
-	for _, step := range deploykit.CompileFileSteps(model, img) {
+	for _, step := range deploykit.CompileFileSteps(model, img, deploykit.HostContext{}) {
 		if fs, ok := step.(*spec.FileStep); ok {
 			out[fs.Dest] = fs
 		}
@@ -312,7 +315,7 @@ func TestCompiledContent_ServiceStepsPerTag(t *testing.T) {
 
 func compiledRunVars(t *testing.T, model deploykit.CandyModel, img *deploykit.ResolvedBox) map[string]string {
 	t.Helper()
-	steps, err := deploykit.CompileRunSteps(model, img)
+	steps, err := deploykit.CompileRunSteps(model, img, deploykit.HostContext{})
 	if err != nil {
 		t.Fatalf("CompileRunSteps: %v", err)
 	}
@@ -393,7 +396,10 @@ os_override:
 `), &ly); err != nil {
 		t.Fatal(err)
 	}
-	m, v, _ := ScanInlineCandy("tag-svc-only", t.TempDir(), &ly)
+	m, v, _, err := ScanInlineCandy("tag-svc-only", t.TempDir(), &ly)
+	if err != nil {
+		t.Fatal(err)
+	}
 	scanned := map[string]spec.ScannedCandy{"tag-svc-only": {Model: m, View: v}}
 	initCfg := &spec.InitConfig{Init: map[string]*spec.ResolvedInit{
 		"supervisord": {

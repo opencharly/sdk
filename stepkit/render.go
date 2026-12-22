@@ -11,6 +11,8 @@ package stepkit
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +29,57 @@ func ShQuoteArg(v string) string {
 		return v
 	}
 	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
+}
+
+// NameRefPattern matches a `${NAME}` reference (D-SCH-7).
+var NameRefPattern = regexp.MustCompile(`\$\{([A-Z_][A-Z0-9_]*)\}`)
+
+// SubstNames replaces every `${NAME}` of s that names holds and leaves the others.
+func SubstNames(s string, names map[string]string) string {
+	return NameRefPattern.ReplaceAllStringFunc(s, func(ref string) string {
+		if v, ok := names[ref[2:len(ref)-1]]; ok {
+			return v
+		}
+		return ref
+	})
+}
+
+// SubstStepPaths returns step with sub applied to the paths charly itself acts on: a render's
+// out: and a creates: guard. A command keeps its references for its own shell.
+func SubstStepPaths(step spec.Step, sub func(string) string) spec.Step {
+	if step.Render != nil {
+		render := *step.Render
+		render.Out = spec.AbsPath(sub(string(render.Out)))
+		step.Render = &render
+	}
+	if step.Guard != nil {
+		guard := *step.Guard
+		guard.Creates = sub(guard.Creates)
+		step.Guard = &guard
+	}
+	return step
+}
+
+// NamesArch reports whether one of paths names the processor. An image build knows it only
+// inside the build, so there the script's own shell substitutes it.
+func NamesArch(paths ...string) bool {
+	return slices.ContainsFunc(paths, func(p string) bool {
+		return strings.Contains(p, "${ARCH}") || strings.Contains(p, "${BUILD_ARCH}")
+	})
+}
+
+// ShQuotePath quotes a path for a script: literal, except a processor name.
+func ShQuotePath(p string) string {
+	if NamesArch(p) {
+		return ShDoubleQuote(p)
+	}
+	return ShQuoteArg(p)
+}
+
+// ShMakeParent is the command that creates the missing directories above dest, as the account
+// the script runs as. A directory that exists keeps its mode.
+func ShMakeParent(dest string) string {
+	return "(umask 022; mkdir -p " + ShQuotePath(filepath.Dir(dest)) + ")\n"
 }
 
 // ShDoubleQuote wraps a string in double quotes for a shell context where variable
@@ -124,7 +177,11 @@ func RenderRunCommand(step *spec.Step, ctxPath string, candyVars map[string]stri
 	case step.Guard == nil:
 		return body
 	case step.Guard.Creates != "":
-		return WrapUnlessExistsBlock(body, step.Guard.Creates, "run")
+		arch := ""
+		if NamesArch(step.Guard.Creates) {
+			arch = BuildArchExports()
+		}
+		return arch + WrapUnlessExistsBlock(body, step.Guard.Creates, "run")
 	}
 	return fmt.Sprintf("if ( %s ) >/dev/null 2>&1; then echo \"skipping run: its unless: command succeeded\"; else\n%s\nfi",
 		step.Guard.Unless, strings.TrimRight(body, "\n"))
@@ -138,5 +195,9 @@ func RenderWriteScript(out spec.AbsPath, body []byte) string {
 	for strings.Contains(string(body), delim) {
 		delim += "_X"
 	}
-	return fmt.Sprintf("mkdir -p \"$(dirname %s)\"\ncat > %s <<'%s'\n%s\n%s\n", ShQuoteArg(filepath.Dir(string(out))), ShQuoteArg(string(out)), delim, strings.TrimRight(string(body), "\n"), delim)
+	arch := ""
+	if NamesArch(string(out)) {
+		arch = BuildArchExports()
+	}
+	return arch + ShMakeParent(string(out)) + fmt.Sprintf("cat > %s <<'%s'\n%s\n%s\n", ShQuotePath(string(out)), delim, strings.TrimRight(string(body), "\n"), delim)
 }

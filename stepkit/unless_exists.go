@@ -45,6 +45,9 @@ func wrapUnlessExists(cmd, guard, verb, prefix, term string) string {
 		return cmd
 	}
 	q := shellquote.ShellQuote(g)
+	if NamesArch(g) {
+		q = ShDoubleQuote(g)
+	}
 	head := fmt.Sprintf(`if [ -e %s ]; then echo "skipping %s: %s already present"; else `, q, verb, q)
 	// `{ list; }` requires a NON-EMPTY list — the same rule as the terminator, on its other end.
 	// A `run:` step whose command is empty or comment-only would otherwise emit `{ }` and fail,

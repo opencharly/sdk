@@ -9,23 +9,18 @@ package deploykit
 import (
 	"testing"
 
+	"github.com/opencharly/sdk/internal/needtest"
 	"github.com/opencharly/spec/spec"
 )
-
-// deviceNeed mirrors the generated Need.Device value type (an anonymous struct the CUE embedding
-// produces); the alias is type-identical.
-type deviceNeed = struct {
-	Exclusive bool `yaml:"exclusive,omitempty" json:"exclusive"`
-}
 
 func substrateTraitsFor(word string) *spec.DeployTraits {
 	switch word {
 	case "pod":
 		return &spec.DeployTraits{Venue: "container", ImageBacked: true, ImageContext: true,
-			Host: &spec.Need{Device: map[string]deviceNeed{"fuse": {}, "tun": {}}, Isolation: map[string]struct{}{"userns": {}}}}
+			Host: spec.Need{"device": map[string]any{"fuse": map[string]any{}, "tun": map[string]any{}}, "isolation": map[string]any{"userns": map[string]any{}}}}
 	case "vm":
 		return &spec.DeployTraits{Venue: "ssh", MachineVenue: true, ExclusiveVenue: true,
-			Host: &spec.Need{Device: map[string]deviceNeed{"kvm": {}, "vhost_net": {}}}}
+			Host: spec.Need{"device": map[string]any{"kvm": map[string]any{}, "vhost_net": map[string]any{}}}}
 	case "local":
 		return &spec.DeployTraits{Venue: "shell", MachineVenue: true}
 	}
@@ -65,26 +60,26 @@ func TestProjectDeployConfigCarriesDerivedNeedsIntoTheGrant(t *testing.T) {
 		t.Fatalf("dc.Deploy lost the sandbox entry: %v", dc.Deploy)
 	}
 	for _, want := range []string{"kvm", "vhost_net"} {
-		if _, ok := sandbox.Need.Device[want]; !ok {
-			t.Errorf("the per-host deploy entry lacks %q, want the D-NEST-7 derivation: %+v", want, sandbox.Need.Device)
+		if _, ok := needtest.Entries(t, sandbox.Need, "device")[want]; !ok {
+			t.Errorf("the per-host deploy entry lacks %q, want the D-NEST-7 derivation: %+v", want, needtest.Entries(t, sandbox.Need, "device"))
 		}
 	}
 
 	meta := spec.BoxMetadata{}
 	MergeDeployOntoMetadata(&meta, dc, "sandbox", "")
 	for _, want := range []string{"kvm", "vhost_net"} {
-		if _, ok := meta.Need.Device[want]; !ok {
-			t.Errorf("meta.Need (the grant input) lacks %q after the merge: %+v", want, meta.Need.Device)
+		if _, ok := needtest.Entries(t, meta.Need, "device")[want]; !ok {
+			t.Errorf("meta.Need (the grant input) lacks %q after the merge: %+v", want, needtest.Entries(t, meta.Need, "device"))
 		}
 	}
 
 	traitOnly := dc.Deploy["traitonly"]
-	if _, ok := traitOnly.Need.Device["kvm"]; !ok {
-		t.Errorf("traitonly lacks kvm, the child's DECLARED row: %+v", traitOnly.Need.Device)
+	if _, ok := needtest.Entries(t, traitOnly.Need, "device")["kvm"]; !ok {
+		t.Errorf("traitonly lacks kvm, the child's DECLARED row: %+v", needtest.Entries(t, traitOnly.Need, "device"))
 	}
 	for _, unwanted := range []string{"fuse", "tun"} {
-		if _, ok := traitOnly.Need.Device[unwanted]; ok {
-			t.Errorf("traitonly has %q, the POD word's row — the derivation followed the word: %+v", unwanted, traitOnly.Need.Device)
+		if _, ok := needtest.Entries(t, traitOnly.Need, "device")[unwanted]; ok {
+			t.Errorf("traitonly has %q, the POD word's row — the derivation followed the word: %+v", unwanted, needtest.Entries(t, traitOnly.Need, "device"))
 		}
 	}
 }

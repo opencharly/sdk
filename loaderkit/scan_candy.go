@@ -10,6 +10,7 @@ import (
 
 	"github.com/opencharly/sdk/deploykit"
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/rawbody"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -49,7 +50,10 @@ func scanCandyDir(path, name, manifestName string, parseDoc func(path string) (*
 		ly = parsed
 		sc.Manifest, sc.Words = yamlPath, words
 	}
-	sc.Model, sc.View, sc.Refs = scanFromParsed(name, path, ly)
+	var err error
+	if sc.Model, sc.View, sc.Refs, err = scanFromParsed(name, path, ly); err != nil {
+		return spec.ScannedCandy{}, err
+	}
 	return sc, nil
 }
 
@@ -59,7 +63,7 @@ func scanCandyDir(path, name, manifestName string, parseDoc func(path string) (*
 // equals its declaring file's dir). Mirrors the pre-move charly/unified.go synthesizeInlineCandy,
 // which called the SAME populateCandyFromYAML + fs-probe pair scanCandy did — the two paths can
 // never drift because they share this one function.
-func ScanInlineCandy(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel, spec.CandyView, spec.CandyRefs) {
+func ScanInlineCandy(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel, spec.CandyView, spec.CandyRefs, error) {
 	return scanFromParsed(name, sourceDir, ly)
 }
 
@@ -187,7 +191,7 @@ func scanRepoCandyDir(repoDir, repoPath string, parseDoc func(path string) (*spe
 // stay UNSET here (their bare-string FINAL form is written by the host's qualify-then-finalize
 // step, mirroring the pre-move qualifyRemoteSiblingDeps → projectCandyView/projectCandyModel
 // ordering — see spec.CandyRefs' doc comment in sdk/spec/loader_seam.go).
-func scanFromParsed(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel, spec.CandyView, spec.CandyRefs) {
+func scanFromParsed(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel, spec.CandyView, spec.CandyRefs, error) {
 	// The ACTUAL candy name is the node key in the manifest (ly.Name), which for a
 	// root-level standalone candy repo can differ from the repo-path-derived name
 	// (e.g. repo layer-versatiles-style owns the candy `versatiles-style`). The
@@ -221,7 +225,10 @@ func scanFromParsed(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel
 
 	var refs spec.CandyRefs
 	if ly != nil {
-		refs = populateFromYAML(&m, &v, ly)
+		var err error
+		if refs, err = populateFromYAML(&m, &v, ly); err != nil {
+			return spec.CandyModel{}, spec.CandyView{}, spec.CandyRefs{}, err
+		}
 	}
 
 	// PARTIAL host-precomputed predicates (#67): every term computable from THIS candy alone
@@ -242,7 +249,7 @@ func scanFromParsed(name, sourceDir string, ly *spec.CandyYAML) (spec.CandyModel
 		len(v.Volumes) > 0 || len(v.Aliases) > 0 || len(m.Extract) > 0 || len(m.Data) > 0 ||
 		len(m.ServiceFiles) > 0 || len(m.Service) > 0 || tagContent
 
-	return m, v, refs
+	return m, v, refs, nil
 }
 
 // tagContentPresence reads the scan-time predicates from a candy's tag sections: whether any
@@ -272,12 +279,12 @@ func tagContentPresence(sections map[string]spec.TagPkgConfig) (hasPackages, has
 // bare-stringed onto v.Require/v.IncludedCandy here (see scanFromParsed's doc comment): the host's
 // later qualify-then-finalize step sets .Resolved on a remote candy's plain-name sibling deps
 // BEFORE the final bare-string projection, so bare-stringing at scan time would silently drop it.
-func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML) spec.CandyRefs {
+func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML) (spec.CandyRefs, error) {
 	v.Description = ly.Description
 	v.Status = ly.Status
 	// The candy's own declared need (D-CAP-6, D-HW-1), projected onto the resolved view; a nil
 	// need yields the zero Need.
-	v.Need = ly.Need.AsNeed()
+	v.Need = spec.Need(ly.Need)
 	v.Info = deploykit.DescriptionInfo(ly.Description)
 	v.IsPlugin = ly.Plugin != nil
 	if ly.Plugin != nil {
@@ -332,12 +339,12 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 
 	// The candy's endpoints (`provide: {endpoint: …}`, D-CAP-8), as the named #Endpoint the box
 	// view, the label and the publication resolver share (D-PUB-1).
-	if ly.Provide != nil && len(ly.Provide.Endpoint) > 0 {
-		m.Endpoint = make(map[string]spec.Endpoint, len(ly.Provide.Endpoint))
-		for name, ep := range ly.Provide.Endpoint {
-			m.Endpoint[name] = spec.Endpoint(ep)
-		}
-		v.Endpoints = m.Endpoint
+	endpoints, err := rawbody.Entries[spec.Endpoint](ly.Provide, "endpoint")
+	if err != nil {
+		return spec.CandyRefs{}, fmt.Errorf("candy %q: provide: %w", v.Name, err)
+	}
+	if len(endpoints) > 0 {
+		m.Endpoint, v.Endpoints = endpoints, endpoints
 	}
 
 	if len(ly.Env) > 0 || len(ly.PathAppend) > 0 {
@@ -409,7 +416,7 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 	// v.HasInit is NOT set here — it needs PopulateCandyInitSystem's cross-candy InitConfig
 	// resolution (see the ScanCandyManifest doc comment above), which runs once after every candy
 	// in the project is scanned. The host sets it in that later pass.
-	return spec.CandyRefs{Require: require, IncludedCandy: includedCandy, BakePlugin: bakePlugin}
+	return spec.CandyRefs{Require: require, IncludedCandy: includedCandy, BakePlugin: bakePlugin}, nil
 }
 
 // QualifyRemoteSiblingDeps records, for a freshly-scanned remote candy, the fully-qualified

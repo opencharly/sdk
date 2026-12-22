@@ -23,7 +23,10 @@ func TestScanInlineCandy_AgentProvideAndTerminalProfiles(t *testing.T) {
 		},
 	}
 
-	_, v, _ := ScanInlineCandy("agent-candy", t.TempDir(), ly)
+	_, v, _, err := ScanInlineCandy("agent-candy", t.TempDir(), ly)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if len(v.AgentProvide) != 1 || v.AgentProvide[0].Provider != "pi" {
 		t.Errorf("CandyView.AgentProvide = %v, want [{Provider: pi}]", v.AgentProvide)
@@ -53,7 +56,10 @@ func TestScanInlineCandy_PluginRequires(t *testing.T) {
 		},
 	}
 
-	_, v, _ := ScanInlineCandy("req-candy", t.TempDir(), ly)
+	_, v, _, err := ScanInlineCandy("req-candy", t.TempDir(), ly)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if !v.IsPlugin {
 		t.Fatal("CandyView.IsPlugin = false for a candy with a plugin: block, want true")
@@ -127,7 +133,10 @@ os_override:
 	if got := viaCUE.OSOverride["arch"].Package; len(got) != 3 || got[2].Name() != "npm:archpkg" {
 		t.Fatalf("CUE-decoded arch override = %#v, want 3 entries ending in npm:archpkg", got)
 	}
-	m, v, _ := ScanInlineCandy("pkg-candy", t.TempDir(), &ly)
+	m, v, _, err := ScanInlineCandy("pkg-candy", t.TempDir(), &ly)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if got, want := m.TopPackages, []string{"git"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("TopPackages = %v, want %v (a `aur:`/`npm:` entry is a manager package, not an OS one)", got, want)
@@ -197,7 +206,10 @@ os_override:
 	if err := yaml.Unmarshal([]byte(document), &ly); err != nil {
 		t.Fatal(err)
 	}
-	m, _, _ := ScanInlineCandy("all-candy", t.TempDir(), &ly)
+	m, _, _, err := ScanInlineCandy("all-candy", t.TempDir(), &ly)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := m.TagSections[deploykit.PackageBaseSection]; ok {
 		t.Fatalf("an authored `all:` override populated the internal base section %q", deploykit.PackageBaseSection)
 	}
