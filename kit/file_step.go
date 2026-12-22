@@ -49,7 +49,17 @@ func RenderFileScript(dest string, entry spec.File) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%sinstall -d -m%s %s\n"+unpack+"\n", parent, fileMode(entry, "0755"), to, to)
+		fmt.Fprintf(&b, "%sinstall -d -m%s %s\n", parent, fileMode(entry, "0755"), to)
+		if entry.Owner == "" {
+			fmt.Fprintf(&b, unpack+"\n", to)
+		} else {
+			// The owner gets what the archive holds, and nothing else that lies in the destination.
+			tree := "\"$fetch/tree\""
+			fmt.Fprintf(&b, "mkdir %s\n"+unpack+"\nchown -hR %s %s\ncp -a \"$fetch/tree/.\" %s\n", tree, tree, stepkit.ShQuoteArg(entry.Owner), tree, to)
+		}
+		if entry.Mode != "" { // an archive may carry a mode for its top directory
+			fmt.Fprintf(&b, "chmod %s %s\n", entry.Mode, to)
+		}
 	default:
 		return "", fmt.Errorf("file entry %q names no effect", dest)
 	}

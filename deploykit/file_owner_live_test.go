@@ -48,10 +48,20 @@ func (e containerExec) PutFile(ctx context.Context, dest string, body []byte, mo
 
 // ownerBase is a box whose user has neither the usual name nor the usual id, whose ~/.ssh is
 // private, and which holds an archive carrying the ids of a user it does not have.
+// Its last step is a here-document, the form of every step charly emits, so an engine too old for
+// that form fails here and not in the comparison.
 const ownerBase = `FROM docker.io/library/alpine:3.22
-RUN apk add -q sudo curl tar && adduser -D -u 1234 dev && chmod 0755 /home/dev && echo 'dev ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/dev
+RUN apk add -q sudo curl tar && adduser -D -u 1234 dev && adduser -D -H -u 4000 app && chmod 0755 /home/dev && echo 'dev ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/dev
 RUN install -d -m0700 -o dev -g dev /home/dev/.ssh && printf payload > /srv/payload
-RUN mkdir /tmp/a && echo x > /tmp/a/inner && tar -C /tmp/a --owner=4242 --group=4242 -czf /srv/a.tar.gz . && chmod 0644 /srv/*
+RUN sh <<'EOF'
+set -e
+mkdir -p /srv/shared
+echo x > /srv/shared/kept
+mkdir /tmp/a
+echo x > /tmp/a/inner
+tar -C /tmp/a --owner=4242 --group=4242 -czf /srv/a.tar.gz .
+chmod 0644 /srv/*
+EOF
 `
 
 // TestFilesBelongToTheSameAccountBuiltAndLive applies one candy by a real image build and by the
@@ -76,7 +86,7 @@ func TestFilesBelongToTheSameAccountBuiltAndLive(t *testing.T) {
 		return out + stderr, exit == 0
 	}
 	if out, ok := build(base, ownerBase); !ok {
-		t.Skipf("the test's base image cannot be built here: %s", out)
+		t.Skipf("this podman cannot build the test's base image, which needs the network and here-document steps: %s", out)
 	}
 	img := testResolvedBox()
 	img.User, img.UID, img.GID, img.Home = "dev", 1234, 1234, "/home/dev"
@@ -135,6 +145,13 @@ func TestFilesBelongToTheSameAccountBuiltAndLive(t *testing.T) {
 			"${HOME}/got/a/payload":             {Download: payload, Scope: "user"},
 			"${HOME}/tree/a":                    {Extract: unpack, Scope: "user"},
 			"/tmp/${USER}-${UID}-${GID}":        content("user"),
+			"/etc/owned/a/content":              {Content: &text, Owner: "app"},
+			"${HOME}/owned/content":             {Content: &text, Owner: "app"},
+			"/etc/owned/dir":                    {Dir: true, Mode: "0700", Owner: "app"},
+			"/etc/owned/link":                   {Link: "/srv/payload", Owner: "app"},
+			"/etc/owned/payload":                {Download: payload, Owner: "app"},
+			"/etc/owned/tree":                   {Extract: unpack, Mode: "0750", Owner: "app"},
+			"/srv/shared":                       {Extract: unpack, Owner: "app"},
 			"/etc/system-tree":                  {Extract: unpack},
 			"${HOME}/${BUILD_ARCH}/content":     content("user"),
 			"/etc/system-${BUILD_ARCH}/content": content(""),
@@ -149,7 +166,7 @@ func TestFilesBelongToTheSameAccountBuiltAndLive(t *testing.T) {
 	if err := walk(layer); err != nil {
 		t.Fatalf("live install: %v", err)
 	}
-	const show = `cd / && find home etc/link-* etc/system-* etc/render srv/app tmp -exec stat -c '%n %U %a' {} +; for l in home/dev/.ssh/link etc/link-*; do readlink "$l"; done; find / -xdev -name '*$*'`
+	const show = `cd / && find home etc/link-* etc/system-* etc/render etc/owned srv/app srv/shared tmp -exec stat -c '%n %U %a' {} +; for l in home/dev/.ssh/link etc/link-*; do readlink "$l"; done; find / -xdev -name '*$*'`
 	list := func(args ...string) []string {
 		out, exit, stderr := hostRun(t, ctx, "podman", append(args, "sh", "-c", show)...)
 		if exit != 0 {
@@ -172,6 +189,11 @@ func TestFilesBelongToTheSameAccountBuiltAndLive(t *testing.T) {
 		"home/dev/got/a dev 755", "home/dev/got/a/payload dev 644",
 		"home/dev/tree/a/inner dev 644", "etc/system-tree/inner root 644",
 		"home/dev/render/a/out.yaml dev 644", "etc/render/a/out.yaml root 644",
+		"etc/owned root 755", "etc/owned/a root 755", "etc/owned/a/content app 644",
+		"home/dev/owned root 755", "home/dev/owned/content app 644",
+		"etc/owned/dir app 700", "etc/owned/link app 777", "etc/owned/payload app 644",
+		"etc/owned/tree app 750", "etc/owned/tree/inner app 644",
+		"srv/shared app 755", "srv/shared/inner app 644", "srv/shared/kept root 644",
 		"tmp/dev-1234-1234 dev 644", "tmp/ran-user dev 644", "tmp/ran-system root 644",
 	} {
 		if !strings.Contains("\n"+got, "\n"+want+"\n") {
