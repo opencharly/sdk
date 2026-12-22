@@ -15,8 +15,7 @@ import (
 )
 
 // TestABoxRunsAsTheAccountOfItsBase builds boxes that start from one another with podman and reads
-// from the images who they run as (DESIGN D-DEF-2, D-IR-8). A box that writes no account runs as its
-// base's, and one that writes its own runs as that.
+// from the images who they run as (DESIGN D-SCH-7, D-IR-8): the account their os decides, which the first box creates.
 func TestABoxRunsAsTheAccountOfItsBase(t *testing.T) {
 	ctx := context.Background()
 	if _, err := exec.LookPath("podman"); err != nil {
@@ -24,9 +23,9 @@ func TestABoxRunsAsTheAccountOfItsBase(t *testing.T) {
 	}
 	tag := strings.ToLower(rand.Text())
 	source := "localhost/account-source:" + tag
-	names := []string{"base", "plain", "same", "own"}
+	names := []string{"base", "plain"}
 	t.Cleanup(func() {
-		for _, n := range []string{"own", "same", "plain", "base"} {
+		for _, n := range []string{"plain", "base"} {
 			_ = exec.Command("podman", "rmi", "-f", "localhost/"+n+":"+tag).Run()
 		}
 		_ = exec.Command("podman", "rmi", "-f", source).Run()
@@ -45,14 +44,11 @@ func TestABoxRunsAsTheAccountOfItsBase(t *testing.T) {
 		t.Skipf("this podman cannot build the test's source image, which needs the network and here-document steps: %s", out)
 	}
 
-	uid, gid := 1234, 1234
 	cfg := &spec.Config{
 		Default: &spec.DocumentDefault{ImageRegistry: "localhost"},
 		Box: spec.BoxMap{
-			"base":  spec.EncodeBox(spec.BoxConfig{From: "source-image", User: "app", UID: &uid, GID: &gid}),
+			"base":  spec.EncodeBox(spec.BoxConfig{From: "source-image"}),
 			"plain": spec.EncodeBox(spec.BoxConfig{From: "base"}),
-			"same":  spec.EncodeBox(spec.BoxConfig{From: "plain", User: "app"}),
-			"own":   spec.EncodeBox(spec.BoxConfig{From: "plain", User: "dev"}),
 		},
 		PluginKinds: map[string]map[string]json.RawMessage{
 			"source": {"source-image": json.RawMessage(`{"description":"The source","oci":"` + source + `","os":"fedora"}`)},
@@ -85,10 +81,8 @@ func TestABoxRunsAsTheAccountOfItsBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"base":  "app 1234 /home/app app",
-		"plain": "app 1234 /home/app app",
-		"same":  "app 1234 /home/app app",
-		"own":   "dev 1000 /home/dev dev",
+		"base":  "user 1000 /home/user user",
+		"plain": "user 1000 /home/user user",
 	}
 	for _, n := range names {
 		image := "localhost/" + n + ":" + tag

@@ -2,7 +2,6 @@ package buildkit
 
 import (
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
@@ -139,16 +138,15 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	// Ports are NOT resolved here — they are inherited from the candy chain at OCI-label emission
 	// + inspect time, since ResolveBox has no candy map. Boxes no longer declare ports.
 
-	// Resolve user: box or its base -> "user". A box's own fields are never defaulted by its
-	// document (DESIGN D-DEF-2): a shared value comes from the box it starts from.
-	resolved.User = img.User
-	if resolved.User == "" {
-		resolved.User = "user"
+	// The os of the source at the end of the from: chain decides the box's user (DESIGN D-SCH-7):
+	// its base_user, which the image ships, or an account `user`, which the build creates.
+	resolved.User, resolved.UID, resolved.GID = "user", 1000, 1000
+	if src != nil && src.Os.Base_user != "" {
+		resolved.User, resolved.UserAdopted = string(src.Os.Base_user), true
 	}
-
-	// Resolve UID / GID: box or its base -> 1000.
-	resolved.UID = intOr(img.UID, 1000)
-	resolved.GID = intOr(img.GID, 1000)
+	if resolved.User == "root" {
+		resolved.UID, resolved.GID = 0, 0
+	}
 
 	// Merge config: the image's own, or nil.
 	resolved.Merge = img.Merge
@@ -193,51 +191,6 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	resolved.BuilderConfig = opts.BuilderCfg
 	if opts.DistroCfg != nil {
 		resolved.DistroDef = opts.DistroCfg.ResolveDistro(resolved.Distro)
-	}
-
-	// Reconcile user_policy against the base_user the os node of the box's source declares
-	// (DESIGN §16.4). Updates resolved.User/UID/GID/Home when adopting so all downstream
-	// substitution (${USER}, ${HOME}, COPY --chown, sudoers writes) sees the adopted identity.
-	policy := img.UserPolicy
-	if policy == "" {
-		policy = "auto"
-	}
-	var baseUser *spec.Name
-	if src != nil && src.Os.Base_user != "" {
-		bu := src.Os.Base_user
-		baseUser = &bu
-	}
-	adopt := func(name spec.Name) {
-		// base_user names the account the os adopts (DESIGN §16.4). The uid and gid keep the
-		// values the box config and image resolved — they are the image's facts — while the
-		// home follows the adopted name, the path the build and cloud-init paths address.
-		resolved.User = string(name)
-		if resolved.User == "root" {
-			resolved.Home = "/root"
-		} else {
-			resolved.Home = fmt.Sprintf("/home/%s", resolved.User)
-		}
-		resolved.UserAdopted = true
-	}
-	userExplicitlySet := img.User != ""
-	switch policy {
-	case "adopt":
-		if baseUser == nil {
-			if src == nil {
-				return nil, fmt.Errorf("box %s: user_policy: adopt requires a source whose os node declares base_user", name)
-			}
-			return nil, fmt.Errorf("box %s: user_policy: adopt requires its os node %q to declare base_user", name, src.OsName)
-		}
-		adopt(*baseUser)
-	case "auto":
-		if baseUser != nil && !userExplicitlySet {
-			adopt(*baseUser)
-		}
-	case "create":
-		// no-op — resolved.User/UID/GID/Home already reflect the image config + hardcoded
-		// fallback, and the bootstrap preamble (deploykit.Generator.WriteBootstrap) will useradd.
-	default:
-		return nil, fmt.Errorf("image %s: unknown user_policy %q (expected auto, adopt, or create)", name, policy)
 	}
 
 	return resolved, nil
@@ -309,8 +262,8 @@ func resolveBase(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, na
 	return &src, chain, nil
 }
 
-// withBaseFields gives a box the platforms, the tag and the account it does not write itself, from
-// the nearest box of its from: chain that writes them (DESIGN D-DEF-2).
+// withBaseFields gives a box the platforms and the tag it does not write itself, from the nearest box
+// of its from: chain that writes them (DESIGN D-DEF-2).
 func withBaseFields(img spec.BoxConfig, chain []spec.BoxConfig) spec.BoxConfig {
 	for _, base := range chain {
 		if len(img.Platforms) == 0 {
@@ -320,30 +273,7 @@ func withBaseFields(img spec.BoxConfig, chain []spec.BoxConfig) spec.BoxConfig {
 			img.Tag = base.Tag
 		}
 	}
-	nearest := slices.IndexFunc(chain, WritesAccount)
-	if nearest < 0 {
-		return img
-	}
-	// The account is one value: a name from one box and a uid from another name two accounts.
-	base := chain[nearest]
-	switch {
-	case !WritesAccount(img):
-		img.User, img.UID, img.GID, img.UserPolicy = base.User, base.UID, base.GID, base.UserPolicy
-	case img.User != "" && img.User == base.User:
-		// The same name is the same account: the image has it with the base's uid and gid.
-		if img.UID == nil {
-			img.UID = base.UID
-		}
-		if img.GID == nil {
-			img.GID = base.GID
-		}
-	}
 	return img
-}
-
-// WritesAccount reports whether a box writes any part of the account it runs as.
-func WritesAccount(img spec.BoxConfig) bool {
-	return img.User != "" || img.UID != nil || img.GID != nil || img.UserPolicy != ""
 }
 
 // resolvePlatforms resolves a box's target platforms (box or its base -> linux/amd64+arm64).
@@ -468,14 +398,6 @@ func ResolveAllBox(cfg *spec.Config, calverTag string, dir string, opts ResolveO
 		return nil, err
 	}
 	return resolved, nil
-}
-
-// intOr returns *value, or fallback when value is nil.
-func intOr(value *int, fallback int) int {
-	if value != nil {
-		return *value
-	}
-	return fallback
 }
 
 // resolveNamespacedBases pulls every namespace-qualified base referenced by the already-resolved

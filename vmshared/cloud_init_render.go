@@ -220,8 +220,8 @@ func RenderCloudInit(spec *VmSpec, rt CloudInitRuntimeParams) (userData, metaDat
 	return userData, metaData, networkConfig, nil
 }
 
-// composeUsers builds the cloud-init users: list. Mirrors the
-// container-side user_policy pattern — adopt the upstream's
+// composeUsers builds the cloud-init users: list. Like a box
+// with its os node's base_user, it adopts the upstream's
 // pre-existing account when spec.Source.BaseUser is set (emit
 // merge-by-name entry with only ssh_authorized_keys), otherwise
 // create a new user with sudo+groups+shell.

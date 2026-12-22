@@ -44,11 +44,14 @@ func TestABoxBuildsItsOwnStepLast(t *testing.T) {
 	line := func(word string) []spec.Step {
 		return []spec.Step{{Run: word, Command: "echo " + word + " >> /order", Guard: &spec.Guard{Unless: "grep -q " + word + " /order"}}}
 	}
+	page := "the page"
 	uf := &spec.UnifiedFile{
 		Default: &spec.DocumentDefault{ImageRegistry: "localhost"},
 		Box: spec.BoxMap{
-			"web":  spec.EncodeBox(spec.BoxConfig{From: "source-image", Require: []spec.CandyRef{"zeta", "alpha"}, Step: append(line("own-of-web"), spec.Step{Check: "web is complete", Command: "grep -q own-of-web /order"})}),
-			"docs": spec.EncodeBox(spec.BoxConfig{From: "web", Require: []spec.CandyRef{"tools"}, Step: append(line("own-of-docs"), spec.Step{Check: "docs is complete", Command: "grep -q own-of-docs /order"})}),
+			"web": spec.EncodeBox(spec.BoxConfig{From: "source-image", Require: []spec.CandyRef{"zeta", "alpha"}, Step: append(line("own-of-web"), spec.Step{Check: "web is complete", Command: "grep -q own-of-web /order"})}),
+			"docs": spec.EncodeBox(spec.BoxConfig{From: "web", Require: []spec.CandyRef{"tools"},
+				Vars: map[string]string{"TOPIC": "charly"}, PathAppend: []string{"/opt/docs"},
+				File: map[string]spec.File{"/etc/${TOPIC}": {Content: &page}, "${HOME}/notes": {Content: &page, Scope: "user"}}, Step: append(line("own-of-docs"), spec.Step{Check: "docs is complete", Command: "grep -q own-of-docs /order"})}),
 		},
 		Candy: map[string]json.RawMessage{},
 		PluginKinds: map[string]map[string]json.RawMessage{
@@ -112,11 +115,19 @@ func TestABoxBuildsItsOwnStepLast(t *testing.T) {
 		if len(described.Box) != 1 || len(described.Box[0].Step) != 1 || described.Box[0].Step[0].Check != n+" is complete" {
 			t.Errorf("the label of %s has for the box %+v, want its one check", n, described.Box)
 		}
+		if want := map[string]string{"docs": "charly"}[n]; described.Box[0].Vars["TOPIC"] != want {
+			t.Errorf("the label of %s has the variables %v for its checks, want TOPIC=%q", n, described.Box[0].Vars, want)
+		}
 		for key, value := range written {
 			if strings.Contains(value, "-own-") || strings.Contains(value, ">> /order") {
 				t.Errorf("the label %s of %s names the box's own candy or a run step: %s", key, n, value)
 			}
 		}
 		t.Logf("%s: %s; labels %s", n, strings.TrimSpace(strings.ReplaceAll(string(out), "\n", " ")), written[spec.LabelDescription])
+	}
+	out, err := exec.Command("podman", "run", "--rm", "localhost/docs:"+tag, "sh", "-c",
+		`cat /etc/charly "$HOME/notes"; echo; stat -c %U /etc/charly "$HOME/notes"; echo "$PATH"`).CombinedOutput()
+	if got := string(out); err != nil || !strings.HasPrefix(got, "the pagethe page\nroot\nuser\n") || !strings.Contains(got, "/opt/docs") {
+		t.Errorf("the content of the box docs: %q (%v)", got, err)
 	}
 }

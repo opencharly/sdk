@@ -2,6 +2,7 @@ package buildkit
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 
 	"github.com/opencontainers/go-digest"
@@ -17,10 +18,14 @@ import (
 // description stay the box's (D-CANDY-9).
 func OwnCandy(box string, img spec.BoxConfig) (name string, own *spec.CandyYAML, ok bool) {
 	steps := slices.DeleteFunc(slices.Clone(img.Step), func(s spec.Step) bool { return s.Run == "" })
-	if len(steps) == 0 {
+	own = &spec.CandyYAML{
+		Step: steps, Package: img.Package, PackageRepo: img.PackageRepo, File: img.File, PathAppend: img.PathAppend,
+		Vars: img.Vars, Service: img.Service, User: img.User, Mount: img.Mount, Export: img.Export,
+		OSOverride: img.OSOverride, Need: img.Need, Use: img.Use, Provide: img.Provide,
+	}
+	if len(steps) == 0 && reflect.DeepEqual(own, &spec.CandyYAML{Step: steps}) {
 		return "", nil, false
 	}
-	own = &spec.CandyYAML{Step: steps}
 	raw, err := json.Marshal(own)
 	if err != nil {
 		panic("OwnCandy: " + err.Error()) // a decoded candy always marshals

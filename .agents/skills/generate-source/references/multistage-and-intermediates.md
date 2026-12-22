@@ -130,42 +130,35 @@ Tests: `TestComputeIntermediates_InheritDistroFromParent`,
 
 ## The account a box runs as
 
-`ResolveBox` (`buildkit/config_resolve.go`) resolves it. The account is one value: `user`, `uid`,
-`gid` and `user_policy` come together from the nearest box that writes any of them, first the box
-itself, then the boxes of its `from:` chain. `platform` and `tag` come from the nearest box that
-writes that field.
+`ResolveBox` (`buildkit/config_resolve.go`) resolves it. A box writes no account of its own: the `os`
+of the source at the end of its `from:` chain decides (DESIGN D-SCH-7), so every box of a chain runs
+as the same account.
 
-A part of the account that this box leaves out has its default, never the value of a box further
-down the chain: the name `user`, uid 1000, gid 1000, policy `auto`. The home is `/home/<name>`, and
-`/root` for `root`. One case differs: a box that repeats the user name of that nearest box has the
-same account, so the uid and gid it leaves out are that box's.
+| The `os` node | The box runs as | `UserAdopted` |
+|---|---|---|
+| has a `base_user`, an account its images ship | that name | true |
+| has none | `user`, which the build creates | false |
 
-The source at the end of the `from:` chain names the `os` of every box of the chain. An `os` node may
-name an account its images ship, in `base_user`. The policy says what to do with it:
+The uid and the gid are 1000 and the home is `/home/<name>`; `root` has 0, 0 and `/root`. A
+registry image can change them: before the Containerfile is written, `candy/plugin-build` in
+`opencharly/plugin-build` asks, through `candy/plugin-oci`, which account of the image has the uid.
+When there is one, its name, gid and home replace the values above, also for the boxes that start
+from this one.
 
-| `user_policy` | Effect |
-|---|---|
-| `auto` | the box runs as `base_user` when there is one and the account writes no `user`, else as `create` |
-| `adopt` | the box runs as `base_user`; an `os` without one is an error |
-| `create` | the box does not run as `base_user` |
-
-Here, running as `base_user` changes the name and the home, not the uid and the gid, and sets
-`UserAdopted` on the resolved box.
-
-`EmitBaseBootstrap` (`deploykit/bootstrap.go`) decides where the account is created:
+`EmitBaseBootstrap` (`deploykit/bootstrap.go`) decides what the Containerfile gets:
 
 | The box starts from | What the Containerfile gets |
 |---|---|
-| an image of a registry | the bootstrap, then the account as `WriteAccount` writes it |
-| another box with the same user name | nothing: the base has the account |
-| another box with another user name | the account as `WriteAccount` writes it |
+| an image of a registry | the bootstrap, then the account as `WriteBootstrap` writes it |
+| another box | `USER root` for the steps of its candies: the base has the account |
 
-`WriteAccount` writes it: a `RUN` that creates the name when the image does not have it, then the
+`WriteBootstrap` writes a `RUN` that creates the name when the image does not have it, then the
 `WORKDIR` of its home. For a box with `UserAdopted` it writes the `WORKDIR` alone.
 
-`candy/plugin-build` in `opencharly/plugin-build` asks last, for a box on a registry image and
-with every policy, which account of the image has the uid, through `candy/plugin-oci`. When there is
-one, its name, gid and home replace the values above.
+At its end the Containerfile switches to the uid of the account, unless the image's init needs root.
+
+`platform` and `tag` are not part of the account: a box that leaves one out has it from the nearest
+box of its `from:` chain that writes it.
 
 Tests: `buildkit/base_fields_test.go`, `buildkit/config_resolve_baseuser_test.go`,
 `deploykit/base_account_live_test.go`.
