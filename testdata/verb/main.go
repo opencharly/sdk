@@ -20,8 +20,8 @@ type probe struct{}
 
 func (probe) Reserved() string { return "probe" }
 
-// RunVerb runs the command `config.command` in the check's venue and, when `config.port` is there,
-// fetches that port of the venue.
+// RunVerb runs the input's `command` in the check's venue and, when the input has a `port`, fetches
+// that port of the venue.
 func (probe) RunVerb(ctx context.Context, cc spec.CheckContext, step *spec.Step) spec.CheckOutput {
 	var in struct {
 		Command string

@@ -289,7 +289,7 @@ func TestCheckSendsDesignCheckInput(t *testing.T) {
 	}}
 	ex := NewInProcExecutor(client, "test")
 	in := spec.CheckInput{
-		Config: spec.Opaque{"url": "http://127.0.0.1/"},
+		Config: spec.Opaque{"http": map[string]any{"url": "http://127.0.0.1/"}},
 		Venue: spec.VenueOutput{
 			"shell":  map[string]any{},
 			"access": []any{"exec"},

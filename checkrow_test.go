@@ -73,6 +73,9 @@ func TestCheckRowRunsVerbFromCheckInput(t *testing.T) {
 	var gotExec string
 	var gotEndpoint string
 	verb := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, step *spec.Step) spec.CheckOutput {
+		if input, ok := step.Input.(map[string]any); !ok || len(input) != 1 || fmt.Sprint(input["port"]) != "22" {
+			t.Errorf("the verb got the input %#v, want what the check writes for it", step.Input)
+		}
 		if step.Verb != "probe" || step.Phase != "deployment" || step.RunAs != "arch" {
 			t.Errorf("step = %+v", step)
 		}
@@ -100,7 +103,7 @@ func TestCheckRowRunsVerbFromCheckInput(t *testing.T) {
 	}}
 	h := &venueHost{forward: map[string]string{"10.0.0.4:8080": "127.0.0.1:41235", "127.0.0.1:9222": "127.0.0.1:41236"}}
 	row := NewCheckRow(verb)
-	wire := `{"config":{"port":22},"venue":{"shell":{},"access":["exec","forward"]},"run_as":"arch","phase":"deployment","os":["fedora-43","fedora"],"dial_timeout":"5s","endpoint":{"page":{"host":"10.0.0.4","port":8080,"transport":"tcp","protocol":"http","path":"/"}}}`
+	wire := `{"config":{"probe":{"port":22}},"venue":{"shell":{},"access":["exec","forward"]},"run_as":"arch","phase":"deployment","os":["fedora-43","fedora"],"dial_timeout":"5s","endpoint":{"page":{"host":"10.0.0.4","port":8080,"transport":"tcp","protocol":"http","path":"/"}}}`
 	out, err := row.Check(hostContext(t, h), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +144,7 @@ func TestCheckRowModeFollowsPhase(t *testing.T) {
 		}
 		return spec.CheckOutput{}
 	}}
-	wire := `{"config":{},"venue":{"shell":{},"access":["exec"]},"phase":"artifact"}`
+	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec"]},"phase":"artifact"}`
 	out, err := NewCheckRow(verb).Check(context.Background(), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
 	if err != nil || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("err=%v reply=%s", err, out.GetErrorJson())
@@ -156,8 +159,11 @@ func TestCheckRowRefusesInvalidInput(t *testing.T) {
 	cases := []struct {
 		name, wire, wantMsg string
 	}{
-		{"missing_phase", `{"config":{},"venue":{"shell":{},"access":["exec"]}}`, "phase"},
-		{"fractional_port", `{"config":{},"venue":{"ssh":{"host":"fixture.invalid","port":22.5},"access":["exec"]},"phase":"deployment"}`, "venue"},
+		{"missing_phase", `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec"]}}`, "phase"},
+		{"fractional_port", `{"config":{"probe":{}},"venue":{"ssh":{"host":"fixture.invalid","port":22.5},"access":["exec"]},"phase":"deployment"}`, "venue"},
+		{"another_verb", `{"config":{"other":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, `["other"]`},
+		{"its_word_and_another", `{"config":{"probe":{},"other":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, "config"},
+		{"no_word", `{"config":{},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, "config"},
 		{"not_json", `{`, "decode"},
 	}
 	for _, tc := range cases {
@@ -177,12 +183,26 @@ func TestCheckRowRefusesInvalidInput(t *testing.T) {
 	}
 }
 
+// A verb's input is any value its schema describes, so a text arrives as a text.
+func TestCheckRowHandsOverATextInput(t *testing.T) {
+	var got any
+	row := NewCheckRow(probeVerb{run: func(_ context.Context, _ spec.CheckContext, step *spec.Step) spec.CheckOutput {
+		got = step.Input
+		return spec.CheckOutput{}
+	}})
+	wire := `{"config":{"probe":"echo hi"},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
+	out, err := row.Check(context.Background(), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
+	if err != nil || len(out.GetErrorJson()) != 0 || got != "echo hi" {
+		t.Fatalf("err=%v reply=%s input=%#v, want the text", err, out.GetErrorJson(), got)
+	}
+}
+
 func TestCheckRowRefusesWrongKey(t *testing.T) {
 	row := NewCheckRow(probeVerb{run: func(context.Context, spec.CheckContext, *spec.Step) spec.CheckOutput {
 		t.Fatal("RunVerb must not run for another key")
 		return spec.CheckOutput{}
 	}})
-	wire := `{"config":{},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
+	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
 	out, err := row.Check(context.Background(), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:other")})
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +226,7 @@ func TestCheckRowVenueRefusalsAndDisplay(t *testing.T) {
 		}
 		return spec.CheckOutput{}
 	}}
-	wire := `{"config":{},"venue":{"shell":{},"access":["copy"]},"phase":"deployment"}`
+	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["copy"]},"phase":"deployment"}`
 	out, err := NewCheckRow(verb).Check(hostContext(t, &venueHost{refuse: "venue shell does not serve exec"}), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
 	if want := `{"code":"denied","message":"venue shell does not serve exec"}`; err != nil || string(out.GetErrorJson()) != want || len(out.GetCheck()) != 0 {
 		t.Fatalf("err=%v error=%s observed=%s, want %s", err, out.GetErrorJson(), out.GetCheck(), want)
@@ -224,7 +244,7 @@ func TestCheckRowVenueRefusalsAndDisplay(t *testing.T) {
 		}
 		return spec.CheckOutput{Stdout: "ok"}
 	}}
-	displayWire := `{"config":{},"venue":{"shell":{},"access":["exec","forward","display"],"display":{"socket":"/run/vnc.sock","secret":"vmi-ticket"}},"phase":"deployment"}`
+	displayWire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec","forward","display"],"display":{"socket":"/run/vnc.sock","secret":"vmi-ticket"}},"phase":"deployment"}`
 	out, err = NewCheckRow(displayVerb).Check(context.Background(), &pb.CheckInput{Check: []byte(displayWire), HeaderJson: probeHeader(t, "verb:probe")})
 	if err != nil || !strings.Contains(string(out.GetErrorJson()), `"code":"unavailable"`) || len(out.GetCheck()) != 0 {
 		t.Fatalf("err=%v error=%s observed=%s, want unavailable", err, out.GetErrorJson(), out.GetCheck())
@@ -241,7 +261,7 @@ func TestCheckRowVenueRefusalsAndDisplay(t *testing.T) {
 		}
 		return spec.CheckOutput{Stdout: "ok"}
 	}}
-	noSecretWire := `{"config":{},"venue":{"shell":{},"access":["display"],"display":{"socket":"/run/vnc.sock"}},"phase":"deployment"}`
+	noSecretWire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["display"],"display":{"socket":"/run/vnc.sock"}},"phase":"deployment"}`
 	out, err = NewCheckRow(noSecretVerb).Check(context.Background(), &pb.CheckInput{Check: []byte(noSecretWire), HeaderJson: probeHeader(t, "verb:probe")})
 	if err != nil || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("err=%v reply=%s", err, out.GetErrorJson())
@@ -258,7 +278,7 @@ func TestCheckRowAnswersAnErrorWhenNothingWasObserved(t *testing.T) {
 		}
 		return spec.CheckOutput{ExitStatus: exit}
 	}}
-	wire := `{"config":{},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
+	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
 	for code, h := range map[string]*venueHost{"denied": {refuse: "venue shell does not serve exec"}, "deadline": {}} {
 		t.Run(code, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(hostContext(t, h), 300*time.Millisecond)
@@ -383,7 +403,7 @@ func TestCheckRowResolvesDisplaySecretFromHost(t *testing.T) {
 		}
 		return spec.CheckOutput{Stdout: "ok"}
 	}}
-	wire := `{"config":{},"venue":{"shell":{},"access":["display"],"display":{"address":"127.0.0.1:5900","secret":"vmi-ticket"}},"phase":"deployment"}`
+	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["display"],"display":{"address":"127.0.0.1:5900","secret":"vmi-ticket"}},"phase":"deployment"}`
 	out, err := NewCheckRow(verb).Check(hostCtx, &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
 	if err != nil || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("err=%v reply=%s", err, out.GetErrorJson())
@@ -404,7 +424,7 @@ func TestCheckRowRetiredLegs(t *testing.T) {
 		}
 		return spec.CheckOutput{}
 	}}
-	wire := `{"config":{},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
+	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
 	out, err := NewCheckRow(verb).Check(context.Background(), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
 	if err != nil || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("err=%v reply=%s", err, out.GetErrorJson())
@@ -425,7 +445,7 @@ func TestCheckRowRefusesMissingHeaderOrKey(t *testing.T) {
 		t.Fatal("RunVerb must not run without a call header and its method key")
 		return spec.CheckOutput{}
 	}})
-	wire := `{"config":{},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
+	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
 	cases := []struct {
 		name   string
 		header []byte

@@ -133,7 +133,7 @@ func lookupSource(cfg *spec.Config, ref string) (sourceOrigin, bool, error) {
 	if err != nil {
 		return sourceOrigin{}, true, fmt.Errorf("source %q: %w", ref, err)
 	}
-	format, err := packageFormat(os.Package_manager)
+	format, err := packageFormat(string(os.Package_manager))
 	if err != nil {
 		return sourceOrigin{}, true, fmt.Errorf("source %q: os %q: %w", ref, osRef, err)
 	}
