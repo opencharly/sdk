@@ -10,12 +10,11 @@ import (
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
+	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/schema"
 	"github.com/opencharly/spec/schemaconcat"
 	"github.com/opencharly/spec/spec"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 type terminalReceiver interface {
@@ -46,35 +45,35 @@ func (c *TerminalCall) Input() json.RawMessage { return append(json.RawMessage(n
 func ReceiveTerminalCall(stream terminalReceiver) (*TerminalCall, error) {
 	ctx := stream.Context()
 	if err := ctx.Err(); err != nil {
-		return nil, status.FromContextError(err).Err()
+		return nil, callerror.Answer(err)
 	}
 	frame, err := stream.Recv()
 	if err := ctx.Err(); err != nil {
-		return nil, status.FromContextError(err).Err()
+		return nil, callerror.Answer(err)
 	}
 	if errors.Is(err, io.EOF) {
-		return nil, status.Error(codes.InvalidArgument, "terminal call: missing first frame")
+		return nil, callerror.Errorf("invalid", "terminal call: missing first frame")
 	}
 	if err != nil {
 		return nil, err
 	}
 	if len(frame.GetHeaderJson()) == 0 || frame.GetCallId() == "" || len(frame.GetInputJson()) == 0 || len(frame.GetStreamJson()) != 0 || !json.Valid(frame.GetInputJson()) {
-		return nil, status.Error(codes.InvalidArgument, "terminal call: first frame requires header, call ID and JSON input only")
+		return nil, callerror.Errorf("invalid", "terminal call: first frame requires header, call ID and JSON input only")
 	}
 	header, err := decodeTerminalHeader(frame.GetHeaderJson())
 	if err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "terminal call: %v", err)
+		return nil, callerror.Errorf("invalid", "terminal call: %v", err)
 	}
 	if string(header.CallID) != frame.GetCallId() {
-		return nil, status.Error(codes.InvalidArgument, "terminal call: first frame call ID does not match the header")
+		return nil, callerror.Errorf("invalid", "terminal call: first frame call ID does not match the header")
 	}
 	raw, err := json.Marshal(header)
 	if err != nil {
-		return nil, status.Error(codes.Internal, "terminal call: encode validated header")
+		return nil, callerror.Errorf("internal", "terminal call: encode validated header")
 	}
 	ctx = ContextWithCallHeader(ctx, raw)
 	if err := ctx.Err(); err != nil {
-		return nil, status.FromContextError(err).Err()
+		return nil, callerror.Answer(err)
 	}
 	return &TerminalCall{stream: stream, ctx: ctx, header: header, input: append(json.RawMessage(nil), frame.GetInputJson()...)}, nil
 }
@@ -84,20 +83,20 @@ func ReceiveTerminalCall(stream terminalReceiver) (*TerminalCall, error) {
 // but an explicit ID cannot replace it.
 func (c *TerminalCall) Recv() (*pb.TerminalFrame, error) {
 	if err := c.ctx.Err(); err != nil {
-		return nil, status.FromContextError(err).Err()
+		return nil, callerror.Answer(err)
 	}
 	frame, err := c.stream.Recv()
 	if ce := c.ctx.Err(); ce != nil {
-		return nil, status.FromContextError(ce).Err()
+		return nil, callerror.Answer(ce)
 	}
 	if err != nil {
 		return nil, err
 	}
 	if len(frame.GetHeaderJson()) != 0 || len(frame.GetInputJson()) != 0 || len(frame.GetStreamJson()) == 0 {
-		return nil, status.Error(codes.InvalidArgument, "terminal call: continuation must contain stream data and no header or input")
+		return nil, callerror.Errorf("invalid", "terminal call: continuation must contain stream data and no header or input")
 	}
 	if got := frame.GetCallId(); got != "" && got != string(c.header.CallID) {
-		return nil, status.Error(codes.InvalidArgument, "terminal call: continuation call ID does not match the header")
+		return nil, callerror.Errorf("invalid", "terminal call: continuation call ID does not match the header")
 	}
 	return frame, nil
 }
