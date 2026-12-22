@@ -70,11 +70,14 @@ func TestAKindResolvesToItsBody(t *testing.T) {
 		_, err := plugin.Resolve(t.Context(), request(key, `{"description":"d"}`, field))
 		return err
 	}
-	if err := raw("kind:plain", `,"added_later":1`); err != nil {
-		t.Errorf("a field of a later contract was refused: %v", err)
+	if err := raw("kind:plain", ""); err != nil {
+		t.Errorf("a request without the optional grace: %v", err)
 	}
-	if seen, failed := plugintest.Resolve(t.Context(), t, plugin, "plain", spec.NodeInput{Identity: "no name", Body: spec.Opaque{"description": "d"}}); !strings.Contains(failed, "#NodeInput") {
-		t.Errorf("a node without a proper name: answered %+v, error %q, want an invalid #NodeInput", seen, failed)
+	if err := raw("kind:plain", `,"later":1`); err == nil || !strings.Contains(err.Error(), "#NodeInput.later") {
+		t.Errorf("a request with a field its definition does not have: %v", err)
+	}
+	if seen, failed := plugintest.Resolve(t.Context(), t, plugin, "plain", spec.NodeInput{Identity: "no name", Body: spec.Opaque{"description": "d"}}); !strings.Contains(failed, "invalid: #NodeInput.identity") {
+		t.Errorf("a node without a proper name: answered %+v, error %q", seen, failed)
 	}
 	if err := raw("verb:plain", ""); err == nil {
 		t.Error("a key of another role was served")

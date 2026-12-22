@@ -107,36 +107,38 @@ func (r *KindRow) Validate(ctx context.Context, in *pb.ValidateInput) (*pb.Valid
 	return &pb.ValidateOutput{Validate: out, CallId: call}, nil
 }
 
-// receive reads one call: its header, its input under the contract's definition, and the node's body
-// under the definition of the kind the header names (D-PROTO-6). A field of the input it does not know
-// is one a later contract added (D-PLUG-9). It answers the call's id and the kind's word.
+// receive reads one call: its header and its input under their definitions in the contract, and the node's
+// body under the definition of the kind the header names (D-PROTO-6). It answers the call's id and the
+// kind's word.
 func (r *KindRow) receive(headerJSON []byte, definition string, payload []byte, node any, body *spec.Opaque) (call, word string, err error) {
 	var header spec.CallHeader
-	if err := json.Unmarshal(headerJSON, &header); err != nil {
-		return "", "", fmt.Errorf("#CallHeader: %w", err)
+	if err := readMessage("#CallHeader", headerJSON, &header); err != nil {
+		return "", "", err
 	}
 	call = string(header.CallID)
-	in := json.NewDecoder(bytes.NewReader(payload))
-	in.UseNumber() // a whole number stays one
-	if err := in.Decode(node); err != nil {
-		return call, "", fmt.Errorf("%s: %w", definition, err)
+	if err := readMessage(definition, payload, node); err != nil {
+		return call, "", err
 	}
 	word, ok := strings.CutPrefix(string(header.Key), "kind:")
 	if _, served := r.rules[word]; !ok || !served {
 		return call, "", fmt.Errorf("the key %q is not a kind this plugin serves", header.Key)
 	}
-	if err := ValidateGenerated(definition, node); err != nil {
-		return call, word, err
-	}
 	schema, err := r.schema()
 	if err != nil {
 		return call, word, callerror.Errorf("internal", "%s", err)
 	}
-	written, err := json.Marshal(*body)
-	if err != nil {
+	var written struct {
+		Body json.RawMessage `json:"body"`
+	}
+	if err := json.Unmarshal(payload, &written); err != nil {
 		return call, word, err
 	}
-	return call, word, schema.ValidateJSON(bodyDefinition(word), written)
+	if err := schema.ValidateJSON(bodyDefinition(word), written.Body); err != nil {
+		return call, word, err
+	}
+	exact := json.NewDecoder(bytes.NewReader(written.Body))
+	exact.UseNumber() // a whole number stays one
+	return call, word, exact.Decode(body)
 }
 
 // bodyDefinition is the name of a kind's body in its plugin's schema: `#LocalSetup` for `local_setup`
@@ -149,12 +151,9 @@ func bodyDefinition(word string) string {
 	return name
 }
 
-// ofNode is the error a call for this node ends with (D-PROTO-7): `invalid`, unless err has a code. An
-// error with an identity that is none could not be read, so it leaves that out.
+// ofNode is the error a call for this node ends with (D-PROTO-7): `invalid`, unless err has a code. The
+// identity is empty when the request itself could not be read.
 func ofNode(err error, identity spec.Ref) error {
-	if ValidateGenerated("#Ref", identity) != nil {
-		identity = ""
-	}
 	var failed *callerror.Error
 	if !errors.As(err, &failed) {
 		return &callerror.Error{Said: spec.Error{Code: "invalid", Message: spec.Text(err.Error()), Identity: identity}}

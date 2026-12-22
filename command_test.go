@@ -158,6 +158,7 @@ func TestServeCommandRefusesACallThatIsNotItsOwn(t *testing.T) {
 		"another command":       {"subcommand:other", `{"config":{"args":[]},"directory":"/srv"}`},
 		"an unknown field":      {"subcommand:echo", `{"config":{"args":[],"flag":true},"directory":"/srv"}`},
 		"arguments of a kind":   {"subcommand:echo", `{"config":{"args":"a b"},"directory":"/srv"}`},
+		"a field of no request": {"subcommand:echo", `{"config":{"args":[]},"directory":"/srv","later":1}`},
 		"no directory":          {"subcommand:echo", `{"config":{"args":[]}}`},
 		"a relative directory":  {"subcommand:echo", `{"config":{"args":[]},"directory":"srv"}`},
 		"a relative repository": {"subcommand:echo", `{"config":{"args":[]},"directory":"/srv","repo_root":"shop"}`},
@@ -176,10 +177,9 @@ func TestServeCommandRefusesACallThatIsNotItsOwn(t *testing.T) {
 func TestServeCommandSaysWhereTheCommandRuns(t *testing.T) {
 	call := commandClient(t)
 	for name, c := range map[string][2]string{
-		"in a project":                      {`"directory":"/srv/shop/docs","repo_root":"/srv/shop"`, "/srv/shop/docs|/srv/shop"},
-		"outside a project":                 {`"directory":"/tmp"`, "/tmp|"},
-		"a dollar sign in the name":         {`"directory":"/srv/a$b","repo_root":"/srv/a$b"`, "/srv/a$b|/srv/a$b"},
-		"a field a later contract may have": {`"directory":"/srv","later":1`, "/srv|"},
+		"in a project":              {`"directory":"/srv/shop/docs","repo_root":"/srv/shop"`, "/srv/shop/docs|/srv/shop"},
+		"outside a project":         {`"directory":"/tmp"`, "/tmp|"},
+		"a dollar sign in the name": {`"directory":"/srv/a$b","repo_root":"/srv/a$b"`, "/srv/a$b|/srv/a$b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := call("subcommand:echo", `{"config":{"args":["where"]},`+c[0]+`}`)
