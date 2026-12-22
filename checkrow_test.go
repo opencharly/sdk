@@ -200,6 +200,19 @@ func TestCheckRowRefusesWrongKey(t *testing.T) {
 	}
 }
 
+// A venue that does not list `display` refuses it: that is no failure to reach core.
+func TestAVenueWithoutADisplayIsDenied(t *testing.T) {
+	blind := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
+		_, _ = cc.ResolveGraphicsEndpoint(ctx, "vnc")
+		return spec.CheckOutput{Stdout: "ok"}
+	}}
+	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["copy"]},"phase":"deployment"}`
+	out, err := NewCheckRow(blind).Check(hostContext(t, &venueHost{}), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
+	if code, msg := checkErrorCode(t, out, err); code != "denied" || !strings.Contains(msg, "venue shell does not serve display") {
+		t.Fatalf("error = %s %q, want denied for a venue without a display", code, msg)
+	}
+}
+
 func TestCheckRowVenueRefusalsAndDisplay(t *testing.T) {
 	verb := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
 		if _, _, _, err := cc.Exec().RunCapture(ctx, "true"); err == nil || !strings.Contains(err.Error(), "venue shell does not serve exec") {
@@ -341,7 +354,7 @@ func (h *venueHost) Forward(_ context.Context, in *pb.ForwardInput) (*pb.Forward
 	}
 	addr, ok := h.forward[fmt.Sprintf("%s:%d", req.Host, req.Port)]
 	if !ok {
-		return &pb.ForwardOutput{ErrorJson: []byte(`{"code":"denied","message":"venue shell does not serve forward"}`)}, nil
+		return nil, callerror.Errorf("denied", "venue shell does not serve forward")
 	}
 	out, err := json.Marshal(spec.ForwardOutput{Address: spec.Address(addr)})
 	return &pb.ForwardOutput{Forward: out}, err

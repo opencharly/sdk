@@ -68,8 +68,8 @@ func relayHeader(ctx context.Context, key string) ([]byte, error) {
 
 // rowError is the #Error a call of a row ended with, naming the method and the key, or nil. A plugin that returns it
 // through callerror.Answer passes the #Error on as it got it (D-PROTO-7).
-func rowError(method, key string, err error, reply []byte) error {
-	if err := callerror.Received(err, reply); err != nil {
+func rowError(method, key string, err error) error {
+	if err := callerror.Received(err, nil); err != nil {
 		return fmt.Errorf("sdk: %s %s: %w", method, key, err)
 	}
 	return nil
@@ -222,7 +222,7 @@ func (e *Executor) Resolve(ctx context.Context, key string, in spec.NodeInput) (
 		return nil, err
 	}
 	out, err := e.client.Resolve(ctx, &pb.ResolveInput{Resolve: payload, HeaderJson: hdr})
-	if err := rowError("resolve", key, err, out.GetErrorJson()); err != nil {
+	if err := rowError("resolve", key, err); err != nil {
 		return nil, err
 	}
 	var reply struct {
@@ -251,7 +251,7 @@ func (e *Executor) Validate(ctx context.Context, key string, in spec.NodeInput) 
 		return nil, err
 	}
 	out, err := e.client.Validate(ctx, &pb.ValidateInput{Validate: payload, HeaderJson: hdr})
-	if err := rowError("validate", key, err, out.GetErrorJson()); err != nil {
+	if err := rowError("validate", key, err); err != nil {
 		return nil, err
 	}
 	return out.GetValidate(), nil
@@ -271,7 +271,7 @@ func (e *Executor) Check(ctx context.Context, key string, in spec.CheckInput) (s
 		return spec.CheckOutput{}, err
 	}
 	out, err := e.client.Check(ctx, &pb.CheckInput{Check: payload, HeaderJson: hdr})
-	if err := rowError("check", key, err, out.GetErrorJson()); err != nil {
+	if err := rowError("check", key, err); err != nil {
 		return spec.CheckOutput{}, err
 	}
 	raw := out.GetCheck()
@@ -303,7 +303,7 @@ func (e *Executor) Venue(ctx context.Context, key string, in spec.NodeInput) (sp
 		return nil, err
 	}
 	out, err := e.client.Venue(ctx, &pb.VenueInput{Venue: payload, HeaderJson: hdr})
-	if err := rowError("venue", key, err, out.GetErrorJson()); err != nil {
+	if err := rowError("venue", key, err); err != nil {
 		return nil, err
 	}
 	raw := out.GetVenue()
@@ -332,7 +332,7 @@ func (e *Executor) Call(ctx context.Context, key string, in CallInput) ([]byte, 
 		return nil, err
 	}
 	out, err := e.client.Call(ctx, &pb.CallInput{Call: payload, HeaderJson: hdr})
-	if err := rowError("call", key, err, out.GetErrorJson()); err != nil {
+	if err := rowError("call", key, err); err != nil {
 		return nil, err
 	}
 	var reply struct {
@@ -364,7 +364,7 @@ func (e *Executor) Migrate(ctx context.Context, key string, in MigrateInput) ([]
 		return nil, err
 	}
 	out, err := e.client.Migrate(ctx, &pb.MigrateInput{Migrate: payload, HeaderJson: hdr})
-	if err := rowError("migrate", key, err, out.GetErrorJson()); err != nil {
+	if err := rowError("migrate", key, err); err != nil {
 		return nil, err
 	}
 	var reply struct {
@@ -389,7 +389,7 @@ func (e *Executor) Project(ctx context.Context, identity string) (spec.Resolved,
 		return spec.Resolved{}, err
 	}
 	out, err := e.client.Project(ctx, &pb.ProjectInput{Project: payload, HeaderJson: hdr})
-	if err := rowError("project", "host:project", err, out.GetErrorJson()); err != nil {
+	if err := rowError("project", "host:project", err); err != nil {
 		return spec.Resolved{}, err
 	}
 	var resolved spec.Resolved
@@ -414,7 +414,7 @@ func (e *Executor) Closure(ctx context.Context) (spec.ClosureOutput, error) {
 		return spec.ClosureOutput{}, err
 	}
 	out, err := e.client.Closure(ctx, &pb.ClosureInput{Closure: payload, HeaderJson: hdr})
-	if err := rowError("closure", "host:closure", err, out.GetErrorJson()); err != nil {
+	if err := rowError("closure", "host:closure", err); err != nil {
 		return spec.ClosureOutput{}, err
 	}
 	var report spec.ClosureOutput
@@ -467,7 +467,7 @@ func (e *Executor) Build(ctx context.Context, key string, in spec.BuildRequest) 
 		return spec.BuildOutput{}, err
 	}
 	out, err := e.client.Build(ctx, &pb.BuildInput{Build: payload, HeaderJson: hdr})
-	if err := rowError("build", key, err, out.GetErrorJson()); err != nil {
+	if err := rowError("build", key, err); err != nil {
 		return spec.BuildOutput{}, err
 	}
 	raw := out.GetBuild()
@@ -517,7 +517,7 @@ func (e *Executor) Transition(ctx context.Context, key string, in spec.Transitio
 		return err
 	}
 	out, err := e.client.Transition(ctx, &pb.TransitionInput{Transition: payload, HeaderJson: hdr})
-	if err := rowError("transition", key, err, out.GetErrorJson()); err != nil {
+	if err := rowError("transition", key, err); err != nil {
 		return err
 	}
 	raw := out.GetTransition()
@@ -556,7 +556,7 @@ func (e *Executor) Lease(ctx context.Context, in spec.LeaseInput) (spec.LeaseOut
 		return spec.LeaseOutput{}, err
 	}
 	out, err := e.client.Lease(ctx, &pb.LeaseInput{Lease: payload, HeaderJson: hdr})
-	if err := rowError("lease", "host:lease", err, out.GetErrorJson()); err != nil {
+	if err := rowError("lease", "host:lease", err); err != nil {
 		return spec.LeaseOutput{}, err
 	}
 	raw := out.GetLease()
@@ -585,7 +585,7 @@ func (e *Executor) Step(ctx context.Context, in spec.StepInput) (spec.StepOutput
 		return spec.StepOutput{}, err
 	}
 	out, err := e.client.Step(ctx, &pb.StepInput{Step: payload, HeaderJson: hdr})
-	if err := rowError("step", "host:step", err, out.GetErrorJson()); err != nil {
+	if err := rowError("step", "host:step", err); err != nil {
 		return spec.StepOutput{}, err
 	}
 	raw := out.GetStep()

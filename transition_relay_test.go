@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"google.golang.org/grpc"
@@ -55,19 +56,20 @@ func TestTransitionRefusesWhatIsNotTheDoneReply(t *testing.T) {
 	cases := []struct {
 		name string
 		out  *pb.TransitionOutput
+		err  error
 		want string
 	}{
-		{"no payload", &pb.TransitionOutput{}, "no #Done"},
-		{"a body", &pb.TransitionOutput{Transition: []byte(`{"state":"running"}`)}, "not a #Done"},
-		{"null", &pb.TransitionOutput{Transition: []byte(`null`)}, "not a #Done"},
-		{"not json", &pb.TransitionOutput{Transition: []byte(`done`)}, "not a #Done"},
-		{"two results", &pb.TransitionOutput{Transition: []byte(`{}{}`)}, "more than one #Done"},
-		{"core denies", &pb.TransitionOutput{ErrorJson: []byte(`{"code":"denied","message":"the key is not the node's kind"}`)}, "denied: the key is not the node's kind"},
-		{"core finds the state invalid", &pb.TransitionOutput{ErrorJson: []byte(`{"code":"invalid","message":"to: unknown state"}`)}, "invalid: to: unknown state"},
+		{"no payload", &pb.TransitionOutput{}, nil, "no #Done"},
+		{"a body", &pb.TransitionOutput{Transition: []byte(`{"state":"running"}`)}, nil, "not a #Done"},
+		{"null", &pb.TransitionOutput{Transition: []byte(`null`)}, nil, "not a #Done"},
+		{"not json", &pb.TransitionOutput{Transition: []byte(`done`)}, nil, "not a #Done"},
+		{"two results", &pb.TransitionOutput{Transition: []byte(`{}{}`)}, nil, "more than one #Done"},
+		{"core denies", nil, callerror.Errorf("denied", "the key is not the node's kind"), "denied: the key is not the node's kind"},
+		{"core finds the state invalid", nil, callerror.Errorf("invalid", "to: unknown state"), "invalid: to: unknown state"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			client := transitionTestClient{transition: func(*pb.TransitionInput) (*pb.TransitionOutput, error) { return tc.out, nil }}
+			client := transitionTestClient{transition: func(*pb.TransitionInput) (*pb.TransitionOutput, error) { return tc.out, tc.err }}
 			err := NewInProcExecutor(client, "test").Transition(relayTestCtx(), "kind:local", spec.TransitionRequest{Identity: "bed", To: "running"})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Transition error = %v, want it to contain %q", err, tc.want)

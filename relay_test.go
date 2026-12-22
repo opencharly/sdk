@@ -335,28 +335,18 @@ func TestCheckSendsDesignCheckInput(t *testing.T) {
 }
 
 // TestAPluginGetsTheWholeErrorOfARow: a refusal of core reaches the plugin with its code and everything else the
-// #Error says, from the status of the call and from the reply of a core released before it, and stays that #Error
-// when the plugin adds words of its own and passes it on (D-PROTO-7).
+// #Error says, and stays that #Error when the plugin adds words of its own and passes it on (D-PROTO-7).
 func TestAPluginGetsTheWholeErrorOfARow(t *testing.T) {
 	said := spec.Error{Code: "denied", Message: "not permitted for this caller", Identity: "web"}
-	reply, err := json.Marshal(said)
-	if err != nil {
-		t.Fatal(err)
+	core := relayTestClient{check: func(*pb.CheckInput) (*pb.CheckOutput, error) { return nil, &callerror.Error{Said: said} }}
+	_, err := NewInProcExecutor(core, "test").Check(relayTestCtx(), "verb:secret", spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{}}})
+	if err == nil || !strings.Contains(err.Error(), "check verb:secret") {
+		t.Fatalf("%v, want an error that names the row and the key", err)
 	}
-	for way, answer := range map[string]func() (*pb.CheckOutput, error){
-		"status": func() (*pb.CheckOutput, error) { return nil, &callerror.Error{Said: said} },
-		"reply":  func() (*pb.CheckOutput, error) { return &pb.CheckOutput{ErrorJson: reply}, nil },
-	} {
-		core := relayTestClient{check: func(*pb.CheckInput) (*pb.CheckOutput, error) { return answer() }}
-		_, err := NewInProcExecutor(core, "test").Check(relayTestCtx(), "verb:secret", spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{}}})
-		if err == nil || !strings.Contains(err.Error(), "check verb:secret") {
-			t.Fatalf("%s: %v, want an error that names the row and the key", way, err)
-		}
-		passed := callerror.Answer(fmt.Errorf("read the token: %w", err))
-		var got *callerror.Error
-		if status.Code(passed) != codes.PermissionDenied || !errors.As(callerror.Received(passed, nil), &got) || !reflect.DeepEqual(got.Said, said) {
-			t.Errorf("%s: passed on with the status %s and %+v, want %+v", way, status.Code(passed), got, said)
-		}
+	passed := callerror.Answer(fmt.Errorf("read the token: %w", err))
+	var got *callerror.Error
+	if status.Code(passed) != codes.PermissionDenied || !errors.As(callerror.Received(passed, nil), &got) || !reflect.DeepEqual(got.Said, said) {
+		t.Errorf("passed on with the status %s and %+v, want %+v", status.Code(passed), got, said)
 	}
 }
 
@@ -432,7 +422,7 @@ func TestVenueRefusesInvalidNodeInput(t *testing.T) {
 // row error and an absent #VenueOutput is a protocol error.
 func TestVenueSurfacesHostDenialAndRefusesEmptyReply(t *testing.T) {
 	denied := relayTestClient{venue: func(*pb.VenueInput) (*pb.VenueOutput, error) {
-		return &pb.VenueOutput{ErrorJson: []byte(`{"code":"denied","message":"kind:vm venue is not permitted for this caller"}`)}, nil
+		return nil, callerror.Errorf("denied", "kind:vm venue is not permitted for this caller")
 	}}
 	in, err := NewNodeInput("check-web-shell-vm", map[string]spec.Resolved{}, map[string]any{"kind": "vm"})
 	if err != nil {
@@ -505,7 +495,7 @@ func TestClosureReportsAnEmptyProjectAsAnEmptyList(t *testing.T) {
 // call's error, not an empty closure.
 func TestClosureSurfacesHostDenial(t *testing.T) {
 	client := relayTestClient{closure: func(*pb.ClosureInput) (*pb.ClosureOutput, error) {
-		return &pb.ClosureOutput{ErrorJson: []byte(`{"code":"denied","message":"no project"}`)}, nil
+		return nil, callerror.Errorf("denied", "no project")
 	}}
 	if _, err := NewInProcExecutor(client, "test").Closure(relayTestCtx()); err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Fatalf("host denial error = %v, want the host's #Error surfaced", err)
@@ -564,7 +554,7 @@ func TestLeaseRefusesAnEmptyReplyAndAcceptsAnEmptyAnswer(t *testing.T) {
 // error, not an empty answer: a call from any command but `charly preempt` is denied (D-ROLE-7).
 func TestLeaseSurfacesHostDenial(t *testing.T) {
 	client := relayTestClient{lease: func(*pb.LeaseInput) (*pb.LeaseOutput, error) {
-		return &pb.LeaseOutput{ErrorJson: []byte(`{"code":"denied","message":"only charly preempt"}`)}, nil
+		return nil, callerror.Errorf("denied", "only charly preempt")
 	}}
 	if _, err := NewInProcExecutor(client, "test").Lease(relayTestCtx(), spec.LeaseInput{"recover": map[string]any{}}); err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Fatalf("host denial error = %v, want the host's #Error surfaced", err)
