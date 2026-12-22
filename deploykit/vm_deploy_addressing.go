@@ -2,6 +2,8 @@ package deploykit
 
 import (
 	"strings"
+
+	"github.com/opencharly/spec/deploy"
 )
 
 // vm_deploy_addressing.go — the DeployConfig-shaped VM deploy-state helpers (FLOOR-SLIM Unit 3,
@@ -13,6 +15,16 @@ import (
 // coneB-vmlifecycle) now lives in THIS SAME package and calls these directly; only the two
 // genuinely host-resident primitives it needs (the process-shared flock + the
 // pluginPrimaries-registry-coupled marshal callback) stay charly-core, injected as callbacks.
+
+// VmCrossRef returns the VM entity a deployment's `from:` names, or "" when the loader stamped the
+// node with another venue: the `from:` of a pod or of any other kind names what that kind starts
+// from (D-SRC-3). A node without a stamp counts as a VM's.
+func VmCrossRef(node *DeployNode) string {
+	if node.Descent != nil && !deploy.IsVmVenue(node) {
+		return ""
+	}
+	return node.From
+}
 
 // VmDeployEntryKeys resolves the per-host charly.yml deploy key(s) a VM teardown for deployName
 // targets: the deploy IDENTITY key (a VM deploy is keyed by its identity like every other
@@ -40,7 +52,7 @@ func VmDeployEntryKeys(dc *DeployConfig, deployName string) []string {
 	// delete that sibling's entry. Gating on the prefix makes this comment true of the code.
 	if entity, ok := strings.CutPrefix(deployName, "vm:"); ok {
 		for key, entry := range dc.Deploy {
-			if entry.From == entity {
+			if VmCrossRef(&entry) == entity {
 				add(key)
 			}
 		}
