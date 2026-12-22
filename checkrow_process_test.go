@@ -27,7 +27,7 @@ func TestAVerbInItsOwnProcessAsksCore(t *testing.T) {
 	h := &venueHost{forward: map[string]string{"127.0.0.1:8443": "127.0.0.1:" + port}}
 	plugin := plugintest.Start(t, "./testdata/verb", h)
 
-	wire := `{"config":{"command":"echo from the venue","port":8443},"venue":{"shell":{},"access":["exec","forward"]},"phase":"deployment"}`
+	wire := `{"config":{"probe":{"command":"echo from the venue","port":8443}},"venue":{"shell":{},"access":["exec","forward"]},"phase":"deployment"}`
 	out, err := plugin.Check(t.Context(), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
 	if err != nil || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("check: %v %s", err, out.GetErrorJson())
