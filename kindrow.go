@@ -36,6 +36,18 @@ func NewKindRow(schema fs.FS, dir string, rules map[string]KindRules) *KindRow {
 	return &KindRow{rules, sync.OnceValues(func() (*SchemaValidator, error) { return NewSchemaValidator(schema, dir) })}
 }
 
+// NewKindServer is the whole CharlyServer of a plugin that serves only kinds: the module and the methods
+// of its reply to `describe`, and the KindRow of its schema and rules.
+func NewKindServer(module spec.Module, schema fs.FS, dir string, rules map[string]KindRules) pb.CharlyServer {
+	row := NewKindRow(schema, dir, rules)
+	d := spec.DescribeOutput{Module: module}
+	d.Method.Kind = row.Method()
+	return struct {
+		*Meta
+		*KindRow
+	}{NewMeta(d), row}
+}
+
 // Method names the methods of each kind, for the plugin's reply to `describe` (D-PROTO-5).
 func (r *KindRow) Method() map[string][]spec.Word {
 	method := map[string][]spec.Word{}

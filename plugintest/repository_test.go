@@ -102,3 +102,24 @@ func write(t *testing.T, file, text string) {
 		t.Fatal(err)
 	}
 }
+
+func TestSchemaReportsEachValueTakenWrongly(t *testing.T) {
+	t.Chdir("testdata/kind")
+	for name, c := range map[string]struct {
+		value string
+		taken bool
+		want  string
+	}{
+		"taken":           {`{"description":"d"}`, true, ""},
+		"refused":         {`{"description":1}`, false, ""},
+		"incomplete":      {`{}`, false, ""},
+		"wrongly taken":   {`{"description":"d"}`, false, `#Plain {"description":"d"}: <nil>, want taken=false`},
+		"wrongly refused": {`{"port":1}`, true, "want taken=true"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &recorder{TB: t}
+			plugintest.Schema(r, map[string]map[string]bool{"#Plain": {c.value: c.taken}})
+			expect(t, r.said, c.want)
+		})
+	}
+}

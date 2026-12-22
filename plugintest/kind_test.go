@@ -12,16 +12,23 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-func TestAKindHasTheMethodsItServes(t *testing.T) {
+func TestAPluginDescribesTheMethodsItServes(t *testing.T) {
+	for name, want := range map[string]string{
+		"verb": `{"module":"example.com/verb","method":{"verb":{"script":["check"]}}}`,
+		"kind": `{"module":"example.com/kind","method":{"kind":{"local_setup":["resolve","validate"],"plain":["resolve"]}}}`,
+	} {
+		d, err := plugintest.Start(t, "./testdata/"+name, nil).Describe(t.Context(), &pb.Empty{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(d.GetDescribe()); got != want {
+			t.Errorf("describe answered %s, want %s", got, want)
+		}
+	}
+}
+
+func TestAKindWithoutRulesCannotBeValidated(t *testing.T) {
 	plugin := plugintest.Start(t, "./testdata/kind", nil)
-	d, err := plugin.Describe(t.Context(), &pb.Empty{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	const want = `{"module":"example.com/kind","method":{"kind":{"local_setup":["resolve","validate"],"plain":["resolve"]}}}`
-	if got := string(d.GetDescribe()); got != want {
-		t.Errorf("describe answered %s, want %s", got, want)
-	}
 	if seen, failed := plugintest.Validate(t.Context(), t, plugin, "plain", spec.ValidateInput{Identity: "n", Body: spec.Opaque{"description": "d"}}); !strings.HasPrefix(failed, "n: invalid: ") {
 		t.Errorf("a kind without rules: answered %+v, error %q", seen, failed)
 	}

@@ -40,6 +40,17 @@ func NewVerbRow[T any](word string, observe func(context.Context, *VerbCheck, T)
 	return NewCheckRow(typedVerb[T]{word, observe})
 }
 
+// NewVerbServer is the whole CharlyServer of a plugin that serves only this verb: the module and the method
+// of its reply to `describe`, and the check row of NewVerbRow.
+func NewVerbServer[T any](module spec.Module, word string, observe func(context.Context, *VerbCheck, T) (spec.CheckOutput, error)) pb.CharlyServer {
+	d := spec.DescribeOutput{Module: module}
+	d.Method.Verb = map[string][]spec.Word{word: {"check"}}
+	return struct {
+		*Meta
+		*CheckRow
+	}{NewMeta(d), NewVerbRow(word, observe)}
+}
+
 type typedVerb[T any] struct {
 	word    string
 	observe func(context.Context, *VerbCheck, T) (spec.CheckOutput, error)
