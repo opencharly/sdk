@@ -33,6 +33,69 @@ func NewCheckRow(verb spec.CheckVerbProvider) *CheckRow {
 	return &CheckRow{verb: verb}
 }
 
+// NewVerbRow is the check-row server half for the verb word whose input is a T, the type its plugin
+// generates from its schema (D-SCH-10). observe makes the one observation. Its error means that nothing
+// was observed: the call then ends with it, and the check never has a result.
+func NewVerbRow[T any](word string, observe func(context.Context, *VerbCheck, T) (spec.CheckOutput, error)) *CheckRow {
+	return NewCheckRow(typedVerb[T]{word, observe})
+}
+
+type typedVerb[T any] struct {
+	word    string
+	observe func(context.Context, *VerbCheck, T) (spec.CheckOutput, error)
+}
+
+func (v typedVerb[T]) Reserved() string { return v.word }
+
+func (v typedVerb[T]) RunVerb(ctx context.Context, cc spec.CheckContext, step *spec.Step) spec.CheckOutput {
+	c := cc.(*checkContext)
+	var in T
+	raw, err := json.Marshal(step.Input)
+	if err == nil {
+		err = json.Unmarshal(raw, &in)
+	}
+	if err != nil {
+		_ = c.served(callerror.Errorf("invalid", "the input of %s: %s", v.word, err))
+		return spec.CheckOutput{}
+	}
+	out, err := v.observe(ctx, &VerbCheck{c}, in)
+	_ = c.served(err)
+	return out
+}
+
+// VerbCheck is what core resolved for the check a verb serves (D-VERB-9), and the way to the venue it
+// runs in. A request that core refuses ends the check with that error, whatever the verb makes of it.
+type VerbCheck struct{ c *checkContext }
+
+// Run runs a shell script in the venue, as the user the check names.
+func (v *VerbCheck) Run(ctx context.Context, script string) (stdout, stderr string, exit int, err error) {
+	return v.c.Exec().RunCapture(ctx, script)
+}
+
+// Forward asks for a TCP port of the venue, on its loopback or on the host the venue knows by that name,
+// and returns the address this process reaches it at until the check ends (D-VENUE-5).
+func (v *VerbCheck) Forward(ctx context.Context, on spec.Hostname, port spec.Port) (string, error) {
+	h, err := host(ctx)
+	if err != nil {
+		return "", v.c.served(err)
+	}
+	addr, err := h.Forward(ctx, on, port)
+	return string(addr), v.c.served(err)
+}
+
+// Endpoint is the endpoint of this name that the check's stack provides, as it is reached where the
+// check runs (D-CAP-8).
+func (v *VerbCheck) Endpoint(name spec.Name) (spec.ResolvedEndpoint, error) {
+	ep, ok := v.c.in.Endpoint[string(name)]
+	if !ok {
+		return ep, v.c.served(callerror.Errorf("invalid", "no endpoint %q is provided where the check runs", name))
+	}
+	return ep, nil
+}
+
+// DialTimeout is how long one connection to a port may take.
+func (v *VerbCheck) DialTimeout() time.Duration { return v.c.DialTimeout() }
+
 // Check answers the `check` row: it validates the call header and the #CheckInput envelope, builds
 // the context from the input, runs the verb's one observation (D-ROLE-5) and returns its
 // #CheckOutput JSON. The step's input is what `config` holds under the verb's word (D-VERB-9). A decode
@@ -83,8 +146,9 @@ func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutpu
 // context scalars, endpoints and display (D-VERB-9). What only core can do, running a command in the
 // check's venue, reaching one of its ports and reading a secret, it asks core for (D-VENUE-5).
 //
-// It keeps the first access the check did not get. Such a check observed nothing, so Check answers with
-// that error and never with what the verb made of it, which could match what the check expects.
+// It keeps the first reason why the check observed nothing, such as an access it did not get. Check
+// answers with that error and never with what the verb made of it, which could match what the check
+// expects.
 type checkContext struct {
 	in spec.CheckInput
 
@@ -100,7 +164,7 @@ func (c *checkContext) unserved() error {
 	return c.fail
 }
 
-// served records err, the outcome of asking for an access, and returns it.
+// served records err, which is nil when the check got what it asked for, and returns it.
 func (c *checkContext) served(err error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
