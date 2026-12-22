@@ -9,39 +9,22 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// scaffold.go — the project/candy/box authoring ENGINE (the `charly box new` machinery), relocated
-// from charly core so BOTH the core CLI (`charly box new`) AND the Wave-2 command:box plugin drive
-// ONE shared authoring library (R3). Pure fs + yaml v4; the only charly-layout knowledge is the
-// canonical manifest name spec.UnifiedFileName (moved to spec in #55 Phase B) plus the kit layout
-// constants DefaultCandyDir/DefaultBoxDir. The functions do the filesystem work and return; the
-// CALLER owns user-facing output (so kit stays presentation-free).
-//
-// Wall-clock stays out of kit: ScaffoldCandy writes no version stamp (the candy `version:` field is
-// gone with the schema-versioning removal cutover), mirroring how the migrate helpers avoid reading
-// the clock.
+// scaffold.go — what `charly box new` writes: a project, a candy or a box. The functions write files
+// and return; the caller prints.
 
-// scaffoldCharlyYAML is the seed charly.yml written into a fresh project. The project is immediately
-// usable — the default distro/builder/init/resource build vocabulary AND sidecar templates are embedded
-// in the charly binary, so there is no build vocabulary to copy or wire.
-const scaffoldCharlyYAML = `# charly.yml — unified project root: the single file a project needs.
-# See https://github.com/opencharly/charly for documentation.
+// scaffoldCharlyYAML is the root document of a new project. `repo:` makes its directory a project
+// (DESIGN, *Parse rules*); the author replaces both placeholders.
+const scaffoldCharlyYAML = `# The root document of this project. https://github.com/opencharly/charly
 #
-# Box (image) and candy (layer) definitions are DISCOVERED per name:
-#   box/<name>/charly.yml   — one box per directory
-#   candy/<name>/charly.yml — one candy per directory
-# The default distro/builder/init build vocabulary is EMBEDDED in the charly
-# binary; declare distro:/builder:/init:/resource: here only to EXTEND or
-# OVERRIDE it.
+#   box/<name>/charly.yml    one box per directory
+#   candy/<name>/charly.yml  one candy per directory
 #
-# Cross-kind name reuse is permitted — a single name (e.g. my-app) MAY exist
-# simultaneously as a candy, a box, a pod, a vm, a kubernetes, a local, AND a deploy
-# entry. charly verbs disambiguate by command context.
+# A name is defined once in a project.
 
-discover:
-  - path: box
-    recursive: true
-  - path: candy
-    recursive: true
+# The repository of this project: <owner>/<name>.
+repo: example/my-project
+
+discover: [box, candy]
 
 # Where this project publishes its boxes: <image_registry>/<box>:<tag>.
 default:
@@ -58,43 +41,19 @@ const scaffoldGitignore = `# Build artefacts
 *.swp
 `
 
-// ScaffoldCandy creates a new candy directory at dir/<DefaultCandyDir>/<name> with a placeholder
-// manifest in the compact name-first node form. ADE mandates a description + at least one deterministic
-// check: step, so the scaffold ships a minimal passing pair the author replaces. Errors if the candy
-// already exists. The caller prints the created path.
-func ScaffoldCandy(dir, name string) error {
-	candyDir := filepath.Join(dir, DefaultCandyDir, name)
-
-	if _, err := os.Stat(candyDir); err == nil {
-		return fmt.Errorf("candy %q already exists at %s", name, candyDir)
-	}
-
-	if err := os.MkdirAll(candyDir, 0755); err != nil {
-		return fmt.Errorf("creating candy directory: %w", err)
-	}
-
-	candyYml := filepath.Join(candyDir, spec.UnifiedFileName)
-	candyContent := fmt.Sprintf(`# %s candy config
-%s:
-    candy:
-        description: |
-            TODO: one-line purpose of the %s candy
-        # Add packages:  charly candy add-rpm %s <pkg>   (also add-deb / add-pac / add-aur / add-apk)
-        plan:
-            - check: the /etc/os-release marker exists (replace with a real check)
-              file: /etc/os-release
-
-# ---- HARNESS SKILL (optional) ----
+// scaffoldHarnessExamples is the commented harness section a new candy ends with; %[1]s is the
+// candy's name.
+const scaffoldHarnessExamples = `# ---- HARNESS SKILL (optional) ----
 # Declare this candy's harness skill as a sibling skill: node. The node carries the routing and
-# names the skill's file by its location; the prose is that file, never the node (DESIGN §15). The
+# names the skill's file by its location; the prose is that file, never the node. The
 # file's frontmatter name is the skill's moniker, and a harness reaches it as /<bundle>:<moniker>.
 # family names a family of the repo's marketplace: node; owner is this candy's name.
-#   %s-skill:
+#   %[1]s-skill:
 #       skill:
 #           description: one-line "use when …" dispatch keyword
-#           location: .agents/skills/%s/SKILL.md
+#           location: .agents/skills/%[1]s/SKILL.md
 #           family: <marketplace-family>
-#           owner: %s
+#           owner: %[1]s
 #           trigger: [<the words that load the skill>]
 #
 # ---- MARKETPLACE (once per repo) ----
@@ -115,12 +74,19 @@ func ScaffoldCandy(dir, name string) error {
 #           description: what the hook does
 #           location: .agents/hooks/<script file>
 #           event: pre_tool_use
-#           matcher: Bash
-`, name, name, name, name, name, name, name)
-	if err := os.WriteFile(candyYml, []byte(candyContent), 0644); err != nil {
-		return fmt.Errorf("creating %s: %w", spec.UnifiedFileName, err)
-	}
-	return nil
+#           matcher: Bash`
+
+// ScaffoldCandy writes a new candy to dir/<DefaultCandyDir>/<name>: one package and a check of it,
+// which the author replaces, because a candy has content of its own (D-VAL-8). Errors if the candy
+// already exists. The caller prints the created path.
+func ScaffoldCandy(dir, name string) error {
+	return writeCandyNode(dir, DefaultCandyDir, name, fmt.Sprintf(scaffoldHarnessExamples, name),
+		yamlScalar("package"), yamlList("jq"),
+		yamlScalar("step"), &yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{yamlMap(
+			yamlScalar("check"), yamlScalar("jq is installed"),
+			yamlScalar("package"), yamlMap(yamlScalar("name"), yamlScalar("jq")),
+		)}},
+	)
 }
 
 // ScaffoldProject creates an empty charly project at dir. Idempotency: errors out if dir already
@@ -155,41 +121,53 @@ func ScaffoldProject(dir string) error {
 	return nil
 }
 
-// AddBox writes a new box to its discovered per-box file box/<name>/charly.yml as a keyless candy
-// node — `<name>: {description, from: <source>, require: [...]}` — starting from the named source
-// node (DESIGN §14.1, §16.1): the source names its os, and the os fixes the package format. If
-// layers is non-nil it populates the box's `require:` composition list. Errors if source is empty
-// or if box/<name>/charly.yml exists.
-func AddBox(dir, name, source string, layers []string) error {
-	if name == "" {
-		return fmt.Errorf("box name must be specified")
-	}
+// AddBox writes a new box to box/<name>/charly.yml, starting from the named source node (`from:`).
+// candies, when there are any, become its `require:` list. Errors if source is empty or the box exists.
+func AddBox(dir, name, source string, candies []string) error {
 	if source == "" {
 		return fmt.Errorf("box %q: name the source node it starts from (from), e.g. arch-image", name)
 	}
-	dest := filepath.Join(dir, DefaultBoxDir, name, spec.UnifiedFileName)
-	if FileExists(dest) {
-		return fmt.Errorf("box %q already exists at %s", name, dest)
+	field := []*yaml.Node{yamlScalar("from"), yamlScalar(source)}
+	if len(candies) > 0 {
+		field = append(field, yamlScalar("require"), yamlList(candies...))
 	}
-	inner := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	inner.Content = append(inner.Content,
-		yamlScalar("description"), yamlScalar("TODO: one-line purpose of the "+name+" box"),
-		yamlScalar("from"), yamlScalar(source),
-	)
-	if len(layers) > 0 {
-		reqNode := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-		for _, l := range layers {
-			reqNode.Content = append(reqNode.Content, yamlScalar(l))
-		}
-		inner.Content = append(inner.Content, yamlScalar("require"), reqNode)
+	return writeCandyNode(dir, DefaultBoxDir, name, "", field...)
+}
+
+// writeCandyNode writes the document of one new candy, dir/<sub>/<name>/charly.yml: the node, with a
+// placeholder description before field, and foot as the comment below it. A box is a candy with
+// `from:` (`#Candy`), so both have this one form.
+func writeCandyNode(dir, sub, name, foot string, field ...*yaml.Node) error {
+	if name == "" {
+		return fmt.Errorf("%s name must be specified", sub)
 	}
-	wrapper := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	wrapper.Content = append(wrapper.Content, yamlScalar(name), inner)
-	doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{wrapper}}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return fmt.Errorf("creating box directory: %w", err)
+	if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+		return fmt.Errorf("creating %s/: %w", sub, err)
 	}
-	return SaveYAMLNodeFile(dest, doc)
+	dest := filepath.Join(dir, sub, name)
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		return fmt.Errorf("creating %s %q: %w", sub, name, err)
+	}
+	body := yamlMap(append([]*yaml.Node{
+		yamlScalar("description"), yamlScalar(fmt.Sprintf("TODO: one-line purpose of the %s %s", name, sub)),
+	}, field...)...)
+	return SaveYAMLNodeFile(filepath.Join(dest, spec.UnifiedFileName), &yaml.Node{
+		Kind: yaml.DocumentNode, Content: []*yaml.Node{yamlMap(yamlScalar(name), body)}, FootComment: foot,
+	})
+}
+
+// yamlMap is a mapping of the given keys and values, in order.
+func yamlMap(content ...*yaml.Node) *yaml.Node {
+	return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: content}
+}
+
+// yamlList is a sequence of plain values.
+func yamlList(value ...string) *yaml.Node {
+	list := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	for _, v := range value {
+		list.Content = append(list.Content, yamlScalar(v))
+	}
+	return list
 }
 
 // yamlScalar is one `!!str` scalar YAML node of v.
