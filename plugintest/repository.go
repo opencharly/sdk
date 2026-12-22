@@ -11,10 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/encoding/yaml"
 
 	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/schemacompose"
 	"github.com/opencharly/spec/schemaparams"
 )
 
@@ -33,6 +35,32 @@ func Repository(t testing.TB, plugin pb.CharlyClient) {
 	}
 	if err := sameSpec(read(t, "go.mod"), read(t, "cue.mod/module.cue")); err != nil {
 		t.Error(err)
+	}
+}
+
+// Schema checks which values each definition of the plugin's schema takes. A value is JSON or CUE, and says
+// true when its definition takes it. It runs in the repository's root, beside cue.mod and schema.
+func Schema(t testing.TB, taken map[string]map[string]bool) {
+	t.Helper()
+	ctx := cuecontext.New()
+	module, err := schemacompose.ServedSchema(ctx, os.DirFS("."), "schema")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for definition, values := range taken {
+		def := module.LookupPath(cue.ParsePath(definition))
+		if err := def.Err(); err != nil {
+			t.Fatal(err)
+		}
+		for text, want := range values {
+			value := ctx.CompileString(text)
+			if err := value.Err(); err != nil {
+				t.Fatalf("%s: %v", text, err)
+			}
+			if err := def.Unify(value).Validate(cue.Concrete(true)); (err == nil) != want {
+				t.Errorf("%s %s: %v, want taken=%v", definition, text, err, want)
+			}
+		}
 	}
 }
 

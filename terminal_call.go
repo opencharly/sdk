@@ -4,16 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"sync"
 
-	"cuelang.org/go/cue"
-	"cuelang.org/go/cue/cuecontext"
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
-	"github.com/opencharly/spec/schema"
-	"github.com/opencharly/spec/schemaconcat"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -60,8 +54,8 @@ func ReceiveTerminalCall(stream terminalReceiver) (*TerminalCall, error) {
 	if len(frame.GetHeaderJson()) == 0 || frame.GetCallId() == "" || len(frame.GetInputJson()) == 0 || len(frame.GetStreamJson()) != 0 || !json.Valid(frame.GetInputJson()) {
 		return nil, callerror.Errorf("invalid", "terminal call: first frame requires header, call ID and JSON input only")
 	}
-	header, err := decodeTerminalHeader(frame.GetHeaderJson())
-	if err != nil {
+	var header spec.CallHeader
+	if err := readMessage("#CallHeader", frame.GetHeaderJson(), &header); err != nil {
 		return nil, callerror.Errorf("invalid", "terminal call: %v", err)
 	}
 	if string(header.CallID) != frame.GetCallId() {
@@ -99,51 +93,4 @@ func (c *TerminalCall) Recv() (*pb.TerminalFrame, error) {
 		return nil, callerror.Errorf("invalid", "terminal call: continuation call ID does not match the header")
 	}
 	return frame, nil
-}
-
-var terminalHeaderSchema struct {
-	once       sync.Once
-	mu         sync.Mutex
-	ctx        *cue.Context
-	definition cue.Value
-	err        error
-}
-
-// Read the signed schema before projecting defaults to Go. The ordinary
-// Go-first decoder would materialize an omitted grace as an invalid empty value.
-func decodeTerminalHeader(raw []byte) (spec.CallHeader, error) {
-	if !json.Valid(raw) {
-		return spec.CallHeader{}, errors.New("invalid call header JSON")
-	}
-	terminalHeaderSchema.once.Do(func() {
-		source, _, err := schemaconcat.ConcatSchema(schema.FS, ".", nil)
-		if err != nil {
-			terminalHeaderSchema.err = err
-			return
-		}
-		ctx := cuecontext.New()
-		root := ctx.CompileString(source)
-		if err := root.Err(); err != nil {
-			terminalHeaderSchema.err = err
-			return
-		}
-		terminalHeaderSchema.ctx = ctx
-		terminalHeaderSchema.definition = root.LookupPath(cue.ParsePath("#CallHeader"))
-		terminalHeaderSchema.err = terminalHeaderSchema.definition.Err()
-	})
-	if err := terminalHeaderSchema.err; err != nil {
-		return spec.CallHeader{}, fmt.Errorf("read signed call header schema: %w", err)
-	}
-	terminalHeaderSchema.mu.Lock()
-	defer terminalHeaderSchema.mu.Unlock()
-	input := terminalHeaderSchema.ctx.CompileBytes(raw)
-	v := terminalHeaderSchema.definition.Unify(input)
-	if err := v.Validate(cue.Concrete(true)); err != nil {
-		return spec.CallHeader{}, fmt.Errorf("invalid signed call header: %w", err)
-	}
-	var header spec.CallHeader
-	if err := v.Decode(&header); err != nil {
-		return spec.CallHeader{}, fmt.Errorf("decode signed call header: %w", err)
-	}
-	return header, nil
 }

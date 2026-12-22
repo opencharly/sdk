@@ -111,20 +111,32 @@ func Check(ctx context.Context, t testing.TB, plugin pb.CharlyClient, verb strin
 	for field, value := range with {
 		request[field] = value
 	}
+	out, err := plugin.Check(ctx, &pb.CheckInput{Check: encode(t, request), HeaderJson: header("verb:" + verb)})
+	return answer[spec.CheckOutput](t, out.GetCheck(), callerror.Received(err, out.GetErrorJson()))
+}
+
+// header is the header core sends with a call for this key.
+func header(key string) []byte {
+	return fmt.Appendf(nil, `{"call_id":%q,"key":%q,"project":"sha256:%s","deadline":"60s"}`, strings.Repeat("0", 32), key, strings.Repeat("a", 64))
+}
+
+func encode(t testing.TB, request any) []byte {
+	t.Helper()
 	raw, err := json.Marshal(request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := plugin.Check(ctx, &pb.CheckInput{
-		Check:      raw,
-		HeaderJson: fmt.Appendf(nil, `{"call_id":%q,"key":%q,"project":"sha256:%s","deadline":"60s"}`, strings.Repeat("0", 32), "verb:"+verb, strings.Repeat("a", 64)),
-	})
-	var seen spec.CheckOutput
-	if failed := callerror.Received(err, out.GetErrorJson()); failed != nil {
+	return raw
+}
+
+// answer is what a call answered, or the text of the error it ended with.
+func answer[T any](t testing.TB, reply []byte, failed error) (seen T, failure string) {
+	t.Helper()
+	if failed != nil {
 		return seen, failed.Error()
 	}
-	if err := json.Unmarshal(out.GetCheck(), &seen); err != nil {
-		t.Fatalf("the check's answer %s: %v", out.GetCheck(), err)
+	if err := json.Unmarshal(reply, &seen); err != nil {
+		t.Fatalf("the answer %s: %v", reply, err)
 	}
 	return seen, ""
 }

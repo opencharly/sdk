@@ -6,7 +6,6 @@ import (
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/callerror"
-	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/transport"
 )
@@ -16,17 +15,8 @@ type input struct {
 	Endpoint spec.Name
 }
 
-type server struct {
-	*sdk.Meta
-	*sdk.CheckRow
-}
-
 func main() {
-	var d spec.DescribeOutput
-	d.Module = "example.com/verb"
-	d.Method.Verb = map[string][]spec.Word{"script": {"check"}}
-	var s pb.CharlyServer = server{sdk.NewMeta(d), sdk.NewVerbRow("script", observe)}
-	transport.Main(s, func([]string) int { return 2 })
+	transport.Main(sdk.NewVerbServer("example.com/verb", "script", observe), func([]string) int { return 2 })
 }
 
 func observe(ctx context.Context, check *sdk.VerbCheck, in input) (spec.CheckOutput, error) {

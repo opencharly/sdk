@@ -73,15 +73,11 @@ func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Cont
 	return send(map[string]any{"exit": map[string]any{"exit_status": code}})
 }
 
-// readCommand reads the request core sends, and validates it against `#RunInput` (D-PROTO-6). A field
-// of the request it does not know is one a later contract added, and the command runs without it
-// (D-PLUG-9). `config` is this command's own, so a field it does not know there is an error.
+// readCommand reads the request core sends under `#RunInput`, and the command's own `config` in it
+// (D-PROTO-6).
 func readCommand(raw json.RawMessage) (Command, error) {
 	var in spec.RunInput
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return Command{}, fmt.Errorf("#RunInput: %w", err)
-	}
-	if err := ValidateGenerated("#RunInput", in); err != nil {
+	if err := readMessage("#RunInput", raw, &in); err != nil {
 		return Command{}, err
 	}
 	config, err := json.Marshal(in.Config)

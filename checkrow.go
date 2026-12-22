@@ -40,6 +40,17 @@ func NewVerbRow[T any](word string, observe func(context.Context, *VerbCheck, T)
 	return NewCheckRow(typedVerb[T]{word, observe})
 }
 
+// NewVerbServer is the whole CharlyServer of a plugin that serves only this verb: the module and the method
+// of its reply to `describe`, and the check row of NewVerbRow.
+func NewVerbServer[T any](module spec.Module, word string, observe func(context.Context, *VerbCheck, T) (spec.CheckOutput, error)) pb.CharlyServer {
+	d := spec.DescribeOutput{Module: module}
+	d.Method.Verb = map[string][]spec.Word{word: {"check"}}
+	return struct {
+		*Meta
+		*CheckRow
+	}{NewMeta(d), NewVerbRow(word, observe)}
+}
+
 type typedVerb[T any] struct {
 	word    string
 	observe func(context.Context, *VerbCheck, T) (spec.CheckOutput, error)
@@ -101,17 +112,11 @@ func (v *VerbCheck) DialTimeout() time.Duration { return v.c.DialTimeout() }
 // #CheckOutput JSON. The step's input is what `config` holds under the verb's word (D-VERB-9). A decode
 // or key error, any other key in `config` among them, ends the call with the code `invalid`.
 func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutput, error) {
-	if len(in.GetHeaderJson()) == 0 {
-		return nil, callerror.Errorf("invalid", "check: missing call header (D-PROTO-6)")
-	}
 	var header spec.CallHeader
-	if err := json.Unmarshal(in.GetHeaderJson(), &header); err != nil {
-		return nil, callerror.Errorf("invalid", "check header: %s", err)
+	if err := readMessage("#CallHeader", in.GetHeaderJson(), &header); err != nil {
+		return nil, callerror.Errorf("invalid", "check: %s", err)
 	}
 	callID := string(header.CallID)
-	if string(header.Key) == "" {
-		return nil, callerror.Errorf("invalid", "check: call header carries no key (D-ROLE-2)")
-	}
 	if want := "verb:" + r.verb.Reserved(); string(header.Key) != want {
 		return nil, callerror.Errorf("invalid", "check key %q is not the verb %q this server answers", header.Key, r.verb.Reserved())
 	}

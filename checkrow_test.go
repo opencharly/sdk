@@ -1,6 +1,7 @@
 package sdk
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -36,10 +37,13 @@ func (p probeVerb) RunVerb(ctx context.Context, cc spec.CheckContext, step *spec
 	return p.run(ctx, cc, step)
 }
 
+// callID is the id of each call of these tests.
+var callID = strings.Repeat("1", 32)
+
 func probeHeader(t *testing.T, key string) []byte {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{
-		"call_id": "call-1", "key": key, "project": "sha256:" + strings.Repeat("a", 64), "deadline": "60s",
+		"call_id": callID, "key": key, "project": "sha256:" + strings.Repeat("a", 64), "deadline": "60s",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -107,8 +111,8 @@ func TestCheckRowRunsVerbFromCheckInput(t *testing.T) {
 	if len(out.GetErrorJson()) != 0 {
 		t.Fatalf("#Error reply: %s", out.GetErrorJson())
 	}
-	if out.GetCallId() != "call-1" {
-		t.Errorf("CallId = %q, want call-1", out.GetCallId())
+	if out.GetCallId() != callID {
+		t.Errorf("CallId = %q, want %s", out.GetCallId(), callID)
 	}
 	var verdict spec.CheckOutput
 	if err := json.Unmarshal(out.GetCheck(), &verdict); err != nil {
@@ -448,9 +452,10 @@ func TestCheckRowRefusesMissingHeaderOrKey(t *testing.T) {
 		header []byte
 		want   string
 	}{
-		{"absent_header", nil, "missing call header"},
-		{"empty_header", []byte(`{}`), "no key"},
-		{"header_without_key", []byte(`{"call_id":"call-1"}`), "no key"},
+		{"absent_header", nil, "#CallHeader"},
+		{"empty_header", []byte(`{}`), "#CallHeader"},
+		{"header_without_key", []byte(`{"call_id":"` + callID + `","project":"sha256:` + strings.Repeat("a", 64) + `","deadline":"60s"}`), "#CallHeader.key"},
+		{"header_with_a_field_it_does_not_have", append(bytes.TrimSuffix(probeHeader(t, "verb:probe"), []byte("}")), `,"later":1}`...), "#CallHeader.later"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
