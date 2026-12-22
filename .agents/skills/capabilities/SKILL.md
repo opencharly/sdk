@@ -24,7 +24,7 @@ code that projects a project or the local document into them.
    `ai.opencharly.init_def` gets no assumed init system: its container only sleeps, and every service command
    fails naming the rebuild.
 5. **The gathered need never changes its source.** `buildBakedMetadata` unions the box's need with its
-   candies' in candy-name order, starting from a copy (`cloneNeed`); for a key two of them declare, the first
+   candies' in candy-name order, and `unionNeed` writes to neither of them; for a key two of them declare, the first
    entry stays. The box is the shared entry of every other build in the process.
 6. **A read that feeds a save returns the document's own entries** (D-DOC-3). `ProjectDeployConfig` also lists
    the deployments of imported namespaces, as `ns.name`; `LoadDeployConfigViaExecutor` drops those first,

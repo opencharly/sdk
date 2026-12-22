@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/opencharly/sdk/internal/needtest"
+
 	"github.com/opencharly/sdk/buildkit"
 )
 
@@ -15,7 +17,7 @@ func TestProjectResolvedBoxCarriesNeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := ProjectResolvedBox(&b)
-	if _, ok := entriesOf(t, view.Need, "device")["kvm"]; !ok {
+	if _, ok := needtest.Entries(t, view.Need, "device")["kvm"]; !ok {
 		t.Errorf("the view's need = %+v, want the box's kvm device", view.Need)
 	}
 }

@@ -14,7 +14,7 @@ import (
 
 func TestWriteLabels_NeedLabel(t *testing.T) {
 	var need spec.Need
-	if err := json.Unmarshal([]byte(`{"gpu":{"amd":{"memory":"8G"}},"device":{"kvm":{}}}`), &need); err != nil {
+	if err := json.Unmarshal([]byte(`{"gpu":{"amd":{"memory":"8G"}},"device":{"kvm":{}},"isolation":{},"outbound":{"internet":{}}}`), &need); err != nil {
 		t.Fatalf("build the fixture need: %v", err)
 	}
 	var b strings.Builder
@@ -25,7 +25,7 @@ func TestWriteLabels_NeedLabel(t *testing.T) {
 		if !strings.HasPrefix(line, "LABEL "+spec.LabelNeed+"=") {
 			continue
 		}
-		for _, want := range []string{`"gpu"`, `"amd"`, "8G", `"device"`, `"kvm"`} {
+		for _, want := range []string{`"gpu"`, `"amd"`, "8G", `"device"`, `"kvm"`, `"isolation"`, `"outbound"`, `"internet"`} {
 			if !strings.Contains(line, want) {
 				t.Fatalf("need label line %q lacks %q", line, want)
 			}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/sdk/buildkit"
+	"github.com/opencharly/sdk/internal/needtest"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -41,11 +42,11 @@ func TestBuildBakedMetadata_NeedUnion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildBakedMetadata: %v", err)
 	}
-	if got := entriesOf(t, meta.Need, "gpu")["amd"]["memory"]; got != "8G" {
+	if got := needtest.Entries(t, meta.Need, "gpu")["amd"]["memory"]; got != "8G" {
 		t.Fatalf("meta.Need gpu amd memory = %q, want 8G (the box's member)", got)
 	}
-	if _, ok := entriesOf(t, meta.Need, "device")["kvm"]; !ok {
-		t.Fatalf("meta.Need device kvm missing (the candy's member): %+v", entriesOf(t, meta.Need, "device"))
+	if _, ok := needtest.Entries(t, meta.Need, "device")["kvm"]; !ok {
+		t.Fatalf("meta.Need device kvm missing (the candy's member): %+v", needtest.Entries(t, meta.Need, "device"))
 	}
 	// The emitted LABEL, not only the computed field: the formatter the render calls must carry it.
 	var b strings.Builder
@@ -81,14 +82,14 @@ func TestBuildBakedMetadata_NeedUnionDoesNotMutateBox(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildBakedMetadata: %v", err)
 	}
-	if len(entriesOf(t, meta.Need, "gpu")) != 2 {
-		t.Fatalf("meta.Need.Gpu = %+v, want both amd and nvidia", entriesOf(t, meta.Need, "gpu"))
+	if len(needtest.Entries(t, meta.Need, "gpu")) != 2 {
+		t.Fatalf("meta.Need: gpu = %+v, want both amd and nvidia", needtest.Entries(t, meta.Need, "gpu"))
 	}
 	box := g.Boxes["gpu-box"].Need
-	if _, ok := entriesOf(t, box, "gpu")["nvidia"]; ok {
-		t.Fatalf("the gather mutated the resolved box's Need (nvidia leaked into Boxes): %+v", entriesOf(t, box, "gpu"))
+	if _, ok := needtest.Entries(t, box, "gpu")["nvidia"]; ok {
+		t.Fatalf("the gather mutated the resolved box's Need (nvidia leaked into Boxes): %+v", needtest.Entries(t, box, "gpu"))
 	}
-	if len(entriesOf(t, box, "gpu")) != 1 {
-		t.Fatalf("the resolved box's Need.Gpu = %+v, want only amd", entriesOf(t, box, "gpu"))
+	if len(needtest.Entries(t, box, "gpu")) != 1 {
+		t.Fatalf("the resolved box's Need: gpu = %+v, want only amd", needtest.Entries(t, box, "gpu"))
 	}
 }

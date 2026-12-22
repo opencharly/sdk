@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/sdk/internal/needtest"
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
@@ -25,11 +26,11 @@ func TestScanInlineCandy_Need(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if entriesOf(t, v.Need, "gpu") == nil {
-		t.Error("CandyView.Need.Gpu = nil for an authored `gpu: {}`, want a non-nil empty map (any vendor, D-HW-9)")
+	if needtest.Entries(t, v.Need, "gpu") == nil {
+		t.Error("CandyView.Need: gpu = nil for an authored `gpu: {}`, want a non-nil empty map (any vendor, D-HW-9)")
 	}
-	if _, ok := entriesOf(t, v.Need, "device")["kvm"]; !ok {
-		t.Errorf("CandyView.Need.Device = %v, want the authored kvm entry (the missing projection leaves it empty)", entriesOf(t, v.Need, "device"))
+	if _, ok := needtest.Entries(t, v.Need, "device")["kvm"]; !ok {
+		t.Errorf("CandyView.Need: device = %v, want the authored kvm entry (the missing projection leaves it empty)", needtest.Entries(t, v.Need, "device"))
 	}
 }
 
@@ -56,8 +57,8 @@ func TestScanCandyManifest_Need(t *testing.T) {
 		t.Fatalf("scan the candy manifest: %v", err)
 	}
 
-	if got := entriesOf(t, v.Need, "gpu")["nvidia"]["memory"]; got != "8G" {
-		t.Errorf("CandyView.Need.gpu[nvidia].Memory = %q, want 8G (the missing projection leaves it empty)", got)
+	if got := needtest.Entries(t, v.Need, "gpu")["nvidia"]["memory"]; got != "8G" {
+		t.Errorf("CandyView.Need: gpu.nvidia.memory = %q, want 8G (the missing projection leaves it empty)", got)
 	}
 }
 

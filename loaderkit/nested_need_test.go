@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/sdk/buildkit"
+	"github.com/opencharly/sdk/internal/needtest"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -97,61 +98,61 @@ func TestProjectResolvedProject_DerivesNestedParentNeeds(t *testing.T) {
 		t.Fatalf("rp.Deploy lost the sandbox entry: %v", rp.Deploy)
 	}
 	for _, want := range []string{"kvm", "vhost_net", "fuse", "tun"} {
-		if _, ok := entriesOf(t, parent.Need, "device")[want]; !ok {
-			t.Errorf("sandbox.Need.Device lacks %q, want it derived from the nested nodes: %+v", want, entriesOf(t, parent.Need, "device"))
+		if _, ok := needtest.Entries(t, parent.Need, "device")[want]; !ok {
+			t.Errorf("sandbox.Need: device lacks %q, want it derived from the nested nodes: %+v", want, needtest.Entries(t, parent.Need, "device"))
 		}
 	}
-	if _, ok := entriesOf(t, parent.Need, "isolation")["userns"]; !ok {
-		t.Errorf("sandbox.Need.Isolation lacks userns, want it derived from the nested pod: %+v", entriesOf(t, parent.Need, "isolation"))
+	if _, ok := needtest.Entries(t, parent.Need, "isolation")["userns"]; !ok {
+		t.Errorf("sandbox.Need.Isolation lacks userns, want it derived from the nested pod: %+v", needtest.Entries(t, parent.Need, "isolation"))
 	}
 	plain := rp.Deploy["plain"]
-	if plain == nil || len(entriesOf(t, plain.Need, "device")) != 0 {
-		t.Errorf("plain.Need.Device = %+v, want nothing (a local child adds nothing)", entriesOf(t, plain.Need, "device"))
+	if plain == nil || len(needtest.Entries(t, plain.Need, "device")) != 0 {
+		t.Errorf("plain.Need: device = %+v, want nothing (a local child adds nothing)", needtest.Entries(t, plain.Need, "device"))
 	}
 
 	// The DECLARED row decides, not the word: this pod-worded child declared the hypervisor
 	// row, so the parent gains kvm/vhost_net and never fuse/tun.
 	trait := rp.Deploy["traitonly"]
 	for _, want := range []string{"kvm", "vhost_net"} {
-		if _, ok := entriesOf(t, trait.Need, "device")[want]; !ok {
-			t.Errorf("traitonly.Need.Device lacks %q, want the child's DECLARED row: %+v", want, entriesOf(t, trait.Need, "device"))
+		if _, ok := needtest.Entries(t, trait.Need, "device")[want]; !ok {
+			t.Errorf("traitonly.Need: device lacks %q, want the child's DECLARED row: %+v", want, needtest.Entries(t, trait.Need, "device"))
 		}
 	}
 	for _, unwanted := range []string{"fuse", "tun"} {
-		if _, ok := entriesOf(t, trait.Need, "device")[unwanted]; ok {
-			t.Errorf("traitonly.Need.Device has %q, the POD word's row — the derivation followed the word, not the declared trait: %+v", unwanted, entriesOf(t, trait.Need, "device"))
+		if _, ok := needtest.Entries(t, trait.Need, "device")[unwanted]; ok {
+			t.Errorf("traitonly.Need: device has %q, the POD word's row — the derivation followed the word, not the declared trait: %+v", unwanted, needtest.Entries(t, trait.Need, "device"))
 		}
 	}
 
 	// A vm-worded child that declares NO row contributes nothing: no Go table stands in.
 	word := rp.Deploy["wordonly"]
-	if word == nil || len(entriesOf(t, word.Need, "device")) != 0 {
-		t.Errorf("wordonly.Need.Device = %+v, want nothing (the child declares no host row)", entriesOf(t, word.Need, "device"))
+	if word == nil || len(needtest.Entries(t, word.Need, "device")) != 0 {
+		t.Errorf("wordonly.Need: device = %+v, want nothing (the child declares no host row)", needtest.Entries(t, word.Need, "device"))
 	}
 
 	// An ssh venue that is not the exclusive machine venue is not one of D-NEST-7's parents.
 	other := rp.Deploy["sshhost"]
-	if other == nil || len(entriesOf(t, other.Need, "device")) != 0 {
-		t.Errorf("sshhost.Need.Device = %+v, want nothing (not the exclusive machine venue)", entriesOf(t, other.Need, "device"))
+	if other == nil || len(needtest.Entries(t, other.Need, "device")) != 0 {
+		t.Errorf("sshhost.Need: device = %+v, want nothing (not the exclusive machine venue)", needtest.Entries(t, other.Need, "device"))
 	}
 
 	// Deeper nesting: the outer pod derives the vm's row; the vm derives the inner pod's.
 	deep := rp.Deploy["deep"]
 	for _, want := range []string{"kvm", "vhost_net"} {
-		if _, ok := entriesOf(t, deep.Need, "device")[want]; !ok {
-			t.Errorf("deep.Need.Device lacks %q, want the nested vm's row: %+v", want, entriesOf(t, deep.Need, "device"))
+		if _, ok := needtest.Entries(t, deep.Need, "device")[want]; !ok {
+			t.Errorf("deep.Need: device lacks %q, want the nested vm's row: %+v", want, needtest.Entries(t, deep.Need, "device"))
 		}
 	}
 	inner := deep.Member[0].Node
 	for _, want := range []string{"fuse", "tun"} {
-		if _, ok := entriesOf(t, inner.Need, "device")[want]; !ok {
-			t.Errorf("the nested vm's Need.Device lacks %q, want the inner pod's row: %+v", want, entriesOf(t, inner.Need, "device"))
+		if _, ok := needtest.Entries(t, inner.Need, "device")[want]; !ok {
+			t.Errorf("the nested vm's Need: device lacks %q, want the inner pod's row: %+v", want, needtest.Entries(t, inner.Need, "device"))
 		}
 	}
 
 	// A deploy-level (beside) member is a sibling, not written inside the node.
 	beside := rp.Deploy["beside"]
-	if beside == nil || len(entriesOf(t, beside.Need, "device")) != 0 {
-		t.Errorf("beside.Need.Device = %+v, want nothing (a deploy-level member is not inside the node)", entriesOf(t, beside.Need, "device"))
+	if beside == nil || len(needtest.Entries(t, beside.Need, "device")) != 0 {
+		t.Errorf("beside.Need: device = %+v, want nothing (a deploy-level member is not inside the node)", needtest.Entries(t, beside.Need, "device"))
 	}
 }

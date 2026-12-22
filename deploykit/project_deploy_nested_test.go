@@ -9,6 +9,7 @@ package deploykit
 import (
 	"testing"
 
+	"github.com/opencharly/sdk/internal/needtest"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -59,26 +60,26 @@ func TestProjectDeployConfigCarriesDerivedNeedsIntoTheGrant(t *testing.T) {
 		t.Fatalf("dc.Deploy lost the sandbox entry: %v", dc.Deploy)
 	}
 	for _, want := range []string{"kvm", "vhost_net"} {
-		if _, ok := entriesOf(t, sandbox.Need, "device")[want]; !ok {
-			t.Errorf("the per-host deploy entry lacks %q, want the D-NEST-7 derivation: %+v", want, entriesOf(t, sandbox.Need, "device"))
+		if _, ok := needtest.Entries(t, sandbox.Need, "device")[want]; !ok {
+			t.Errorf("the per-host deploy entry lacks %q, want the D-NEST-7 derivation: %+v", want, needtest.Entries(t, sandbox.Need, "device"))
 		}
 	}
 
 	meta := spec.BoxMetadata{}
 	MergeDeployOntoMetadata(&meta, dc, "sandbox", "")
 	for _, want := range []string{"kvm", "vhost_net"} {
-		if _, ok := entriesOf(t, meta.Need, "device")[want]; !ok {
-			t.Errorf("meta.Need (the grant input) lacks %q after the merge: %+v", want, entriesOf(t, meta.Need, "device"))
+		if _, ok := needtest.Entries(t, meta.Need, "device")[want]; !ok {
+			t.Errorf("meta.Need (the grant input) lacks %q after the merge: %+v", want, needtest.Entries(t, meta.Need, "device"))
 		}
 	}
 
 	traitOnly := dc.Deploy["traitonly"]
-	if _, ok := entriesOf(t, traitOnly.Need, "device")["kvm"]; !ok {
-		t.Errorf("traitonly lacks kvm, the child's DECLARED row: %+v", entriesOf(t, traitOnly.Need, "device"))
+	if _, ok := needtest.Entries(t, traitOnly.Need, "device")["kvm"]; !ok {
+		t.Errorf("traitonly lacks kvm, the child's DECLARED row: %+v", needtest.Entries(t, traitOnly.Need, "device"))
 	}
 	for _, unwanted := range []string{"fuse", "tun"} {
-		if _, ok := entriesOf(t, traitOnly.Need, "device")[unwanted]; ok {
-			t.Errorf("traitonly has %q, the POD word's row — the derivation followed the word: %+v", unwanted, entriesOf(t, traitOnly.Need, "device"))
+		if _, ok := needtest.Entries(t, traitOnly.Need, "device")[unwanted]; ok {
+			t.Errorf("traitonly has %q, the POD word's row — the derivation followed the word: %+v", unwanted, needtest.Entries(t, traitOnly.Need, "device"))
 		}
 	}
 }

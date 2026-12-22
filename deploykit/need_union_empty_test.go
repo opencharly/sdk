@@ -28,6 +28,8 @@ func TestUnionNeed(t *testing.T) {
 		{"an empty type and an entry", `gpu: {}`, `gpu: {amd: {}}`, `{"gpu":{"amd":{}}}`},
 		{"two entries of a type", `gpu: {amd: {memory: 8G}}`, `gpu: {nvidia: {memory: 4G}}`, `{"gpu":{"amd":{"memory":"8G"},"nvidia":{"memory":"4G"}}}`},
 		{"one entry twice", `gpu: {amd: {memory: 8G}}`, `gpu: {amd: {memory: 4G, exclusive: true}}`, `{"gpu":{"amd":{"memory":"8G"}}}`},
+		{"a type without a value in the box", `gpu: `, `gpu: {amd: {memory: 8G}}`, `{"gpu":{"amd":{"memory":"8G"}}}`},
+		{"a type without a value in the candy", `gpu: {amd: {memory: 8G}}`, `gpu: `, `{"gpu":{"amd":{"memory":"8G"}}}`},
 		{"a type a plugin defines", `lamp: {desk: {watt: 5}}`, `lamp: {floor: {}}`, `{"lamp":{"desk":{"watt":5},"floor":{}}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

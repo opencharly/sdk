@@ -10,6 +10,7 @@ import (
 // unionNeed is the union of two declared needs (D-CAP-6), entry by entry within each capability
 // type. Of an entry both name it keeps a's, the box's before a candy's: the grant resolves a
 // conflict. A type written without an entry stays, because `gpu: {}` asks for any vendor (D-HW-9).
+// A type whose value is no map holds no entry; the load refuses it before a union reads it.
 // Neither argument is written to; the result is nil when both are empty.
 func unionNeed(a, b spec.Need) spec.Need {
 	if len(a) == 0 && len(b) == 0 {
@@ -19,15 +20,14 @@ func unionNeed(a, b spec.Need) spec.Need {
 	for _, need := range []spec.Need{b, a} {
 		for word, written := range need {
 			entries, isMap := openMap(written)
-			have, merges := out[word].(map[string]any)
-			switch {
-			case isMap && merges:
-				maps.Copy(have, entries)
-			case isMap:
-				out[word] = entries
-			default:
-				out[word] = written
+			if !isMap {
+				continue
 			}
+			if have, merges := out[word].(map[string]any); merges {
+				maps.Copy(have, entries)
+				continue
+			}
+			out[word] = entries
 		}
 	}
 	return out
