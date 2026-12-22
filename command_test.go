@@ -1,0 +1,184 @@
+package sdk
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	pb "github.com/opencharly/spec/proto"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+)
+
+// echoServer is a plugin with one command. The command writes each argument twice, on both streams,
+// from two goroutines at once, and asks the header for its call.
+type echoServer struct {
+	pb.UnimplementedCharlyServer
+}
+
+func (echoServer) Run(stream pb.Charly_RunServer) error {
+	return ServeCommand(stream, "echo", func(ctx context.Context, c Command) error {
+		if len(c.Args) > 0 && c.Args[0] == "fail" {
+			return errors.New("it went wrong")
+		}
+		if len(c.Args) > 0 && c.Args[0] == "three" {
+			return fmt.Errorf("skipped: %w", &ExitCodeError{Code: 3, Err: errors.New("nothing ran")})
+		}
+		if len(c.Args) > 0 && c.Args[0] == "said" {
+			return &ExitCodeError{Code: 2}
+		}
+		if _, ok := CallHeaderFromContext(ctx); !ok {
+			return errors.New("the context has no call header")
+		}
+		var wg sync.WaitGroup
+		for _, w := range []io.Writer{c.Stdout, c.Stderr} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for _, a := range c.Args {
+					fmt.Fprintln(w, a)
+					fmt.Fprintln(w, a)
+				}
+			}()
+		}
+		wg.Wait()
+		return nil
+	})
+}
+
+// runResult is what a caller of the row sees.
+type runResult struct {
+	stdout, stderr string
+	exits          []int
+	err            error
+}
+
+// commandClient serves echoServer over gRPC and returns a function that calls its row.
+func commandClient(t *testing.T) func(key, input string) runResult {
+	t.Helper()
+	l := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer()
+	pb.RegisterCharlyServer(srv, echoServer{})
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient("passthrough:///echo", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return l.DialContext(ctx) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	client := pb.NewCharlyClient(conn)
+
+	return func(key, input string) (r runResult) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		stream, err := client.Run(ctx)
+		if err != nil {
+			return runResult{err: err}
+		}
+		id := strings.Repeat("a", 32)
+		header := `{"call_id":"` + id + `","key":"` + key + `","project":"sha256:` + strings.Repeat("b", 64) + `","deadline":"1m"}`
+		if err := stream.Send(&pb.TerminalFrame{HeaderJson: []byte(header), CallId: id, InputJson: []byte(input)}); err != nil {
+			return runResult{err: err}
+		}
+		if err := stream.CloseSend(); err != nil {
+			return runResult{err: err}
+		}
+		for {
+			frame, err := stream.Recv()
+			if errors.Is(err, io.EOF) {
+				return r
+			}
+			if err != nil {
+				r.err = err
+				return r
+			}
+			var m struct {
+				Chunk *struct {
+					Stream string `json:"stream"`
+					Data   []byte `json:"data"`
+				} `json:"chunk"`
+				Exit *struct {
+					Status int `json:"exit_status"`
+				} `json:"exit"`
+			}
+			if err := json.Unmarshal(frame.GetStreamJson(), &m); err != nil {
+				return runResult{err: err}
+			}
+			switch {
+			case m.Chunk != nil && m.Chunk.Stream == "stdout":
+				r.stdout += string(m.Chunk.Data)
+			case m.Chunk != nil && m.Chunk.Stream == "stderr":
+				r.stderr += string(m.Chunk.Data)
+			case m.Exit != nil:
+				r.exits = append(r.exits, m.Exit.Status)
+			}
+		}
+	}
+}
+
+func TestServeCommandStreamsOutputAndExitStatus(t *testing.T) {
+	call := commandClient(t)
+	for _, c := range []struct {
+		name, args, stdout, stderr string
+		exit                       int
+	}{
+		{"output", `["a","b"]`, "a\na\nb\nb\n", "a\na\nb\nb\n", 0},
+		{"no arguments", `[]`, "", "", 0},
+		{"an error", `["fail"]`, "", "it went wrong\n", 1},
+		{"an exit status of its own", `["three"]`, "", "skipped: nothing ran\n", 3},
+		{"an exit status and nothing to say", `["said"]`, "", "", 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := call("subcommand:echo", `{"config":{"args":`+c.args+`}}`)
+			if r.err != nil || r.stdout != c.stdout || r.stderr != c.stderr || len(r.exits) != 1 || r.exits[0] != c.exit {
+				t.Fatalf("got %+v, want stdout %q, stderr %q, exit %d", r, c.stdout, c.stderr, c.exit)
+			}
+		})
+	}
+}
+
+func TestServeCommandRefusesACallThatIsNotItsOwn(t *testing.T) {
+	call := commandClient(t)
+	for name, c := range map[string][2]string{
+		"another command":     {"subcommand:other", `{"config":{"args":[]}}`},
+		"an unknown field":    {"subcommand:echo", `{"config":{"args":[],"flag":true}}`},
+		"arguments of a kind": {"subcommand:echo", `{"config":{"args":"a b"}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := call(c[0], c[1])
+			if status.Code(r.err) != codes.InvalidArgument || len(r.exits) != 0 {
+				t.Fatalf("got %+v, want InvalidArgument and no exit status", r)
+			}
+		})
+	}
+}
+
+// Two calls in one process keep their output apart, as the copy of a plugin that core carries needs.
+func TestServeCommandKeepsConcurrentCallsApart(t *testing.T) {
+	call := commandClient(t)
+	const calls = 64
+	var wg sync.WaitGroup
+	for i := range calls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			want := fmt.Sprintf("call-%d", i)
+			r := call("subcommand:echo", `{"config":{"args":["`+want+`"]}}`)
+			if line := want + "\n" + want + "\n"; r.err != nil || r.stdout != line || r.stderr != line {
+				t.Errorf("call %d got %+v", i, r)
+			}
+		}()
+	}
+	wg.Wait()
+}
