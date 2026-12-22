@@ -162,6 +162,8 @@ func TestCheckRowRefusesInvalidInput(t *testing.T) {
 		{"missing_phase", `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec"]}}`, "phase"},
 		{"fractional_port", `{"config":{"probe":{}},"venue":{"ssh":{"host":"fixture.invalid","port":22.5},"access":["exec"]},"phase":"deployment"}`, "venue"},
 		{"another_verb", `{"config":{"other":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, `["other"]`},
+		{"its_word_and_another", `{"config":{"probe":{},"other":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, "config"},
+		{"no_word", `{"config":{},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, "config"},
 		{"not_json", `{`, "decode"},
 	}
 	for _, tc := range cases {

@@ -38,7 +38,7 @@ func NewCheckRow(verb spec.CheckVerbProvider) *CheckRow {
 // Check answers the `check` row: it validates the call header and the #CheckInput envelope, builds
 // the context from the input, runs the verb's one observation (D-ROLE-5) and returns its
 // #CheckOutput JSON. The step's input is what `config` holds under the verb's word (D-VERB-9). A decode
-// or key error, another verb's word among them, is a #Error reply with code `invalid`.
+// or key error, any other key in `config` among them, is a #Error reply with code `invalid`.
 func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutput, error) {
 	if len(in.GetHeaderJson()) == 0 {
 		return checkRowError("", "invalid", "check: missing call header (D-PROTO-6)"), nil
@@ -60,8 +60,8 @@ func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutpu
 		return checkRowError(callID, "invalid", "check input: "+err.Error()), nil
 	}
 	input, ok := check.Config[r.verb.Reserved()]
-	if !ok {
-		return checkRowError(callID, "invalid", fmt.Sprintf("check input: config holds %q and not the word of the verb %q (D-VERB-9)", slices.Collect(maps.Keys(check.Config)), r.verb.Reserved())), nil
+	if !ok || len(check.Config) != 1 {
+		return checkRowError(callID, "invalid", fmt.Sprintf("check input: config holds %q, want the word of the verb %q alone (D-VERB-9)", slices.Sorted(maps.Keys(check.Config)), r.verb.Reserved())), nil
 	}
 	step := &spec.Step{
 		Verb:  r.verb.Reserved(),
