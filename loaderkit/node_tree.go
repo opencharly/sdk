@@ -20,6 +20,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/opencharly/sdk/deploykit"
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
@@ -247,7 +248,7 @@ func DeployTargetEntity(uf *spec.UnifiedFile, name string) (string, bool) {
 	if _, has := uf.VM()[name]; has {
 		return name, true
 	}
-	if d, has := uf.Deploy[name]; has && d.From != "" {
+	if d, has := uf.Deploy[name]; has && deploykit.VmCrossRef(&d) != "" {
 		if _, has := uf.VM()[d.From]; has {
 			return d.From, true
 		}
@@ -272,7 +273,7 @@ func DeployTargetEntity(uf *spec.UnifiedFile, name string) (string, bool) {
 		if _, has := sub.VM()[leaf]; has {
 			return name, true
 		}
-		if d, has := sub.Deploy[leaf]; has && d.From != "" {
+		if d, has := sub.Deploy[leaf]; has && deploykit.VmCrossRef(&d) != "" {
 			if _, has := sub.VM()[d.From]; has {
 				return ns + "." + d.From, true
 			}
