@@ -37,6 +37,10 @@ func (echoServer) Run(stream pb.Charly_RunServer) error {
 		if len(c.Args) > 0 && c.Args[0] == "said" {
 			return &ExitCodeError{Code: 2}
 		}
+		if len(c.Args) > 0 && c.Args[0] == "where" {
+			_, err := fmt.Fprintf(c.Stdout, "%s|%s", c.Directory, c.RepoRoot)
+			return err
+		}
 		if _, ok := CallHeaderFromContext(ctx); !ok {
 			return errors.New("the context has no call header")
 		}
@@ -140,7 +144,7 @@ func TestServeCommandStreamsOutputAndExitStatus(t *testing.T) {
 		{"an exit status and nothing to say", `["said"]`, "", "", 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r := call("subcommand:echo", `{"config":{"args":`+c.args+`}}`)
+			r := call("subcommand:echo", `{"config":{"args":`+c.args+`},"directory":"/srv/shop"}`)
 			if r.err != nil || r.stdout != c.stdout || r.stderr != c.stderr || len(r.exits) != 1 || r.exits[0] != c.exit {
 				t.Fatalf("got %+v, want stdout %q, stderr %q, exit %d", r, c.stdout, c.stderr, c.exit)
 			}
@@ -151,14 +155,36 @@ func TestServeCommandStreamsOutputAndExitStatus(t *testing.T) {
 func TestServeCommandRefusesACallThatIsNotItsOwn(t *testing.T) {
 	call := commandClient(t)
 	for name, c := range map[string][2]string{
-		"another command":     {"subcommand:other", `{"config":{"args":[]}}`},
-		"an unknown field":    {"subcommand:echo", `{"config":{"args":[],"flag":true}}`},
-		"arguments of a kind": {"subcommand:echo", `{"config":{"args":"a b"}}`},
+		"another command":       {"subcommand:other", `{"config":{"args":[]},"directory":"/srv"}`},
+		"an unknown field":      {"subcommand:echo", `{"config":{"args":[],"flag":true},"directory":"/srv"}`},
+		"arguments of a kind":   {"subcommand:echo", `{"config":{"args":"a b"},"directory":"/srv"}`},
+		"no directory":          {"subcommand:echo", `{"config":{"args":[]}}`},
+		"a relative directory":  {"subcommand:echo", `{"config":{"args":[]},"directory":"srv"}`},
+		"a relative repository": {"subcommand:echo", `{"config":{"args":[]},"directory":"/srv","repo_root":"shop"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := call(c[0], c[1])
 			if status.Code(r.err) != codes.InvalidArgument || len(r.exits) != 0 {
 				t.Fatalf("got %+v, want InvalidArgument and no exit status", r)
+			}
+		})
+	}
+}
+
+// The command learns where it was typed from the request, whatever the process's own directory is
+// (D-PROTO-16).
+func TestServeCommandSaysWhereTheCommandRuns(t *testing.T) {
+	call := commandClient(t)
+	for name, c := range map[string][2]string{
+		"in a project":                      {`"directory":"/srv/shop/docs","repo_root":"/srv/shop"`, "/srv/shop/docs|/srv/shop"},
+		"outside a project":                 {`"directory":"/tmp"`, "/tmp|"},
+		"a dollar sign in the name":         {`"directory":"/srv/a$b","repo_root":"/srv/a$b"`, "/srv/a$b|/srv/a$b"},
+		"a field a later contract may have": {`"directory":"/srv","later":1`, "/srv|"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := call("subcommand:echo", `{"config":{"args":["where"]},`+c[0]+`}`)
+			if r.err != nil || r.stdout != c[1] {
+				t.Fatalf("got %+v, want stdout %q", r, c[1])
 			}
 		})
 	}
@@ -174,7 +200,7 @@ func TestServeCommandKeepsConcurrentCallsApart(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			want := fmt.Sprintf("call-%d", i)
-			r := call("subcommand:echo", `{"config":{"args":["`+want+`"]}}`)
+			r := call("subcommand:echo", `{"config":{"args":["`+want+`"]},"directory":"/srv/shop"}`)
 			if line := want + "\n" + want + "\n"; r.err != nil || r.stdout != line || r.stderr != line {
 				t.Errorf("call %d got %+v", i, r)
 			}
