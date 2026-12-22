@@ -89,7 +89,7 @@ func InjectInitDependsCandy(cfg *spec.Config, layers map[string]CandyModel, init
 		// The AUTHORED list carries rich refs (`@github.com/…/supervisord:2026.1.1`) while the candy
 		// map is keyed bare; no normalization is needed here because ResolveCandyOrder already does
 		// it at its own chokepoint (ExpandCandy BareRef-normalizes every ref before lookup).
-		order, err := ResolveCandyOrder(img.Require, layers, nil)
+		order, err := ResolveCandyOrder(buildkit.BoxCandies(name, img), layers, nil)
 		if err != nil {
 			continue
 		}

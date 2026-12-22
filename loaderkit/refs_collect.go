@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/spec/cache"
 	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/proc"
@@ -451,7 +452,7 @@ func CollectRemoteRefsOpts(cfg *spec.Config, layers map[string]spec.CandyReader,
 		if img.From != "" {
 			edges = append(edges, string(img.From))
 		}
-		if len(img.Require) > 0 {
+		if len(buildkit.BoxCandies(name, img)) > 0 {
 			edges = append(edges, spec.EffectiveBuilderForBox(c, name, img).AllBuilder()...)
 		}
 		for _, ref := range edges {
