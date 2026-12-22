@@ -2,6 +2,7 @@ package buildkit
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -101,10 +102,11 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 		},
 	}
 
-	src, err := resolveBase(cfg, resolved, img, name)
+	src, chain, err := resolveBase(cfg, resolved, img, name)
 	if err != nil {
 		return nil, err
 	}
+	img = withBaseFields(img, chain)
 
 	resolvePlatforms(resolved, img)
 
@@ -136,14 +138,14 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	// Ports are NOT resolved here — they are inherited from the candy chain at OCI-label emission
 	// + inspect time, since ResolveBox has no candy map. Boxes no longer declare ports.
 
-	// Resolve user: image -> "user". A box's own fields are never defaulted by its document
-	// (DESIGN D-DEF-2): a shared value comes from a composed base box or candy.
+	// Resolve user: box or its base -> "user". A box's own fields are never defaulted by its
+	// document (DESIGN D-DEF-2): a shared value comes from the box it starts from.
 	resolved.User = img.User
 	if resolved.User == "" {
 		resolved.User = "user"
 	}
 
-	// Resolve UID / GID: image -> 1000.
+	// Resolve UID / GID: box or its base -> 1000.
 	resolved.UID = intOr(img.UID, 1000)
 	resolved.GID = intOr(img.GID, 1000)
 
@@ -256,36 +258,37 @@ func firstDescriptionLine(d string) string {
 
 // resolveBase resolves a box's starting point: its from: chain of boxes ends at a source, and
 // the source's origin fixes the base (DESIGN §14.1, §16.3). A data image starts from scratch.
-// It returns the resolved source (nil for a data image) so the caller can take its os.
-func resolveBase(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, name string) (*sourceOrigin, error) {
+// It returns the resolved source (nil for a data image) so the caller can take its os, and the
+// boxes the box starts from, nearest first.
+func resolveBase(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, name string) (*sourceOrigin, []spec.BoxConfig, error) {
 	if string(img.From) == "" {
 		if img.DataImage {
 			resolved.Base = "scratch"
 			resolved.IsExternalBase = true
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, fmt.Errorf("box %s: from: names no source or box (a data image sets data_image: true)", name)
+		return nil, nil, fmt.Errorf("box %s: from: names no source or box (a data image sets data_image: true)", name)
 	}
-	terminal, tcfg, err := resolveFromChain(cfg, name)
+	terminal, tcfg, chain, err := resolveFromChain(cfg, name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if terminal == "" {
-		return nil, fmt.Errorf("box %s: its from: chain ends at a box with no from", name)
+		return nil, nil, fmt.Errorf("box %s: its from: chain ends at a box with no from", name)
 	}
 	src, ok, err := lookupSource(tcfg, terminal)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("box %s: from %q names neither a box nor a source of the project", name, terminal)
+		return nil, nil, fmt.Errorf("box %s: from %q names neither a box nor a source of the project", name, terminal)
 	}
 	if direct := string(img.From); direct != terminal {
 		// The box starts from another box, which is built first: its image is the base. The os of
 		// the source at the end of the chain still gives the cascade and the format.
 		resolved.Base = direct
 		resolved.IsExternalBase = false
-		return &src, nil
+		return &src, chain, nil
 	}
 	switch src.Origin {
 	case sourceOriginOci:
@@ -298,14 +301,51 @@ func resolveBase(cfg *spec.Config, resolved *ResolvedBox, img spec.BoxConfig, na
 		resolved.BootstrapBuilderImage = src.BootstrapBuilder
 		resolved.IsExternalBase = true
 	case sourceOriginDisk, sourceOriginIso:
-		return nil, fmt.Errorf("box %s: from source %q is a %s origin; an image built from a disk or iso source is not resolved yet", name, terminal, src.Origin)
+		return nil, nil, fmt.Errorf("box %s: from source %q is a %s origin; an image built from a disk or iso source is not resolved yet", name, terminal, src.Origin)
 	default:
-		return nil, fmt.Errorf("box %s: from source %q has origin %q", name, terminal, src.Origin)
+		return nil, nil, fmt.Errorf("box %s: from source %q has origin %q", name, terminal, src.Origin)
 	}
-	return &src, nil
+	return &src, chain, nil
 }
 
-// resolvePlatforms resolves a box's target platforms (image -> linux/amd64+arm64).
+// withBaseFields gives a box the platforms, the tag and the account it does not write itself, from
+// the nearest box of its from: chain that writes them (DESIGN D-DEF-2).
+func withBaseFields(img spec.BoxConfig, chain []spec.BoxConfig) spec.BoxConfig {
+	for _, base := range chain {
+		if len(img.Platforms) == 0 {
+			img.Platforms = base.Platforms
+		}
+		if img.Tag == "" {
+			img.Tag = base.Tag
+		}
+	}
+	nearest := slices.IndexFunc(chain, WritesAccount)
+	if nearest < 0 {
+		return img
+	}
+	// The account is one value: a name from one box and a uid from another name two accounts.
+	base := chain[nearest]
+	switch {
+	case !WritesAccount(img):
+		img.User, img.UID, img.GID, img.UserPolicy = base.User, base.UID, base.GID, base.UserPolicy
+	case img.User != "" && img.User == base.User:
+		// The same name is the same account: the image has it with the base's uid and gid.
+		if img.UID == nil {
+			img.UID = base.UID
+		}
+		if img.GID == nil {
+			img.GID = base.GID
+		}
+	}
+	return img
+}
+
+// WritesAccount reports whether a box writes any part of the account it runs as.
+func WritesAccount(img spec.BoxConfig) bool {
+	return img.User != "" || img.UID != nil || img.GID != nil || img.UserPolicy != ""
+}
+
+// resolvePlatforms resolves a box's target platforms (box or its base -> linux/amd64+arm64).
 func resolvePlatforms(resolved *ResolvedBox, img spec.BoxConfig) {
 	resolved.Platforms = img.Platforms
 	if len(resolved.Platforms) == 0 {
@@ -313,7 +353,7 @@ func resolvePlatforms(resolved *ResolvedBox, img spec.BoxConfig) {
 	}
 }
 
-// resolveTag resolves a box's tag (image -> "auto"), substituting the computed calver when "auto".
+// resolveTag resolves a box's tag (box or its base -> "auto"), substituting the computed calver when "auto".
 func resolveTag(resolved *ResolvedBox, img spec.BoxConfig, calverTag string) {
 	resolved.Tag = img.Tag
 	if resolved.Tag == "" {
@@ -327,8 +367,9 @@ func resolveTag(resolved *ResolvedBox, img spec.BoxConfig, calverTag string) {
 
 // resolveFromChain walks a box's from: chain through the document's enabled boxes (DESIGN §14.1:
 // a box starts from a box or a source). It returns the terminal ref and the config it lives in:
-// the empty ref for a box with no from:, a source's name, or a ref naming neither.
-func resolveFromChain(cfg *spec.Config, name string) (terminal string, tcfg *spec.Config, err error) {
+// the empty ref for a box with no from:, a source's name, or a ref naming neither. chain holds the
+// boxes it passed, without the box itself, nearest first.
+func resolveFromChain(cfg *spec.Config, name string) (terminal string, tcfg *spec.Config, chain []spec.BoxConfig, err error) {
 	type nodeKey struct {
 		cfg  *spec.Config
 		name string
@@ -338,24 +379,25 @@ func resolveFromChain(cfg *spec.Config, name string) (terminal string, tcfg *spe
 	for {
 		k := nodeKey{curCfg, cur}
 		if seen[k] {
-			return "", nil, fmt.Errorf("box %s: from: chain cycles at %q", name, cur)
+			return "", nil, nil, fmt.Errorf("box %s: from: chain cycles at %q", name, cur)
 		}
 		seen[k] = true
 		img, ok := curCfg.BoxConfig(cur)
 		if !ok {
-			return "", nil, fmt.Errorf("box %s: %q is not a box", name, cur)
+			return "", nil, nil, fmt.Errorf("box %s: %q is not a box", name, cur)
 		}
 		next := string(img.From)
 		if next == "" {
-			return "", curCfg, nil
+			return "", curCfg, chain, nil
 		}
 		b, sub, leaf, isBox := resolveBoxRef(curCfg, next)
 		if !isBox {
-			return next, curCfg, nil
+			return next, curCfg, chain, nil
 		}
 		if !b.IsEnabled() {
-			return "", nil, fmt.Errorf("box %s: from %q is a disabled box", name, next)
+			return "", nil, nil, fmt.Errorf("box %s: from %q is a disabled box", name, next)
 		}
+		chain = append(chain, b)
 		curCfg, cur = sub, leaf
 	}
 }

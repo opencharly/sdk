@@ -51,7 +51,7 @@ so it fails on an ordinary candy whose plan carries a builtin step.
 The generated Containerfile follows this order:
 
 1. **Multi-stage build stages** — scratch stages per layer, builder stages resolved via the builder plugins' `OpResolve` leg (pixi, npm, aur, cargo — `kit.BuilderResolve`, C10), init system config assembly (driven by the embedded `init:` vocabulary), traefik routes
-2. **`FROM ${BASE_IMAGE}`** — external bases get bootstrap from the embedded `distro:` vocabulary (install cmd, cache mounts, workarounds); internal bases get `USER root`
+2. **`FROM ${BASE_IMAGE}`** — external bases get bootstrap from the embedded `distro:` vocabulary (install cmd, cache mounts, workarounds); internal bases get `USER root`, and the box's account when the base runs as another one
 3. **Image metadata** — consolidated `ENV` directives, `EXPOSE` ports, `ai.opencharly.*` labels
 4. **COPY build artifacts** — from each builder plugin's `OpResolve` reply (`CopyArtifacts` + the once-per-builder `CopyBinary`)
 5. **Per-layer install steps** — see "Task emission pipeline" below. `USER` toggles as each task's `run_as:` field requires.
@@ -88,7 +88,7 @@ repositories' copy of charly. Three rules hold on this path, and the deploy comp
 | Topic | File |
 |---|---|
 | Task emission pipeline — per-verb emitters, `Task` struct, emitter helpers, shell-quoting, inline-content staging, user resolution, variable substitution, adjacent-coalescing, parent-dir auto-insertion, tag-section install emission | `references/task-emission.md` |
-| Multi-stage build stages (pixi/npm/AUR/OpResolve builders, scratch context and the command/plugin stage-consumer rule), auto-intermediate grouping by `(Base, UID)`, intermediate images, container user resolution (adopt vs create) | `references/multistage-and-intermediates.md` |
+| Multi-stage build stages (pixi/npm/AUR/OpResolve builders, scratch context and the command/plugin stage-consumer rule), auto-intermediate grouping by base and account, intermediate images, container user resolution (adopt vs create) | `references/multistage-and-intermediates.md` |
 | LABEL placement + cache efficiency, OCI label reference table, runtime-only features, cache mounts | `references/labels-and-caching.md` |
 
 ## Common Workflows

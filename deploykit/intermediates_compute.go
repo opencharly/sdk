@@ -61,7 +61,7 @@ func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[str
 	// avoid collision with the fallback-UID sibling. A box's UID is never document-defaulted.
 	defaultUID := 1000
 
-	// Group images by (Base, UID). See SiblingKey docstring for rationale.
+	// Group images by base and account. See SiblingKey docstring for rationale.
 	siblingGroups := make(map[SiblingKey][]string)
 	for name, img := range boxes {
 		if builderNames[name] {
@@ -74,7 +74,7 @@ func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[str
 		if strings.Contains(name, ".") {
 			continue
 		}
-		k := SiblingKey{Base: img.Base, UID: img.UID}
+		k := SiblingKey{Base: img.Base, User: img.User, UID: img.UID, GID: img.GID}
 		siblingGroups[k] = append(siblingGroups[k], name)
 	}
 
@@ -89,7 +89,7 @@ func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[str
 	// writes into `result`, and pickAutoName's collision suffix (`-2`/`-3`) is
 	// assigned by checking already-created names — so the order groups are
 	// processed decides which group claims the bare name and which gets the
-	// suffix. Map iteration is randomized, so iterate keys sorted by (base, uid)
+	// suffix. Map iteration is randomized, so iterate keys sorted by base and account
 	// instead, keeping intermediate names stable run-to-run AND identical whether
 	// one box or all are generated (ComputeIntermediates always runs over the
 	// full set, so the only variable was iteration order).
@@ -97,7 +97,7 @@ func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[str
 
 	processed := make(map[SiblingKey]bool)
 	for _, parentName := range imageOrder {
-		// Each parent may host multiple sibling groups (one per UID).
+		// Each parent may host multiple sibling groups (one per account).
 		// Iterate every sibling key whose base matches parentName.
 		for _, k := range orderedKeys {
 			if k.Base != parentName || len(siblingGroups[k]) < 2 {
@@ -124,10 +124,9 @@ func ComputeIntermediates(boxes map[string]*buildkit.ResolvedBox, layers map[str
 }
 
 // processSiblingGroup builds a prefix trie from the relative candy sequences
-// of children sharing the same parent + uid, and creates intermediates at
-// branch points. The uid is the shared UID of this sibling group; it flows
-// through walkTrieScoped into createIntermediate so the emitted ENV PATH
-// references the correct HOME for this group's user context.
+// of children sharing the same parent and account, and creates intermediates at
+// branch points. The uid is the shared UID of this sibling group; it names the
+// intermediate when it is not the fallback UID.
 func processSiblingGroup(parentName string, uid, defaultUID int, children []string, result, origBoxes map[string]*buildkit.ResolvedBox, layers map[string]CandyModel, registry, tag string, globalOrder []string, pixiBound map[string]bool) error {
 	kit.SortStrings(children)
 
@@ -162,7 +161,7 @@ func processSiblingGroup(parentName string, uid, defaultUID int, children []stri
 // walkTrieScoped walks the trie creating intermediates at branch points.
 // User-defined images at branch points are reused as intermediates without rebasing.
 // uid + defaultUID propagate from the sibling group so auto-intermediates
-// inherit the right user context and get UID-suffixed names when needed.
+// get UID-suffixed names when needed.
 func walkTrieScoped(node *TrieNode, parentName string, uid, defaultUID int, result map[string]*buildkit.ResolvedBox, origBoxes map[string]*buildkit.ResolvedBox, layers map[string]CandyModel, registry, tag string, globalOrder []string, pixiBound map[string]bool) error {
 	for _, childCandyName := range SortedKeys(node.Children) {
 		child := node.Children[childCandyName]
@@ -207,7 +206,7 @@ func walkTrieScoped(node *TrieNode, parentName string, uid, defaultUID int, resu
 				// package section is keyed on a format only the consumers declare
 				// would otherwise be silently dropped. See createIntermediate.
 				consumerBoxes := CollectSubtreeBoxes(current)
-				createIntermediate(intermediateName, parentName, uid, pathCandies, consumerBoxes, result, origBoxes, registry, tag, layers, globalOrder, pixiBound)
+				createIntermediate(intermediateName, parentName, pathCandies, consumerBoxes, result, origBoxes, registry, tag, layers, globalOrder, pixiBound)
 				// Rebase all terminal images to this intermediate
 				for _, imgName := range current.Boxes {
 					UpdateBoxBase(imgName, intermediateName, result)
@@ -271,10 +270,9 @@ func pickAutoName(pathCandies []string, parentName string, uid, defaultUID int, 
 }
 
 // createIntermediate creates an auto-generated intermediate image in the result map.
-// uid is the sibling group's UID — it determines the intermediate's User/GID/Home
-// so HOME-relative env/path_append expansion matches the children that will
-// inherit from this intermediate.
-func createIntermediate(name, parentName string, uid int, pathCandies []string, consumerBoxes []string, result map[string]*buildkit.ResolvedBox, origBoxes map[string]*buildkit.ResolvedBox, registry, tag string, layers map[string]CandyModel, globalOrder []string, pixiBound map[string]bool) {
+// Its account is the one its consumers share (SiblingKey), so HOME-relative env/path_append
+// expansion and the files of the hoisted candies match the children that inherit from it.
+func createIntermediate(name, parentName string, pathCandies []string, consumerBoxes []string, result map[string]*buildkit.ResolvedBox, origBoxes map[string]*buildkit.ResolvedBox, registry, tag string, layers map[string]CandyModel, globalOrder []string, pixiBound map[string]bool) {
 	ownCandies := ComputeOwnCandies(parentName, pathCandies, result, layers, globalOrder, pixiBound)
 
 	isExternalBase := false
@@ -338,19 +336,7 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 		}
 	}
 
-	// Derive User/GID/Home from the sibling group's UID. uid=0 is root with
-	// /root as HOME; any other UID is the fallback user "user"
-	// and /home/<user>. This keeps HOME-relative ENV expansion consistent
-	// with the child images that inherit this intermediate.
-	var user string
-	var gid int
-	if uid == 0 {
-		user = "root"
-		gid = 0
-	} else {
-		user = "user"
-		gid = 1000
-	}
+	account := result[consumerBoxes[0]]
 
 	// Builder map: the PARENT's map, then the CONSUMERS' win.
 	// The hoisted candies belong to the consumers, so the consumers' builder map is
@@ -388,9 +374,11 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 			Distro:         inheritedDistro,
 			BuildFormats:   inheritedBuilds,
 			Platforms:      platforms,
-			User:           user,
-			UID:            uid,
-			GID:            gid,
+			User:           account.User,
+			UID:            account.UID,
+			GID:            account.GID,
+			Home:           account.Home,
+			UserAdopted:    account.UserAdopted,
 			Builder:        builderMap,
 			Auto:           true,
 		},
@@ -409,11 +397,6 @@ func createIntermediate(name, parentName string, uid int, pathCandies []string, 
 	// Build unified Tags: ["all"] + Distro + BuildFormats
 	img.Tags = append([]string{"all"}, img.Distro...)
 	img.Tags = append(img.Tags, img.BuildFormats...)
-	if img.User == "root" {
-		img.Home = "/root"
-	} else {
-		img.Home = fmt.Sprintf("/home/%s", img.User)
-	}
 	if img.Registry != "" {
 		img.FullTag = fmt.Sprintf("%s/%s:%s", img.Registry, name, tag)
 	} else {

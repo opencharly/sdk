@@ -1145,18 +1145,24 @@ func TestGlobalCandyOrder_Deterministic(t *testing.T) {
 	}
 }
 
-// TestSortedSiblingKeys asserts the helper returns keys ordered by (base, uid).
+// TestSortedSiblingKeys asserts the helper returns keys ordered by base, uid, user and gid.
 func TestSortedSiblingKeys(t *testing.T) {
 	m := map[SiblingKey][]string{
-		{Base: "fedora", UID: 1000}: {"x"},
-		{Base: "arch", UID: 0}:      {"y"},
-		{Base: "fedora", UID: 0}:    {"z"},
-		{Base: "arch", UID: 1000}:   {"w"},
+		{Base: "fedora", UID: 1000}:                  {"x"},
+		{Base: "arch", UID: 0}:                       {"y"},
+		{Base: "fedora", UID: 0}:                     {"z"},
+		{Base: "arch", UID: 1000}:                    {"w"},
+		{Base: "arch", UID: 1000, User: "b"}:         {"v"},
+		{Base: "arch", UID: 1000, User: "a", GID: 2}: {"u"},
+		{Base: "arch", UID: 1000, User: "a", GID: 1}: {"t"},
 	}
 	got := SortedSiblingKeys(m)
 	want := []SiblingKey{
 		{Base: "arch", UID: 0},
 		{Base: "arch", UID: 1000},
+		{Base: "arch", UID: 1000, User: "a", GID: 1},
+		{Base: "arch", UID: 1000, User: "a", GID: 2},
+		{Base: "arch", UID: 1000, User: "b"},
 		{Base: "fedora", UID: 0},
 		{Base: "fedora", UID: 1000},
 	}
