@@ -15,14 +15,17 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Command is one call of a plugin's command: what the person typed after the word, and where the
-// output of this call goes. A command writes to Stdout and Stderr and never to the process's own: a
-// built-in plugin shares its process with core and with every other call (D-CORE-4), and a plugin's
-// stdout is not part of the protocol (D-PROTO-10).
+// Command is one call of a plugin's command: what the person typed after the word, where they typed
+// it, and where the output of this call goes. A command uses these and never the process's own
+// working directory or output: a built-in plugin shares its process with core and with every other
+// call (D-CORE-4), a fetched one runs in a directory core chose (D-PROTO-16), and a plugin's stdout
+// is not part of the protocol (D-PROTO-10).
 type Command struct {
-	Args   []string
-	Stdout io.Writer
-	Stderr io.Writer
+	Args      []string
+	Directory string // a relative path in Args is relative to it
+	RepoRoot  string // the root of the call's project; empty when the command runs outside one
+	Stdout    io.Writer
+	Stderr    io.Writer
 }
 
 // ServeCommand answers the `run` row of the key `subcommand:<word>`: it validates the call, runs the
@@ -37,7 +40,7 @@ func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Cont
 	if want := "subcommand:" + word; string(call.Header().Key) != want {
 		return status.Errorf(codes.InvalidArgument, "run: the call is for %q, and this command is %q", call.Header().Key, want)
 	}
-	args, err := commandArgs(call.Input())
+	c, err := readCommand(call.Input())
 	if err != nil {
 		return status.Errorf(codes.InvalidArgument, "%s: %v", word, err)
 	}
@@ -52,8 +55,8 @@ func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Cont
 		defer mu.Unlock()
 		return stream.Send(&pb.TerminalFrame{StreamJson: raw})
 	}
-	stderr := chunkWriter{name: "stderr", send: send}
-	runErr := run(call.Context(), Command{Args: args, Stdout: chunkWriter{name: "stdout", send: send}, Stderr: stderr})
+	c.Stdout, c.Stderr = chunkWriter{name: "stdout", send: send}, chunkWriter{name: "stderr", send: send}
+	runErr := run(call.Context(), c)
 
 	code := 0
 	if runErr != nil {
@@ -63,7 +66,7 @@ func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Cont
 			code = exit.Code
 		}
 		if exit == nil || exit.Err != nil {
-			if _, err := fmt.Fprintln(stderr, runErr); err != nil {
+			if _, err := fmt.Fprintln(c.Stderr, runErr); err != nil {
 				return err
 			}
 		}
@@ -71,15 +74,20 @@ func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Cont
 	return send(map[string]any{"exit": map[string]any{"exit_status": code}})
 }
 
-// commandArgs reads the arguments core passes in `config`. A field it does not know is an error.
-func commandArgs(raw json.RawMessage) ([]string, error) {
+// readCommand reads the request core sends, and validates it against `#RunInput` (D-PROTO-6). A field
+// of the request it does not know is one a later contract added, and the command runs without it
+// (D-PLUG-9). `config` is this command's own, so a field it does not know there is an error.
+func readCommand(raw json.RawMessage) (Command, error) {
 	var in spec.RunInput
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return nil, fmt.Errorf("#RunInput: %w", err)
+		return Command{}, fmt.Errorf("#RunInput: %w", err)
+	}
+	if err := ValidateGenerated("#RunInput", in); err != nil {
+		return Command{}, err
 	}
 	config, err := json.Marshal(in.Config)
 	if err != nil {
-		return nil, fmt.Errorf("#RunInput.config: %w", err)
+		return Command{}, fmt.Errorf("#RunInput.config: %w", err)
 	}
 	var c struct {
 		Args []string `json:"args"`
@@ -87,9 +95,9 @@ func commandArgs(raw json.RawMessage) ([]string, error) {
 	dec := json.NewDecoder(bytes.NewReader(config))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
-		return nil, fmt.Errorf("#RunInput.config: %w", err)
+		return Command{}, fmt.Errorf("#RunInput.config: %w", err)
 	}
-	return c.Args, nil
+	return Command{Args: c.Args, Directory: string(in.Directory), RepoRoot: string(in.Repo_root)}, nil
 }
 
 // chunkWriter sends what is written to it as the chunks of one stream word.
