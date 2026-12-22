@@ -16,6 +16,7 @@ import (
 
 // TestABoxBuildsItsOwnStepLast builds a box and a box that starts from it with podman. Each has a
 // `run:` step of its own, which runs after the steps of the candies it requires (DESIGN D-CANDY-2).
+// The labels of the images hold the box's own check and no `run:` step (D-CANDY-9).
 func TestABoxBuildsItsOwnStepLast(t *testing.T) {
 	if _, err := exec.LookPath("podman"); err != nil {
 		t.Skip("podman is not installed")
@@ -46,8 +47,8 @@ func TestABoxBuildsItsOwnStepLast(t *testing.T) {
 	uf := &spec.UnifiedFile{
 		Default: &spec.DocumentDefault{ImageRegistry: "localhost"},
 		Box: spec.BoxMap{
-			"web":  spec.EncodeBox(spec.BoxConfig{From: "source-image", Require: []spec.CandyRef{"zeta", "alpha"}, Step: line("own-of-web")}),
-			"docs": spec.EncodeBox(spec.BoxConfig{From: "web", Require: []spec.CandyRef{"tools"}, Step: line("own-of-docs")}),
+			"web":  spec.EncodeBox(spec.BoxConfig{From: "source-image", Require: []spec.CandyRef{"zeta", "alpha"}, Step: append(line("own-of-web"), spec.Step{Check: "web is complete", Command: "grep -q own-of-web /order"})}),
+			"docs": spec.EncodeBox(spec.BoxConfig{From: "web", Require: []spec.CandyRef{"tools"}, Step: append(line("own-of-docs"), spec.Step{Check: "docs is complete", Command: "grep -q own-of-docs /order"})}),
 		},
 		Candy: map[string]json.RawMessage{},
 		PluginKinds: map[string]map[string]json.RawMessage{
@@ -77,22 +78,14 @@ func TestABoxBuildsItsOwnStepLast(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		img.BakedMetadata = &spec.BakedLabelSet{}
 		g.Boxes[n] = img
 	}
-	order, err := deploykit.GlobalCandyOrder(g.Boxes, g.Candies)
-	if err != nil {
+	g.Config = cfg
+	if g.GlobalOrder, err = deploykit.GlobalCandyOrder(g.Boxes, g.Candies); err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range names {
-		img := g.Boxes[n]
-		for _, c := range order {
-			for _, own := range img.Candy {
-				if c == own {
-					img.RenderCandyOrder = append(img.RenderCandyOrder, c)
-				}
-			}
-		}
+	if err := g.RenderPrepAll(); err != nil {
+		t.Fatal(err)
 	}
 	if err := g.Generate(names); err != nil {
 		t.Fatal(err)
@@ -107,5 +100,23 @@ func TestABoxBuildsItsOwnStepLast(t *testing.T) {
 		if got := strings.Join(strings.Fields(string(out)), " "); err != nil || got != want[n] {
 			t.Errorf("%s was built in the order %q (%v), want %q", n, got, err, want[n])
 		}
+		labels, err := exec.Command("podman", "inspect", "--format", "{{json .Config.Labels}}", image).Output()
+		var written map[string]string
+		if err != nil || json.Unmarshal(labels, &written) != nil {
+			t.Fatalf("the labels of %s: %s (%v)", n, labels, err)
+		}
+		var described spec.LabelDescriptionSet
+		if err := json.Unmarshal([]byte(written[spec.LabelDescription]), &described); err != nil {
+			t.Fatalf("the description label of %s: %v", n, err)
+		}
+		if len(described.Box) != 1 || len(described.Box[0].Step) != 1 || described.Box[0].Step[0].Check != n+" is complete" {
+			t.Errorf("the label of %s has for the box %+v, want its one check", n, described.Box)
+		}
+		for key, value := range written {
+			if strings.Contains(value, "-own-") || strings.Contains(value, ">> /order") {
+				t.Errorf("the label %s of %s names the box's own candy or a run step: %s", key, n, value)
+			}
+		}
+		t.Logf("%s: %s; labels %s", n, strings.TrimSpace(strings.ReplaceAll(string(out), "\n", " ")), written[spec.LabelDescription])
 	}
 }
