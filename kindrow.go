@@ -149,8 +149,12 @@ func bodyDefinition(word string) string {
 	return name
 }
 
-// ofNode is the error a call for this node ends with (D-PROTO-7): `invalid`, unless err has a code.
+// ofNode is the error a call for this node ends with (D-PROTO-7): `invalid`, unless err has a code. An
+// error with an identity that is none could not be read, so it leaves that out.
 func ofNode(err error, identity spec.Ref) error {
+	if ValidateGenerated("#Ref", identity) != nil {
+		identity = ""
+	}
 	var failed *callerror.Error
 	if !errors.As(err, &failed) {
 		return &callerror.Error{Said: spec.Error{Code: "invalid", Message: spec.Text(err.Error()), Identity: identity}}

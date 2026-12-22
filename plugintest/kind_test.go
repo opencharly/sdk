@@ -73,6 +73,9 @@ func TestAKindResolvesToItsBody(t *testing.T) {
 	if err := raw("kind:plain", `,"added_later":1`); err != nil {
 		t.Errorf("a field of a later contract was refused: %v", err)
 	}
+	if seen, failed := plugintest.Resolve(t.Context(), t, plugin, "plain", spec.NodeInput{Identity: "no name", Body: spec.Opaque{"description": "d"}}); !strings.Contains(failed, "#NodeInput") {
+		t.Errorf("a node without a proper name: answered %+v, error %q, want an invalid #NodeInput", seen, failed)
+	}
 	if err := raw("verb:plain", ""); err == nil {
 		t.Error("a key of another role was served")
 	}
