@@ -463,6 +463,28 @@ func TestFindVmDeployNode_ReadsStampedDescentNotTargetWord(t *testing.T) {
 	}
 }
 
+// nonVmDescents is the loader-stamped descent of each kind of deployment that is no VM.
+func nonVmDescents() map[string]*spec.DescentDescriptor {
+	return map[string]*spec.DescentDescriptor{
+		"pod":        spec.DescentFromTraits(&spec.DeployTraits{Venue: "container", ImageBacked: true, ImageContext: true}),
+		"local":      spec.DescentFromTraits(&spec.DeployTraits{Venue: "shell", MachineVenue: true}),
+		"kubernetes": spec.DescentFromTraits(&spec.DeployTraits{Venue: "shell", ImageContext: true, LeafOnly: true}),
+		"kubevirt":   spec.DescentFromTraits(&spec.DeployTraits{Venue: "kubevirt"}),
+		"external":   spec.DescentFromTraits(&spec.DeployTraits{}),
+	}
+}
+
+// TestFindVmDeployNode_OtherKindIsNoVm pins that a stamped deployment of another kind is never
+// returned as a VM, whatever its `from:` names.
+func TestFindVmDeployNode_OtherKindIsNoVm(t *testing.T) {
+	for kind, descent := range nonVmDescents() {
+		deploys := map[string]DeployNode{"web": {Descent: descent, From: "arch"}}
+		if node, ok, err := FindVmDeployNode(deploys, "web", "arch"); ok || err != nil {
+			t.Errorf("%s: FindVmDeployNode(web) found a VM from %q (err %v), want none", kind, node.From, err)
+		}
+	}
+}
+
 // TestPathLeaf pins the leaf-extraction semantics — including the tolerant
 // (non-error) handling of a malformed dotted path, which is what
 // distinguishes it from SplitDottedPath (that one returns nil for the same

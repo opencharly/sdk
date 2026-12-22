@@ -57,6 +57,16 @@ func TestVmDeployEntryKeys(t *testing.T) {
 		}
 	})
 
+	t.Run("another kind whose from: has the VM entity's name is no VM entry", func(t *testing.T) {
+		others := &DeployConfig{Deploy: map[string]DeployNode{"check-vm": {Descent: vmDescent(), From: "arch"}}}
+		for kind, descent := range nonVmDescents() {
+			others.Deploy[kind] = DeployNode{Descent: descent, From: "arch"}
+		}
+		if keys := VmDeployEntryKeys(others, "vm:arch"); len(keys) != 1 || keys[0] != "check-vm" {
+			t.Errorf("VmDeployEntryKeys(vm:arch) = %v, want [check-vm]", keys)
+		}
+	})
+
 	t.Run("unknown key resolves to nothing", func(t *testing.T) {
 		if keys := VmDeployEntryKeys(dc, "nonexistent"); len(keys) != 0 {
 			t.Errorf("VmDeployEntryKeys(nonexistent) = %v, want empty", keys)

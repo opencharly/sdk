@@ -218,7 +218,7 @@ func FindVmDeployNode(deploys map[string]DeployNode, name, vmName string) (Deplo
 		return DeployNode{}, false, nil
 	}
 	if name != "" {
-		if e, ok := deploys[name]; ok && (deploy.IsVmVenue(&e) || e.From != "") {
+		if e, ok := deploys[name]; ok && (deploy.IsVmVenue(&e) || VmCrossRef(&e) != "") {
 			return e, true, nil
 		}
 	}
