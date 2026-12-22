@@ -36,7 +36,7 @@ func osFixtureKinds(extra map[string]map[string]json.RawMessage) map[string]map[
 func TestResolveBox_CascadeAndFormatFromTheSourcesOs(t *testing.T) {
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
-			"app": {From: "fedora-image", Require: []spec.CandyRef{}, UserPolicy: "auto"},
+			"app": {From: "fedora-image", Require: []spec.CandyRef{}},
 		}),
 		PluginKinds: osFixtureKinds(nil),
 	}

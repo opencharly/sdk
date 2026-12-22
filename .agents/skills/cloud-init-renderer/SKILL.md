@@ -48,7 +48,7 @@ users:
       - <pubkey>
 ```
 
-No `useradd`, no sudoers write, no shell change — cloud-init interprets "name: X" on an existing account as "append ssh_authorized_keys". The parity is exact with the container-side `base_user:` + `user_policy: adopt` pattern (`/charly-image:image` "user_policy").
+No `useradd`, no sudoers write, no shell change — cloud-init interprets "name: X" on an existing account as "append ssh_authorized_keys". A box does the same with its `os` node's `base_user`: it runs as that account and creates none (`/charly-internals:generate-source`).
 
 **When `BaseUser` is empty and `VmSsh.User` is non-empty** (create pattern):
 

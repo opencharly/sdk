@@ -1,6 +1,7 @@
 package deploykit
 
 import (
+	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -44,10 +45,15 @@ func BakeableSteps(plan []spec.Step) []spec.Step {
 func CollectDescriptions(cfg *spec.Config, layers map[string]spec.CandyReader, boxName string, img *ResolvedBox) *spec.LabelDescriptionSet {
 	set := &spec.LabelDescriptionSet{}
 
+	// What the box writes itself is the box's section below, not a candy's.
+	var own string
+	if _, leaf, box, ok := BoxOwner(cfg, boxName); ok {
+		own, _, _ = buildkit.OwnCandy(leaf, box)
+	}
 	allCandyNames, _ := BoxCandyChain(cfg, layers, boxName)
 	for _, candyName := range allCandyNames {
 		layer, ok := layers[candyName]
-		if !ok {
+		if !ok || candyName == own {
 			continue
 		}
 		baked := BakeableSteps(layer.Steps())
@@ -68,14 +74,20 @@ func CollectDescriptions(cfg *spec.Config, layers map[string]spec.CandyReader, b
 		})
 	}
 
-	// Box-level description + plan (namespace-aware entry — boxName may be qualified).
-	if _, _, img, ok := BoxOwner(cfg, boxName); ok {
-		baked := BakeableSteps(img.Step)
-		if img.Description != "" || len(baked) > 0 {
+	// Box-level description + plan (namespace-aware entry — boxName may be qualified), with the
+	// variables its own content declares, which its checks name.
+	if _, _, box, ok := BoxOwner(cfg, boxName); ok {
+		baked := BakeableSteps(box.Step)
+		var vars map[string]string
+		if layer, ok := layers[own]; ok {
+			vars = ResolveContent(layer, img).Vars
+		}
+		if box.Description != "" || len(baked) > 0 {
 			set.Box = append(set.Box, spec.LabeledDescription{
 				Origin:      "box:" + boxName,
-				Description: img.Description,
+				Description: box.Description,
 				Step:        baked,
+				Vars:        vars,
 			})
 		}
 	}

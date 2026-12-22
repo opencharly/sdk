@@ -73,12 +73,6 @@ func (g *Generator) WriteBootstrap(b *strings.Builder, img *buildkit.ResolvedBox
 	b.WriteString("    TASK_URL=\"https://github.com/go-task/task/releases/latest/download/task_linux_${ARCH}.tar.gz\" && \\\n")
 	b.WriteString("    (curl -fsSL \"$TASK_URL\" || wget -qO- \"$TASK_URL\") | tar -xzf - -C /usr/local/bin task\n\n")
 
-	g.WriteAccount(b, img)
-}
-
-// WriteAccount emits the account the box runs as: its creation, unless the base image ships it, and
-// the WORKDIR of its home.
-func (g *Generator) WriteAccount(b *strings.Builder, img *buildkit.ResolvedBox) {
 	if img.UserAdopted {
 		fmt.Fprintf(b, "# User %s (uid=%d) adopted from base image (declared in the embedded distro.base_user) — no useradd needed\n\n", img.User, img.UID)
 	} else {
@@ -136,8 +130,7 @@ func (g *Generator) WriteAccount(b *strings.Builder, img *buildkit.ResolvedBox) 
 
 // EmitBaseBootstrap emits the base-stage bootstrap: a builder-rootfs ADD for a
 // `from: builder:` base, then either the full WriteBootstrap (external base) or a
-// USER root reset (internal base), with the box's
-// account when its base has another.
+// USER root reset (internal base, which has the box's account already).
 func (g *Generator) EmitBaseBootstrap(b *strings.Builder, boxName string, img *buildkit.ResolvedBox) {
 	if after, ok := strings.CutPrefix(img.From, "builder:"); ok {
 		builderName := after
@@ -157,9 +150,5 @@ func (g *Generator) EmitBaseBootstrap(b *strings.Builder, boxName string, img *b
 	} else {
 		// Internal base or builder rootfs - reset to root for candy processing
 		b.WriteString("USER root\n\n")
-		// A base box has its own account. A box that runs as another one brings it.
-		if base, ok := g.Boxes[img.Base]; ok && base.User != img.User {
-			g.WriteAccount(b, img)
-		}
 	}
 }
