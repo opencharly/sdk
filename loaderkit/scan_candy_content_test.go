@@ -102,7 +102,10 @@ func contentCascadeCandy(t *testing.T) (spec.CandyModel, deploykit.CandyModel) {
 	if viaCUE.OSOverride["cachyos"].File["/etc/cachy.conf"].Content == nil {
 		t.Fatalf("CUE-decoded os_override cachyos file = %#v, want /etc/cachy.conf carried", viaCUE.OSOverride["cachyos"].File)
 	}
-	m, v, _ := ScanInlineCandy("content-candy", t.TempDir(), &ly)
+	m, v, _, err := ScanInlineCandy("content-candy", t.TempDir(), &ly)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return m, deploykit.NewSpecCandyModel(m, v)
 }
 
@@ -393,7 +396,10 @@ os_override:
 `), &ly); err != nil {
 		t.Fatal(err)
 	}
-	m, v, _ := ScanInlineCandy("tag-svc-only", t.TempDir(), &ly)
+	m, v, _, err := ScanInlineCandy("tag-svc-only", t.TempDir(), &ly)
+	if err != nil {
+		t.Fatal(err)
+	}
 	scanned := map[string]spec.ScannedCandy{"tag-svc-only": {Model: m, View: v}}
 	initCfg := &spec.InitConfig{Init: map[string]*spec.ResolvedInit{
 		"supervisord": {

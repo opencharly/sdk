@@ -97,16 +97,37 @@ var cueKindDefs = map[string]string{
 // them.
 var cueSchemaCtx = sync.OnceValue(func() *cue.Context { return cuecontext.New() })
 
+// composedShapes is the shape of each placeholder of spec, which a composed document schema gives
+// (D-SCH-12), from the tables spec ships. A placeholder without one leaves the schema unresolved, and
+// it does not compile. #InnerCandyName is a #Name only: spec does not list the kinds and the fields of
+// a candy, which it must not repeat.
+const composedShapes = `
+#Need: {for t, c in _capability if c.need != _|_ {
+	(t)?: {[c.key]: {c.need..., if c.lease {#LeaseFields...}}}
+}}
+#Use: {for t, c in _capability if c.use != _|_ {
+	(t)?: {[c.key]: {c.use..., if c.lease {#LeaseFields...}}}
+}}
+#Provide:        {for t, c in _capability if c.provide != _|_ {(t)?: {[c.key]: c.provide}}}
+#Step:           or([for _, a in #StepAlt {a}])
+#DeploymentStep: or([for _, a in #DeploymentStepAlt {a}])
+_buildManagerWord: [for w, r in _manager if r.time == "build" {w}]
+#BuildManager:   or(_buildManagerWord)
+#PackageManager: or(_packageManagerWord)
+#DriverWord:     or(_driverWord)
+#InnerCandyName: #Name
+`
+
 // sharedCueSchema is every schema/*.cue file unified into one compiled value (the files carry no
 // package clause, so they share one scope and the per-kind defs reference the shared #Step /
 // #Context). Panics on a malformed or non-compiling schema: the schema is embedded in the binary,
 // so a failure here is a build-time invariant violated, never a runtime input.
 var sharedCueSchema = sync.OnceValue(func() cue.Value {
-	body, _, err := schemaconcat.ConcatSchema(sdkschema.FS, ".", nil)
+	body, _, err := schemaconcat.ConcatSchema(sdkschema.FS, ".", func(name string) bool { return name == "placeholder.cue" })
 	if err != nil {
 		panic(fmt.Sprintf("loaderkit: read embedded schema: %v", err))
 	}
-	v := cueSchemaCtx().CompileString(body)
+	v := cueSchemaCtx().CompileString(body + composedShapes)
 	if v.Err() != nil {
 		panic(fmt.Sprintf("loaderkit: CUE schema failed to compile: %v", errors.Details(v.Err(), nil)))
 	}

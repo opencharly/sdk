@@ -7,6 +7,7 @@ package loaderkit
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
@@ -19,13 +20,16 @@ func TestScanInlineCandy_Need(t *testing.T) {
 		t.Fatalf("decode an authored candy: %v", err)
 	}
 
-	_, v, _ := ScanInlineCandy("gpu-candy", t.TempDir(), ly)
+	_, v, _, err := ScanInlineCandy("gpu-candy", t.TempDir(), ly)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	if v.Need.Gpu == nil {
+	if entriesOf(t, v.Need, "gpu") == nil {
 		t.Error("CandyView.Need.Gpu = nil for an authored `gpu: {}`, want a non-nil empty map (any vendor, D-HW-9)")
 	}
-	if _, ok := v.Need.Device["kvm"]; !ok {
-		t.Errorf("CandyView.Need.Device = %v, want the authored kvm entry (the missing projection leaves it empty)", v.Need.Device)
+	if _, ok := entriesOf(t, v.Need, "device")["kvm"]; !ok {
+		t.Errorf("CandyView.Need.Device = %v, want the authored kvm entry (the missing projection leaves it empty)", entriesOf(t, v.Need, "device"))
 	}
 }
 
@@ -52,7 +56,26 @@ func TestScanCandyManifest_Need(t *testing.T) {
 		t.Fatalf("scan the candy manifest: %v", err)
 	}
 
-	if got := v.Need.Gpu["nvidia"].Memory; got != "8G" {
-		t.Errorf("CandyView.Need.Gpu[nvidia].Memory = %q, want 8G (the missing projection leaves it empty)", got)
+	if got := entriesOf(t, v.Need, "gpu")["nvidia"]["memory"]; got != "8G" {
+		t.Errorf("CandyView.Need.gpu[nvidia].Memory = %q, want 8G (the missing projection leaves it empty)", got)
+	}
+}
+
+// An endpoint that does not decode is an error naming the candy, on both scan paths.
+func TestScanCandy_EndpointThatDoesNotDecode(t *testing.T) {
+	ly := &spec.CandyYAML{}
+	if err := yaml.Unmarshal([]byte("name: web\nprovide:\n  endpoint:\n    http: {port: none}\n"), ly); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, spec.UnifiedFileName), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, inline := ScanInlineCandy("web", dir, ly)
+	_, _, _, manifest := ScanCandyManifest(dir, "web", spec.UnifiedFileName, func(string) (*spec.CandyYAML, []spec.WordUse, error) { return ly, nil, nil })
+	for path, err := range map[string]error{"inline": inline, "manifest": manifest} {
+		if err == nil || !strings.HasPrefix(err.Error(), `candy "web": provide: endpoint: `) {
+			t.Errorf("%s: %v", path, err)
+		}
 	}
 }

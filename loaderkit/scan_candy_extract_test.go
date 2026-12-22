@@ -24,7 +24,9 @@ func TestPopulateFromYAMLWritesExtractAsJSON(t *testing.T) {
 				{Source: "builder", Path: "/out/two", Dest: "/usr/two"},
 			},
 		}
-		populateFromYAML(m, &spec.CandyView{}, ly)
+		if _, err := populateFromYAML(m, &spec.CandyView{}, ly); err != nil {
+			t.Fatal(err)
+		}
 
 		if len(m.Extract) == 0 {
 			t.Fatal("m.Extract is empty — the producer dropped the authored extractions")
@@ -43,7 +45,9 @@ func TestPopulateFromYAMLWritesExtractAsJSON(t *testing.T) {
 
 	t.Run("no authored extractions leaves the body empty", func(t *testing.T) {
 		m := &spec.CandyModel{}
-		populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo"})
+		if _, err := populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo"}); err != nil {
+			t.Fatal(err)
+		}
 		if len(m.Extract) != 0 {
 			t.Fatalf("m.Extract = %q for a candy with no extractions, want empty", m.Extract)
 		}
@@ -54,7 +58,9 @@ func TestPopulateFromYAMLWritesExtractAsJSON(t *testing.T) {
 	// extractions at all. The guard must key on len(), not nil-ness.
 	t.Run("an empty non-nil list is also no extractions", func(t *testing.T) {
 		m := &spec.CandyModel{}
-		populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo", Extract: []spec.CandyExtract{}})
+		if _, err := populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo", Extract: []spec.CandyExtract{}}); err != nil {
+			t.Fatal(err)
+		}
 		if len(m.Extract) != 0 {
 			t.Fatalf("m.Extract = %q for an EMPTY non-nil extract list, want empty — otherwise HasExtract() answers true", m.Extract)
 		}

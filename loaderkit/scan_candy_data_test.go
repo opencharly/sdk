@@ -23,7 +23,9 @@ func TestPopulateFromYAMLWritesDataAsJSON(t *testing.T) {
 				{Volume: "workspace", Src: "/seed", Dest: "/data/one"},
 			},
 		}
-		populateFromYAML(m, &spec.CandyView{}, ly)
+		if _, err := populateFromYAML(m, &spec.CandyView{}, ly); err != nil {
+			t.Fatal(err)
+		}
 
 		if len(m.Data) == 0 {
 			t.Fatal("m.Data is empty — the producer dropped the authored data list")
@@ -39,7 +41,9 @@ func TestPopulateFromYAMLWritesDataAsJSON(t *testing.T) {
 
 	t.Run("no authored data leaves the body empty", func(t *testing.T) {
 		m := &spec.CandyModel{}
-		populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo"})
+		if _, err := populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo"}); err != nil {
+			t.Fatal(err)
+		}
 		if len(m.Data) != 0 {
 			t.Fatalf("m.Data = %q for a candy with no data, want empty", m.Data)
 		}
@@ -49,7 +53,9 @@ func TestPopulateFromYAMLWritesDataAsJSON(t *testing.T) {
 	// "[]", two non-empty bytes, and HasData() would answer true.
 	t.Run("an empty non-nil list is also no data", func(t *testing.T) {
 		m := &spec.CandyModel{}
-		populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo", Data: []spec.CandyData{}})
+		if _, err := populateFromYAML(m, &spec.CandyView{}, &spec.CandyYAML{Name: "demo", Data: []spec.CandyData{}}); err != nil {
+			t.Fatal(err)
+		}
 		if len(m.Data) != 0 {
 			t.Fatalf("m.Data = %q for an EMPTY non-nil data list, want empty — otherwise HasData() answers true", m.Data)
 		}

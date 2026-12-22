@@ -39,7 +39,10 @@ func TestScanInlineCandy_Distro(t *testing.T) {
 				t.Fatalf("decode an authored candy: %v", err)
 			}
 
-			m, v, _ := ScanInlineCandy("probe-pkg", t.TempDir(), ly)
+			m, v, _, err := ScanInlineCandy("probe-pkg", t.TempDir(), ly)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if _, hasBase := m.TagSections[deploykit.PackageBaseSection]; hasBase != tc.wantBase {
 				t.Fatalf("fixture precondition: TagSections has base=%v, want %v", hasBase, tc.wantBase)
 			}

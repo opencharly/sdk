@@ -26,10 +26,10 @@ func TestMergeDeployOntoMetadataUnionsTheDeployNeed(t *testing.T) {
 
 	MergeDeployOntoMetadata(&meta, dc, "box", "")
 
-	if got := meta.Need.Gpu["amd"].Memory; got != "8G" {
-		t.Errorf("meta.Need.Gpu[amd].Memory = %q, want the label's 8G", got)
+	if got := entriesOf(t, meta.Need, "gpu")["amd"]["memory"]; got != "8G" {
+		t.Errorf("meta.Need.gpu[amd].Memory = %q, want the label's 8G", got)
 	}
-	if _, ok := meta.Need.Device["kvm"]; !ok {
-		t.Errorf("meta.Need.Device = %+v, want the deploy's kvm from the tree-position derivation", meta.Need.Device)
+	if _, ok := entriesOf(t, meta.Need, "device")["kvm"]; !ok {
+		t.Errorf("meta.Need.Device = %+v, want the deploy's kvm from the tree-position derivation", entriesOf(t, meta.Need, "device"))
 	}
 }

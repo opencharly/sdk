@@ -11,10 +11,13 @@ package deploykit
 // R-E2), so no further enabler moves that orchestration here.
 
 import (
+	"fmt"
+	"maps"
 	"regexp"
 	"strconv"
 
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/rawbody"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -41,21 +44,21 @@ func RewriteServerPorts(data string, guestToHost map[string]string) string {
 // (kit.VmSshEndpoint). The two come from different places, so the caller passes both. A record
 // naming no known endpoint is skipped; nil when nothing is published. Keys are guest ports as
 // strings, the form RewriteServerPorts and the `HOST_PORT:<guest>` check vars take. Pure.
-func PublishedGuestPorts(publication map[string]spec.PublicationRecord, provide *spec.Provide) map[string]int {
+func PublishedGuestPorts(publication map[string]spec.PublicationRecord, provide spec.Provide) (map[string]int, error) {
 	if len(publication) == 0 {
-		return nil
+		return nil, nil
 	}
 	eps := map[string]spec.Endpoint{"ssh": kit.VmSshEndpoint}
-	if provide != nil {
-		for name, ep := range provide.Endpoint {
-			eps[name] = spec.Endpoint(ep)
-		}
+	provided, err := rawbody.Entries[spec.Endpoint](provide, "endpoint")
+	if err != nil {
+		return nil, fmt.Errorf("provide: %w", err)
 	}
+	maps.Copy(eps, provided)
 	out := map[string]int{}
 	for name, rec := range publication {
 		if ep, ok := eps[name]; ok && ep.Port > 0 && rec.Port > 0 {
 			out[strconv.Itoa(int(ep.Port))] = rec.Port
 		}
 	}
-	return out
+	return out, nil
 }

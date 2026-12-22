@@ -41,11 +41,11 @@ func TestBuildBakedMetadata_NeedUnion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildBakedMetadata: %v", err)
 	}
-	if got := meta.Need.Gpu["amd"].Memory; got != "8G" {
+	if got := entriesOf(t, meta.Need, "gpu")["amd"]["memory"]; got != "8G" {
 		t.Fatalf("meta.Need gpu amd memory = %q, want 8G (the box's member)", got)
 	}
-	if _, ok := meta.Need.Device["kvm"]; !ok {
-		t.Fatalf("meta.Need device kvm missing (the candy's member): %+v", meta.Need.Device)
+	if _, ok := entriesOf(t, meta.Need, "device")["kvm"]; !ok {
+		t.Fatalf("meta.Need device kvm missing (the candy's member): %+v", entriesOf(t, meta.Need, "device"))
 	}
 	// The emitted LABEL, not only the computed field: the formatter the render calls must carry it.
 	var b strings.Builder
@@ -81,14 +81,14 @@ func TestBuildBakedMetadata_NeedUnionDoesNotMutateBox(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildBakedMetadata: %v", err)
 	}
-	if len(meta.Need.Gpu) != 2 {
-		t.Fatalf("meta.Need.Gpu = %+v, want both amd and nvidia", meta.Need.Gpu)
+	if len(entriesOf(t, meta.Need, "gpu")) != 2 {
+		t.Fatalf("meta.Need.Gpu = %+v, want both amd and nvidia", entriesOf(t, meta.Need, "gpu"))
 	}
 	box := g.Boxes["gpu-box"].Need
-	if _, ok := box.Gpu["nvidia"]; ok {
-		t.Fatalf("the gather mutated the resolved box's Need (nvidia leaked into Boxes): %+v", box.Gpu)
+	if _, ok := entriesOf(t, box, "gpu")["nvidia"]; ok {
+		t.Fatalf("the gather mutated the resolved box's Need (nvidia leaked into Boxes): %+v", entriesOf(t, box, "gpu"))
 	}
-	if len(box.Gpu) != 1 {
-		t.Fatalf("the resolved box's Need.Gpu = %+v, want only amd", box.Gpu)
+	if len(entriesOf(t, box, "gpu")) != 1 {
+		t.Fatalf("the resolved box's Need.Gpu = %+v, want only amd", entriesOf(t, box, "gpu"))
 	}
 }

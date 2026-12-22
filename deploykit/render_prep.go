@@ -444,9 +444,8 @@ func (g *Generator) buildBakedMetadata(boxName string, candyOrder []string) (*sp
 	// The stack's declared need (D-HW-1, D-CAP-6): the box's, unioned with each candy IN THIS
 	// IMAGE'S ORDER, read from the scanned view the CandyModel wraps. The order is the image's
 	// own stack, never every candy the project defines. The union is this caller's to compute;
-	// the grant resolves any conflict. Start from a COPY: the box's Need is shared resolved
-	// state, never mutated.
-	need := cloneNeed(img.Need)
+	// the grant resolves any conflict.
+	need := unionNeed(img.Need, nil)
 	for _, name := range candyOrder {
 		model, ok := g.Candies[name]
 		if !ok {
