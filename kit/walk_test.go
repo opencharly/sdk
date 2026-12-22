@@ -46,7 +46,10 @@ func (e *fakeExec) GetFile(_ context.Context, path string, _ bool) ([]byte, erro
 	}
 	return nil, nil // empty (not-found-equivalent for the managed-block read)
 }
-func (e *fakeExec) RunCapture(_ context.Context, _ string) (string, string, int, error) {
+func (e *fakeExec) RunCapture(_ context.Context, script string) (string, string, int, error) {
+	if strings.Contains(script, "id -un") {
+		return "/home/u\nu\n1000\n1000\namd64\nx86_64\n", "", 0, nil
+	}
 	return "/home/u", "", 0, nil // venue $HOME / $SHELL probe
 }
 func (e *fakeExec) RunHostStep(_ context.Context, step spec.InstallStepView, optsJSON []byte) ([]spec.ReverseOp, error) {

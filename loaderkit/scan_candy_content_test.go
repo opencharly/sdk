@@ -245,7 +245,7 @@ func TestResolveContent_FamilyAndBaseFallback(t *testing.T) {
 func compiledFileSteps(t *testing.T, model deploykit.CandyModel, img *deploykit.ResolvedBox) map[string]*spec.FileStep {
 	t.Helper()
 	out := map[string]*spec.FileStep{}
-	for _, step := range deploykit.CompileFileSteps(model, img) {
+	for _, step := range deploykit.CompileFileSteps(model, img, deploykit.HostContext{}) {
 		if fs, ok := step.(*spec.FileStep); ok {
 			out[fs.Dest] = fs
 		}
@@ -312,7 +312,7 @@ func TestCompiledContent_ServiceStepsPerTag(t *testing.T) {
 
 func compiledRunVars(t *testing.T, model deploykit.CandyModel, img *deploykit.ResolvedBox) map[string]string {
 	t.Helper()
-	steps, err := deploykit.CompileRunSteps(model, img)
+	steps, err := deploykit.CompileRunSteps(model, img, deploykit.HostContext{})
 	if err != nil {
 		t.Fatalf("CompileRunSteps: %v", err)
 	}

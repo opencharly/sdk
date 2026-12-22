@@ -2,7 +2,6 @@ package deploykit
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,12 +11,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TaskVarRefPattern matches ${NAME} references in task fields.
-var TaskVarRefPattern = regexp.MustCompile(`\$\{([A-Z_][A-Z0-9_]*)\}`)
-
 // TaskUnresolvedRefs returns the names of ${VAR} references in s not in known.
 func TaskUnresolvedRefs(s string, known map[string]bool) []string {
-	matches := TaskVarRefPattern.FindAllStringSubmatch(s, -1)
+	matches := stepkit.NameRefPattern.FindAllStringSubmatch(s, -1)
 	var out []string
 	seen := make(map[string]bool)
 	for _, m := range matches {
@@ -49,24 +45,25 @@ func ResolveUserSpec(userField string, img *buildkit.ResolvedBox) (directive, ch
 	return u, u + ":" + u
 }
 
+// stepAccount is the account a candy's run: step names (D-IR-8): run_as, else its scope, else root.
+func stepAccount(step *spec.Step) string {
+	if step.RunAs == "" && step.Scope == "user" {
+		return "${USER}"
+	}
+	return step.RunAs
+}
+
 // TaskSubstAutoExports substitutes the image-level auto-exports (USER/UID/GID/HOME)
 // in s. ARCH/BUILD_ARCH are NOT substituted here.
 func TaskSubstAutoExports(s string, img *buildkit.ResolvedBox) string {
 	if s == "" || img == nil {
 		return s
 	}
-	repl := map[string]string{
+	return stepkit.SubstNames(s, map[string]string{
 		"USER": img.User,
 		"UID":  strconv.Itoa(img.UID),
 		"GID":  strconv.Itoa(img.GID),
 		"HOME": img.Home,
-	}
-	return TaskVarRefPattern.ReplaceAllStringFunc(s, func(match string) string {
-		name := match[2 : len(match)-1]
-		if v, ok := repl[name]; ok {
-			return v
-		}
-		return match
 	})
 }
 

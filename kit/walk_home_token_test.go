@@ -10,30 +10,21 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestWalkPlans_ResolvesHomeTokenForCopy is the regression test for the machine-venue
-// home-token gap (charly#460).
-//
-// A home-relative `copy: to: ${HOME}/...` is TOKENIZED at compile into
-// "{{.Home}}/..." so each emit target can resolve it against the destination home. The
-// OCI target does that via spec.ResolveHome; the machine-venue walk did not, so the
-// literal token reached PutFile and the file landed in a directory named "{{.Home}}"
-// inside the venue home — silently, with no error, while the sibling mkdir/write/command
-// verbs in the same candy applied normally.
-//
-// Without the resolution in WalkPlans this test fails on the PutFile destination.
-func TestWalkPlans_ResolvesHomeTokenForCopy(t *testing.T) {
+// TestWalkPlans_SubstitutesVenueNames: a machine is asked for its own user's names when the plan
+// runs, and the file, its link and what undoes it all get them (D-SCH-7).
+func TestWalkPlans_SubstitutesVenueNames(t *testing.T) {
 	candyDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(candyDir, "marker.txt"), []byte("MARKER\n"), 0o644); err != nil {
 		t.Fatalf("seed candy file: %v", err)
 	}
-	exec := newFakeExec() // its RunCapture answers the $HOME probe with /home/u
+	exec := newFakeExec() // its RunCapture answers for the user u
 	plans := []spec.InstallPlanView{{
 		Steps: []spec.InstallStepView{{
 			Kind:      "File",
 			Scope:     spec.ScopeUser,
 			CandyName: "c",
 			CandyDir:  candyDir,
-			Dest:      spec.HomeToken + "/probe/copied.txt",
+			Dest:      "${HOME}/probe/copied.txt",
 			FileEntry: &spec.File{Copy: "marker.txt", Mode: "0644"},
 		}},
 	}}
@@ -45,8 +36,8 @@ func TestWalkPlans_ResolvesHomeTokenForCopy(t *testing.T) {
 		t.Errorf("copy did not land at the resolved home path %q; PutFile saw %v", want, keysOf(exec.puts))
 	}
 	for path := range exec.puts {
-		if strings.Contains(path, spec.HomeToken) {
-			t.Errorf("PutFile destination still carries the unresolved token: %q", path)
+		if strings.Contains(path, "$") {
+			t.Errorf("PutFile destination still names a variable: %q", path)
 		}
 	}
 }
@@ -62,7 +53,7 @@ func TestWalkPlans_ExplicitHomeOptWins(t *testing.T) {
 	plans := []spec.InstallPlanView{{
 		Steps: []spec.InstallStepView{{
 			Kind: "File", Scope: spec.ScopeUser, CandyName: "c", CandyDir: candyDir,
-			Dest: spec.HomeToken + "/m", FileEntry: &spec.File{Copy: "m"},
+			Dest: "${HOME}/m", FileEntry: &spec.File{Copy: "m"},
 		}},
 	}}
 	if _, err := WalkPlans(context.Background(), exec, plans, WalkOpts{Home: "/srv/app"}); err != nil {
@@ -78,7 +69,6 @@ func TestWalkPlans_ExplicitHomeOptWins(t *testing.T) {
 func TestStepCarriesHomeToken(t *testing.T) {
 	tok := spec.HomeToken
 	carrying := map[string]spec.InstallStepView{
-		"Dest":        {Dest: tok + "/x"},
 		"ExtractDest": {ExtractDest: tok + "/x"},
 		"UnitPath":    {UnitPath: tok + "/x"},
 		"UnitText":    {UnitText: "ExecStart=" + tok + "/bin/a"},
@@ -108,9 +98,9 @@ func TestStepCarriesHomeToken(t *testing.T) {
 // TestResolveStepHomeNoopOnEmptyHome — an unresolvable home must leave the view untouched
 // rather than substituting an empty string and producing a bare "/probe/..." path.
 func TestResolveStepHomeNoopOnEmptyHome(t *testing.T) {
-	s := spec.InstallStepView{Dest: spec.HomeToken + "/probe"}
+	s := spec.InstallStepView{UnitPath: spec.HomeToken + "/probe"}
 	resolveStepHome(&s, "")
-	if s.Dest != spec.HomeToken+"/probe" {
-		t.Errorf("empty home must be a no-op, got %q", s.Dest)
+	if s.UnitPath != spec.HomeToken+"/probe" {
+		t.Errorf("empty home must be a no-op, got %q", s.UnitPath)
 	}
 }

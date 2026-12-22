@@ -47,7 +47,7 @@ func TestCompileRunSteps_RenderCompiles(t *testing.T) {
 			},
 		}},
 	}}, spec.CandyView{})
-	steps, err := CompileRunSteps(layer, testResolvedBox())
+	steps, err := CompileRunSteps(layer, testResolvedBox(), HostContext{})
 	if err != nil {
 		t.Fatalf("CompileRunSteps: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestCompileRunSteps_BackgroundCompiles(t *testing.T) {
 	layer := testCandy("probe", spec.CandyModel{Step: []spec.Step{
 		{Run: "serve", Command: "sleep 100", Background: true},
 	}}, spec.CandyView{})
-	steps, err := CompileRunSteps(layer, testResolvedBox())
+	steps, err := CompileRunSteps(layer, testResolvedBox(), HostContext{})
 	if err != nil {
 		t.Fatalf("CompileRunSteps: %v", err)
 	}
