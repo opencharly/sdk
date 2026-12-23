@@ -24,7 +24,8 @@ const scaffoldCharlyYAML = `# The root document of this project. https://github.
 # The repository of this project: <owner>/<name>.
 repo: example/my-project
 
-discover: [box, candy]
+# Every charly.yml below this directory belongs to the project.
+discover: ['.']
 
 # Where this project publishes its boxes: <image_registry>/<box>:<tag>.
 default:
