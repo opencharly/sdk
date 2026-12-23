@@ -45,8 +45,8 @@ func document(t *testing.T, path string, into any) {
 }
 
 // TestScaffoldProject_IsAProject: the root document names its repository, which makes the directory a
-// project (DESIGN, *Parse rules*), lists the directories its nodes are discovered in as paths (`#TextSet`), and
-// says where boxes are published (D-CANDY-10).
+// project, discovers its nodes from that directory, which has a document before the first candy is there
+// (D-LOAD-7), and says where boxes are published (D-CANDY-10).
 func TestScaffoldProject_IsAProject(t *testing.T) {
 	dir := scaffolded(t)
 	var root struct {
@@ -60,7 +60,7 @@ func TestScaffoldProject_IsAProject(t *testing.T) {
 	if root.Repo == "" {
 		t.Error("the root document has no repo:, so its directory is no project")
 	}
-	if want := []string{kit.DefaultBoxDir, kit.DefaultCandyDir}; !slices.Equal(root.Discover, want) {
+	if want := []string{"."}; !slices.Equal(root.Discover, want) {
 		t.Errorf("discover: = %q, want %q", root.Discover, want)
 	}
 	if root.Default.ImageRegistry == "" {
