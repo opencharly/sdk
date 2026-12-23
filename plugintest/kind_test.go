@@ -16,6 +16,7 @@ import (
 func TestAPluginDescribesTheMethodsItServes(t *testing.T) {
 	for name, want := range map[string]string{
 		"verb": `{"module":"example.com/verb","method":{"verb":{"script":["check"]}}}`,
+		"type": `{"module":"example.com/type","method":{"type":{"door":["bind"]}}}`,
 		"kind": `{"module":"example.com/kind","method":{"kind":{"local_setup":["resolve","validate"],"plain":["resolve"]}}}`,
 	} {
 		d, err := plugintest.Start(t, "./testdata/"+name, nil).Describe(t.Context(), &pb.Empty{})
