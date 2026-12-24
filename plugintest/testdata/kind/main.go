@@ -1,4 +1,4 @@
-// Command kind is a plugin of two kinds, one of them with a rule, for the tests of plugintest.
+// Command kind is a plugin of three kinds, one of them a deployment kind, for the tests of plugintest.
 package main
 
 import (
@@ -17,7 +17,7 @@ import (
 var schema embed.FS
 
 func main() {
-	rules := map[string]sdk.KindRules{"local_setup": badWords, "plain": nil}
+	rules := map[string]sdk.KindRules{"local_setup": badWords, "plain": nil, "far_host": badWords}
 	transport.Main(sdk.NewKindServer("example.com/kind", schema, "schema", rules), func([]string) int { return 2 })
 }
 

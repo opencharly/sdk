@@ -17,7 +17,7 @@ func TestAPluginDescribesTheMethodsItServes(t *testing.T) {
 	for name, want := range map[string]string{
 		"verb": `{"module":"example.com/verb","method":{"verb":{"script":["check"]}}}`,
 		"type": `{"module":"example.com/type","method":{"type":{"door":["bind"]}}}`,
-		"kind": `{"module":"example.com/kind","method":{"kind":{"local_setup":["resolve","validate"],"plain":["resolve"]}}}`,
+		"kind": `{"module":"example.com/kind","method":{"kind":{"far_host":["resolve","validate"],"local_setup":["resolve","validate"],"plain":["resolve"]}}}`,
 	} {
 		d, err := plugintest.Start(t, "./testdata/"+name, nil).Describe(t.Context(), &pb.Empty{})
 		if err != nil {
@@ -116,6 +116,21 @@ func TestAKindReportsEachBrokenRule(t *testing.T) {
 	}
 	if seen, failed := validate("unreadable"); failed != "ns.n: not_found: there is no file" {
 		t.Errorf("a node that cannot be judged: %+v, error %q", seen, failed)
+	}
+}
+
+// TestADeploymentKindTakesTheBodyCoreDerives (D-SCH-10): its module has the row alone, so the body core has held to
+// the document schema is taken as it is, and the kind's rules still judge it.
+func TestADeploymentKindTakesTheBodyCoreDerives(t *testing.T) {
+	plugin := plugintest.Start(t, "./testdata/kind", nil)
+	body := spec.Opaque{"description": "a bad text", "disposable": true, "port": 1}
+	out, failed := plugintest.Resolve(t.Context(), t, plugin, "far_host", spec.NodeInput{Identity: "n", Body: body})
+	if failed != "" || out.Value["disposable"] != true || out.Value["description"] != "a bad text" {
+		t.Errorf("resolve answered %+v, error %q", out, failed)
+	}
+	seen, failed := plugintest.Validate(t.Context(), t, plugin, "far_host", spec.ValidateInput{Identity: "n", Body: body})
+	if failed != "" || len(seen) != 1 || seen[0].Message != "bad" {
+		t.Errorf("validate answered %+v, error %q", seen, failed)
 	}
 }
 
