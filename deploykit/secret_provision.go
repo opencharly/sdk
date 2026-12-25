@@ -9,17 +9,9 @@ import (
 	"golang.org/x/term"
 )
 
-// secret_provision.go — the secret-provisioning ORCHESTRATION relocated from
-// charly/secrets.go (Cutover B unit 6b, the InvokeProvider-generalization family). These
-// functions were the LAST secrets.go residents blocked on a credential-store dependency
-// (ResolveCredential/DefaultCredentialStore, the core provider registry) — they now take
-// that dependency as an INJECTED CredentialAccess instead of calling a package-level
-// function by name, so the SAME orchestration serves BOTH placements with zero
-// duplication (R3): charly-core supplies a CredentialAccess backed by its
-// connectPluginByWordRef-based ResolveCredential/DefaultCredentialStore adapter
-// (credential_plugin.go); an out-of-process caller (e.g. a deploy-time plugin) supplies one
-// backed by sdk.Executor.InvokeProvider(ClassVerb, "credential", …) peer-to-peer. Neither
-// caller needs a provider-registry import here — this package stays sdk-only.
+// secret_provision.go — reads a deployment's secrets from the credential store and stores them in
+// the container engine. The credential store is injected as a CredentialAccess, so this package
+// depends on no provider registry.
 
 // CredentialResolver abstracts a single credential-store lookup — the shape of
 // charly-core's ResolveCredential(envVar, service, key, defaultVal) (value, source).
@@ -74,26 +66,12 @@ func GenerateAndStoreSecret(service, key string, cred CredentialAccess) (val, so
 	return val, "auto-generated"
 }
 
-// ProvisionPodmanSecrets creates podman secrets from the credential store.
-// Returns the secrets that were successfully provisioned and any that fell back to env vars.
-func ProvisionPodmanSecrets(engine, boxName, instance string, secrets []CollectedSecret, autoGenerate bool, credServiceVNC string, cred CredentialAccess) (provisioned []CollectedSecret, fallbackEnv []string, err error) { //nolint:unparam // error return kept for interface/API stability
-	if engine == "docker" {
-		fmt.Fprintln(os.Stderr, "NOTE: Docker secrets require Swarm mode (not available).")
-		fmt.Fprintln(os.Stderr, "Falling back to environment variable injection for secrets.")
-		fmt.Fprintln(os.Stderr, "This is less secure — secret values will be visible in 'docker inspect'.")
-		fmt.Fprintln(os.Stderr, "")
-		fmt.Fprintln(os.Stderr, "Consider using Podman for better secrets support:")
-		fmt.Fprintln(os.Stderr, "  charly config set engine.run podman")
-		// Fall back to env vars for all secrets
-		for _, s := range secrets {
-			if s.Env != "" {
-				val, _ := ResolveSecretValue(s, boxName, instance, credServiceVNC, cred.Resolve)
-				if val != "" {
-					fallbackEnv = append(fallbackEnv, s.Env+"="+val)
-				}
-			}
-		}
-		return nil, fallbackEnv, nil
+// ProvisionPodmanSecrets stores each secret in the container engine and returns those it stored or
+// kept. A secret the engine cannot store is an error that names the secret. The value is
+// never handed back to the caller, because no unit may carry it (D-SEC-1).
+func ProvisionPodmanSecrets(engine, boxName, instance string, secrets []CollectedSecret, autoGenerate bool, credServiceVNC string, cred CredentialAccess) (provisioned []CollectedSecret, err error) {
+	if engine == "docker" && len(secrets) > 0 {
+		return nil, fmt.Errorf("docker stores no secret outside Swarm mode, so %s cannot be bound; podman stores secrets: charly config set engine.run podman", secrets[0].Name)
 	}
 
 	if len(secrets) > 0 {
@@ -177,12 +155,7 @@ func ProvisionPodmanSecrets(engine, boxName, instance string, secrets []Collecte
 		}
 
 		if err := EnsurePodmanSecret(engine, s.Name, val); err != nil {
-			fmt.Fprintf(os.Stderr, "  %-40s → FAILED: %v\n", s.Name, err)
-			// Fall back to env var if available
-			if s.Env != "" {
-				fallbackEnv = append(fallbackEnv, s.Env+"="+val)
-			}
-			continue
+			return nil, fmt.Errorf("storing the secret %s: %w", s.Name, err)
 		}
 		fmt.Fprintf(os.Stderr, "  %-40s → created (from %s)\n", s.Name, source)
 		provisioned = append(provisioned, s)
@@ -194,7 +167,7 @@ func ProvisionPodmanSecrets(engine, boxName, instance string, secrets []Collecte
 		fmt.Fprintf(os.Stderr, "To update a secret after changing it: charly update %s\n", boxName)
 	}
 
-	return provisioned, fallbackEnv, nil
+	return provisioned, nil
 }
 
 // secretCoordinate is THE coordinate a candy-owned secret is written to, and it must agree with

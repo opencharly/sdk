@@ -5,6 +5,7 @@ package loaderkit
 // image's ai.opencharly.need label read.
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,5 +79,22 @@ func TestScanCandy_EndpointThatDoesNotDecode(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), `candy "web": provide: endpoint: `) {
 			t.Errorf("%s: %v", path, err)
 		}
+	}
+}
+
+// An endpoint that writes no transport has the schema's default, so it equals one that writes it:
+// two endpoints are compared by their whole address (D-VAL-15).
+func TestScanCandy_EndpointHasTheDefaultTransport(t *testing.T) {
+	ly := &spec.CandyYAML{}
+	if err := yaml.Unmarshal([]byte("name: web\nprovide:\n  endpoint:\n    web: {port: 8080}\n    dns: {port: 53, transport: udp}\n"), ly); err != nil {
+		t.Fatal(err)
+	}
+	m, v, _, err := ScanInlineCandy("web", t.TempDir(), ly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]spec.Endpoint{"web": {Port: 8080, Transport: "tcp"}, "dns": {Port: 53, Transport: "udp"}}
+	if !maps.Equal(m.Endpoint, want) || !maps.Equal(v.Endpoints, want) {
+		t.Errorf("model = %v, view = %v, want %v", m.Endpoint, v.Endpoints, want)
 	}
 }

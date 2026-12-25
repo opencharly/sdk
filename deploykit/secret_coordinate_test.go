@@ -84,10 +84,30 @@ esac
 exit 0
 `
 	bin := filepath.Join(dir, "podman")
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatalf("writing fake engine: %v", err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// capturedStderr returns what run prints to stderr.
+func capturedStderr(t *testing.T, run func()) string {
+	t.Helper()
+	orig := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	os.Stderr = w
+	run()
+	os.Stderr = orig
+	_ = w.Close()
+	captured, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("reading captured stderr: %v", err)
+	}
+	_ = r.Close()
+	return string(captured)
 }
 
 // TestProvisionPodmanSecrets_AutoGenWritesToTheOverride is the regression test for sdk#526: with
@@ -106,7 +126,7 @@ func TestProvisionPodmanSecrets_AutoGenWritesToTheOverride(t *testing.T) {
 	s := CollectedSecret{Name: "charly-app-api-key", SecretName: "API_KEY", Env: "API_KEY",
 		Service: "charly/api-key", Key: "qdrant"}
 
-	provisioned, _, err := ProvisionPodmanSecrets("podman", "app", "", []CollectedSecret{s}, true, "", cred)
+	provisioned, err := ProvisionPodmanSecrets("podman", "app", "", []CollectedSecret{s}, true, "", cred)
 	if err != nil {
 		t.Fatalf("ProvisionPodmanSecrets: %v", err)
 	}
@@ -139,7 +159,7 @@ func TestProvisionPodmanSecrets_AutoGenKeepsTheDefaultWithoutAnOverride(t *testi
 	}
 	s := CollectedSecret{Name: "charly-app-token", SecretName: "TOKEN", Env: "TOKEN"}
 
-	if _, _, err := ProvisionPodmanSecrets("podman", "app", "", []CollectedSecret{s}, true, "", cred); err != nil {
+	if _, err := ProvisionPodmanSecrets("podman", "app", "", []CollectedSecret{s}, true, "", cred); err != nil {
 		t.Fatalf("ProvisionPodmanSecrets: %v", err)
 	}
 	if len(writes) != 1 || writes[0][0] != "charly/secret" || writes[0][1] != "charly-app-token" {
@@ -168,7 +188,7 @@ func TestProvisionPodmanSecrets_InteractiveWritesToTheOverride(t *testing.T) {
 	s := CollectedSecret{Name: "charly-app-api-key", SecretName: "API_KEY", Env: "API_KEY",
 		Service: "charly/api-key", Key: "qdrant"}
 
-	if _, _, err := ProvisionPodmanSecrets("podman", "app", "", []CollectedSecret{s}, false, "", cred); err != nil {
+	if _, err := ProvisionPodmanSecrets("podman", "app", "", []CollectedSecret{s}, false, "", cred); err != nil {
 		t.Fatalf("ProvisionPodmanSecrets: %v", err)
 	}
 	if len(writes) != 1 || writes[0][0] != "charly/api-key" || writes[0][1] != "qdrant" || writes[0][2] != "entered-by-operator" {
@@ -192,22 +212,9 @@ func TestProvisionPodmanSecrets_MissingValueHintNamesTheOverride(t *testing.T) {
 	s := CollectedSecret{Name: "charly-app-api-key", SecretName: "API_KEY", Env: "API_KEY",
 		Service: "charly/api-key", Key: "qdrant"}
 
-	// Capture stderr around the call.
-	origStderr := os.Stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe: %v", err)
-	}
-	os.Stderr = w
-	_, _, _ = ProvisionPodmanSecrets("podman", "app", "", []CollectedSecret{s}, false, "", cred)
-	_ = w.Close()
-	os.Stderr = origStderr
-	captured, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatalf("reading captured stderr: %v", err)
-	}
-	_ = r.Close()
-	out := string(captured)
+	out := capturedStderr(t, func() {
+		_, _ = ProvisionPodmanSecrets("podman", "app", "", []CollectedSecret{s}, false, "", cred)
+	})
 	if !strings.Contains(out, "charly secrets set charly/api-key qdrant") {
 		t.Errorf("the hint does not name the declared coordinate; got:\n%s", out)
 	}

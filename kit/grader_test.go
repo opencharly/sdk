@@ -116,6 +116,36 @@ func TestAgentGrader_UnparseableIsFail(t *testing.T) {
 	}
 }
 
+// TestAgentGrader_FailedCallIsNoVerdict: a provider failure fails the step and is never reported as
+// the harness's own rejection, whatever the CLI prints before it. "agent: <evidence>" is the message
+// of an answer; the control rows prove that an answer after the prompt still gets it.
+func TestAgentGrader_FailedCallIsNoVerdict(t *testing.T) {
+	const (
+		quota    = "echo 'API Error: 429 Too Many Requests'"
+		noAnswer = "agent grader returned no parseable verdict: "
+	)
+	for _, c := range []struct {
+		name, script, message string
+		status                spec.Status
+	}{
+		{"a 429 alone", quota, noAnswer, StatusFail},
+		{"a 429 and exit 1", quota + " >&2; exit 1", "agent grader launch failed: ", StatusFail},
+		{"the prompt, then a 429", `printf '%s\n' "$0"; ` + quota, noAnswer, StatusFail},
+		{"the prompt quoted, then a 429", `printf '%s\n' "$0" | sed 's/^/> /'; ` + quota, noAnswer, StatusFail},
+		{"the prompt wrapped, then a 429", `printf '%s\n' "$0" | fold -w 100; ` + quota, noAnswer, StatusFail},
+		{"the prompt, then a rejection", `printf '%s\n' "$0"; echo '{"verdict":"fail","evidence":"it is green"}'`, "agent: it is green", StatusFail},
+		{"the prompt, then a confirmation", `printf '%s\n' "$0"; echo '{"verdict":"pass","evidence":"it is blue"}'`, "agent: it is blue", StatusPass},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ai := &spec.Harness{Argv: []spec.Text{"sh", "-c", spec.Text(c.script), "${PROMPT}"}}
+			res := (&AgentGrader{Agent: ai, Target: "check-pod"}).Grade(context.Background(), stepkit.GraderRequest{Text: "the image is blue", ReadOnly: true})
+			if res.Status != c.status || !strings.HasPrefix(res.Message, c.message) {
+				t.Fatalf("got status=%v message=%q, want status=%v and the message to begin with %q", res.Status, res.Message, c.status, c.message)
+			}
+		})
+	}
+}
+
 // --- buildGraderPrompt ---------------------------------------------------
 
 // TestBuildGraderPrompt_PillarName is the check-coverage gate for the grader

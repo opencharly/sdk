@@ -343,6 +343,14 @@ func populateFromYAML(m *spec.CandyModel, v *spec.CandyView, ly *spec.CandyYAML)
 	if err != nil {
 		return spec.CandyRefs{}, fmt.Errorf("candy %q: provide: %w", v.Name, err)
 	}
+	// The load does not fill the schema's defaults, and an endpoint is compared by its whole
+	// address (D-VAL-15).
+	for name, ep := range endpoints {
+		if ep.Transport == "" {
+			ep.Transport = defaultTransport()
+			endpoints[name] = ep
+		}
+	}
 	if len(endpoints) > 0 {
 		m.Endpoint, v.Endpoints = endpoints, endpoints
 	}
