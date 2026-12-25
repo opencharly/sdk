@@ -133,17 +133,20 @@ func (r *KindRow) receive(headerJSON []byte, definition string, payload []byte, 
 	if err := json.Unmarshal(payload, &written); err != nil {
 		return call, word, err
 	}
-	if err := schema.ValidateJSON(bodyDefinition(word), written.Body); err != nil {
-		return call, word, err
+	// Core derives the body of a deployment kind from its row, and holds the node to it (D-SCH-10).
+	if name := definitionOf(word); !schema.defines(name + "Kind") {
+		if err := schema.ValidateJSON(name, written.Body); err != nil {
+			return call, word, err
+		}
 	}
 	exact := json.NewDecoder(bytes.NewReader(written.Body))
 	exact.UseNumber() // a whole number stays one
 	return call, word, exact.Decode(body)
 }
 
-// bodyDefinition is the name of a kind's body in its plugin's schema: `#LocalSetup` for `local_setup`
+// definitionOf is the name of a word in its plugin's schema, a kind's body: `#LocalSetup` for `local_setup`
 // (D-SCH-10). A plugin serves its words without their namespace (D-PLUG-7).
-func bodyDefinition(word string) string {
+func definitionOf(word string) string {
 	name := "#"
 	for part := range strings.FieldsFuncSeq(word, func(r rune) bool { return r == '_' }) {
 		name += strings.ToUpper(part[:1]) + part[1:]
