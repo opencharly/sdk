@@ -4,7 +4,7 @@ package deploykit
 // locally from the packaging project's own pins.
 //
 // A native charly package ships the shared `charly-lib` host at /usr/lib/charly/plugins with one
-// `plugin-<word>` symlink per welded plugin (sdk/packagekit's shared-host layout). A release build
+// `plugin-<word>` symlink per welded plugin (the shared-host layout of `release-package`). A release build
 // produces that directory in opencharly/charly-lib's workflow; a check bed installs the build under
 // test (DESIGN D-CHK-4) and never pulls a published artifact, so it produces the same directory
 // here: clone each pinned plugin at its tag, generate the host with charlylib/hostgen, build it,
@@ -144,7 +144,7 @@ func buildDevPlugins(ctx context.Context, binary, pinsPath, work, out string) er
 	return layOutDevPlugins(ctx, binary, src, out, pins)
 }
 
-// layOutDevPlugins writes the shared-host layout sdk/packagekit packages: a `plugin-<word>`
+// layOutDevPlugins writes the shared-host layout `release-package` packages: a `plugin-<word>`
 // symlink to the host, its `.providers` manifest, and its own candy as `<plugin>.candy.yml`.
 func layOutDevPlugins(ctx context.Context, binary, src, out string, pins []hostgen.Pin) error {
 	for _, p := range pins {

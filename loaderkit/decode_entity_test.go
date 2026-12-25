@@ -38,12 +38,8 @@ func TestLibvirtListeners_OpaqueNotExpander(t *testing.T) {
 	}
 }
 
-// TestPackagingRejectsScalar proves the candy-manifest packaging: field is CUE-CLOSED to the
-// #Packaging shape (schema/candy.cue) — a scalar form is rejected at CUE decode time (struct vs
-// string type mismatch), and a proper map decodes into CandyYAML.Packaging. The old localpkg:
-// per-format map (deleted with the nFPM cutover) had the same closed-shape test; the packaging:
-// section replaced it as the single source of package metadata. The decode path is the SAME
-// DecodeEntityViaCUE every candy manifest goes through.
+// TestPackagingRejectsScalar: the `packaging:` of a candy is #Packaging of spec, so a scalar is refused
+// and a map decodes into CandyYAML.Packaging.
 func TestPackagingRejectsScalar(t *testing.T) {
 	decode := func(body string) (spec.CandyYAML, error) {
 		var doc yaml.Node
@@ -66,16 +62,11 @@ func TestPackagingRejectsScalar(t *testing.T) {
 	ly, err := decode(`name: t
 packaging:
   name: charly
-  description: The charly CLI
-  maintainer: OpenCharly
   depend:
     deb: [curl]
   variant:
     minimal:
-      description: Minimal charly
-      plugin: [command:box]
-  formats:
-    deb: {}
+      plugin: [box]
 `)
 	if err != nil {
 		t.Fatalf("map form should decode, got %v", err)
@@ -83,13 +74,13 @@ packaging:
 	if ly.Packaging == nil {
 		t.Fatal("decoded packaging = nil")
 	}
-	if ly.Packaging.Name != "charly" || ly.Packaging.Maintainer != "OpenCharly" {
-		t.Errorf("decoded packaging = %+v, want name=charly maintainer=OpenCharly", ly.Packaging)
+	if ly.Packaging.Name != "charly" {
+		t.Errorf("decoded packaging = %+v, want name=charly", ly.Packaging)
 	}
 	if ly.Packaging.Variant["minimal"] == nil || len(ly.Packaging.Variant["minimal"].Plugin) != 1 {
 		t.Errorf("decoded variant = %+v, want minimal with one plugin", ly.Packaging.Variant)
 	}
-	if len(ly.Packaging.Depend["deb"]) != 1 || ly.Packaging.Formats["deb"] == nil {
-		t.Errorf("decoded depend/formats = %+v / %+v, want deb with one dep and a deb format", ly.Packaging.Depend, ly.Packaging.Formats)
+	if len(ly.Packaging.Depend["deb"]) != 1 {
+		t.Errorf("decoded depend = %+v, want deb with one package", ly.Packaging.Depend)
 	}
 }
