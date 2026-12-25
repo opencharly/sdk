@@ -521,6 +521,33 @@ func TestBuild_ConcurrentSameKeySerializes(t *testing.T) {
 	}
 }
 
+// The key of a directory is that of its view from the store, which has no modes of its own (D-STORE-3).
+func TestKey_IsTheSameForAViewOfTheSource(t *testing.T) {
+	src := testModule(t, t.TempDir())
+	if err := os.Chmod(filepath.Join(src, "main.go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	store, view := storekit.OpenStoreDir(t.TempDir()), filepath.Join(t.TempDir(), filepath.Base(src))
+	tree, err := store.PutTree(src, "application/vnd.opencharly.test.v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MaterializeTree(tree, view); err != nil {
+		t.Fatal(err)
+	}
+	of := map[string]string{}
+	for _, dir := range []string{src, view} {
+		key, err := ComputeKey(dir, "plugin-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		of[dir] = key.String()
+	}
+	if of[src] != of[view] {
+		t.Errorf("the source has the key %s\nand its view %s", of[src], of[view])
+	}
+}
+
 // TestKey_GOWORKIsContentNotPath — the GOWORK axis, split out so each key axis is its own
 // test (a single 300-line assertion chain is both unreadable and, as CI found, over the
 // complexity gate).

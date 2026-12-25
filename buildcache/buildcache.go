@@ -412,8 +412,8 @@ func localReplaceDirs(dir string) []string {
 	return out
 }
 
-// hashDirContent feeds every file under root into h: its root-relative path, its executable bit,
-// and its bytes. Traversal is lexical (filepath.WalkDir), so the digest is order-stable.
+// hashDirContent feeds every file under root into h: its root-relative path and its bytes. Its mode
+// stays out: `go build` does not read it, and a view from the store does not have it. Traversal is lexical (filepath.WalkDir), so the digest is order-stable.
 //
 // .git is skipped — it is huge, it churns on every index refresh, and it says nothing about the
 // bytes the compiler reads. A submodule bump still invalidates, because it rewrites the WORKING
@@ -459,7 +459,7 @@ func hashDirContent(h io.Writer, root string) error {
 		if _, cerr := io.Copy(fh, f); cerr != nil {
 			return cerr
 		}
-		fmt.Fprintf(h, "F %s %o %s\n", rel, info.Mode().Perm()&0o111, hex.EncodeToString(fh.Sum(nil)))
+		fmt.Fprintf(h, "F %s %s\n", rel, hex.EncodeToString(fh.Sum(nil)))
 		return nil
 	})
 }
