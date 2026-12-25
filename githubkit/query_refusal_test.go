@@ -6,8 +6,11 @@ import (
 	"testing"
 )
 
-func TestCallerMalformedQueryIsNotSilentlyDropped(t *testing.T) {
-	for _, path := range []string{"/x?since=%GG&per_page=1", "/x?since=2026-12-23T09:00:00Z;per_page=1", "/x?per_page=1#fragment"} {
+func TestCallerInvalidAPIPathIsRefusedBeforeTransport(t *testing.T) {
+	for _, path := range []string{
+		"", "x", "https://invalid.example/x", "//invalid.example/x", "///x",
+		"/x?since=%GG&per_page=1", "/x?since=2026-12-23T09:00:00Z;per_page=1", "/x?per_page=1#fragment",
+	} {
 		for _, method := range []string{"all", "page", "get", "diff"} {
 			t.Run(method+path, func(t *testing.T) {
 				calls := 0

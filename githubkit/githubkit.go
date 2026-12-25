@@ -181,7 +181,7 @@ func parseAPIPath(path string) (*url.URL, url.Values, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("github: %w", err)
 	}
-	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || u.IsAbs() || u.Host != "" || strings.Contains(path, "#") {
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.Contains(path, "#") {
 		return nil, nil, fmt.Errorf("github: invalid API-relative path %q", path)
 	}
 	q, err := url.ParseQuery(u.RawQuery)
