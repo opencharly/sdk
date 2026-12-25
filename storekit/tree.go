@@ -132,9 +132,9 @@ func (s *Store) ReadTree(entryDigest string) (*TreeEntry, error) {
 	return &entry, nil
 }
 
-// MaterializeTree reconstructs a stored tree at dest, its files as HARDLINKS to the store's blobs, which have blobMode.
-// dest is a new or an empty directory. The file set is created deterministically (paths sorted) so a partial failure is reproducible rather than
-// order-dependent.
+// MaterializeTree reconstructs a stored tree at dest, a new or an empty directory. Its files are HARDLINKS to
+// the store's blobs, so they have blobMode. The file set is created deterministically (paths sorted) so a
+// partial failure is reproducible rather than order-dependent.
 func (s *Store) MaterializeTree(entryDigest, dest string) error {
 	entry, err := s.ReadTree(entryDigest)
 	if err != nil {
