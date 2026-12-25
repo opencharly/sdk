@@ -35,6 +35,11 @@ func NewSchemaValidator(schemaFS fs.FS, dir string) (*SchemaValidator, error) {
 	return &SchemaValidator{ctx: ctx, value: value}, nil
 }
 
+// defines reports whether the schema has a definition of that name, such as `#VolumeKind`.
+func (v *SchemaValidator) defines(definition string) bool {
+	return v.value.LookupPath(cue.ParsePath(definition)).Exists()
+}
+
 // Validate checks a value against a named definition in the compiled schema.
 func (v *SchemaValidator) Validate(definition string, value any) error {
 	return climodel.ValidateCUEValue(v.ctx, v.value, definition, value)
