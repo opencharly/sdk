@@ -19,10 +19,6 @@ import (
 // existing destination itself, so re-publishing over a stale view is safe and atomic at the
 // filesystem level: a reader (the LocalTransport.Connect that spawns the binary) sees either the
 // complete old view or the complete new one.
-//
-// The blob's mode is NOT set here. A view is a hardlink, so the mode must be applied once to the
-// shared inode by the caller (Build does `os.Chmod(viewPath, 0o755)`); mode is not part of a
-// digest, which is why it is the consumer's concern and why the store exposes no chmod call.
 func linkView(store *storekit.Store, payloadDigest, viewPath string) error {
 	if err := store.LinkBlob(payloadDigest, viewPath); err != nil {
 		return fmt.Errorf("link payload %s: %w", payloadDigest, err)

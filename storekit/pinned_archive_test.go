@@ -1,7 +1,6 @@
 package storekit
 
 import (
-	"os"
 	"testing"
 )
 
@@ -58,9 +57,7 @@ func TestImageStoreArchiveByDigestKeepsPinnedArtifactAfterRebuild(t *testing.T) 
 	}
 	changed := append([]byte(nil), before.layer...)
 	changed[0] ^= 1
-	if err := os.WriteFile(path, changed, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	damage(t, path, changed)
 	if path, err := images.ArchiveByDigest(pinned); err == nil || path != "" {
 		t.Fatalf("corrupted pinned image = %q,%v", path, err)
 	}

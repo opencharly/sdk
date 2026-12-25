@@ -266,18 +266,11 @@ func Build(ctx context.Context, req Request) (Result, error) {
 		return Result{}, fmt.Errorf("plugin %q: publish payload blob: %w", req.Name, perr)
 	}
 
-	// Publish the view as a HARDLINK of the payload blob, then make it executable. A link failure
+	// Publish the view as a HARDLINK of the payload blob, which is executable. A link failure
 	// is a hard error by design (no copy fallback).
 	if err := linkView(store, payloadDigest, viewPath); err != nil {
 		return Result{}, fmt.Errorf("plugin %q: link view %s: %w", req.Name, viewPath, err)
 	}
-	// The view is a HARDLINK, so this chmod lands on the shared inode — the mode is applied once
-	// to the blob's one instance. Mode is not part of a digest, which is exactly why this is the
-	// consumer's concern and not a store call (and why no ChmodBlob exists).
-	if err := os.Chmod(viewPath, 0o755); err != nil {
-		return Result{}, fmt.Errorf("plugin %q: make view %s executable: %w", req.Name, viewPath, err)
-	}
-
 	if kerr == nil {
 		// PutEntry writes the manifest blob itself (marshalled entry + index pointer), so this
 		// package never hand-rolls one. Annotations are the RESOLUTION RECORD (D-STORE-5) and sit
@@ -419,8 +412,8 @@ func localReplaceDirs(dir string) []string {
 	return out
 }
 
-// hashDirContent feeds every file under root into h: its root-relative path, its executable bit,
-// and its bytes. Traversal is lexical (filepath.WalkDir), so the digest is order-stable.
+// hashDirContent feeds every file under root into h: its root-relative path and its bytes. Its mode
+// stays out: `go build` does not read it, and a view from the store does not have it. Traversal is lexical (filepath.WalkDir), so the digest is order-stable.
 //
 // .git is skipped — it is huge, it churns on every index refresh, and it says nothing about the
 // bytes the compiler reads. A submodule bump still invalidates, because it rewrites the WORKING
@@ -466,7 +459,7 @@ func hashDirContent(h io.Writer, root string) error {
 		if _, cerr := io.Copy(fh, f); cerr != nil {
 			return cerr
 		}
-		fmt.Fprintf(h, "F %s %o %s\n", rel, info.Mode().Perm()&0o111, hex.EncodeToString(fh.Sum(nil)))
+		fmt.Fprintf(h, "F %s %s\n", rel, hex.EncodeToString(fh.Sum(nil)))
 		return nil
 	})
 }

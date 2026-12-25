@@ -659,9 +659,7 @@ func TestRegistryReportsStoreReadFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The index still names the digest, but the bytes no longer match it.
-		if err := os.WriteFile(entryBlob, []byte("corrupt entry manifest"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		damage(t, entryBlob, []byte("corrupt entry manifest"))
 		if rec := registryDo(t, Registry(st), http.MethodGet, "/v2/registry/manifests/v1.0.0"); rec.Code != http.StatusInternalServerError {
 			t.Fatalf("GET a manifest whose blob is corrupt = %d, want 500", rec.Code)
 		}
@@ -680,9 +678,7 @@ func TestRegistryReportsStoreReadFailures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(blob, []byte("corrupt payload"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		damage(t, blob, []byte("corrupt payload"))
 		if rec := registryDo(t, Registry(st), http.MethodGet, "/v2/registry/blobs/"+digest); rec.Code != http.StatusInternalServerError {
 			t.Fatalf("GET a blob whose bytes are corrupt = %d, want 500", rec.Code)
 		}
