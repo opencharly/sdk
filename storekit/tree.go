@@ -89,7 +89,7 @@ func (s *Store) addToTree(entry *TreeEntry, at, rel string, d fs.DirEntry) error
 	switch {
 	case d.IsDir():
 		below, err := os.ReadDir(at)
-		if err == nil && len(below) == 0 && rel != "." {
+		if err == nil && len(below) == 0 {
 			entry.Dirs = append(entry.Dirs, rel)
 		}
 		return err

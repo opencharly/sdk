@@ -186,3 +186,19 @@ func TestATreeCannotLeadOutOfItsView(t *testing.T) {
 		}
 	}
 }
+
+// TestAViewOfAnEmptyDirectoryIsAnEmptyDirectory: the directory itself is stored when nothing is in it.
+func TestAViewOfAnEmptyDirectoryIsAnEmptyDirectory(t *testing.T) {
+	s := newTestStore(t)
+	entry, err := s.PutTree(t.TempDir(), testTree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := filepath.Join(t.TempDir(), "view")
+	if err := s.MaterializeTree(entry, view); err != nil {
+		t.Fatal(err)
+	}
+	if below, err := os.ReadDir(view); err != nil || len(below) != 0 {
+		t.Errorf("the view = %v, %v; want an empty directory", below, err)
+	}
+}
