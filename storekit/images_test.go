@@ -165,11 +165,11 @@ func blobSet(t *testing.T, parts imageParts) map[string]bool {
 	return out
 }
 
-// TestImageStoreIsKeyedByTheArtifactDigestAndAnnotatedWithTheReference is the KEYING claim
+// TestImageStoreIsKeyedByTheArtifactDigest is the KEYING claim
 // (D-STORE-5, D-STORE-3, D-LAW-7): the store keys an artifact by the DIGEST it resolved to, the
 // reference rides as an annotation, and the stored payload carries neither a name nor a timestamp
 // (D-STORE-6).
-func TestImageStoreIsKeyedByTheArtifactDigestAndAnnotatedWithTheReference(t *testing.T) {
+func TestImageStoreIsKeyedByTheArtifactDigest(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
 	store, err := OpenImageStore()
@@ -191,9 +191,6 @@ func TestImageStoreIsKeyedByTheArtifactDigestAndAnnotatedWithTheReference(t *tes
 	}
 	if entry.Key != digest || entry.Payload != digest {
 		t.Errorf("entry = {Key:%q, Payload:%q}, want both to be the artifact digest %q", entry.Key, entry.Payload, digest)
-	}
-	if got := entry.Annotations[AnnotationImageName]; got != ref {
-		t.Errorf("the entry's %s annotation = %q, want the reference %q", AnnotationImageName, got, ref)
 	}
 	if entry.MediaType != MediaTypeOCIIndex {
 		t.Errorf("entry.MediaType = %q, want the artifact index media type %q", entry.MediaType, MediaTypeOCIIndex)
@@ -229,12 +226,8 @@ func TestImageStoreIsKeyedByTheArtifactDigestAndAnnotatedWithTheReference(t *tes
 	if held, err := store.Has("2026.296.1200"); err != nil || held {
 		t.Errorf("Has(tag-only) = (%v, %v) — the tag alone names nothing", held, err)
 	}
-	refs, err := store.List()
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	if len(refs) != 1 || refs[0] != ref {
-		t.Errorf("List() = %v, want [%q]", refs, ref)
+	if refs := names(t, store); len(refs) != 1 || refs[0] != ref {
+		t.Errorf("the references are %v, want %q", refs, ref)
 	}
 }
 
@@ -259,72 +252,6 @@ func TestImageStoreLiveArtifactKeepsItsWholeGraphReachable(t *testing.T) {
 	}
 }
 
-// TestImageStoreRebuildAppendsAndKeepsTheOldArtifactAddressable is the IDENTITY behaviour the
-// ruling turns on: a rebuild deletes NOTHING. The new artifact is a new digest, hence a new key,
-// so the store APPENDS a second entry and the previous artifact remains a first-class entry,
-// addressable by its own digest. The APPEND assertion comes first, because it is the property
-// that decides the question (a `PutEntry` keyed by the reference leaves ONE entry here).
-func TestImageStoreRebuildAppendsAndKeepsTheOldArtifactAddressable(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
-	store, err := OpenImageStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	const ref = "ghcr.io/opencharly/fedora:2026.296.1200"
-	addImage(t, store, ref, "layer-first")
-	firstEntries, err := store.store.Entries()
-	if err != nil || len(firstEntries) != 1 {
-		t.Fatalf("Entries after one build = (%d, %v), want one", len(firstEntries), err)
-	}
-	firstKey := firstEntries[0].Key
-	addImage(t, store, ref, "layer-second")
-
-	entries, err := store.store.Entries()
-	if err != nil {
-		t.Fatalf("Entries: %v", err)
-	}
-	named := map[string]bool{}
-	for _, e := range entries {
-		if e.Annotations[AnnotationImageName] != ref {
-			continue
-		}
-		named[e.Key] = true
-		if e.Key != e.Payload {
-			t.Errorf("entry %q names payload %q — an artifact entry is keyed by its own digest", e.Key, e.Payload)
-		}
-	}
-	if len(named) != 2 {
-		t.Fatalf("%d distinct entr(ies) name %q, want 2 — a rebuild APPENDS, it does not replace", len(named), ref)
-	}
-	// AND THE OLD ARTIFACT IS STILL AN ENTRY, addressable by its own digest — not merely bytes on
-	// disk: `LookupEntry(digest)` answers.
-	if _, found, err := store.store.LookupEntry(firstKey); err != nil || !found {
-		t.Fatalf("the superseded artifact %s is no longer addressable by digest (found=%v, err=%v)", firstKey, found, err)
-	}
-	secondKey := ""
-	for key := range named {
-		if key != firstKey {
-			secondKey = key
-		}
-	}
-	if secondKey == "" || secondKey == firstKey {
-		t.Fatalf("the rebuild produced no second artifact: %v", named)
-	}
-	if got, ok, lerr := store.Lookup(ref); lerr != nil || !ok || got != secondKey {
-		t.Errorf("Lookup(%q) = (%q, %v, %v), want the newer artifact %q", ref, got, ok, lerr, secondKey)
-	}
-	// The store's LIST is references, so a rebuild keeps it at one.
-	if refs, err := store.List(); err != nil {
-		t.Fatal(err)
-	} else if len(refs) != 1 || refs[0] != ref {
-		t.Errorf("List() = %v after a rebuild, want one reference %q", refs, ref)
-	}
-	// Both artifacts are live, so the sweep must reclaim nothing yet.
-	if sweepable := unresolvable(t, store); len(sweepable) != 0 {
-		t.Fatalf("the sweep would reclaim %d blob(s) of two LIVE artifacts: %v", len(sweepable), sweepable)
-	}
-}
-
 // TestImageStoreSupersededArtifactIsTheSweepsDecision is D-STORE-7 from the store's side: reclaiming
 // a superseded artifact is the SWEEP's decision, made from what the store exposes — the entry's key
 // (the digest), its reference and its build time — and never something a build performs. Deleting
@@ -338,30 +265,16 @@ func TestImageStoreSupersededArtifactIsTheSweepsDecision(t *testing.T) {
 	}
 	const ref = "ghcr.io/opencharly/fedora:2026.296.1200"
 	first := addImage(t, store, ref, "layer-first")
-	second := addImage(t, store, ref, "layer-second")
-
-	entries, err := store.store.Entries()
-	if err != nil {
-		t.Fatalf("Entries: %v", err)
-	}
-	keys := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if e.Annotations[AnnotationImageName] == ref {
-			keys = append(keys, e.Key)
-		}
-	}
-	if len(keys) != 2 {
-		t.Fatalf("%d entr(ies) name %q, want 2 (the superseded artifact and the current one)", len(keys), ref)
-	}
-	// The sweep keeps what state references — the artifact the reference resolves to NOW — and
-	// names the superseded one by its digest.
-	current, ok, err := store.Lookup(ref)
+	superseded, ok, err := store.Lookup(ref)
 	if err != nil || !ok {
 		t.Fatalf("Lookup(%q) = (_, %v, %v)", ref, ok, err)
 	}
-	superseded := keys[0]
-	if superseded == current {
-		superseded = keys[1]
+	second := addImage(t, store, ref, "layer-second")
+
+	// The sweep keeps the image the reference means now.
+	current, ok, err := store.Lookup(ref)
+	if err != nil || !ok {
+		t.Fatalf("Lookup(%q) = (_, %v, %v)", ref, ok, err)
 	}
 	if removed, derr := store.store.DeleteEntry(superseded); derr != nil || !removed {
 		t.Fatalf("DeleteEntry(%q) = (%v, %v)", superseded, removed, derr)
@@ -475,12 +388,9 @@ func TestConcurrentImageStoreAddsKeepEveryReference(t *testing.T) {
 		}
 	}
 
-	after, err := store.List()
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
+	after := names(t, store)
 	if len(after) != writers {
-		t.Fatalf("List() has %d references, want all %d — a concurrent writer's entry was lost", len(after), writers)
+		t.Fatalf("the store has %d references, want all %d — a concurrent writer's entry was lost", len(after), writers)
 	}
 	for _, want := range refs {
 		found := false
@@ -492,69 +402,6 @@ func TestConcurrentImageStoreAddsKeepEveryReference(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("the store lost reference %q: %v", want, after)
-		}
-	}
-}
-
-// TestImageStoreIdenticalContentUnderTwoReferencesKeepsBoth: two builds that produce
-// byte-identical content under DIFFERENT references (two sessions building the same base, or one
-// box tagged twice) land on ONE content-keyed entry, and that entry answers for BOTH: each
-// reference resolves to the one content address, List names both, and each Archive names the
-// reference it was asked for.
-func TestImageStoreIdenticalContentUnderTwoReferencesKeepsBoth(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
-	store, err := OpenImageStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	const first = "ghcr.io/opencharly/fedora:2026.338.1620"
-	const second = "ghcr.io/opencharly/fedora:check-tunnel-pod-2026.338.1620"
-	parts := newImageParts(t, "identical-layer")
-	for _, ref := range []string{first, second} {
-		path := writeImageArchive(t, filepath.Join(t.TempDir(), "export.tar"), ref, parts, true)
-		if _, err := store.Add(path, ref); err != nil {
-			t.Fatalf("Add(%q): %v", ref, err)
-		}
-	}
-
-	digests := make([]string, 0, 2)
-	for _, ref := range []string{first, second} {
-		digest, ok, err := store.Lookup(ref)
-		if err != nil || !ok {
-			t.Fatalf("Lookup(%q) = (_, %v, %v) — adding identical content under another reference must not unname this one", ref, ok, err)
-		}
-		digests = append(digests, digest)
-	}
-	if digests[0] != digests[1] {
-		t.Errorf("the two references resolve to %q and %q, want the one content address", digests[0], digests[1])
-	}
-	// One content, one entry: the store keys by the artifact, so identical bytes are stored once.
-	entries, err := store.store.Entries()
-	if err != nil {
-		t.Fatalf("Entries: %v", err)
-	}
-	if len(entries) != 1 || entries[0].Key != digests[0] {
-		t.Fatalf("Entries() = %+v, want exactly one entry keyed by %q", entries, digests[0])
-	}
-	refs, err := store.List()
-	if err != nil {
-		t.Fatalf("List: %v", err)
-	}
-	if len(refs) != 2 || refs[0] != first || refs[1] != second {
-		t.Errorf("List() = %v, want both references [%q %q]", refs, first, second)
-	}
-	// Each reference exports under its OWN name: the archive an engine loads names what was asked.
-	for _, ref := range []string{first, second} {
-		archive, err := store.Archive(ref)
-		if err != nil {
-			t.Fatalf("Archive(%q): %v", ref, err)
-		}
-		idx, err := readArchiveIndex(archive)
-		if err != nil {
-			t.Fatalf("read the archive index of %q: %v", ref, err)
-		}
-		if got := idx.Manifests[0].Annotations[AnnotationImageName]; got != ref {
-			t.Errorf("Archive(%q) names %q", ref, got)
 		}
 	}
 }

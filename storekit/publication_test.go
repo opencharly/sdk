@@ -26,7 +26,7 @@ func TestImageAddRejectsIncompleteIndex(t *testing.T) {
 	got, err := s.Add(writeImageArchive(t, filepath.Join(t.TempDir(), "bad.tar"), ref, bad, true), ref)
 	if got != "" || err == nil {
 		if got != "" {
-			p, rerr := s.ArchiveByDigest(got)
+			p, rerr := s.ArchiveByDigest(got, ref)
 			t.Logf("Add returned %s but reading returned %q %v", got, p, rerr)
 		}
 		t.Fatalf("incomplete archive accepted: %q %v", got, err)
@@ -78,7 +78,7 @@ func TestPublishIndexUsesExactGraph(t *testing.T) {
 	if err = s.store.RemoveBlob(layer); err == nil {
 		t.Fatal("cleanup removed a referenced layer")
 	}
-	path, err := s.ArchiveByDigest(root)
+	path, err := s.ArchiveByDigest(root, "x")
 	if err != nil || path == "" {
 		t.Fatalf("reopen=%q %v", path, err)
 	}

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"slices"
 	"sync"
@@ -43,7 +42,8 @@ const (
 //
 // On disk it is an OCI image manifest. Its layers are the files, and its config blob is the record: the key and
 // the annotations, with every time among them, so none is part of the content (D-STORE-6). A payload that is an
-// image has a manifest of its own, so that is the entry, and its record stands on its descriptor in the index.
+// image has a manifest of its own, so that is the entry, and it has no record: what is to be recorded of an image is
+// an entry beside it.
 type Entry struct {
 	// Key is the identity of the inputs, given by the caller, who has to know it before the content exists. Two
 	// keys may have the same content, which is then stored once.
@@ -111,6 +111,8 @@ func (e Entry) check() error {
 		return fmt.Errorf("entry %q has no media type", e.Key)
 	case (e.Payload == "") == (e.Tree == ""):
 		return fmt.Errorf("entry %q has either a payload or a tree", e.Key)
+	case isImageMediaType(e.MediaType) && len(e.Annotations) > 0:
+		return fmt.Errorf("entry %q is an image, which has no record", e.Key)
 	}
 	return nil
 }
@@ -166,7 +168,6 @@ func (d indexDescriptor) key() string { return d.Annotations[AnnotationRefName] 
 func (s *Store) describe(e Entry) (indexDescriptor, error) {
 	named := map[string]string{AnnotationRefName: e.Key}
 	if isImageMediaType(e.MediaType) {
-		maps.Copy(named, e.Annotations)
 		desc, err := s.descriptor(e.MediaType, e.Payload)
 		desc.Annotations = named
 		return desc, err
@@ -242,8 +243,7 @@ func (s *Store) putJSON(mediaType string, v any) (indexDescriptor, error) {
 // entry reads what a descriptor of the index names.
 func (s *Store) entry(d indexDescriptor) (*Entry, error) {
 	if d.ArtifactType == "" {
-		e := d.imageEntry()
-		return &e, nil
+		return &Entry{Key: d.key(), MediaType: d.MediaType, Payload: d.Digest}, nil
 	}
 	var manifest entryManifest
 	if err := s.readJSON(d.Digest, &manifest); err != nil {
@@ -263,12 +263,6 @@ func (s *Store) entry(d indexDescriptor) (*Entry, error) {
 		e.Payload = first.Digest
 	}
 	return e, nil
-}
-
-func (d indexDescriptor) imageEntry() Entry {
-	annotations := maps.Clone(d.Annotations)
-	delete(annotations, AnnotationRefName)
-	return Entry{Key: d.key(), MediaType: d.MediaType, Payload: d.Digest, Annotations: annotations}
 }
 
 func (s *Store) readJSON(dgst string, into any) error {

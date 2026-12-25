@@ -15,13 +15,11 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // newMutationRoot isolates the cache and runtime roots for one test, so the store index's lock
@@ -120,58 +118,6 @@ func TestImageStoreHasReportsAnUnreadableIndex(t *testing.T) {
 	}
 }
 
-// TestImageStoreResolvesTheNewestEntryAndTheLaterOnATie kills images.go:193:11 (`best == nil`):
-// an entry later in index order but OLDER by build time must not displace the newest one, and on
-// an equal build time the later write wins (the documented tie-break).
-func TestImageStoreResolvesTheNewestEntryAndTheLaterOnATie(t *testing.T) {
-	newMutationRoot(t)
-	store, err := OpenImageStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := store.store.PutBlob([]byte("artifact payload shared by every entry"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	put := func(ref, key, created string) {
-		t.Helper()
-		if _, err := store.store.PutEntry(Entry{
-			Key:       key,
-			MediaType: MediaTypeOCIIndex,
-			Payload:   payload,
-			Annotations: map[string]string{
-				AnnotationImageName:       ref,
-				AnnotationImageReferences: ref,
-				AnnotationCreated:         created,
-			},
-		}); err != nil {
-			t.Fatalf("PutEntry(%q): %v", key, err)
-		}
-	}
-
-	const ref = "ghcr.io/opencharly/order:2026.296.1200"
-	put(ref, "digest-newer", "2026-02-01T00:00:00Z")
-	put(ref, "digest-older", "2026-01-01T00:00:00Z")
-	got, ok, err := store.Lookup(ref)
-	if err != nil || !ok {
-		t.Fatalf("Lookup(%q) = (_, %v, %v)", ref, ok, err)
-	}
-	if got != "digest-newer" {
-		t.Fatalf("Lookup(%q) = %q, want the NEWER entry despite the older one being later in index order", ref, got)
-	}
-
-	const tieRef = "ghcr.io/opencharly/order:2026.296.1201"
-	put(tieRef, "tie-first", "2026-03-01T00:00:00Z")
-	put(tieRef, "tie-second", "2026-03-01T00:00:00Z")
-	got, ok, err = store.Lookup(tieRef)
-	if err != nil || !ok {
-		t.Fatalf("Lookup(%q) = (_, %v, %v)", tieRef, ok, err)
-	}
-	if got != "tie-second" {
-		t.Fatalf("Lookup(%q) = %q, want the LATER write on an equal build time", tieRef, got)
-	}
-}
-
 // writeImageArchiveWithIndex writes an OCI archive whose index.json is exactly idx. The shared
 // helper pins one index shape; the created-time and media-type arms need to vary it.
 func writeImageArchiveWithIndex(t *testing.T, path string, idx *storeIndex, blobs [][]byte) string {
@@ -208,81 +154,6 @@ func writeImageArchiveWithIndex(t *testing.T, path string, idx *storeIndex, blob
 	return path
 }
 
-// TestImageStoreRecordedCreatedTimeComesFromTheExportOrTheClock kills two terms:
-//   - images.go:344:59 (exportCreated returns the first NON-EMPTY created annotation), and
-//   - images.go:297:13 (Add falls back to the clock only when the export carries none).
-func TestImageStoreRecordedCreatedTimeComesFromTheExportOrTheClock(t *testing.T) {
-	newMutationRoot(t)
-	store, err := OpenImageStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	createdOf := func(ref string) string {
-		t.Helper()
-		entries, err := store.store.Entries()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range entries {
-			if e.Annotations[AnnotationImageName] == ref {
-				return e.Annotations[AnnotationCreated]
-			}
-		}
-		t.Fatalf("no store entry names %q", ref)
-		return ""
-	}
-
-	// The FIRST manifest carries no created annotation and the SECOND does: the export's time is
-	// the second's, which a scan that stops at an empty value would turn into the clock.
-	const exported = "2026-03-01T12:34:56Z"
-	const ref = "ghcr.io/opencharly/created:2026.296.1200"
-	parts := newImageParts(t, "layer-created")
-	index := &storeIndex{
-		SchemaVersion: 2,
-		MediaType:     MediaTypeOCIIndex,
-		Manifests: []indexDescriptor{
-			{MediaType: mediaTypeOCIManifest, Digest: parts.digest, Size: int64(len(parts.manifest)),
-				Annotations: map[string]string{AnnotationImageName: ref, AnnotationRefName: "2026.296.1200"}},
-			{MediaType: mediaTypeOCIManifest, Digest: parts.digest, Size: int64(len(parts.manifest)),
-				Annotations: map[string]string{AnnotationImageName: ref, AnnotationRefName: "2026.296.1200", AnnotationCreated: exported}},
-		},
-	}
-	path := writeImageArchiveWithIndex(t, filepath.Join(t.TempDir(), "created.tar"), index,
-		[][]byte{parts.manifest, parts.config, parts.layer})
-	if _, err := store.Add(path, ref); err != nil {
-		t.Fatalf("Add(%q): %v", ref, err)
-	}
-	if got := createdOf(ref); got != exported {
-		t.Fatalf("entry created = %q, want the export's %q", got, exported)
-	}
-
-	// No created annotation anywhere: the store records the moment it learned of the artifact.
-	const clockRef = "ghcr.io/opencharly/created:2026.296.1201"
-	clockParts := newImageParts(t, "layer-no-created")
-	clockIndex := &storeIndex{
-		SchemaVersion: 2,
-		MediaType:     MediaTypeOCIIndex,
-		Manifests: []indexDescriptor{
-			{MediaType: mediaTypeOCIManifest, Digest: clockParts.digest, Size: int64(len(clockParts.manifest)),
-				Annotations: map[string]string{AnnotationImageName: clockRef, AnnotationRefName: "2026.296.1201"}},
-		},
-	}
-	before := time.Now().Add(-time.Minute)
-	clockPath := writeImageArchiveWithIndex(t, filepath.Join(t.TempDir(), "no-created.tar"), clockIndex,
-		[][]byte{clockParts.manifest, clockParts.config, clockParts.layer})
-	if _, err := store.Add(clockPath, clockRef); err != nil {
-		t.Fatalf("Add(%q): %v", clockRef, err)
-	}
-	created := createdOf(clockRef)
-	parsed, err := time.Parse(time.RFC3339, created)
-	if err != nil {
-		t.Fatalf("entry created = %q, want an RFC3339 fallback timestamp: %v", created, err)
-	}
-	if parsed.Before(before) || parsed.After(time.Now().Add(time.Minute)) {
-		t.Fatalf("entry created = %q, want the moment the store learned of the artifact", created)
-	}
-}
-
 // TestImageStorePreservesTheArchiveMediaType kills images.go:354:19 (indexMediaType returns a
 // DECLARED media type) and images.go:485:19 (archiveIndex defaults only an ABSENT one). A
 // docker-list archive is a real non-default type, so the mutant's substitution with the OCI index
@@ -309,22 +180,8 @@ func TestImageStorePreservesTheArchiveMediaType(t *testing.T) {
 		t.Fatalf("Add(%q): %v", ref, err)
 	}
 
-	entries, err := store.store.Entries()
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, e := range entries {
-		if e.Annotations[AnnotationImageName] != ref {
-			continue
-		}
-		found = true
-		if e.MediaType != mediaTypeDockerList {
-			t.Fatalf("entry media type = %q, want the archive's declared %q", e.MediaType, mediaTypeDockerList)
-		}
-	}
-	if !found {
-		t.Fatalf("no store entry names %q", ref)
+	if e, err := store.store.ReadEntry(means(t, store, ref)); err != nil || e.MediaType != mediaTypeDockerList {
+		t.Fatalf("the entry is %+v, %v, want the media type of the archive", e, err)
 	}
 
 	archivePath, err := store.Archive(ref)
@@ -372,20 +229,7 @@ func TestImageStoreStripsOnlyTheNamingAnnotations(t *testing.T) {
 		t.Fatalf("Add(%q): %v", ref, err)
 	}
 
-	entries, err := store.store.Entries()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var entry *Entry
-	for i := range entries {
-		if entries[i].Annotations[AnnotationImageName] == ref {
-			entry = &entries[i]
-		}
-	}
-	if entry == nil {
-		t.Fatalf("no store entry names %q", ref)
-	}
-	raw, err := store.store.ReadBlob(entry.Payload)
+	raw, err := store.store.ReadBlob(means(t, store, ref))
 	if err != nil {
 		t.Fatalf("read the stored payload: %v", err)
 	}
@@ -429,20 +273,11 @@ func TestImageStoreArchiveReportsABrokenEmbeddedIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.store.PutEntry(Entry{
-		Key:       digest,
-		MediaType: MediaTypeOCIIndex,
-		Payload:   digest,
-		Annotations: map[string]string{
-			AnnotationImageName:       ref,
-			AnnotationImageReferences: ref,
-			AnnotationCreated:         "2026-03-01T00:00:00Z",
-		},
-	}); err != nil {
+	if _, err := store.store.PutEntry(Entry{Key: digest, MediaType: MediaTypeOCIIndex, Payload: digest}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.WriteArchive(ref, io.Discard); err == nil {
-		t.Fatal("WriteArchive succeeded although the image graph could not be walked")
+	if path, err := store.ArchiveByDigest(digest, ref); err == nil || path != "" {
+		t.Fatal("ArchiveByDigest succeeded although the image graph could not be walked")
 	}
 }
 

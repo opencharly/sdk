@@ -311,12 +311,20 @@ func (s *charlyImageSource) Archive(ctx context.Context, ref string) (string, er
 	return s.store.Archive(ref)
 }
 
-// List returns every reference the store holds, sorted, one per image.
+// List returns every reference to an image of the store, sorted.
 func (s *charlyImageSource) List(ctx context.Context) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s.store.List()
+	refs, err := s.store.References()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		names = append(names, ref.Name)
+	}
+	return names, nil
 }
 
 // calverKey returns the comparison key for a CalVer tag. Anything else (a

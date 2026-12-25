@@ -52,32 +52,34 @@ func (s *ImageStore) PublishIndex(ctx context.Context, digest, ref string) (stri
 	if strings.TrimSpace(ref) == "" || strings.ContainsAny(ref, "\r\n") {
 		return "", fmt.Errorf("publish image index: invalid reference %q", ref)
 	}
-	return s.store.finalizeImage(ctx, Entry{
-		Key: digest, Payload: digest, MediaType: MediaTypeOCIIndex,
-		Annotations: map[string]string{AnnotationImageName: ref, AnnotationImageReferences: ref, AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
-	})
+	if err := s.finalizeImage(ctx, digest, MediaTypeOCIIndex, ref); err != nil {
+		return "", err
+	}
+	return digest, nil
 }
 
-// finalizeImage checks everything an image consists of and gives its key to it. The references of an entry that has
-// the same content already are kept.
-func (s *Store) finalizeImage(ctx context.Context, e Entry) (string, error) {
-	if err := e.check(); err != nil {
-		return "", err
+// finalizeImage checks everything an image consists of, makes it an entry, and gives the reference to it. Both are
+// in the index at once.
+func (s *ImageStore) finalizeImage(ctx context.Context, digest, mediaType, ref string) error {
+	image := Entry{Key: digest, MediaType: mediaType, Payload: digest}
+	named, err := s.store.PutBlob([]byte(digest))
+	if err != nil {
+		return err
 	}
-	err := s.changeIndex(ctx, func(idx *storeIndex) error {
-		if err := s.checkImage(ctx, e); err != nil {
+	return s.store.changeIndex(ctx, func(idx *storeIndex) error {
+		if err := s.store.checkImage(ctx, image); err != nil {
 			return err
 		}
-		if at := idx.find(e.Key); at >= 0 {
-			e = mergeImageReferences(idx.Manifests[at].imageEntry(), e)
+		for _, e := range []Entry{image, {
+			Key: referencePrefix + ref, MediaType: mediaTypeReference, Payload: named,
+			Annotations: map[string]string{AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
+		}} {
+			if _, err := s.store.put(idx, e); err != nil {
+				return err
+			}
 		}
-		_, err := s.put(idx, e)
-		return err
+		return nil
 	})
-	if err != nil {
-		return "", err
-	}
-	return e.Payload, nil
 }
 
 func (s *Store) checkImage(ctx context.Context, e Entry) error {

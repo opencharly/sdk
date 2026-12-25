@@ -32,7 +32,7 @@ func TestAddReturnsTheArtifactPublishedByThatCall(t *testing.T) {
 		{original, first.digest},
 		{current, next.digest},
 	} {
-		staged, err := images.ArchiveByDigest(check.key)
+		staged, err := images.ArchiveByDigest(check.key, "example.invalid/x:1")
 		if err != nil {
 			t.Fatal(err)
 		}

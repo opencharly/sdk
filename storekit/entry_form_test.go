@@ -2,6 +2,7 @@ package storekit
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -116,19 +117,18 @@ func TestAnImageIsItsOwnEntry(t *testing.T) {
 	s := OpenStoreDir(t.TempDir())
 	config, layer := stored(t, s, "{}"), stored(t, s, "layer")
 	manifest := stored(t, s, `{"schemaVersion":2,"mediaType":"`+mediaTypeOCIManifest+`","config":{"digest":"`+config+`"},"layers":[{"digest":"`+layer+`"}]}`)
-	if got := put(t, s, Entry{Key: "image", MediaType: mediaTypeOCIManifest, Payload: manifest, Annotations: map[string]string{AnnotationImageName: "o/i:1"}}); got != manifest {
+	if got := put(t, s, Entry{Key: "image", MediaType: mediaTypeOCIManifest, Payload: manifest}); got != manifest {
 		t.Errorf("the entry has the manifest %s, want the image's own %s", got, manifest)
 	}
 	e, err := s.ReadEntry("image")
-	if err != nil || e.Payload != manifest || e.MediaType != mediaTypeOCIManifest || len(e.Annotations) != 1 || e.Annotations[AnnotationImageName] != "o/i:1" {
+	if err != nil || e.Payload != manifest || e.MediaType != mediaTypeOCIManifest || len(e.Annotations) != 0 {
 		t.Errorf("read back %+v, %v", e, err)
 	}
 	if left, err := s.UnreferencedBlobs(); err != nil || len(left) != 0 {
 		t.Errorf("a sweep would take %v, %v", left, err)
 	}
-	put(t, s, Entry{Key: "file", MediaType: "text/plain", Payload: layer})
-	if refs, err := s.Images().List(); err != nil || !slices.Equal(refs, []string{"o/i:1"}) {
-		t.Errorf("the images are %v, %v", refs, err)
+	if _, err := s.PutEntry(Entry{Key: "image", MediaType: mediaTypeOCIManifest, Payload: manifest, Annotations: map[string]string{AnnotationCreated: "now"}}); err == nil {
+		t.Error("a time was recorded for an image, whose manifest has no place for it")
 	}
 }
 
@@ -217,6 +217,41 @@ func TestTheRegistryServesManifests(t *testing.T) {
 	for path, want := range map[string]int{"/v2/x/manifests/" + file: 404, "/v2/x/manifests/two": 404, "/v2/x/blobs/" + file: 200} {
 		if got := get(path).Code; got != want {
 			t.Errorf("%s: %d, want %d", path, got, want)
+		}
+	}
+}
+
+// TestARefreshChangesNoEntry: asking again for what a name means makes a new entry and leaves the old one as it was,
+// also when the answer is the same. Another key with the same content keeps its own time (D-STORE-3, D-STORE-6).
+func TestARefreshChangesNoEntry(t *testing.T) {
+	s := OpenStoreDir(t.TempDir())
+	asked := func(key, content, at string) string {
+		return put(t, s, Entry{Key: key, MediaType: "text/plain", Payload: stored(t, s, content), Annotations: map[string]string{AnnotationCreated: at}})
+	}
+	first, other := asked("r:main", "rev", "2026-01-01T00:00:00Z"), asked("r:v1", "rev", "2026-02-02T00:00:00Z")
+	before, err := s.ReadBlob(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := asked("r:main", "rev", "2026-03-03T00:00:00Z")
+	if after, err := s.ReadBlob(first); err != nil || !slices.Equal(after, before) || first == second {
+		t.Errorf("the refresh made %s of %s and changed it: %s, %v", second, first, after, err)
+	}
+	var old, renewed entryManifest
+	if err := errors.Join(s.readJSON(first, &old), s.readJSON(second, &renewed)); err != nil {
+		t.Fatal(err)
+	}
+	if old.Layers[0].Digest != renewed.Layers[0].Digest || old.Config.Digest == renewed.Config.Digest {
+		t.Errorf("the content went from %v to %v and the record from %s to %s", old.Layers, renewed.Layers, old.Config.Digest, renewed.Config.Digest)
+	}
+	for key, want := range map[string][2]string{"r:main": {second, "2026-03-03T00:00:00Z"}, "r:v1": {other, "2026-02-02T00:00:00Z"}} {
+		idx, err := s.readIndex()
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := s.ReadEntry(key)
+		if err != nil || idx.Manifests[idx.at[key]].Digest != want[0] || e.Annotations[AnnotationCreated] != want[1] {
+			t.Errorf("%s is %+v, %v, want %v", key, e, err, want)
 		}
 	}
 }
