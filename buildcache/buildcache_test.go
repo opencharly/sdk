@@ -328,30 +328,21 @@ func TestBuild_NoBespokeSidecars(t *testing.T) {
 		t.Fatalf("a build temp file was left behind at %s.build", res.ViewPath)
 	}
 
-	// A store tree contains NO locks (homes rule). Walk the store and fail on any lock artifact.
+	// The store is an OCI layout and nothing else: no lock and no view stands in it (D-STORE-3).
 	store, err := storekit.Open()
 	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
+		t.Fatal(err)
 	}
-	var offenders []string
-	if walkErr := filepath.WalkDir(store.Dir(), func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		name := d.Name()
-		if name == "locks" && d.IsDir() {
-			offenders = append(offenders, path)
-			return filepath.SkipDir
-		}
-		if strings.HasSuffix(name, ".lock") {
-			offenders = append(offenders, path)
-		}
-		return nil
-	}); walkErr != nil {
-		t.Fatalf("walk store: %v", walkErr)
+	inside, err := os.ReadDir(store.Dir())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(offenders) > 0 {
-		t.Fatalf("a store tree contains lock artifacts (%v) — locks belong to the runtime/state root", offenders)
+	names := make([]string, 0, len(inside))
+	for _, d := range inside {
+		names = append(names, d.Name())
+	}
+	if want := []string{"blobs", "index.json", "oci-layout"}; !slices.Equal(names, want) {
+		t.Errorf("the store has %v, want %v", names, want)
 	}
 }
 
