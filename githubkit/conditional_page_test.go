@@ -91,6 +91,8 @@ func TestPageRejectsForeignContinuation(t *testing.T) {
 func TestPageRejectsNonListAndMalformedContinuation(t *testing.T) {
 	for _, tc := range []struct{ name, body, link string }{
 		{"null", "null", ""},
+		{"malformed JSON", "{", ""},
+		{"object", "{}", ""},
 		{"malformed query", "[]", `<https://api.github.com/x?since=%GG>; rel="next"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -117,5 +119,80 @@ func TestReaderDoesNotFollowRedirect(t *testing.T) {
 	var refused *Error
 	if !errors.As(err, &refused) || refused.Status != 302 || calls != 1 {
 		t.Fatal(err, calls)
+	}
+}
+
+func TestAllCompletesOrReturnsNoPartialList(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"complete", 200, `[{"id":22}]`},
+		{"refused second page", 429, `{"message":"limited"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			useFixture(t, func(r *http.Request) (*http.Response, error) {
+				calls++
+				switch calls {
+				case 1:
+					if r.URL.Path != "/x" || r.URL.Query().Get("per_page") != "100" {
+						t.Fatal(r.URL)
+					}
+					return fixtureResponse(200, `[{"id":11}]`, http.Header{"Link": {`<https://api.github.com/x?page=2&per_page=100>; rel="next"`}}), nil
+				case 2:
+					if r.URL.Path != "/x" || r.URL.Query().Get("page") != "2" {
+						t.Fatal(r.URL)
+					}
+					return fixtureResponse(tc.status, tc.body, http.Header{"Retry-After": {"120"}}), nil
+				default:
+					t.Fatal("unexpected extra request")
+					return nil, nil
+				}
+			})
+			rows, err := All[map[string]int](context.Background(), &Client{}, "/x")
+			if calls != 2 {
+				t.Fatal(calls)
+			}
+			if tc.status == 200 {
+				if err != nil || len(rows) != 2 || rows[0]["id"] != 11 || rows[1]["id"] != 22 {
+					t.Fatal(rows, err)
+				}
+			} else {
+				var refused *Error
+				if rows != nil || !errors.As(err, &refused) || refused.Status != 429 || refused.Response.RetryAfter != "120" {
+					t.Fatal(rows, err)
+				}
+			}
+		})
+	}
+}
+
+func TestGetAndDiffKeepTheirResponseTypes(t *testing.T) {
+	calls := 0
+	useFixture(t, func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Header.Get("Authorization") != "" || r.Header.Get("If-None-Match") != "" {
+			t.Fatal("unexpected request headers")
+		}
+		switch r.Header.Get("Accept") {
+		case "application/vnd.github+json":
+			return fixtureResponse(200, `{"id":11}`, nil), nil
+		case "application/vnd.github.diff":
+			return fixtureResponse(200, "diff", nil), nil
+		default:
+			t.Fatal(r.Header.Get("Accept"))
+			return nil, nil
+		}
+	})
+	var out map[string]int
+	err := (&Client{}).Get(context.Background(), "/x", &out)
+	if err != nil || out["id"] != 11 {
+		t.Fatal(out, err)
+	}
+	d, err := (&Client{}).Diff(context.Background(), "/x")
+	if err != nil || d != "diff" || calls != 2 {
+		t.Fatal(d, err, calls)
 	}
 }
