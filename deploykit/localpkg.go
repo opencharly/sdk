@@ -170,7 +170,7 @@ func IsPackageFormat(key string) bool {
 }
 
 // generateLocalPkg builds the IN-DEVELOPMENT package for a disposable check bed
-// via the `charly release-package` plugin (nFPM-based, sdk/packagekit),
+// via the `charly release-package` plugin,
 // invoked from the in-development binary + plugins. build (nil → discovered
 // defaults: the running charly and its build as this process registered them (kit.ActiveCharly),
 // runtime.GOARCH, the welded plugins built from the packaging project's pins (localDevPluginsDir),
