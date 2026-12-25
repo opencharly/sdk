@@ -17,7 +17,17 @@ var updateGoldens = false
 
 func TestMain(m *testing.M) {
 	flag.BoolVar(&updateGoldens, "update", false, "regenerate testdata/*.golden")
-	os.Exit(reexectest.Main(m))
+	reexectest.Record()
+	cache, err := os.MkdirTemp("", "charly-deploykit-test-") // no test writes into the cache of the user
+	if err == nil {
+		err = os.Setenv("CHARLY_CACHE_DIR", cache)
+	}
+	if err != nil {
+		panic(err)
+	}
+	code := reexectest.Main(m)
+	_ = os.RemoveAll(cache)
+	os.Exit(code)
 }
 
 func checkGolden(t *testing.T, name, got string) {

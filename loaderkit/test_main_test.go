@@ -30,6 +30,14 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv(spec.DeployConfigEnv, filepath.Join(tmp, "charly-test-absent-user.yml")); err != nil {
 		panic(err)
 	}
+	cache, err := os.MkdirTemp("", "charly-loaderkit-test-") // no test writes into the cache of the user
+	if err == nil {
+		err = os.Setenv("CHARLY_CACHE_DIR", cache)
+	}
+	if err != nil {
+		panic(err)
+	}
 	code := m.Run()
+	_ = os.RemoveAll(cache)
 	os.Exit(code)
 }
