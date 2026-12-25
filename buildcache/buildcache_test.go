@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -175,7 +176,7 @@ func TestKey_CoversItsInputs(t *testing.T) {
 
 	// key_version is the cache-wide invalidation lever: it participates, so bumping it rekeys
 	// everything by construction. Asserted by observing the version string in the composition.
-	if !strings.Contains(baseStr, "key_version="+keyVersion) {
+	if !slices.Contains(base.Components(), "key_version="+keyVersion) {
 		t.Fatalf("the key does not carry key_version=%s, so bumping it would NOT invalidate the cache", keyVersion)
 	}
 }
@@ -259,7 +260,7 @@ func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 		t.Fatal("Build returned no key, so the entry cannot be addressed")
 	}
 
-	store, err := storekit.OpenStore(StoreName)
+	store, err := storekit.Open()
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
@@ -328,7 +329,7 @@ func TestBuild_NoBespokeSidecars(t *testing.T) {
 	}
 
 	// A store tree contains NO locks (homes rule). Walk the store and fail on any lock artifact.
-	store, err := storekit.OpenStore(StoreName)
+	store, err := storekit.Open()
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
@@ -401,7 +402,7 @@ func TestBuild_ConcurrentDistinctKeysLoseNoEntries(t *testing.T) {
 
 	// Every one of the N distinct keys must be addressable AND visible in the inventory. A dropped
 	// index append shows up here as a missing key — the data-loss signature, not an error.
-	store, err := storekit.OpenStore(StoreName)
+	store, err := storekit.Open()
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
@@ -505,7 +506,7 @@ func TestBuild_ConcurrentSameKeySerializes(t *testing.T) {
 		t.Fatalf("%d of %d concurrent same-key builds reported a hit, want exactly %d (one builds, the rest reuse)", hits, n, n-1)
 	}
 	// The store holds exactly ONE entry for that key.
-	store, err := storekit.OpenStore(StoreName)
+	store, err := storekit.Open()
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}

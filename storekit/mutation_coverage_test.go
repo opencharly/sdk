@@ -39,7 +39,7 @@ func newMutationRoot(t *testing.T) {
 // atomic publish.
 func TestPutEntryReportsAnIndexItCannotPublish(t *testing.T) {
 	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestPutEntryReportsAnIndexItCannotPublish(t *testing.T) {
 // order must come back ascending. The flipped comparator (`>=`) sorts them descending.
 func TestEntriesSortsByKey(t *testing.T) {
 	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,125 +101,6 @@ func TestEntriesSortsByKey(t *testing.T) {
 	}
 }
 
-// TestEntriesKeepsEqualKeysInIndexOrder kills entry.go:283:58's CONDITIONALS_BOUNDARY: the
-// comparator is `<`, not `<=`. Two index descriptors whose entries carry the SAME key differ only
-// in index order, so `<=` returns true for the equal pair and sort.Slice swaps them, while `<`
-// leaves them in write order.
-func TestEntriesKeepsEqualKeysInIndexOrder(t *testing.T) {
-	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	firstPayload, err := st.PutBlob([]byte("first equal-key payload"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	secondPayload, err := st.PutBlob([]byte("second equal-key payload"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	firstRaw, err := json.Marshal(Entry{Key: "same-key", MediaType: "application/vnd.opencharly.test.first", Payload: firstPayload})
-	if err != nil {
-		t.Fatal(err)
-	}
-	secondRaw, err := json.Marshal(Entry{Key: "same-key", MediaType: "application/vnd.opencharly.test.second", Payload: secondPayload})
-	if err != nil {
-		t.Fatal(err)
-	}
-	firstDigest, err := st.PutBlob(firstRaw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	secondDigest, err := st.PutBlob(secondRaw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A hand-built index is the only way to hold two descriptors for one key: PutEntry replaces.
-	// The store's reader must still answer deterministically.
-	raw, err := json.Marshal(&storeIndex{
-		SchemaVersion: 2,
-		MediaType:     MediaTypeOCIIndex,
-		Manifests: []indexDescriptor{
-			{MediaType: MediaTypeStoreEntry, Digest: firstDigest},
-			{MediaType: MediaTypeStoreEntry, Digest: secondDigest},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(st.Dir(), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(st.indexPath(), raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	entries, err := st.Entries()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 2 {
-		t.Fatalf("Entries() returned %d entries, want 2", len(entries))
-	}
-	if entries[0].MediaType != "application/vnd.opencharly.test.first" || entries[1].MediaType != "application/vnd.opencharly.test.second" {
-		t.Fatalf("Entries() = [%q %q], want index order [first second] for equal keys", entries[0].MediaType, entries[1].MediaType)
-	}
-}
-
-// TestReadIndexDefaultsOnlyAnAbsentMediaType kills entry.go:326:19: readIndex fills in the OCI
-// index media type only when the index declares NONE. A declared type must survive the
-// read-modify-write that PutEntry performs.
-func TestReadIndexDefaultsOnlyAnAbsentMediaType(t *testing.T) {
-	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := st.PutBlob([]byte("payload for the media-type index"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeIndex := func(data string) {
-		t.Helper()
-		if err := os.MkdirAll(st.Dir(), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(st.indexPath(), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	storedMediaType := func() string {
-		t.Helper()
-		raw, err := os.ReadFile(st.indexPath())
-		if err != nil {
-			t.Fatal(err)
-		}
-		var idx storeIndex
-		if err := json.Unmarshal(raw, &idx); err != nil {
-			t.Fatal(err)
-		}
-		return idx.MediaType
-	}
-
-	const declared = "application/vnd.opencharly.test+json"
-	writeIndex(`{"schemaVersion":2,"mediaType":"` + declared + `","manifests":[]}`)
-	if _, err := st.PutEntry(Entry{Key: "keeps-declared", MediaType: "application/vnd.opencharly.test.v1", Payload: payload}); err != nil {
-		t.Fatal(err)
-	}
-	if got := storedMediaType(); got != declared {
-		t.Fatalf("stored index media type = %q, want the declared %q (only an ABSENT one is defaulted)", got, declared)
-	}
-
-	writeIndex(`{"schemaVersion":2,"manifests":[]}`)
-	if _, err := st.PutEntry(Entry{Key: "defaults-absent", MediaType: "application/vnd.opencharly.test.v1", Payload: payload}); err != nil {
-		t.Fatal(err)
-	}
-	if got := storedMediaType(); got != MediaTypeOCIIndex {
-		t.Fatalf("stored index media type = %q, want the default %q for an index that declares none", got, MediaTypeOCIIndex)
-	}
-}
-
 // TestImageStoreHasReportsAnUnreadableIndex kills images.go:162:9: Has must surface the resolver's
 // error rather than answering a clean "not held" from an index it could not parse.
 func TestImageStoreHasReportsAnUnreadableIndex(t *testing.T) {
@@ -228,10 +109,10 @@ func TestImageStoreHasReportsAnUnreadableIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(store.Dir(), 0o755); err != nil {
+	if err := os.MkdirAll(store.store.Dir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(store.Dir(), indexFile), []byte("{not json"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(store.store.Dir(), indexFile), []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Has("ghcr.io/opencharly/broken:2026.296.1200"); err == nil {
@@ -592,7 +473,7 @@ func TestReachableBlobsReportsABrokenImageGraph(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			newMutationRoot(t)
-			st, err := OpenStore("artifacts")
+			st, err := Open()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -639,7 +520,7 @@ func TestRegistryReportsStoreReadFailures(t *testing.T) {
 	})
 
 	t.Run("manifest cannot read its blob", func(t *testing.T) {
-		st, err := OpenStore("artifacts-manifest")
+		st, err := Open()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -666,7 +547,7 @@ func TestRegistryReportsStoreReadFailures(t *testing.T) {
 	})
 
 	t.Run("blob cannot read its bytes", func(t *testing.T) {
-		st, err := OpenStore("artifacts-blob")
+		st, err := Open()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -690,7 +571,7 @@ func TestRegistryReportsStoreReadFailures(t *testing.T) {
 // which os.Rename refuses.
 func TestPutBlobReportsAFailedRename(t *testing.T) {
 	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -716,7 +597,7 @@ func TestPutBlobReportsAFailedRename(t *testing.T) {
 // destination is an existing regular file, so os.Remove succeeds.
 func TestLinkBlobReplacesAnExistingView(t *testing.T) {
 	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}

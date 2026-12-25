@@ -1,12 +1,17 @@
 package storekit
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"maps"
 	"os"
-	"sort"
-	"strings"
+	"slices"
+	"sync"
 	"time"
 )
 
@@ -14,269 +19,67 @@ import (
 // holding it; failing loudly beats hanging a loader or a cache command forever.
 const indexLockWait = 30 * time.Second
 
-// entry.go — KEY-ADDRESSABLE entries: the one thing a pure content-addressed store cannot do
-// by itself.
-//
-// A content-addressed store can always answer "is this DIGEST present". It cannot answer "is
-// this KEY present", because in every cache that matters the key is NOT derivable from the
-// payload:
-//
-//   - a built provider binary keys on its build INPUTS (module source, go.sum, toolchain,
-//     platform) — two keys can share one byte-string, and one key can never be two;
-//   - a schema-coupled entry keys on a components digest (config + schema + loader identity);
-//   - a downloaded image keys on the SOURCE LOCATION (`sha256(url)`), deliberately, because
-//     that must be computable BEFORE the artifact exists — it is what lets an unpinned rolling
-//     image be reused at all.
-//
-// So the key is information the store does not have and must be handed. The ENTRY is where a
-// key and a payload reference meet: ONE manifest blob carrying the key, the payload's media
-// type, and a reference to either a single payload blob or a tree manifest.
-//
-// Lookup is by KEY through the store's own `index.json` — an OCI-layout index, where each
-// entry is a descriptor whose tag is derived from the key and whose annotation carries the RAW
-// key (`ai.opencharly.cache.key`, the same key vocabulary `spec/cache` already uses: one key
-// name across every store). That is what makes a lookup ONE small index read rather than a
-// directory walk, which is exactly the property a caller needs when it must decide HIT/MISS
-// before it fetches anything.
-//
-// THE DIGEST ADDRESSES THE BYTES; THE KEY ADDRESSES THE ENTRY. Two entries may legitimately
-// share blobs — the same disk image fetched from two URLs — while carrying different keys:
-// sharing at the blob level IS the "cached once" mandate, and per-key identity is what a
-// consumer needs on top of it. Collapsing the key into the digest would make a hit undecidable
-// before the fetch, which is the one thing a URL-keyed cache must be able to do.
-//
-// A STORE TREE ALSO CONTAINS NO LOCKS (see store.go), and an entry is no exception: the fetch
-// lock a URL-keyed cache wants belongs to the runtime/state root, never beside an entry.
-// PutEntry must not tempt anyone into one.
-
-// AnnotationCacheKey is the annotation that carries an entry's raw cache key. It is the SAME
-// name `spec/cache` uses, deliberately: one key vocabulary across every store, so a reader that
-// knows one store knows them all.
-const AnnotationCacheKey = "ai.opencharly.cache.key"
-
-// AnnotationRefName is the OCI index descriptor's ref-name annotation, and it is the SAME name the
-// image spec and `spec/cache` use. Named rather than spelled out at each use site because there
-// are four — LookupEntry's match, upsertEntry's write, upsertEntry's replace test, and the sweep's
-// delete — and a vocabulary that must agree across three packages may not be four string
-// literals that happen to be equal today.
+// AnnotationRefName is the annotation of the image spec that names what a descriptor of an index points at. The
+// store writes the key of an entry into it, so an OCI tool finds an entry by its key.
 const AnnotationRefName = "org.opencontainers.image.ref.name"
 
-// AnnotationCreated dates an entry. It is the export's recency key and it is STRIPPED from a
-// stored artifact payload (D-STORE-6: a payload carries no timestamp); an entry that wants to
-// record its own time records it as an annotation, outside the payload's digest.
+// AnnotationCreated dates an entry: when its content was made or its tag resolved.
 const AnnotationCreated = "org.opencontainers.image.created"
 
-// MediaTypeStoreEntry is the media type of a store entry manifest.
-const MediaTypeStoreEntry = "application/vnd.opencharly.store.entry.v1+json"
+const (
+	// MediaTypeOCIIndex is the media type of an image index, the form of a store's index.json.
+	MediaTypeOCIIndex = "application/vnd.oci.image.index.v1+json"
+	// MediaTypeRecord is the media type of an entry's config blob, which holds what the writer recorded.
+	MediaTypeRecord = "application/vnd.opencharly.entry.v1+json"
+	// MediaTypeTree is the media type of a tree's first layer, which says where each of its files stands.
+	MediaTypeTree = "application/vnd.opencharly.tree.v1+json"
 
-// MediaTypeOCIIndex is the media type of an OCI image index — the shape `index.json` has in a store
-// tree and in an OCI archive alike, and the media type an index the store WRITES declares.
-const MediaTypeOCIIndex = "application/vnd.oci.image.index.v1+json"
+	mediaTypeOCIManifest = "application/vnd.oci.image.manifest.v1+json"
+	mediaTypeFile        = "application/octet-stream"
+)
 
-// Entry is one keyed cache entry: what it IS, what KEY finds it, and where its payload lives.
+// Entry is what the store holds under one key: a single file (Payload) or a tree of files (Tree), one of the
+// two.
 //
-// Exactly one of Payload or Tree is set:
-//   - Payload — a single content-addressed blob; its VIEW is LinkBlob(payload, path).
-//   - Tree    — a tree manifest (see tree.go); its VIEW is MaterializeTree(tree, dir), because
-//     a tree has no single payload digest by construction.
+// On disk it is an OCI image manifest. Its layers are the files, and its config blob is the record: the key and
+// the annotations, with every time among them, so none is part of the content (D-STORE-6). A payload that is an
+// image has a manifest of its own, so that is the entry, and its record stands on its descriptor in the index.
 type Entry struct {
-	// Key is the caller's cache key: the identity of the INPUTS, not of the bytes. It is
-	// opaque to the store and is never derived from the payload.
-	Key string `json:"key"`
-	// MediaType is what the payload IS (an RFC 6838 type the consumer understands).
-	MediaType string `json:"media_type"`
-	// Payload is the single payload blob's digest ("" for a tree entry).
-	Payload string `json:"payload,omitempty"`
-	// Tree is the tree manifest's digest ("" for a single-file entry).
-	Tree string `json:"tree,omitempty"`
-	// Annotations is anything else the writer wants recorded — a resolved commit, an etag, a
-	// submodule-completeness flag: the RESOLUTION RECORD D-STORE-5 needs, kept beside the key
-	// and outside the payload's digest on purpose (a payload must not carry a timestamp).
+	// Key is the identity of the inputs, given by the caller, who has to know it before the content exists. Two
+	// keys may have the same content, which is then stored once.
+	Key string
+	// MediaType says what the content is.
+	MediaType string
+	// Payload is the digest of the single file.
+	Payload string
+	// Tree is the digest PutTree returned.
+	Tree string
+	// Annotations is what else the writer records.
+	Annotations map[string]string
+}
+
+type entryRecord struct {
+	Key         string            `json:"key"`
 	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
-// PutEntry stores an entry and indexes it by its key. It returns the entry manifest's digest.
-// A later PutEntry with the same key REPLACES the index pointer; the previous payload stays in
-// the store as the content-addressed blob it is (immutable, and still reachable by digest).
-func (s *Store) PutEntry(e Entry) (string, error) {
-	return s.upsertEntry(e, nil)
+type entryManifest struct {
+	SchemaVersion int               `json:"schemaVersion"`
+	MediaType     string            `json:"mediaType"`
+	ArtifactType  string            `json:"artifactType"`
+	Config        indexDescriptor   `json:"config"`
+	Layers        []indexDescriptor `json:"layers"`
 }
 
-// upsertEntry is PutEntry with an optional MERGE: when the key already indexes an entry, merge
-// combines that entry with the new one, and the result is what gets stored. The merge runs under
-// the index lock, between the read of the previous entry and the write of the new pointer —
-// reading the previous entry first and calling PutEntry after would let a concurrent writer of
-// the same key land between the two, and its contribution would be dropped by the replace.
-func (s *Store) upsertEntry(e Entry, merge func(prev, next Entry) Entry) (string, error) {
-	if err := s.validateEntry(e); err != nil {
-		return "", err
-	}
-	// The whole read-modify-write is serialized, not just the write. writeFileAtomic makes the WRITE
-	// atomic; it does nothing for the OPERATION — atomicity of a step is not atomicity of the
-	// operation. Two PutEntry calls for DIFFERENT keys both read the same snapshot, each append their
-	// descriptor, and the last rename silently DROPS the other's entry: a data-loss bug, not a
-	// spurious error, and one that a single-key test cannot see.
-	release, err := s.lockLayout(context.Background())
-	if err != nil {
-		return "", fmt.Errorf("lock the store index: %w", err)
-	}
-	defer func() { _ = release() }()
-	return s.upsertEntryUnderIndexLock(e, merge)
-}
-
-func (s *Store) upsertEntryUnderIndexLock(e Entry, merge func(prev, next Entry) Entry) (string, error) {
-	idx, err := s.readIndex()
-	if err != nil {
-		return "", err
-	}
-	tag := entryTag(e.Key)
-	at := -1
-	for i, d := range idx.Manifests {
-		if d.Annotations[AnnotationCacheKey] == e.Key || d.Annotations[AnnotationRefName] == tag {
-			at = i
-			break
-		}
-	}
-	if merge != nil && at >= 0 {
-		raw, rerr := s.ReadBlob(idx.Manifests[at].Digest)
-		if rerr != nil {
-			return "", rerr
-		}
-		var prev Entry
-		if uerr := json.Unmarshal(raw, &prev); uerr != nil {
-			return "", fmt.Errorf("parse entry for key %q: %w", e.Key, uerr)
-		}
-		e = merge(prev, e)
-	}
-	raw, err := json.Marshal(e)
-	if err != nil {
-		return "", err
-	}
-	manifestDigest, err := s.PutBlob(raw)
-	if err != nil {
-		return "", err
-	}
-	desc := indexDescriptor{
-		MediaType:   MediaTypeStoreEntry,
-		Digest:      manifestDigest,
-		Size:        int64(len(raw)),
-		Annotations: map[string]string{AnnotationCacheKey: e.Key, AnnotationRefName: tag},
-	}
-	if at >= 0 {
-		idx.Manifests[at] = desc
-	} else {
-		idx.Manifests = append(idx.Manifests, desc)
-	}
-	out, err := json.Marshal(idx)
-	if err != nil {
-		return "", err
-	}
-	// A store that has published an index IS an OCI image layout, and D-STORE-3 says its on-disk
-	// form is exactly that — so the `oci-layout` marker is written HERE, by the one function every
-	// store write goes through. Without it `NamedStores()` cannot see the store and D-STORE-7's
-	// sweep has nothing to keep or evict: a store the sweep cannot discover is a store that grows
-	// forever.
-	if err := s.EnsureLayout(); err != nil {
-		return "", err
-	}
-	// Through the ONE atomic-write helper, whose temp file is unique per call, so two concurrent
-	// writers never share one temp path.
-	if err := writeFileAtomic(s.indexPath(), out); err != nil {
-		return "", err
-	}
-	return manifestDigest, nil
-}
-
-// validateEntry is the shape an entry must have before anything is written for it.
-func (s *Store) validateEntry(e Entry) error {
-	if e.Key == "" {
-		return fmt.Errorf("a store entry must declare its key (the key is the INPUT identity, not the payload digest)")
-	}
-	if e.MediaType == "" {
-		return fmt.Errorf("entry %q declares no media type: a reader must know what it holds", e.Key)
-	}
-	if (e.Payload == "") == (e.Tree == "") {
-		return fmt.Errorf("entry %q must name exactly one of payload or tree", e.Key)
-	}
-	if e.Payload != "" && !s.HasBlob(e.Payload) {
-		return fmt.Errorf("entry %q names payload %s, which is not in the store", e.Key, e.Payload)
-	}
-	if e.Tree != "" {
-		if _, err := s.ReadTree(e.Tree); err != nil {
-			return fmt.Errorf("entry %q names tree %s: %w", e.Key, e.Tree, err)
-		}
-	}
-	return nil
-}
-
-// LookupEntry resolves an entry BY KEY — one index read, no payload bytes touched and no
-// directory walk, which is what lets a caller decide HIT/MISS before fetching anything.
-func (s *Store) LookupEntry(key string) (*Entry, bool, error) {
-	idx, err := s.readIndex()
-	if err != nil {
-		return nil, false, err
-	}
-	wantTag := entryTag(key)
-	for _, d := range idx.Manifests {
-		if d.Annotations[AnnotationCacheKey] != key && d.Annotations[AnnotationRefName] != wantTag {
-			continue
-		}
-		raw, err := s.ReadBlob(d.Digest)
-		if err != nil {
-			return nil, false, err
-		}
-		var e Entry
-		if err := json.Unmarshal(raw, &e); err != nil {
-			return nil, false, fmt.Errorf("parse entry for key %q: %w", key, err)
-		}
-		return &e, true, nil
-	}
-	return nil, false, nil
-}
-
-// ReadEntry is LookupEntry for a caller that requires the key to exist.
-func (s *Store) ReadEntry(key string) (*Entry, error) {
-	e, ok, err := s.LookupEntry(key)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, fmt.Errorf("store %s holds no entry for key %q", s.dir, key)
-	}
-	return e, nil
-}
-
-// Entries lists every keyed entry in the store, sorted by key — the cache surface's inventory.
-func (s *Store) Entries() ([]Entry, error) {
-	idx, err := s.readIndex()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Entry, 0, len(idx.Manifests))
-	for _, d := range idx.Manifests {
-		raw, err := s.ReadBlob(d.Digest)
-		if err != nil {
-			return nil, err
-		}
-		var e Entry
-		if err := json.Unmarshal(raw, &e); err != nil {
-			return nil, fmt.Errorf("parse entry %s: %w", d.Digest, err)
-		}
-		out = append(out, e)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
-	return out, nil
-}
-
-// indexDescriptor is the subset of an OCI index descriptor this package reads and writes.
+// indexDescriptor is an OCI descriptor.
 type indexDescriptor struct {
-	MediaType   string            `json:"mediaType"`
-	Digest      string            `json:"digest"`
-	Size        int64             `json:"size,omitempty"`
-	Annotations map[string]string `json:"annotations,omitempty"`
-	// Platform is an image descriptor's platform, and it travels here unchanged because the
-	// descriptor shape is the image spec's, not this package's: an image store that dropped it
-	// would lose the only thing that tells two manifests of ONE reference apart.
+	MediaType string `json:"mediaType"`
+	Digest    string `json:"digest"`
+	Size      int64  `json:"size"`
+	// ArtifactType is the media type of an entry's content. An image's own manifest has none here.
+	ArtifactType string            `json:"artifactType,omitempty"`
+	Annotations  map[string]string `json:"annotations,omitempty"`
+	// Platform is the one of an image's manifest, kept as it is.
 	Platform json.RawMessage `json:"platform,omitempty"`
 }
 
@@ -286,58 +89,302 @@ type storeIndex struct {
 	Manifests     []indexDescriptor `json:"manifests"`
 }
 
-// entryTag derives the index tag from a key. The tag must satisfy the image spec's character
-// set, and a key may not (a URL hash, a colon-bearing digest), so the tag is a hash of the key
-// while the RAW key rides in the annotation — the tag is the index slot, the annotation is the
-// identity.
-func entryTag(key string) string {
-	dgst, _ := DigestOf([]byte(key))
-	return "k-" + strings.TrimPrefix(dgst, "sha256:")[:32]
+// PutEntry stores an entry under its key and returns the digest of its manifest. An entry that had the key
+// before loses it; its content stays until a sweep finds that no entry has it.
+func (s *Store) PutEntry(e Entry) (string, error) {
+	if err := e.check(); err != nil {
+		return "", err
+	}
+	var manifest string
+	err := s.changeIndex(context.Background(), func(idx *storeIndex) (err error) {
+		manifest, err = s.put(idx, e)
+		return err
+	})
+	return manifest, err
 }
 
-func (s *Store) readIndex() (*storeIndex, error) {
-	raw, err := os.ReadFile(s.indexPath())
+func (e Entry) check() error {
+	switch {
+	case e.Key == "":
+		return errors.New("a store entry has a key")
+	case e.MediaType == "":
+		return fmt.Errorf("entry %q has no media type", e.Key)
+	case (e.Payload == "") == (e.Tree == ""):
+		return fmt.Errorf("entry %q has either a payload or a tree", e.Key)
+	}
+	return nil
+}
+
+// put gives the key of an entry to it. The caller holds the lock of the index, which a sweep takes as well, so
+// each file is there from this check on.
+func (s *Store) put(idx *storeIndex, e Entry) (manifest string, err error) {
+	desc, err := s.describe(e)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return &storeIndex{SchemaVersion: 2, MediaType: MediaTypeOCIIndex}, nil
-		}
+		return "", fmt.Errorf("entry %q: %w", e.Key, err)
+	}
+	if at := idx.find(e.Key); at >= 0 {
+		idx.Manifests[at] = desc
+	} else {
+		idx.Manifests = append(idx.Manifests, desc)
+	}
+	return desc.Digest, nil
+}
+
+// changeIndex reads the index, lets change edit it, and replaces the file. All writers take turns, so none
+// drops what another wrote in between.
+func (s *Store) changeIndex(ctx context.Context, change func(idx *storeIndex) error) error {
+	release, err := s.lockLayout(ctx)
+	if err != nil {
+		return fmt.Errorf("lock the store index: %w", err)
+	}
+	defer func() { _ = release() }()
+	read, err := s.readIndex()
+	if err != nil {
+		return err
+	}
+	idx := storeIndex{SchemaVersion: 2, MediaType: MediaTypeOCIIndex, Manifests: slices.Clone(read.Manifests)}
+	if err := change(&idx); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(idx)
+	if err != nil {
+		return err
+	}
+	if err := s.EnsureLayout(); err != nil {
+		return err
+	}
+	return writeFileAtomic(s.indexPath(), raw)
+}
+
+func (idx *storeIndex) find(key string) int {
+	return slices.IndexFunc(idx.Manifests, func(d indexDescriptor) bool { return d.key() == key })
+}
+
+func (d indexDescriptor) key() string { return d.Annotations[AnnotationRefName] }
+
+// describe writes the manifest and the record of an entry, and returns the descriptor that names them.
+func (s *Store) describe(e Entry) (indexDescriptor, error) {
+	named := map[string]string{AnnotationRefName: e.Key}
+	if isImageMediaType(e.MediaType) {
+		maps.Copy(named, e.Annotations)
+		desc, err := s.descriptor(e.MediaType, e.Payload)
+		desc.Annotations = named
+		return desc, err
+	}
+	manifest := entryManifest{SchemaVersion: 2, MediaType: mediaTypeOCIManifest, ArtifactType: e.MediaType}
+	var err error
+	if manifest.Layers, err = s.layers(e); err != nil {
+		return indexDescriptor{}, err
+	}
+	if manifest.Config, err = s.putJSON(MediaTypeRecord, entryRecord{Key: e.Key, Annotations: e.Annotations}); err != nil {
+		return indexDescriptor{}, err
+	}
+	desc, err := s.putJSON(mediaTypeOCIManifest, manifest)
+	desc.ArtifactType, desc.Annotations = e.MediaType, named
+	return desc, err
+}
+
+// layers returns the files of an entry. The first layer of a tree is its list, and each content follows once.
+func (s *Store) layers(e Entry) ([]indexDescriptor, error) {
+	if e.Payload != "" {
+		payload, err := s.descriptor(e.MediaType, e.Payload)
+		return []indexDescriptor{payload}, err
+	}
+	tree, err := s.ReadTree(e.Tree)
+	if err != nil {
 		return nil, err
 	}
-	var idx storeIndex
-	if err := json.Unmarshal(raw, &idx); err != nil {
-		return nil, fmt.Errorf("parse store index: %w", err)
+	list, err := s.descriptor(MediaTypeTree, e.Tree)
+	if err != nil {
+		return nil, err
 	}
-	if idx.MediaType == "" {
-		idx.MediaType = MediaTypeOCIIndex
+	digests := make([]string, 0, len(tree.Files))
+	for _, f := range tree.Files {
+		digests = append(digests, f.Digest)
 	}
-	return &idx, nil
+	slices.Sort(digests)
+	out := []indexDescriptor{list}
+	for _, dgst := range slices.Compact(digests) {
+		file, err := s.descriptor(mediaTypeFile, dgst)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, file)
+	}
+	return out, nil
 }
 
-// ManifestDigest answers D-STORE-10's question about ONE entry: which manifest blob does the store's
-// own index point at for this KEY?
-//
-// It is a separate reader from LookupEntry because the two answer different things. LookupEntry hands
-// back the ENTRY (what the payload is); a distribution client asks for the MANIFEST ADDRESS, and a
-// caller that tried to derive one from the other would be re-reading the index by hand — the second
-// resolver this package exists to prevent.
-//
-// The `bool` is "this key has a manifest", which is NOT "no error": an absent key is a 404 to the
-// caller that asked, and an unreadable index is a 500. Collapsing them is how a missing image becomes
-// a silent empty answer.
-func (s *Store) ManifestDigest(key string) (digest string, found bool, err error) {
-	if key == "" {
-		return "", false, fmt.Errorf("ManifestDigest: empty key")
+// descriptor describes a blob the store has.
+func (s *Store) descriptor(mediaType, dgst string) (indexDescriptor, error) {
+	path, err := s.blobPath(dgst)
+	if err != nil {
+		return indexDescriptor{}, err
 	}
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return indexDescriptor{}, fmt.Errorf("%s is not in the store", dgst)
+	}
+	if err != nil {
+		return indexDescriptor{}, err
+	}
+	return indexDescriptor{MediaType: mediaType, Digest: dgst, Size: info.Size()}, nil
+}
+
+func (s *Store) putJSON(mediaType string, v any) (indexDescriptor, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return indexDescriptor{}, err
+	}
+	dgst, err := s.PutBlob(raw)
+	return indexDescriptor{MediaType: mediaType, Digest: dgst, Size: int64(len(raw))}, err
+}
+
+// entry reads what a descriptor of the index names.
+func (s *Store) entry(d indexDescriptor) (*Entry, error) {
+	if d.ArtifactType == "" {
+		e := d.imageEntry()
+		return &e, nil
+	}
+	var manifest entryManifest
+	if err := s.readJSON(d.Digest, &manifest); err != nil {
+		return nil, fmt.Errorf("the entry %q: %w", d.key(), err)
+	}
+	if len(manifest.Layers) == 0 {
+		return nil, fmt.Errorf("the entry %q has no content", d.key())
+	}
+	var record entryRecord
+	if err := s.readJSON(manifest.Config.Digest, &record); err != nil {
+		return nil, fmt.Errorf("the record of the entry %q: %w", d.key(), err)
+	}
+	e := &Entry{Key: record.Key, MediaType: manifest.ArtifactType, Annotations: record.Annotations}
+	if first := manifest.Layers[0]; first.MediaType == MediaTypeTree {
+		e.Tree = first.Digest
+	} else {
+		e.Payload = first.Digest
+	}
+	return e, nil
+}
+
+func (d indexDescriptor) imageEntry() Entry {
+	annotations := maps.Clone(d.Annotations)
+	delete(annotations, AnnotationRefName)
+	return Entry{Key: d.key(), MediaType: d.MediaType, Payload: d.Digest, Annotations: annotations}
+}
+
+func (s *Store) readJSON(dgst string, into any) error {
+	raw, err := s.ReadBlob(dgst)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, into)
+}
+
+// LookupEntry finds the entry of a key. It reads the index, the entry's manifest and its record, and none of its
+// files.
+func (s *Store) LookupEntry(key string) (*Entry, bool, error) {
 	idx, err := s.readIndex()
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
-	wantTag := entryTag(key)
+	at, ok := idx.at[key]
+	if !ok {
+		return nil, false, nil
+	}
+	e, err := s.entry(idx.Manifests[at])
+	return e, err == nil, err
+}
+
+// ReadEntry is LookupEntry for a key that has to exist.
+func (s *Store) ReadEntry(key string) (*Entry, error) {
+	e, ok, err := s.LookupEntry(key)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("the store %s has no entry %q", s.dir, key)
+	}
+	return e, nil
+}
+
+// Entries returns every entry, sorted by key.
+func (s *Store) Entries() ([]Entry, error) {
+	idx, err := s.readIndex()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(idx.Manifests))
 	for _, d := range idx.Manifests {
-		if d.Annotations[AnnotationCacheKey] != key && d.Annotations[AnnotationRefName] != wantTag {
-			continue
+		e, err := s.entry(d)
+		if err != nil {
+			return nil, err
 		}
-		return d.Digest, true, nil
+		out = append(out, *e)
 	}
-	return "", false, nil
+	slices.SortFunc(out, func(a, b Entry) int { return cmp.Compare(a.Key, b.Key) })
+	return out, nil
+}
+
+// readIndexFile is an index.json as it was read. It is open for as long as it is known, so no other file gets its
+// inode.
+type readIndexFile struct {
+	storeIndex
+	at   map[string]int
+	file *os.File
+	info fs.FileInfo
+}
+
+// is says whether a file is still the index that was read. The store replaces the file; another OCI tool may write
+// into it.
+func (idx *readIndexFile) is(now fs.FileInfo) bool {
+	return os.SameFile(idx.info, now) && idx.info.Size() == now.Size() && idx.info.ModTime().Equal(now.ModTime())
+}
+
+// indexes has the last index read of each store, by its path. A lookup reads the file only when it is another one.
+var indexes sync.Map
+
+func (s *Store) readIndex() (*readIndexFile, error) {
+	path := s.indexPath()
+	now, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &readIndexFile{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if known, ok := indexes.Load(path); ok {
+		if known := known.(*readIndexFile); known.is(now) {
+			return known, nil
+		}
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	idx, err := parseIndex(file)
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("read the store index %s: %w", path, err)
+	}
+	indexes.Store(path, idx)
+	return idx, nil
+}
+
+func parseIndex(file *os.File) (*readIndexFile, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+	idx := &readIndexFile{file: file, info: info}
+	if err := json.Unmarshal(raw, &idx.storeIndex); err != nil {
+		return nil, err
+	}
+	idx.at = make(map[string]int, len(idx.Manifests))
+	for i, d := range idx.Manifests {
+		idx.at[d.key()] = i
+	}
+	return idx, nil
 }

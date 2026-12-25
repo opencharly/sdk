@@ -80,7 +80,7 @@ func TestReadRegistryReleasePublishedPinWithMissingData(t *testing.T) {
 			if err != nil || got == nil || got.Index != index.Digest {
 				t.Fatalf("could not publish release: %v, %v", got, err)
 			}
-			st := storekit.OpenStoreDir(images.Dir())
+			st := images.Store()
 			path, err := st.BlobPath(tc.blob.String())
 			if err != nil {
 				t.Fatal(err)

@@ -59,7 +59,7 @@ var devPluginsProviders = func(ctx context.Context, binary, candyDir string) ([]
 }
 
 // devPluginsRoot is where the built directories are kept, one per pin set.
-var devPluginsRoot = func() (string, error) { return storekit.StoreDir("dev-plugins") }
+var devPluginsRoot = func() (string, error) { return storekit.CacheSubdir("dev-plugins") }
 
 // localDevPluginsDir returns the shared-host plugins directory for the welded pins of
 // projectDir, building it on first use. binary is the in-development charly that writes the

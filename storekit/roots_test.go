@@ -239,7 +239,7 @@ func TestStagingRoot_UnderTheCacheRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StagingRoot: %v", err)
 	}
-	if want := filepath.Join(cache, StagingStoreName); dir != want {
+	if want := filepath.Join(cache, stagingDirName); dir != want {
 		t.Fatalf("StagingRoot() = %q, want %q", dir, want)
 	}
 	fi, err := os.Stat(dir)

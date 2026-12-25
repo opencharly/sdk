@@ -145,7 +145,7 @@ func TestReadRegistryRelease(t *testing.T) {
 			if err != nil || got == nil || !bytes.Equal(got.Executable, bin) || !found || pin != index.Digest.String() {
 				t.Fatalf("release=%v err=%v cache ref=%s", got, err, pin)
 			}
-			left, err := storekit.OpenStoreDir(images.Dir()).UnreferencedBlobs()
+			left, err := images.Store().UnreferencedBlobs()
 			if err != nil || len(left) != 0 {
 				t.Fatalf("stored graph is not fully reachable: %v, %v", left, err)
 			}

@@ -43,7 +43,7 @@ func ReadRegistryRelease(ctx context.Context, registry ociregistry.Interface, im
 			return nil, err
 		}
 	}
-	st := storekit.OpenStoreDir(images.Dir())
+	st := images.Store()
 	if err := st.EnsureLayout(); err != nil {
 		return nil, err
 	}

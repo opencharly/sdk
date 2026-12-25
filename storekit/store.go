@@ -14,21 +14,9 @@ import (
 	"strings"
 )
 
-// A STORE TREE CONTAINS NO LOCKS. Measured on a live store (the wave lead's recon): one store
-// directory carried a `.lock` file and a populated `locks/` tree beside its `oci-layout` and
-// `blobs/`. That is a cache holding a lock, and the homes rule this codebase adopted is
-// explicit: a lock is transient runtime state with no content address — a digest-keyed lock
-// could even be SHARED between two processes that must not share it — so it belongs to the
-// state root (host-global arbitration) or the runtime root (per-boot), never in a store.
-//
-// This mechanism therefore never places a lock inside a store's tree, and NamedStores()'s
-// layout-marker test exists so a stray `locks/` directory under the cache root is never
-// mistaken for a store. Where the CURRENT `spec/cache` store does place one, that is that
-// store's debt (opencharly/spec#233), not something a consumer should work around.
-//
-// Store is ONE named OCI image layout under the cache root. Its `blobs/<alg>/<digest>` files
-// ARE the cached bytes — the only copy of them anywhere on the host — and every consumer reads
-// either a blob directly or a VIEW hard-linked from it.
+// Store is an OCI image layout: every cached item of charly, each once (D-STORE-3). It holds that layout and
+// nothing else. A lock is held on the directory itself, and a view, a tree of hard links for a program that needs
+// real files, stands beside the store.
 type Store struct {
 	dir string
 }
@@ -43,21 +31,20 @@ const layoutMarker = `{"imageLayoutVersion":"1.0.0"}`
 // blobDir is the content-addressed blob directory inside a store.
 const blobDir = "blobs"
 
-// indexFile is the layout's entry point: the ONE `index.json` an OCI image layout has, holding one
-// descriptor per keyed entry (the cache store) or per stored image manifest (the image store).
+// indexFile is the index of the layout, with one descriptor for each entry.
 const indexFile = "index.json"
 
 // OpenStoreDir opens the store rooted at dir (an existing layout, or a path a pull will
 // populate).
 func OpenStoreDir(dir string) *Store { return &Store{dir: dir} }
 
-// OpenStore opens the named store, resolving its path through the ONE cache root.
-func OpenStore(name string) (*Store, error) {
-	dir, err := StoreDir(name)
+// Open opens the store of this host.
+func Open() (*Store, error) {
+	dir, err := CacheSubdir(storeDirName)
 	if err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir}, nil
+	return OpenStoreDir(dir), nil
 }
 
 // Dir is the store's layout directory.
@@ -67,8 +54,7 @@ func (s *Store) Dir() string { return s.dir }
 func (s *Store) indexPath() string { return filepath.Join(s.dir, indexFile) }
 
 // EnsureLayout creates the layout's blob directory and its `oci-layout` marker, so the directory
-// IS an OCI image layout — the thing `NamedStores` recognises and an `oci-layout://` solve source
-// requires. Idempotent: an existing marker is left untouched.
+// IS an OCI image layout, which an `oci-layout://` solve source requires. Idempotent: an existing marker is left untouched.
 //
 // A store populated only through `PutBlob` needs no marker (its index is what its readers read);
 // a store another PROCESS must discover as a layout — the image store, handed to a build daemon

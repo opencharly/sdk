@@ -1,73 +1,14 @@
-// Package buildcache is the ONE store-backed cache of host-built plugin provider binaries.
+// Package buildcache builds the program of a plugin from its source, and builds it once.
 //
-// WHY THIS PACKAGE EXISTS (R2). Before it, the plugin build cache had TWO live sibling
-// implementations of one concept: charly/charly/plugin_loader.go's cluster and a copy in
-// sdk/deploykit/bake_plugins.go. Both are removed across the two ordered PRs of ONE cutover
-// (producer-first, since a PR cannot span repos):
+// The key of a program is a digest of all it is made from: the plugin's module and every module a local `replace`
+// leads to, its go.sum, the toolchain and the platform (D-STORE-4). So an edit is always seen, and nothing is asked
+// about dates or paths. Two directories with the same content have the same key.
 //
-//   - the sdk/deploykit COPY is deleted in the SAME PR that adds this package — THIS one;
-//   - the package-main LOADER cluster is deleted in the pair's SECOND PR, which is also where the
-//     loader's two build arms are repointed onto Build. It is NOT deleted here, so at THIS commit
-//     the loader still owns its cluster.
+// The program is a file of the store, and what charly runs is a hard link to it beside the store. The lock that
+// lets one process build while others wait is in the runtime directory.
 //
-// The copy deleted here was LOAD-BEARING until the loader is repointed, not vestigial: its caller
-// runs OUT-OF-PROCESS in candy/plugin-build, imports only the sdk, and therefore cannot call the
-// package-main copy. That is why the replacement had to PUBLISH first, and why it is this package —
-// not a repoint — that is the one home. See "WHAT THIS PACKAGE REPLACES" below for the per-PR split.
-//
-// THE KEY IS D-STORE-4's KEY (the phase's whole claim). D-STORE-4: "A plugin binary's key covers
-// its module source, go.sum, the toolchain and the platform." That input set IS the store key,
-// which deletes the sidecar dance BY CONSTRUCTION rather than by discipline:
-//
-//   - Freshness is asked of the STORE ("is this key present?"), never of a sidecar digest written
-//     beside the binary. There is no ".stamp" concept in this package at all, and no way for a
-//     stamp and its binary to disagree — the key addresses the binary's whole input set.
-//   - The key is CONTENT, not a path. The old path key ("<safeName>-<sha256(srcDir)[:8]>") could
-//     not answer "is this binary still current" — it is unchanged by a dependency bump — which is
-//     exactly why a content-stamp sidecar had to exist. A key over the inputs changes on any
-//     input change, so the question the stamp answered is answered by the key itself.
-//   - No absolute path and no timestamp reaches a payload (D-STORE-6): roots are hashed by LABEL
-//     plus content (never by their path), the key is a digest, and the only time-bearing value in
-//     the key is a toolchain version string — an INPUT, not a clock reading.
-//
-// KEYVERSION — THE INVALIDATION LEVER, and the only sanctioned way to change the key's meaning.
-// keyVersion participates in the key, so BUMPING IT INVALIDATES EVERY ENTRY in the store at once
-// (each old key is simply absent, and the store's immutable blobs stay reachable by digest until
-// reclamation). Add or rename a component and you MUST bump it, or every existing entry silently
-// keeps answering a question the new composition no longer asks — entries stranded as
-// permanently-valid-but-wrong. Nothing else belongs in the key without that consequence in mind.
-//
-// WHAT THIS PACKAGE REPLACES, and WHERE EACH HALF DIES (R5, claim-keyed grep in each PR). The
-// plugin build cache had two sibling clusters for one concept; this cutover is delivered as TWO
-// ORDERED PRs (producer-first, since a PR cannot span repos), and each PR is complete for its repo:
-//
-//   - THIS PR (sdk, producer) DELETES sdk/deploykit/bake_plugins.go's cluster —
-//     pluginBuildCacheDir, pluginSourceTag, buildPluginBinary, safePluginBinName (deduped onto
-//     SafePluginBinName here) and the five helpers that existed only to serve the deleted build —
-//     and repoints EmitBakedPlugins at Build. sdk's main therefore never carries two
-//     implementations.
-//   - THE PAIR'S SECOND PR (charly, consumer) DELETES the package-main cluster in
-//     charly/charly/plugin_loader.go, including all of plugin_build_stamp.go with
-//     pluginBuildStamp/pluginStampPath/pluginBinaryIsFresh/writePluginStamp and the
-//     pluginSourceRoots/localReplaceDirs/hashDirContent/envValue helpers that served the STAMP —
-//     and with it the ".stamp" and ".lock" sidecars, which this package makes unnecessary by
-//     construction.
-//
-// hashDirContent, localReplaceDirs and envValue are NOT deleted: they LIVE HERE now, carried over
-// because a content key over the module source needs exactly that traversal. Only the loader's
-// copies of them die, with the cluster they served.
-//
-// THE LOCK MOVED OUT OF THE CACHE (the homes rule). A store tree contains NO locks: a lock is
-// transient runtime state with no content address, and a digest-keyed lock could even be shared
-// between two processes that must not share it. The per-key build lock therefore lives under the
-// RUNTIME root, and storekit guards the store side with a test that walks a full store lifecycle
-// and fails on any ".lock"/"locks/" artifact. This package must never re-introduce one.
-//
-// THE VIEW IS A HARDLINK. What the loader execs is a hardlink of the payload blob, never a second
-// copy (LinkBlob has deliberately NO cross-device fallback, because a silent copy is how "bytes
-// exist once per digest" would stop being true unnoticed). SameFile lets a caller ASSERT the
-// sharing, and the view lives under the store tree so the hardlink is same-filesystem by
-// construction.
+// keyVersion is part of each key. Whoever changes what the key is made of has to raise it, or programs stored
+// under the old meaning are found under the new one.
 package buildcache
 
 import (
@@ -90,11 +31,8 @@ import (
 // entry is self-describing without claiming to be a runnable container image.
 const MediaTypePluginBinary = "application/vnd.opencharly.plugin.binary.v1"
 
-// StoreName is the named store this cache lives in, under storekit's ONE cache root. It is
-// deliberately its own store: the plugin-BUILD cache (host-compiled provider binaries) is a
-// different thing from the pulled-plugin artifact store, and fusing them would give two
-// lifecycles one name.
-const StoreName = "plugin-build"
+// viewDirName is the directory of the built binaries below the cache root, beside the store.
+const viewDirName = "plugin"
 
 // keyVersion is the deliberate CACHE-WIDE INVALIDATION LEVER — see the package doc. Bump it when
 // the key's composition changes, and only then.
@@ -159,14 +97,10 @@ func (k Key) Components() []string {
 	return comps
 }
 
-// String renders the store key: the canonical, deterministic encoding of the components.
-//
-// The store treats a key as OPAQUE — canonicalizing a set of build inputs into a key is the
-// CALLER's semantic, and if storekit owned it the store would have to know what a build key is,
-// which is the boundary we agreed against. So the composition lives here and the store only
-// addresses it.
+// String is the key of the store: the plugin's name and the digest of all components (D-LAW-7).
 func (k Key) String() string {
-	return strings.Join(k.Components(), "\n")
+	sum := sha256.Sum256([]byte(strings.Join(k.Components(), "\n")))
+	return "plugin/" + k.Plugin + "@sha256:" + hex.EncodeToString(sum[:])
 }
 
 // Request is one build-cache operation.
@@ -203,7 +137,7 @@ type Result struct {
 // rebuild published under no key — correct, just not reusable — mirroring the old stamp's failure
 // contract (a stamping error was never fatal either). A cache must never fail a build.
 func Build(ctx context.Context, req Request) (Result, error) {
-	store, err := storekit.OpenStore(StoreName)
+	store, err := storekit.Open()
 	if err != nil {
 		return Result{}, fmt.Errorf("plugin %q: opening the build store: %w", req.Name, err)
 	}
@@ -214,7 +148,7 @@ func Build(ctx context.Context, req Request) (Result, error) {
 		keyStr = key.String()
 	}
 
-	viewPath, verr := viewPathFor(store.Dir(), req.Name, keyStr)
+	viewPath, verr := viewPathFor(req.Name, keyStr)
 	if verr != nil {
 		return Result{}, verr
 	}
@@ -650,13 +584,12 @@ func SafePluginBinName(name string) string {
 	}, name)
 }
 
-// viewPathFor returns the deterministic view path for a key, under the STORE TREE so the hardlink
-// is same-filesystem by construction. The filename uses the plugin's LEAF name — the same keying a
-// baked plugin binary uses — because a candy key may be an @github ref with slashes, and a slash
-// would imply non-existent nested directories.
-func viewPathFor(storeDir, name, key string) (string, error) {
-	if storeDir == "" {
-		return "", fmt.Errorf("plugin %q: the build store has no directory (an inert store cannot hold a view)", name)
+// viewPathFor returns the path of a plugin's binary, beside the store. Its name has the last part of the plugin's
+// name, as a key may be a reference with slashes.
+func viewPathFor(name, key string) (string, error) {
+	dir, err := storekit.CacheSubdir(viewDirName)
+	if err != nil {
+		return "", fmt.Errorf("plugin %q: %w", name, err)
 	}
 	leaf := SafePluginBinName(filepath.Base(name))
 	suffix := "unkeyed"
@@ -664,7 +597,7 @@ func viewPathFor(storeDir, name, key string) (string, error) {
 		sum := sha256.Sum256([]byte(key))
 		suffix = hex.EncodeToString(sum[:8])
 	}
-	return filepath.Join(storeDir, "views", leaf+"-"+suffix), nil
+	return filepath.Join(dir, leaf+"-"+suffix), nil
 }
 
 // verifyView reports whether an existing view is usable. Any doubt answers with an error, so the

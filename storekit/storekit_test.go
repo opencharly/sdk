@@ -16,11 +16,11 @@ import (
 // bytes, and a view that shares the store's bytes rather than copying them.
 
 // TestCacheRootHonoursTheCacheOverrides pins D-STORE-1's cache overrides through the re-export:
-// `CHARLY_CACHE_DIR` relocates the cache root (and therefore every named store) when no
+// `CHARLY_CACHE_DIR` relocates the cache root (and therefore the store) when no
 // charly-only override is set, and `CHARLY_CACHE_HOME` wins when both are. The spec module pins
 // the precedence itself; this arm proves the re-export reaches it.
 func TestCacheRootHonoursTheCacheOverrides(t *testing.T) {
-	t.Run("CHARLY_CACHE_DIR relocates every named store", func(t *testing.T) {
+	t.Run("CHARLY_CACHE_DIR relocates it", func(t *testing.T) {
 		t.Setenv("CHARLY_CACHE_HOME", "")
 		t.Setenv("CHARLY_CACHE_DIR", "/tmp/explicit-charly-cache")
 		assertCacheRootAndStore(t, "/tmp/explicit-charly-cache")
@@ -42,12 +42,12 @@ func assertCacheRootAndStore(t *testing.T, wantRoot string) {
 	if got != wantRoot {
 		t.Fatalf("CacheDir() = %q, want %q", got, wantRoot)
 	}
-	dir, err := StoreDir("artifacts")
+	dir, err := CacheSubdir("artifacts")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if dir != filepath.Join(wantRoot, "artifacts") {
-		t.Fatalf("StoreDir = %q, want it under the overridden root", dir)
+		t.Fatalf("CacheSubdir = %q, want it under the overridden root", dir)
 	}
 }
 
@@ -79,8 +79,8 @@ func TestCacheRootDefaultsUnderXDGCache(t *testing.T) {
 func TestStoreNameCannotEscapeTheRoot(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", "/tmp/charly-root")
 	for _, bad := range []string{"", ".", "..", "a/b", "../escape"} {
-		if _, err := StoreDir(bad); err == nil {
-			t.Errorf("StoreDir(%q) accepted a name that is not one path element", bad)
+		if _, err := CacheSubdir(bad); err == nil {
+			t.Errorf("CacheSubdir(%q) accepted a name that is not one path element", bad)
 		}
 	}
 }
@@ -90,7 +90,7 @@ func TestStoreNameCannotEscapeTheRoot(t *testing.T) {
 func TestStoreIsContentAddressedAndSingleInstance(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestStoreIsContentAddressedAndSingleInstance(t *testing.T) {
 func TestLinkBlobRefusesAMissingBlob(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
-	st, _ := OpenStore("artifacts")
+	st, _ := Open()
 	missing := "sha256:" + "00" + "00000000000000000000000000000000000000000000000000000000000000"
 	if err := st.LinkBlob(missing, filepath.Join(st.Dir(), "views", "x")); err == nil {
 		t.Fatal("LinkBlob accepted a digest the store does not hold")
@@ -166,7 +166,7 @@ func TestLinkBlobRefusesAMissingBlob(t *testing.T) {
 func TestReadBlobVerifiesTheContentAddress(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
-	st, _ := OpenStore("artifacts")
+	st, _ := Open()
 	dgst, err := st.PutBlob([]byte("honest bytes"))
 	if err != nil {
 		t.Fatal(err)
@@ -175,29 +175,6 @@ func TestReadBlobVerifiesTheContentAddress(t *testing.T) {
 	damage(t, p, []byte("tampered bytes"))
 	if _, err := st.ReadBlob(dgst); err == nil {
 		t.Fatal("ReadBlob accepted bytes that do not match their content address")
-	}
-}
-
-// TestNamedStoresSeesOnlyLayouts: enumeration is marker-based, so unrelated state under the root
-// (a lock directory, a transient tree) is never mistaken for a store.
-func TestNamedStoresSeesOnlyLayouts(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
-	if err := os.MkdirAll(filepath.Join(root, "artifacts"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "artifacts", LayoutFile), []byte(`{"imageLayoutVersion":"1.0.0"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "locks"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	names, err := NamedStores()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(names) != 1 || names[0] != "artifacts" {
-		t.Fatalf("NamedStores() = %v, want exactly [artifacts] (locks is not a store)", names)
 	}
 }
 
@@ -236,7 +213,7 @@ func treeBytes(t *testing.T, dir string) (int64, int64) {
 func TestTreeEntryStoresADirectoryOnce(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
-	st, err := OpenStore("buildkit-cache")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +289,7 @@ func TestTreeEntryStoresADirectoryOnce(t *testing.T) {
 func TestMaterializeTreeRefusesAnEscapingPath(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
-	st, _ := OpenStore("trees")
+	st, _ := Open()
 	evil := TreeEntry{MediaType: "application/vnd.opencharly.test.v1", Files: map[string]TreeFile{
 		"../escaped": {Digest: "sha256:00", Mode: 0o644},
 	}}
@@ -337,7 +314,7 @@ func TestMaterializeTreeRefusesAnEscapingPath(t *testing.T) {
 func TestStoreTreeHoldsNoLocks(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +366,7 @@ func TestStoreTreeHoldsNoLocks(t *testing.T) {
 func TestEntryIsKeyAddressable(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +462,7 @@ func TestEntryIsKeyAddressable(t *testing.T) {
 func TestPutEntryRefusesAnUnstoredPayload(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
-	st, _ := OpenStore("artifacts")
+	st, _ := Open()
 	missing := "sha256:" + strings.Repeat("00", 32)
 	if _, err := st.PutEntry(Entry{Key: "k", MediaType: "application/vnd.opencharly.test.v1", Payload: missing}); err == nil {
 		t.Fatal("PutEntry accepted a payload the store does not hold")
@@ -499,19 +476,8 @@ func TestPutEntryRefusesAnUnstoredPayload(t *testing.T) {
 	}
 }
 
-// TestExportedConstantsAndRootsAreContract pins the three exported VALUES that are contracts rather
-// than implementation details, so a rename cannot pass unnoticed: the cache-key annotation is shared
-// with spec/cache's store (one key vocabulary across every store, which is what lets a reader that
-// knows one store read them all), the entry media type is what a consumer dispatches on, and the four
-// root names are the D-STORE-1 vocabulary. It also exercises the Root enum through Dir, so the type is
-// not merely declared.
-func TestExportedConstantsAndRootsAreContract(t *testing.T) {
-	if AnnotationCacheKey != "ai.opencharly.cache.key" {
-		t.Errorf("AnnotationCacheKey = %q: renaming it breaks every store that reads spec/cache's entries", AnnotationCacheKey)
-	}
-	if MediaTypeStoreEntry != "application/vnd.opencharly.store.entry.v1+json" {
-		t.Errorf("MediaTypeStoreEntry = %q: a consumer dispatches on this value", MediaTypeStoreEntry)
-	}
+// TestExportedRootsAreContract: the names of the roots are those of D-STORE-1, and each resolves.
+func TestExportedRootsAreContract(t *testing.T) {
 	want := map[Root]string{RootConfig: "config", RootCache: "cache", RootState: "state", RootRuntime: "runtime"}
 	for r, name := range want {
 		if string(r) != name {
@@ -550,7 +516,7 @@ func TestExportedConstantsAndRootsAreContract(t *testing.T) {
 func TestConcurrentPutBlobOfTheSameBytesSucceeds(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -608,7 +574,7 @@ func TestConcurrentPutBlobOfTheSameBytesSucceeds(t *testing.T) {
 func TestConcurrentPutEntryOfTheSameKeySucceeds(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,7 +621,7 @@ func TestConcurrentPutEntryOfDistinctKeysKeepsEveryEntry(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,14 +3,11 @@ package storekit
 // images_test.go — the CHARLY IMAGE STORE's properties, each arm keyed to the contract row it
 // would break:
 //
-//   - D-STORE-1 — the store is the named `registry` store under the ONE cache root, relocated by
-//     `CHARLY_CACHE_DIR` and by nothing else;
 //   - D-STORE-3 — one content-addressed store holds the artifact too, its tree is the layout and
 //     nothing else, and a rebuild moves the INDEX POINTER rather than mutating an entry;
 //   - D-STORE-5 — the name a caller asks by is the entry's KEY; the artifact is stored and served
 //     by the digest it resolved to;
-//   - D-STORE-7 — a live artifact keeps its whole graph reachable, the store is discoverable by
-//     `NamedStores()`, and a superseded or deleted artifact's blobs become exactly the sweep's
+//   - D-STORE-7 — a live artifact keeps its whole graph reachable, and a superseded or deleted artifact's blobs become exactly the sweep's
 //     candidates;
 //   - D-STORE-6 — a stored payload carries no name and no timestamp;
 //   - and the export contract: an archive crossing the engine boundary carries
@@ -168,34 +165,6 @@ func blobSet(t *testing.T, parts imageParts) map[string]bool {
 	return out
 }
 
-// TestImageStoreIsTheRegistryStoreUnderTheCacheRoot pins D-STORE-1: the store is a NAMED store
-// under the ONE cache root, so the cache root's overrides relocate it — and the retired
-// `CHARLY_IMAGE_STORE_DIR` no longer does anything (R5: the second relocation lever is gone, not
-// left dormant).
-func TestImageStoreIsTheRegistryStoreUnderTheCacheRoot(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_HOME", "")
-	t.Setenv("CHARLY_CACHE_DIR", root)
-	t.Setenv("CHARLY_IMAGE_STORE_DIR", "")
-
-	dir, err := ImageStoreDir()
-	if err != nil {
-		t.Fatalf("ImageStoreDir: %v", err)
-	}
-	if want := filepath.Join(root, "registry"); dir != want {
-		t.Errorf("ImageStoreDir() = %q, want the named registry store %q under the cache root", dir, want)
-	}
-
-	// The retired lever must be INERT: a stale environment variable may not move the store to a
-	// second root (that is the defect the fifth root's revert removed).
-	t.Setenv("CHARLY_IMAGE_STORE_DIR", filepath.Join(root, "elsewhere"))
-	if got, err := ImageStoreDir(); err != nil {
-		t.Fatalf("ImageStoreDir: %v", err)
-	} else if got != dir {
-		t.Errorf("ImageStoreDir() = %q with the retired CHARLY_IMAGE_STORE_DIR set, want %q — the cache root's overrides are the only relocation levers", got, dir)
-	}
-}
-
 // TestImageStoreIsKeyedByTheArtifactDigestAndAnnotatedWithTheReference is the KEYING claim
 // (D-STORE-5, D-STORE-3, D-LAW-7): the store keys an artifact by the DIGEST it resolved to, the
 // reference rides as an annotation, and the stored payload carries neither a name nor a timestamp
@@ -266,30 +235,6 @@ func TestImageStoreIsKeyedByTheArtifactDigestAndAnnotatedWithTheReference(t *tes
 	}
 	if len(refs) != 1 || refs[0] != ref {
 		t.Errorf("List() = %v, want [%q]", refs, ref)
-	}
-}
-
-// TestImageStoreIsDiscoveredByNamedStores pins D-STORE-7's precondition: a store the sweep cannot
-// discover is a store that grows forever. The `oci-layout` marker is written by the store's own
-// index publication, so every storekit store is discoverable.
-func TestImageStoreIsDiscoveredByNamedStores(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
-	store, err := OpenImageStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	addImage(t, store, "ghcr.io/opencharly/fedora:2026.296.1200", "layer-discoverable")
-
-	names, err := NamedStores()
-	if err != nil {
-		t.Fatalf("NamedStores: %v", err)
-	}
-	if len(names) != 1 || names[0] != ImageStoreName {
-		t.Fatalf("NamedStores() = %v, want [%q] — a store the sweep cannot see is never swept", names, ImageStoreName)
-	}
-	if _, err := os.Stat(filepath.Join(store.Dir(), LayoutFile)); err != nil {
-		t.Fatalf("the store carries no %s marker: %v", LayoutFile, err)
 	}
 }
 
@@ -845,7 +790,7 @@ func TestImageStoreRefusesAnUnsafeBlobPathInAnArchive(t *testing.T) {
 }
 
 // TestImageStoreArchiveIsStagedInTheStagingStore proves an image archive — as large as the
-// image — is created in the cache root's staging store, never in $TMPDIR.
+// image — is created in the cache root's staging directory, never in $TMPDIR.
 func TestImageStoreArchiveIsStagedInTheStagingStore(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", cache)
@@ -863,7 +808,7 @@ func TestImageStoreArchiveIsStagedInTheStagingStore(t *testing.T) {
 		t.Fatalf("Archive(%q): %v", ref, err)
 	}
 	t.Cleanup(func() { _ = os.Remove(path) })
-	if got, want := filepath.Dir(path), filepath.Join(cache, StagingStoreName); got != want {
-		t.Errorf("Archive staged in %q, want the staging store %q", got, want)
+	if got, want := filepath.Dir(path), filepath.Join(cache, stagingDirName); got != want {
+		t.Errorf("Archive staged in %q, want the staging directory %q", got, want)
 	}
 }

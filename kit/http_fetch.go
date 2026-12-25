@@ -64,7 +64,7 @@ func FetchArtifact(src VmSource, ext string) (FetchedImage, error) {
 	// mixed `UserHomeDir` with the resolver's own root.
 	cacheDir := src.Cache
 	if cacheDir == "" {
-		dir, err := storekit.StoreDir("vm-images")
+		dir, err := storekit.CacheSubdir("vm-images")
 		if err != nil {
 			return FetchedImage{}, fmt.Errorf("resolving the vm-images cache root: %w", err)
 		}

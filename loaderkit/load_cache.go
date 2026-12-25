@@ -63,14 +63,14 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// materializedCacheDir returns the materialized-tree cache root: the `materialized` store under the
-// ONE cache root (D-STORE-1 — `$XDG_CACHE_HOME/charly`, or `CHARLY_CACHE_DIR` when set, resolved by
+// materializedCacheDir returns the materialized-tree cache root: the directory `materialized`
+// below the cache root (D-STORE-1 — `$XDG_CACHE_HOME/charly`, or `CHARLY_CACHE_DIR` when set, resolved by
 // `spec/storeroot` through `sdk/storekit`).
 //
 // There is no SECOND override here (`CHARLY_MATERIALIZED_CACHE` does not exist): a per-cache variable
 // would be a second resolver, and D-STORE-1 admits exactly one.
 func materializedCacheDir() (string, error) {
-	return storekit.StoreDir("materialized")
+	return storekit.CacheSubdir("materialized")
 }
 
 var (

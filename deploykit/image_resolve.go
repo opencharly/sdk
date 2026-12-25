@@ -15,7 +15,7 @@ package deploykit
 // its OCI layout. That layout — the `oci-layout` marker, one `index.json`,
 // `blobs/<alg>/<digest>`, the atomic index rewrite under a cross-process lock, and
 // the `io.containerd.image.name` export annotation — lives in `sdk/storekit` as the
-// named `registry` store under the ONE cache root. A layout reader/writer written
+// images of the one store. A layout reader/writer written
 // here would be the R2 duplication the store move (opencharly/sdk#460) existed to
 // remove, so the production CharlyImageSource below is the store's own answer with
 // no layout knowledge of its own.
@@ -279,8 +279,7 @@ type charlyImageSource struct {
 var _ CharlyImageSource = (*charlyImageSource)(nil)
 
 // NewCharlyImageSource opens the charly image store as the resolver's source: the
-// named `registry` store under the cache root, so `CHARLY_CACHE_DIR` is the ONE
-// override that relocates it (D-STORE-1). A caller with no charly store passes nil
+// images of the one store. A caller with no charly store passes nil
 // to ImageResolver instead of a source that would answer for a store nothing wrote.
 func NewCharlyImageSource() (CharlyImageSource, error) {
 	store, err := storekit.OpenImageStore()

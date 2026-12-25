@@ -1,65 +1,11 @@
 package storekit
 
-// images.go — THE CHARLY IMAGE STORE: the engine-neutral artefact of every build.
+// A built image is an entry of the store (D-STORE-3). Its key is its own digest, so a rebuild is a new entry and
+// the previous one stays until a sweep takes it. The names an image was built under and the time of its build are
+// on its descriptor in the index, so none is part of the image (D-STORE-6).
 //
-// The store is the `registry` NAMED STORE under the ONE cache root — `<cache root>/registry`,
-// addressed through `StoreDir` — and every decision below is a contract row:
-//
-//   - D-STORE-1: one root, no image-store override. Named stores live under the cache root, so a
-//     disposable target isolates with the cache root's overrides (`CHARLY_CACHE_HOME`, then the
-//     compatibility `CHARLY_CACHE_DIR`) and this store follows them. There is NO separate
-//     image-store override: a bed that relocated only images would be a second root resolver
-//     wearing an environment variable.
-//   - D-STORE-3: one content-addressed store holds every cached item INCLUDING artifacts, and "a
-//     store tree is that layout and nothing else". This is a named store like any other, not a
-//     second layout in a second root; its entries are immutable blobs behind an atomically
-//     renamed `index.json`, and its only locks are the store's own (in the runtime root).
-//   - D-STORE-10: the store is served read-only as an image registry, "a view of store ENTRIES,
-//     never a second copy" — so a built image must BE an entry of that store, or the view can
-//     never serve it. That is why the name is `registry`: it is the store the registry surface
-//     reads, and plugin-clean's retirement record already names `<cache root>/registry` as where
-//     image content lives (`<cache root>/images` is the RETIRED pre-rename blob store, so that
-//     name is taken and must not be reused).
-//
-// ⚑ THE ENTRY MODEL IS THE STORE'S, AND IT IS THE KEYING ANSWER. Each artifact is one
-// `Entry`:
-//
-//	Key         = the artifact's own digest        (D-LAW-7: an artifact's name IS a digest)
-//	Payload     = the same digest                  (the entry's payload is its root document)
-//	MediaType   = what that document is
-//	Annotations = the reference + the build time   (the RESOLUTION RECORD, outside the payload)
-//
-// The reference is an ANNOTATION, never the key. D-STORE-5 is satisfied in the only way a store
-// can satisfy it: the mutable name is resolved to the artifact's digest BEFORE the write, and the
-// digest is what the store keys on; a reader resolves a name to a digest by reading the entries'
-// annotations, and the digest — not the name — is what it then asks the store for.
-//
-// A REBUILD DELETES NOTHING. The new artifact is a different digest, so it is a different key: the
-// store APPENDS it and the previous artifact remains a first-class entry, addressable by its own
-// digest (D-STORE-7's "keeps what state references and evicts the rest" is a decision for the
-// sweep, which can see both entries — key, reference and build time — and reclaim the superseded
-// one with `DeleteEntry` + `UnreferencedBlobs`). Replacing an entry for a reference, which is what
-// this store did before this change, destroyed exactly the evidence a sweep needs.
-//
-// D-FORM-2's key — "content-addressed by the digests of its start artifact and its IR" — is the
-// same digest seen from the other side: for a reproducible build the artifact's content address
-// IS the function of those inputs. This store cannot compute the input key before the build, and
-// it does not pretend to: it keys on the digest the build produced, which is what a reader and a
-// sweep actually need.
-//
-// The entry model, the annotation slot and the "payload outside the digest" split are the store's
-// own (`Entry`'s doc), not a shape invented here — which is why a built image is the same kind of
-// entry opencharly/plugin-cache's `registry` ingest writes.
-//
-// ⚑ THE NAMING ANNOTATION IS THE EXPORT CONTRACT, and it is `io.containerd.image.name`, NOT
-// `org.opencontainers.image.ref.name`. Measured on buildkit 0.34.1: a `--output
-// type=oci,name=<full-ref>` export writes BOTH — `io.containerd.image.name` = `<repo>:<tag>` and
-// `org.opencontainers.image.ref.name` = the TAG ALONE. Every engine measured (podman 6.1.4,
-// docker 29.9.2, nerdctl 2.4.1) imports such an archive with the full reference already applied
-// and needs NO `tag` step; an archive built WITHOUT `name=` lands untagged/dangling everywhere.
-// It is an EXPORT/IMPORT annotation, not a store key: the store's key is the entry above, and the
-// payload therefore carries no name and no timestamp (D-STORE-6) — the archive materialised for an
-// engine re-applies it.
+// In an archive an image is named by `io.containerd.image.name`. An export of BuildKit writes the full reference
+// there and only the tag into the ref.name annotation, and podman, docker and nerdctl read the reference from it.
 
 import (
 	"archive/tar"
@@ -79,13 +25,8 @@ import (
 )
 
 const (
-	// ImageStoreName is the name of the ONE store a host's built images live in: the `registry`
-	// named store under the cache root. It is a NAME, not a path element under a data root — see
-	// the header for why this name and not `images` (retired) or a second root (D-STORE-1).
-	ImageStoreName = "registry"
-
 	// AnnotationImageName is the annotation that NAMES an image inside an OCI layout index, in an
-	// ARCHIVE crossing the engine boundary. See the header for why it is not AnnotationRefName.
+	// archive that an engine writes or reads.
 	AnnotationImageName = "io.containerd.image.name"
 
 	// AnnotationImageReferences is the entry annotation that lists EVERY reference the entry's
@@ -99,7 +40,6 @@ const (
 	// The OCI image media types the artifact graph is walked by, and the ones an entry's media
 	// type may declare. The two INDEX types name a set of manifests; the two MANIFEST types name
 	// a config plus layers. Anything else is an opaque leaf.
-	mediaTypeOCIManifest    = "application/vnd.oci.image.manifest.v1+json"
 	mediaTypeDockerManifest = "application/vnd.docker.distribution.manifest.v2+json"
 	mediaTypeDockerList     = "application/vnd.docker.distribution.manifest.list.v2+json"
 )
@@ -109,29 +49,25 @@ const (
 // immutable, so the timestamps are the only thing that could differ per call.
 var archiveEpoch = time.Unix(0, 0)
 
-// ImageStoreDir resolves the image store's layout directory: the `registry` named store under the
-// cache root, through the ONE resolver (`StoreDir`), so `CHARLY_CACHE_DIR` relocates it with every
-// other store. The build drive needs the DIR (a solve takes the layout as `--oci-layout
-// <id>=<dir>`); it must never compose one, which is why there is no constructor taking a dir.
-func ImageStoreDir() (string, error) { return StoreDir(ImageStoreName) }
-
-// ImageStore is the charly image store: the named `registry` store, whose entries are artifacts
-// keyed by the reference each build was asked for and addressed by the digest it resolved to.
+// ImageStore is the images of a store.
 type ImageStore struct {
 	store *Store
 }
 
-// OpenImageStore opens the charly image store at its resolved directory.
+// Images returns the images of the store.
+func (s *Store) Images() *ImageStore { return &ImageStore{store: s} }
+
+// OpenImageStore opens the images of the store.
 func OpenImageStore() (*ImageStore, error) {
-	store, err := OpenStore(ImageStoreName)
+	store, err := Open()
 	if err != nil {
 		return nil, err
 	}
-	return &ImageStore{store: store}, nil
+	return store.Images(), nil
 }
 
-// Dir is the layout directory.
-func (s *ImageStore) Dir() string { return s.store.dir }
+// Store is the store the images are in.
+func (s *ImageStore) Store() *Store { return s.store }
 
 // isImageMediaType reports whether a media type names an OCI image manifest or index — the four
 // structural types whose bytes this package may interpret. Anything else (a config, a layer, a
@@ -167,27 +103,16 @@ func (s *ImageStore) Has(ref string) (bool, error) {
 	return ok, nil
 }
 
-// newestEntry is the ONE resolver from a reference to the entry it names. The reference is not a
-// key, so it is answered from the entries' annotations: the matching entry with the greatest
-// build time, and on a tie the LATER in index order — which is write order, because a rebuild
-// appends. One index scan and one small read per entry, which is the price of keying by identity
-// instead of by name; the store's entries are its inventory, not a sidecar.
+// newestEntry finds the image a reference names: of several the one built last, and of two built at the same time
+// the one stored last.
 func (s *ImageStore) newestEntry(ref string) (*Entry, bool, error) {
-	idx, err := s.store.readIndex()
+	images, err := s.entries()
 	if err != nil {
 		return nil, false, err
 	}
 	var best *Entry
 	var bestCreated time.Time
-	for _, d := range idx.Manifests {
-		raw, rerr := s.store.ReadBlob(d.Digest)
-		if rerr != nil {
-			return nil, false, rerr
-		}
-		var e Entry
-		if uerr := json.Unmarshal(raw, &e); uerr != nil {
-			return nil, false, fmt.Errorf("parse the entry %s: %w", d.Digest, uerr)
-		}
+	for _, e := range images {
 		if !slices.Contains(ImageReferences(e), ref) {
 			continue
 		}
@@ -196,37 +121,36 @@ func (s *ImageStore) newestEntry(ref string) (*Entry, bool, error) {
 			best, bestCreated = &e, created
 		}
 	}
-	if best == nil {
-		return nil, false, nil
-	}
-	return best, true, nil
+	return best, best != nil, nil
 }
 
-// List returns every reference the store holds, deduplicated and sorted: the annotations the
-// entries carry, not their keys — a caller elects a tag over references, and a rebuild leaves two
-// entries naming one reference.
-//
-// The KEYS are the store's inventory, and a sweep reads them through `Entries()` (key = digest,
-// plus the reference and the build time), which is the surface D-STORE-7's "know what state
-// references" needs.
-func (s *ImageStore) List() ([]string, error) {
-	entries, err := s.store.Entries()
+// entries returns the images, in the order they were stored.
+func (s *ImageStore) entries() ([]Entry, error) {
+	idx, err := s.store.readIndex()
 	if err != nil {
 		return nil, err
 	}
-	seen := make(map[string]bool, len(entries))
-	refs := make([]string, 0, len(entries))
-	for _, e := range entries {
-		for _, ref := range ImageReferences(e) {
-			if seen[ref] {
-				continue
-			}
-			seen[ref] = true
-			refs = append(refs, ref)
+	var out []Entry
+	for _, d := range idx.Manifests {
+		if d.ArtifactType == "" {
+			out = append(out, d.imageEntry())
 		}
 	}
-	sort.Strings(refs)
-	return refs, nil
+	return out, nil
+}
+
+// List returns every reference the images have, sorted and each once.
+func (s *ImageStore) List() ([]string, error) {
+	images, err := s.entries()
+	if err != nil {
+		return nil, err
+	}
+	refs := []string{}
+	for _, e := range images {
+		refs = append(refs, ImageReferences(e)...)
+	}
+	slices.Sort(refs)
+	return slices.Compact(refs), nil
 }
 
 // Add ingests an OCI image and returns the canonical StoreKit artifact
@@ -234,7 +158,7 @@ func (s *ImageStore) List() ([]string, error) {
 // manifest or the current resolution of ref. A failed ingest returns no key.
 func (s *ImageStore) Add(archivePath, ref string) (string, error) {
 	if strings.TrimSpace(ref) == "" {
-		return "", fmt.Errorf("add an image to the %s store: no reference to key it by", ImageStoreName)
+		return "", errors.New("add an image to the store: it has no reference")
 	}
 	exported, err := readArchiveIndex(archivePath)
 	if err != nil {
@@ -296,7 +220,7 @@ func (s *ImageStore) Add(archivePath, ref string) (string, error) {
 		Payload:     payloadDigest,
 		Annotations: annotations,
 	}); err != nil {
-		return "", fmt.Errorf("index %s in the %s store: %w", ref, ImageStoreName, err)
+		return "", fmt.Errorf("index %s in the store: %w", ref, err)
 	}
 	return payloadDigest, nil
 }
@@ -381,7 +305,7 @@ func (s *ImageStore) ArchiveByDigest(digest string) (string, error) {
 		return "", err
 	}
 	if !found || entry.Key != digest || entry.Payload != digest || !isImageMediaType(entry.MediaType) {
-		return "", fmt.Errorf("the %s store holds no image artifact at %s", ImageStoreName, digest)
+		return "", fmt.Errorf("the store holds no image artifact at %s", digest)
 	}
 	return stageImageArchive(digest, func(w io.Writer) error {
 		return s.writeEntryArchive(entry.Annotations[AnnotationImageName], entry, w)
@@ -422,7 +346,7 @@ func (s *ImageStore) writeArchive(ref string, w io.Writer) error {
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("the %s store %s holds no image %q", ImageStoreName, s.store.dir, ref)
+		return fmt.Errorf("the store %s holds no image %q", s.store.dir, ref)
 	}
 	return s.writeEntryArchive(ref, entry, w)
 }
