@@ -254,6 +254,19 @@ func cueKindDef(kind string) (cue.Value, bool) {
 	return sharedCueSchema().LookupPath(cue.ParsePath(dp)), true
 }
 
+// defaultTransport is the transport of an endpoint that writes none, as #Endpoint states it.
+var defaultTransport = sync.OnceValue(func() string {
+	d, err := schemaDef("endpoint", "#Endpoint")
+	if err != nil {
+		panic("loaderkit: " + err.Error())
+	}
+	word, err := d.LookupPath(cue.ParsePath("transport")).String()
+	if err != nil {
+		panic("loaderkit: #Endpoint states no default transport: " + err.Error())
+	}
+	return word
+})
+
 // schemaDef looks a definition path up in the compiled schema, wrapping an absent def with label
 // context (the shared shape of the former per-call `cs.Root.LookupPath` + Err() checks).
 func schemaDef(label, defPath string) (cue.Value, error) {

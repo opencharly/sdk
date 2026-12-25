@@ -2,6 +2,7 @@ package deploykit
 
 import (
 	"encoding/json"
+	"fmt"
 	"github.com/opencharly/sdk/buildkit"
 	"github.com/opencharly/sdk/rawbody"
 	"strings"
@@ -210,6 +211,42 @@ func TestCollectBoxEndpoints_ConflictSurfacesEverywhere(t *testing.T) {
 	}
 	if _, err := g.buildBakedMetadata("app", []string{"a", "b"}); err == nil {
 		t.Fatal("buildBakedMetadata must fail on an endpoint conflict")
+	}
+}
+
+// Two endpoints of one box never have the same address (D-VAL-15): the error names both and their
+// candies. Each part of the address tells two endpoints of one port apart (D-CAP-8).
+func TestCollectBoxEndpoints_OneAddressUnderTwoNames(t *testing.T) {
+	collect := func(a, b map[string]spec.Endpoint) error {
+		mk := func(name string, eps map[string]spec.Endpoint) CandyModel {
+			return NewSpecCandyModel(spec.CandyModel{Name: name, Endpoint: eps}, spec.CandyView{Name: name})
+		}
+		_, err := CollectBoxEndpoints(boxCfg(map[string][]string{"app": {"a", "b"}}), map[string]CandyModel{"a": mk("a", a), "b": mk("b", b)}, "app")
+		return err
+	}
+	web := spec.Endpoint{Port: 8080, Transport: "tcp"}
+	const want = `box app: endpoint "admin" of candy %s and endpoint "web" of candy %s have the same address`
+	for name, tc := range map[string]struct {
+		a, b map[string]spec.Endpoint
+		want string
+	}{
+		"two candies": {map[string]spec.Endpoint{"admin": web}, map[string]spec.Endpoint{"web": web}, fmt.Sprintf(want, "a", "b")},
+		"one candy":   {map[string]spec.Endpoint{"admin": web, "web": web}, nil, fmt.Sprintf(want, "a", "a")},
+	} {
+		if err := collect(tc.a, tc.b); !IsEndpointConflict(err) || !strings.HasPrefix(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %s", name, err, tc.want)
+		}
+	}
+	for part, other := range map[string]spec.Endpoint{
+		"port":      {Port: 9090, Transport: "tcp"},
+		"transport": {Port: 8080, Transport: "udp"},
+		"protocol":  {Port: 8080, Transport: "tcp", Protocol: "http"},
+		"path":      {Port: 8080, Transport: "tcp", Path: "/api"},
+		"host":      {Port: 8080, Transport: "tcp", Host: "api.example.com"},
+	} {
+		if err := collect(map[string]spec.Endpoint{"web": web}, map[string]spec.Endpoint{"other": other}); err != nil {
+			t.Errorf("another %s is another address: %v", part, err)
+		}
 	}
 }
 
