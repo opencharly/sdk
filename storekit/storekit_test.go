@@ -172,9 +172,7 @@ func TestReadBlobVerifiesTheContentAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := st.blobPath(dgst)
-	if err := os.WriteFile(p, []byte("tampered bytes"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	damage(t, p, []byte("tampered bytes"))
 	if _, err := st.ReadBlob(dgst); err == nil {
 		t.Fatal("ReadBlob accepted bytes that do not match their content address")
 	}

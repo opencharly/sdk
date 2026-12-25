@@ -86,6 +86,11 @@ func (s *Store) EnsureLayout() error {
 	return writeFileAtomic(marker, []byte(layoutMarker))
 }
 
+// blobMode is the mode of every blob, and so of every view of one, which is the same inode. Nobody can write
+// through a view, and a program can run from it. One content is one blob, so it cannot depend on the file the
+// content came from.
+const blobMode os.FileMode = 0o555
+
 // blobPath is the on-disk path of a content-addressed blob. It validates the digest's SHAPE
 // before building the path: a digest is a path element here, so a malformed one must not be
 // able to escape `blobs/`.
@@ -118,7 +123,7 @@ func (s *Store) blobPath(dgst string) (string, error) {
 // The proof is deterministic and cheap, not load-dependent: N concurrent writers of the same value
 // must all succeed, leave ONE item, and leave no temp file behind.
 func writeFileAtomic(dest string, data []byte) error {
-	return copyFileAtomic(dest, bytes.NewReader(data), false)
+	return copyFileAtomic(dest, bytes.NewReader(data), 0o600, false)
 }
 
 // copyFileAtomic publishes a STREAM at dest through a unique temp file in dest's own directory, then
@@ -132,12 +137,17 @@ func writeFileAtomic(dest string, data []byte) error {
 // `durable` asks for the bytes to be flushed to stable storage before the rename. An IMAGE store
 // pays for that: its blobs are the only copy of a built image, and the index that names them is
 // rewritten durable-or-not. A cache blob is re-derivable by contract, so the cache store does not.
-func copyFileAtomic(dest string, src io.Reader, durable bool) error {
+func copyFileAtomic(dest string, src io.Reader, mode os.FileMode, durable bool) error {
 	f, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".*.tmp")
 	if err != nil {
 		return err
 	}
 	tmp := f.Name()
+	if err := f.Chmod(mode); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
 	if _, err := io.Copy(f, src); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
@@ -164,9 +174,7 @@ func copyFileAtomic(dest string, src io.Reader, durable bool) error {
 // BlobPath returns the store's path for a content-addressed blob, so a caller can ASSERT that a view
 // shares the store's bytes (`SameFile(store.BlobPath(d), viewPath)`) instead of trusting it.
 //
-// There is deliberately NO ChmodBlob: a view is a HARDLINK, so chmod-ing the view changes the shared
-// inode — the caller does `os.Chmod(viewPath, mode)` and the store stays out of file modes. Mode is
-// not part of a digest, which is exactly why it is the consumer's concern and not an entry field.
+// There is deliberately NO ChmodBlob: every blob has blobMode, and a view shares it.
 func (s *Store) BlobPath(dgst string) (string, error) { return s.blobPath(dgst) }
 
 // HasBlob reports whether the store already holds a blob by digest — the primitive every
@@ -238,6 +246,11 @@ func publishBlobCreateOnly(p string, data []byte) error {
 		return err
 	}
 	tmp := f.Name()
+	if err := f.Chmod(blobMode); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)

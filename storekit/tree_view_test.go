@@ -1,0 +1,188 @@
+package storekit
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+)
+
+const testTree = "application/vnd.opencharly.test.v1"
+
+// damage writes over a stored file. That takes a deliberate change of its mode, because each one is read-only.
+func damage(t *testing.T, blob string, data []byte) {
+	t.Helper()
+	if info, err := os.Stat(blob); err != nil {
+		t.Fatal(err)
+	} else if info.Mode()&0o222 != 0 {
+		t.Errorf("the stored file %s can be written: %v", blob, info.Mode())
+	}
+	if err := errors.Join(os.Chmod(blob, 0o600), os.WriteFile(blob, data, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// contents says what stands below dir: a directory, the target of a link, or a file.
+func contents(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	found := map[string]string{}
+	err := filepath.WalkDir(dir, func(at string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, at)
+		if err != nil {
+			return err
+		}
+		switch {
+		case d.IsDir():
+			found[rel] = "directory"
+			return nil
+		case d.Type()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(at)
+			found[rel] = "link to " + target
+			return err
+		}
+		data, err := os.ReadFile(at)
+		found[rel] = fmt.Sprintf("file %q", data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+// repository is a directory with everything a repository can hold.
+func repository(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	at := func(rel string) string { return filepath.Join(dir, rel) }
+	if err := errors.Join(
+		os.MkdirAll(at("sub/empty"), 0o755),
+		os.WriteFile(at("sub/plain"), []byte("same\n"), 0o644),
+		os.WriteFile(at("script"), []byte("same\n"), 0o755),
+		os.WriteFile(at("only.sh"), []byte("#!/bin/sh\n"), 0o755),
+		os.Symlink("sub/plain", at("link")),
+		os.Symlink("../script", at("sub/up")),
+		os.Symlink("sub", at("directory")),
+		os.Symlink("/nowhere", at("dangling")),
+	); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestAViewOfATreeIsWhatWasStored(t *testing.T) {
+	dir, store, view := repository(t), OpenStoreDir(t.TempDir()), filepath.Join(t.TempDir(), "view")
+	tree, err := store.PutTree(dir, testTree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MaterializeTree(tree, view); err != nil {
+		t.Fatal(err)
+	}
+	if was, is := contents(t, dir), contents(t, view); !maps.Equal(was, is) {
+		t.Errorf("stored %v\nviewed %v", was, is)
+	}
+}
+
+func TestAViewIsNotMadeOverWhatStandsThere(t *testing.T) {
+	store, view, outside := OpenStoreDir(t.TempDir()), t.TempDir(), t.TempDir()
+	tree, err := store.PutTree(repository(t), testTree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(view, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MaterializeTree(tree, view); err == nil {
+		t.Error("the view was made")
+	}
+	if led := contents(t, outside); len(led) != 1 {
+		t.Errorf("a link that stood there led out %v", led)
+	}
+}
+
+// `script` and `sub/plain` have one content and two modes: the entry has both modes, and the store one file.
+func TestEveryFileOfAViewIsTheStoredOne(t *testing.T) {
+	dir, store, view := repository(t), OpenStoreDir(t.TempDir()), filepath.Join(t.TempDir(), "view")
+	tree, err := store.PutTree(dir, testTree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MaterializeTree(tree, view); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := store.ReadTree(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if script, plain := entry.Files["script"], entry.Files["sub/plain"]; script.Mode != 0o755 || plain.Mode != 0o644 || script.Digest != plain.Digest {
+		t.Errorf("the entry has %+v and %+v", script, plain)
+	}
+	for rel, file := range entry.Files {
+		at := filepath.Join(view, rel)
+		blob, err := store.BlobPath(file.Digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if same, err := SameFile(at, blob); err != nil || !same {
+			t.Errorf("%s is not the stored file: %v", rel, err)
+		}
+		if info, err := os.Stat(at); err != nil || info.Mode() != blobMode {
+			t.Errorf("%s has mode %v, %v; want %v", rel, info.Mode(), err, blobMode)
+		}
+	}
+}
+
+func TestATreeRefusesWhatItCannotHold(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenStoreDir(t.TempDir()).PutTree(dir, testTree); err == nil {
+		t.Error("a pipe was stored")
+	}
+}
+
+func TestATreeCannotLeadOutOfItsView(t *testing.T) {
+	store := OpenStoreDir(t.TempDir())
+	content, err := store.PutBlob([]byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := TreeFile{Digest: content, Mode: 0o644}
+	for name, entry := range map[string]TreeEntry{
+		"a file":               {Files: map[string]TreeFile{"../out": file}},
+		"an absolute file":     {Files: map[string]TreeFile{"/out": file}},
+		"a link":               {Links: map[string]string{"../out": "x"}},
+		"a directory":          {Dirs: []string{"../out"}},
+		"a file below a link":  {Files: map[string]TreeFile{"l/out": file}, Links: map[string]string{"l": ".."}},
+		"a deeper one":         {Files: map[string]TreeFile{"l/a/out": file}, Links: map[string]string{"l": ".."}},
+		"a directory below it": {Dirs: []string{"l/out"}, Links: map[string]string{"l": ".."}},
+		"a link below it":      {Links: map[string]string{"l": "..", "l/out": "x"}},
+	} {
+		entry.MediaType = testTree
+		raw, err := json.Marshal(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, err := store.PutBlob(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		above := t.TempDir()
+		if err := store.MaterializeTree(tree, filepath.Join(above, "view")); err == nil {
+			t.Errorf("%s: the view was made", name)
+		}
+		if left := contents(t, above); len(left) != 1 {
+			t.Errorf("%s: %v was written", name, left)
+		}
+	}
+}

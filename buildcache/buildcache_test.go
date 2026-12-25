@@ -302,8 +302,8 @@ func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat view: %v", err)
 	}
-	if st.Mode().Perm()&0o111 == 0 {
-		t.Fatalf("view %s is not executable (mode %v)", res.ViewPath, st.Mode().Perm())
+	if st.Mode().Perm() != 0o555 {
+		t.Fatalf("view %s has mode %v, want executable and read-only", res.ViewPath, st.Mode().Perm())
 	}
 }
 

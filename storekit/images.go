@@ -636,7 +636,7 @@ func (s *ImageStore) copyArchiveBlobs(archivePath string) error {
 		}
 		// STREAM the blob: a layer can be gigabytes, and the store must not hold one in memory.
 		// Durable, because these bytes are the store's only copy of a built image.
-		if werr := copyFileAtomic(dest, tr, true); werr != nil {
+		if werr := copyFileAtomic(dest, tr, blobMode, true); werr != nil {
 			return fmt.Errorf("write blob %s: %w", name, werr)
 		}
 	}
