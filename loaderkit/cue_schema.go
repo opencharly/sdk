@@ -101,6 +101,7 @@ const composedShapes = `
 }}
 #Provide:        {for t, c in _capability if c.provide != _|_ {(t)?: {[c.key]: c.provide}}}
 #Step:           or([for _, a in #StepAlt {a}])
+#LabelStep:      or([for _, a in #LabelStepAlt {a}])
 #DeploymentStep: or([for _, a in #DeploymentStepAlt {a}])
 _buildManagerWord: [for w, r in _manager if r.time == "build" {w}]
 #BuildManager:   or(_buildManagerWord)

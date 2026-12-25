@@ -302,8 +302,8 @@ func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat view: %v", err)
 	}
-	if st.Mode().Perm()&0o111 == 0 {
-		t.Fatalf("view %s is not executable (mode %v)", res.ViewPath, st.Mode().Perm())
+	if st.Mode().Perm() != 0o555 {
+		t.Fatalf("view %s has mode %v, want executable and read-only", res.ViewPath, st.Mode().Perm())
 	}
 }
 
@@ -518,6 +518,33 @@ func TestBuild_ConcurrentSameKeySerializes(t *testing.T) {
 	}
 	if _, serr := store.ReadBlob(entries[0].Payload); serr != nil {
 		t.Fatalf("the single entry's payload is unreadable: %v", serr)
+	}
+}
+
+// The key of a directory is that of its view from the store, which has no modes of its own (D-STORE-3).
+func TestKey_IsTheSameForAViewOfTheSource(t *testing.T) {
+	src := testModule(t, t.TempDir())
+	if err := os.Chmod(filepath.Join(src, "main.go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	store, view := storekit.OpenStoreDir(t.TempDir()), filepath.Join(t.TempDir(), filepath.Base(src))
+	tree, err := store.PutTree(src, "application/vnd.opencharly.test.v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MaterializeTree(tree, view); err != nil {
+		t.Fatal(err)
+	}
+	of := map[string]string{}
+	for _, dir := range []string{src, view} {
+		key, err := ComputeKey(dir, "plugin-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		of[dir] = key.String()
+	}
+	if of[src] != of[view] {
+		t.Errorf("the source has the key %s\nand its view %s", of[src], of[view])
 	}
 }
 

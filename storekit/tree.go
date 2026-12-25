@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"iter"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
-	"sort"
-	"strings"
+	"slices"
 )
 
 // tree.go — DIRECTORY payloads in the store.
@@ -35,8 +37,8 @@ import (
 type TreeFile struct {
 	// Digest is the file's content address (its blob in this store).
 	Digest string `json:"digest"`
-	// Mode is the file's permission bits. Mode is NOT part of a digest, so it travels here
-	// and is re-applied on materialization.
+	// Mode is the file's permission bits. It travels here because it is part of the inode, and a
+	// view has the inode of the blob: there each file has blobMode.
 	Mode uint32 `json:"mode"`
 }
 
@@ -47,6 +49,10 @@ type TreeEntry struct {
 	MediaType string `json:"media_type"`
 	// Files maps a slash-separated RELATIVE path to its blob and mode.
 	Files map[string]TreeFile `json:"files"`
+	// Links maps the path of a symlink to its target, as written.
+	Links map[string]string `json:"links,omitempty"`
+	// Dirs lists the empty directories.
+	Dirs []string `json:"dirs,omitempty"`
 }
 
 // PutTree stores a directory as a tree entry and returns the digest of its MANIFEST blob (the
@@ -56,32 +62,16 @@ func (s *Store) PutTree(dir, mediaType string) (string, error) {
 	if mediaType == "" {
 		return "", fmt.Errorf("a stored tree must declare its media type (the entry's identity)")
 	}
-	entry := TreeEntry{MediaType: mediaType, Files: map[string]TreeFile{}}
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	entry := TreeEntry{MediaType: mediaType, Files: map[string]TreeFile{}, Links: map[string]string{}}
+	err := filepath.WalkDir(dir, func(at string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, path)
+		rel, err := filepath.Rel(dir, at)
 		if err != nil {
 			return err
 		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		dgst, err := s.PutBlob(data)
-		if err != nil {
-			return err
-		}
-		entry.Files[filepath.ToSlash(rel)] = TreeFile{Digest: dgst, Mode: uint32(info.Mode().Perm())}
-		return nil
+		return s.addToTree(&entry, at, filepath.ToSlash(rel), d)
 	})
 	if err != nil {
 		return "", fmt.Errorf("store tree %s: %w", dir, err)
@@ -91,6 +81,39 @@ func (s *Store) PutTree(dir, mediaType string) (string, error) {
 		return "", err
 	}
 	return s.PutBlob(raw)
+}
+
+// addToTree adds what stands at the path at, which the tree names rel. A symlink is kept as it is written
+// and never followed.
+func (s *Store) addToTree(entry *TreeEntry, at, rel string, d fs.DirEntry) error {
+	switch {
+	case d.IsDir():
+		below, err := os.ReadDir(at)
+		if err == nil && len(below) == 0 {
+			entry.Dirs = append(entry.Dirs, rel)
+		}
+		return err
+	case d.Type()&fs.ModeSymlink != 0:
+		target, err := os.Readlink(at)
+		entry.Links[rel] = target
+		return err
+	case !d.Type().IsRegular():
+		return fmt.Errorf("%s is no file, directory or symlink", rel)
+	}
+	info, err := d.Info()
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(at)
+	if err != nil {
+		return err
+	}
+	dgst, err := s.PutBlob(data)
+	if err != nil {
+		return err
+	}
+	entry.Files[rel] = TreeFile{Digest: dgst, Mode: uint32(info.Mode().Perm())}
+	return nil
 }
 
 // ReadTree decodes a tree entry's manifest.
@@ -109,33 +132,70 @@ func (s *Store) ReadTree(entryDigest string) (*TreeEntry, error) {
 	return &entry, nil
 }
 
-// MaterializeTree reconstructs a stored tree at dest as a tree of HARDLINKS to the store's
-// blobs. Nothing is copied, and the file set is created deterministically (paths sorted) so a
+// MaterializeTree reconstructs a stored tree at dest, a new or an empty directory. Its files are HARDLINKS to
+// the store's blobs, so they have blobMode. The file set is created deterministically (paths sorted) so a
 // partial failure is reproducible rather than order-dependent.
 func (s *Store) MaterializeTree(entryDigest, dest string) error {
 	entry, err := s.ReadTree(entryDigest)
 	if err != nil {
 		return err
 	}
-	paths := make([]string, 0, len(entry.Files))
-	for rel := range entry.Files {
-		paths = append(paths, rel)
+	if err := entry.contained(); err != nil {
+		return fmt.Errorf("tree entry %s: %w", entryDigest, err)
 	}
-	sort.Strings(paths)
-	for _, rel := range paths {
-		f := entry.Files[rel]
-		// A stored path is data: it must not escape the destination.
-		clean := filepath.Clean(filepath.FromSlash(rel))
-		if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
-			return fmt.Errorf("tree entry %s names an unsafe path %q", entryDigest, rel)
+	// A link that already stands there could lead a file out of the view.
+	if there, err := os.ReadDir(dest); len(there) != 0 {
+		return fmt.Errorf("materialize %s: %s is not empty", entryDigest, dest)
+	} else if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for _, rel := range entry.Dirs {
+		if err := os.MkdirAll(filepath.Join(dest, filepath.FromSlash(rel)), 0o755); err != nil {
+			return err
 		}
-		target := filepath.Join(dest, clean)
-		if err := s.LinkBlob(f.Digest, target); err != nil {
+	}
+	for _, rel := range slices.Sorted(maps.Keys(entry.Files)) {
+		if err := s.LinkBlob(entry.Files[rel].Digest, filepath.Join(dest, filepath.FromSlash(rel))); err != nil {
 			return fmt.Errorf("materialize %s: %w", rel, err)
 		}
-		if err := os.Chmod(target, os.FileMode(f.Mode)); err != nil {
+	}
+	for _, rel := range slices.Sorted(maps.Keys(entry.Links)) {
+		target := filepath.Join(dest, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := os.Symlink(entry.Links[rel], target); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// contained refuses a stored path, which is data, that leads out of the view: by itself, or through a link
+// of the tree.
+func (e *TreeEntry) contained() error {
+	for rel := range e.paths() {
+		if !filepath.IsLocal(filepath.FromSlash(rel)) {
+			return fmt.Errorf("an unsafe path %q", rel)
+		}
+		for above := path.Dir(path.Clean(rel)); above != "."; above = path.Dir(above) {
+			if _, link := e.Links[above]; link {
+				return fmt.Errorf("an unsafe path %q, below the link %q", rel, above)
+			}
+		}
+	}
+	return nil
+}
+
+// paths is every path the tree names.
+func (e *TreeEntry) paths() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, all := range []iter.Seq[string]{maps.Keys(e.Files), maps.Keys(e.Links), slices.Values(e.Dirs)} {
+			for rel := range all {
+				if !yield(rel) {
+					return
+				}
+			}
+		}
+	}
 }
