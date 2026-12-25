@@ -153,9 +153,8 @@ func buildGraderPrompt(req stepkit.GraderRequest, target, instance string) strin
 	b.WriteString("Decide pass ONLY if the evidence positively confirms the behaviour; otherwise fail. ")
 	b.WriteString("If you cannot gather evidence, fail.\n\n")
 	b.WriteString("Output discipline: your FINAL line MUST be exactly one JSON object and nothing after it:\n")
-	b.WriteString(`{"verdict":"pass","evidence":"<one sentence citing the concrete evidence>"}`)
-	b.WriteByte('\n')
-	b.WriteString(`or {"verdict":"fail","evidence":"<why it does not hold>"}`)
+	// The example is no verdict: a CLI may print its prompt before the provider's error.
+	b.WriteString(`{"verdict":"<pass or fail>","evidence":"<one sentence: what confirms it, or why it does not hold>"}`)
 	b.WriteByte('\n')
 	return b.String()
 }
@@ -230,7 +229,7 @@ type graderVerdict struct {
 // It tolerates two shapes: plain output whose final line is the verdict JSON,
 // and `--output-format stream-json` NDJSON whose final {"type":"result"}
 // event carries the agent's text in its "result" field. Returns ok=false
-// when no `{"verdict":…}` object can be found (caller fails the step).
+// when the last `{"verdict":…}` object is missing or says neither pass nor fail (caller fails the step).
 func parseVerdict(out string) (pass bool, evidence string, ok bool) {
 	// First, harvest any stream-json result text so the verdict embedded in
 	// the agent's final message is searchable even under NDJSON.
@@ -256,8 +255,13 @@ func parseVerdict(out string) (pass bool, evidence string, ok bool) {
 	// Scan for the LAST balanced JSON object that contains "verdict".
 	if v, found := lastVerdictObject(text.String()); found {
 		var gv graderVerdict
-		if json.Unmarshal([]byte(v), &gv) == nil && gv.Verdict != "" {
-			return strings.EqualFold(strings.TrimSpace(gv.Verdict), "pass"), gv.Evidence, true
+		if json.Unmarshal([]byte(v), &gv) == nil {
+			switch strings.ToLower(strings.TrimSpace(gv.Verdict)) {
+			case "pass":
+				return true, gv.Evidence, true
+			case "fail":
+				return false, gv.Evidence, true
+			}
 		}
 	}
 	return false, "", false
