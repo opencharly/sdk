@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -171,19 +172,7 @@ func TestResolveBoxRef_BoxShortName(t *testing.T) {
 	if err != nil {
 		t.Skipf("listing local %s images: %v", engine, err)
 	}
-	// A short name resolves only when it is unambiguous, so the box under test is one that a
-	// single local image carries: a box built several times under other tags is refused by design.
-	carried := map[string]int{}
-	for _, info := range infos {
-		carried[info.Labels[spec.LabelBox]]++
-	}
-	short := ""
-	for _, info := range infos {
-		if b := info.Labels[spec.LabelBox]; b != "" && carried[b] == 1 {
-			short = b
-			break
-		}
-	}
+	short := boxOfOneNamedImage(infos)
 	if short == "" {
 		t.Skipf("local %s storage holds no box that exactly one image carries (label %s) — no unambiguous short name to resolve", engine, spec.LabelBox)
 	}
@@ -210,6 +199,46 @@ func TestResolveBoxRef_BoxShortName(t *testing.T) {
 	}
 	if got.Metadata != nil {
 		t.Errorf("Metadata = %+v, want nil", got.Metadata)
+	}
+}
+
+// boxOfOneNamedImage is a box that a short name can stand for: exactly one image carries it, under its own
+// name. A later build takes the name of an earlier image and leaves its label, so an image without a name is
+// none that a reference finds.
+func boxOfOneNamedImage(infos []kit.LocalImageInfo) string {
+	carried := map[string]int{}
+	for _, info := range infos {
+		if len(info.Names) > 0 {
+			carried[info.Labels[spec.LabelBox]]++
+		}
+	}
+	for _, info := range infos {
+		box := info.Labels[spec.LabelBox]
+		if box != "" && carried[box] == 1 && slices.ContainsFunc(info.Names, func(ref string) bool { return imageRefBase(ref) == box }) {
+			return box
+		}
+	}
+	return ""
+}
+
+func TestBoxOfOneNamedImage(t *testing.T) {
+	image := func(box string, names ...string) kit.LocalImageInfo {
+		return kit.LocalImageInfo{Names: names, Labels: map[string]string{spec.LabelBox: box}}
+	}
+	for name, c := range map[string]struct {
+		infos []kit.LocalImageInfo
+		want  string
+	}{
+		"its own name":                      {[]kit.LocalImageInfo{image("web", "localhost/web:v1")}, "web"},
+		"no name":                           {[]kit.LocalImageInfo{image("web")}, ""},
+		"another name":                      {[]kit.LocalImageInfo{image("web", "localhost/shop:v1")}, ""},
+		"two images":                        {[]kit.LocalImageInfo{image("web", "localhost/web:v1"), image("web", "localhost/web:v2")}, ""},
+		"no box":                            {[]kit.LocalImageInfo{image("", "docker.io/library/debian:13")}, ""},
+		"an earlier image without its name": {[]kit.LocalImageInfo{image("web"), image("web", "localhost/web:v2")}, "web"},
+	} {
+		if got := boxOfOneNamedImage(c.infos); got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
 	}
 }
 
