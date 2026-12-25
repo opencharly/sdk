@@ -14,7 +14,7 @@ func TestProvisionPodmanSecrets_AnUnstorableSecretIsAnError(t *testing.T) {
 	const value = "made-up-value-4711"
 	dir := t.TempDir()
 	script := "#!/bin/sh\n[ \"$2\" = create ] && { cat > /dev/null; exit 125; }\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(dir, "podman"), []byte(script), 0o755); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(filepath.Join(dir, "podman"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

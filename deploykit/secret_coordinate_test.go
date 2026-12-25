@@ -84,7 +84,7 @@ esac
 exit 0
 `
 	bin := filepath.Join(dir, "podman")
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil { //nolint:gosec // test fixture
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatalf("writing fake engine: %v", err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

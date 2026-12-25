@@ -23,14 +23,15 @@ import (
 // plugin-box's validation reports it with its own wording.
 type EndpointConflictError struct {
 	Box string
-	// Endpoint and Other are the two names, the same one when its definitions differ.
+	// Endpoint is the name, and Other the second name with its address; empty when the two
+	// definitions have one name.
 	Endpoint, Other string
 	// First and Second are the candies that provide them.
 	First, Second string
 }
 
 func (e *EndpointConflictError) Error() string {
-	if e.Other != e.Endpoint {
+	if e.Other != "" {
 		return fmt.Sprintf("box %s: endpoint %q of candy %s and endpoint %q of candy %s have the same address; give one another port, protocol, path or host (D-VAL-15)", e.Box, e.Endpoint, e.First, e.Other, e.Second)
 	}
 	return fmt.Sprintf("box %s: endpoint %q is provided differently by candies %s and %s", e.Box, e.Endpoint, e.First, e.Second)
@@ -62,7 +63,7 @@ func CollectBoxEndpoints(cfg *spec.Config, layers map[string]CandyModel, boxName
 			ep := provided[name]
 			if prev, dup := out[name]; dup {
 				if prev != ep {
-					return nil, &EndpointConflictError{Box: boxName, Endpoint: name, Other: name, First: from[name], Second: candyName}
+					return nil, &EndpointConflictError{Box: boxName, Endpoint: name, First: from[name], Second: candyName}
 				}
 				continue
 			}
