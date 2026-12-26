@@ -90,7 +90,7 @@ func Get(ctx context.Context, store *storekit.Store, req Request) (string, error
 
 // stored answers without the network.
 func stored(store *storekit.Store, req Request) (string, bool, error) {
-	entry, ok, err := store.LookupEntry(Key(req.URL))
+	entry, ok, err := lookup(store, req)
 	if err != nil {
 		return "", false, err
 	}
@@ -120,7 +120,19 @@ func stored(store *storekit.Store, req Request) (string, bool, error) {
 	return pinned, true, record(store, req.URL, pinned, "")
 }
 
-// ErrDamaged is the error of a stored file that has not the content of its digest any more.
+// lookup finds the entry of the URL. On a refresh, a damaged entry counts as none.
+func lookup(store *storekit.Store, req Request) (*storekit.Entry, bool, error) {
+	entry, ok, err := store.LookupEntry(Key(req.URL))
+	if errors.Is(err, storekit.ErrDamaged) {
+		if req.Refresh {
+			return nil, false, nil
+		}
+		err = fmt.Errorf("%s: %w: %w", req.URL, ErrDamaged, err)
+	}
+	return entry, ok, err
+}
+
+// ErrDamaged is the error of a stored file that has not the content of its digest any more, or whose entry is damaged.
 var ErrDamaged = errors.New("the stored file is damaged; --refresh downloads it again")
 
 // has reports whether the store has the file, and reads it to its end. On a refresh, a damaged file counts as none.
@@ -159,8 +171,10 @@ func fetch(ctx context.Context, store *storekit.Store, req Request) (string, err
 		return "", err
 	}
 	defer part.release()
-	if path, ok := strings.CutPrefix(req.URL, "file://"); ok {
-		return copyFile(store, req, part, path)
+	if address, err := url.Parse(req.URL); err != nil {
+		return "", err
+	} else if address.Scheme == "file" {
+		return copyFile(store, req, part, address)
 	}
 	known, validator, err := recorded(store, req)
 	if err != nil {
@@ -177,6 +191,7 @@ func fetch(ctx context.Context, store *storekit.Store, req Request) (string, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	whole := int64(-1) // the size of the file, when the answer says it
 	switch resp.StatusCode {
 	case http.StatusNotModified:
 		return known, record(store, req.URL, known, validator)
@@ -185,8 +200,10 @@ func fetch(ctx context.Context, store *storekit.Store, req Request) (string, err
 			return "", err
 		}
 	case http.StatusPartialContent:
-		if !strings.HasPrefix(resp.Header.Get("Content-Range"), fmt.Sprintf("bytes %d-", part.size)) {
-			return "", errors.Join(fmt.Errorf("the server continued at another place: %s", resp.Header.Get("Content-Range")), part.remove())
+		// The answer may end before the file does. Without the size nobody could tell, so that is refused as well.
+		var from, to int64
+		if n, _ := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &from, &to, &whole); n != 3 || from != part.size {
+			return "", errors.Join(fmt.Errorf("the server continued at another place: %q", resp.Header.Get("Content-Range")), part.remove())
 		}
 	case http.StatusRequestedRangeNotSatisfiable:
 		// The whole file is there already when it ends where the partial one does.
@@ -203,16 +220,20 @@ func fetch(ctx context.Context, store *storekit.Store, req Request) (string, err
 	if err := part.append(resp.Body); err != nil {
 		return "", err
 	}
+	if is, err := os.Stat(part.path); err != nil {
+		return "", err
+	} else if whole >= 0 && is.Size() != whole {
+		return "", fmt.Errorf("the server sent %d of %d bytes; the next download continues there", is.Size(), whole)
+	}
 	return finish(store, req, part)
 }
 
 // copyFile stores a file of this host as if it were downloaded.
-func copyFile(store *storekit.Store, req Request, part *partial, path string) (string, error) {
-	path, err := url.PathUnescape(path)
-	if err != nil {
-		return "", err
+func copyFile(store *storekit.Store, req Request, part *partial, address *url.URL) (string, error) {
+	if address.Host != "" && address.Host != "localhost" {
+		return "", fmt.Errorf("a file of the host %s is not reachable by a file URL", address.Host)
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(address.Path)
 	if err != nil {
 		return "", err
 	}
@@ -228,7 +249,7 @@ func copyFile(store *storekit.Store, req Request, part *partial, path string) (s
 
 // recorded returns what the store has of a file that is refreshed, and what the server called it.
 func recorded(store *storekit.Store, req Request) (dgst, validator string, err error) {
-	entry, ok, err := store.LookupEntry(Key(req.URL))
+	entry, ok, err := lookup(store, req)
 	if err != nil || !ok || req.SHA256 != "" {
 		return "", "", err
 	}
@@ -302,7 +323,7 @@ func findPartial(address string) (*partial, error) {
 		return nil, err
 	}
 	p := &partial{staging: staging, stem: filepath.Join(staging, "download-"+hash(address)[:32]+"-")}
-	found, err := filepath.Glob(p.stem + "*" + partialSuffix)
+	found, err := p.left()
 	if err != nil {
 		return nil, err
 	}
@@ -322,6 +343,18 @@ func findPartial(address string) (*partial, error) {
 		}
 	}
 	return p, nil
+}
+
+// left lists the partial files of the URL.
+func (p *partial) left() ([]string, error) {
+	there, err := os.ReadDir(p.staging)
+	var out []string
+	for _, file := range there {
+		if path := filepath.Join(p.staging, file.Name()); strings.HasPrefix(path, p.stem) && strings.HasSuffix(path, partialSuffix) {
+			out = append(out, path)
+		}
+	}
+	return out, err
 }
 
 // hold takes the lock of a partial file. It returns no file when another process has it, or has just finished it.
@@ -361,13 +394,14 @@ func (p *partial) release() {
 	}
 }
 
-// maxValidator is the longest validator a file name can hold beside the rest.
+// maxValidator is the longest validator that goes into the name of a partial file, so the name stays below the 255 bytes
+// a file system takes.
 const maxValidator = 90
 
 // restart begins the file anew, as the version the validator names. It removes what earlier downloads left of the URL.
 func (p *partial) restart(validator string) error {
 	p.release()
-	left, err := filepath.Glob(p.stem + "*" + partialSuffix)
+	left, err := p.left()
 	if err != nil {
 		return err
 	}

@@ -7,7 +7,8 @@ package storekit
 //	GET /v2/<name>/manifests/<tag|digest>   the manifest of an entry, by its key or its digest
 //	GET /v2/<name>/blobs/<digest>           a blob
 //
-// Every other method is refused. An entry whose key cannot be a tag is served by its digest.
+// Every method but GET and HEAD is refused. An entry whose key cannot be a tag is not in the list of tags; its manifest
+// is served by its digest, and by its key too.
 
 import (
 	"encoding/json"
@@ -16,7 +17,7 @@ import (
 	"strings"
 )
 
-// distributionTag is OCI's tag grammar; a key outside it is served by digest only.
+// distributionTag is OCI's tag grammar. Only a key that matches it is in the list of tags.
 var distributionTag = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
 
 // Registry answers the read-only subset of the OCI distribution API over ONE store.

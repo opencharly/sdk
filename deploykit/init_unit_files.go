@@ -139,9 +139,8 @@ func SetUnsatisfiedInitDependsReporter(f func(boxName, initName, dependsCandy st
 // orderSatisfiesInitDepends reports whether a box's RESOLVED candy order already
 // supplies the init's depends_candy.
 //
-// It has to tolerate a name divergence the de-submodule cutover introduced. A candy
-// repo is named after its REPO, not its entity: ScanRemoteCandy derives a root-level
-// candy's name from path.Base(repoPath), so `@github.com/opencharly/layer-supervisord`
+// A candy at the root of a repository has the name of the repository, not of its
+// entity, so `@github.com/opencharly/layer-supervisord`
 // scans as "layer-supervisord" while the entity it defines — and the one the init's
 // `depends_candy: supervisord` names — is "supervisord". The org wraps entities in
 // `<kind>-<entity>` repos (layer-, pod-, plugin-), so the wrapper prefix is the

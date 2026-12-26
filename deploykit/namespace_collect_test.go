@@ -177,7 +177,7 @@ func TestCollectBoxEndpoints_ImportedBoxInheritsChainEndpoints(t *testing.T) {
 }
 
 // Two candies providing one endpoint name: identical definitions merge, different ones are an
-// authoring error that every consumer surfaces — the projection (validate/inspect), the baked
+// authoring error that every consumer surfaces — the baked
 // labels (render-prep) and the Containerfile EXPOSE — instead of silently keeping one.
 func TestCollectBoxEndpoints_ConflictSurfacesEverywhere(t *testing.T) {
 	cfg := boxCfg(map[string][]string{"app": {"a", "b"}})
@@ -192,14 +192,6 @@ func TestCollectBoxEndpoints_ConflictSurfacesEverywhere(t *testing.T) {
 	_, err := CollectBoxEndpoints(cfg, clash, "app")
 	if err == nil || !strings.Contains(err.Error(), `"web"`) || !strings.Contains(err.Error(), "a and b") {
 		t.Fatalf("conflict: want an error naming web, a and b, got %v", err)
-	}
-	readers := map[string]spec.CandyReader{}
-	for k, v := range clash {
-		readers[k] = v
-	}
-	var view spec.ResolvedBoxView
-	if err := ProjectBoxAggregates(cfg, readers, "app", &buildkit.ResolvedBox{}, &view); err == nil {
-		t.Fatal("ProjectBoxAggregates must fail on an endpoint conflict")
 	}
 	g := NewRenderGenerator()
 	g.Config, g.Candies = cfg, clash
@@ -250,8 +242,8 @@ func TestCollectBoxEndpoints_OneAddressUnderTwoNames(t *testing.T) {
 	}
 }
 
-// A candy-chain walk error (here an unknown candy) is NOT an endpoint conflict: the projection and
-// the EXPOSE emission leave the aggregate empty like every other chain collector, so plugin-box's
+// A candy-chain walk error (here an unknown candy) is NOT an endpoint conflict: the
+// EXPOSE emission leaves the aggregate empty like every other chain collector, so plugin-box's
 // validation reports the unknown candy with its own wording (did-you-mean) instead of this early,
 // terser error preempting it — the regression sdk#682 introduced and this fixes.
 func TestCollectBoxEndpoints_ChainErrorIsNotFatal(t *testing.T) {
@@ -259,11 +251,6 @@ func TestCollectBoxEndpoints_ChainErrorIsNotFatal(t *testing.T) {
 	layers := map[string]CandyModel{}
 	if _, err := CollectBoxEndpoints(cfg, layers, "app"); err == nil || IsEndpointConflict(err) {
 		t.Fatalf("an unknown candy must be a chain error, not a conflict: %v", err)
-	}
-	readers := map[string]spec.CandyReader{}
-	var view spec.ResolvedBoxView
-	if err := ProjectBoxAggregates(cfg, readers, "app", &buildkit.ResolvedBox{}, &view); err != nil {
-		t.Fatalf("ProjectBoxAggregates must not fail on a chain error (plugin-box reports it): %v", err)
 	}
 	g := NewRenderGenerator()
 	g.Config = cfg

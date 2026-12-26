@@ -2,7 +2,8 @@
 //
 // The key of a program is a digest of all it is made from: the plugin's module and every module a local `replace`
 // leads to, its go.sum, the toolchain and the platform (D-STORE-4). So an edit is always seen, and nothing is asked
-// about dates or paths. Two directories with the same content have the same key.
+// about dates or paths. Two directories with the same name and content have the same key,
+// wherever they stand.
 //
 // The program is a file of the store, and what charly runs is a hard link to it beside the store. The lock that
 // lets one process build while others wait is in the runtime directory.
@@ -44,9 +45,8 @@ const keyVersion = "charly-plugin-build-key-v1"
 
 // buildEnvKeys are the environment variables that change the produced binary, folded into the key
 // so a build under a different platform/libc/CGO setting can never reuse another's output. GOWORK
-// is included because the out-of-process build forces it off (an out-of-tree plugin builds
-// STANDALONE in its own module; a repo-root go.work lists only the compiled-in plugin candies and
-// would reject a non-member candy dir), so a future change to that decision must invalidate.
+// is the caller's setting: the build itself always runs with GOWORK=off (buildEnvFor), so its value costs
+// a needless build at most.
 var buildEnvKeys = []string{
 	"GOOS", "GOARCH", "GOARM", "GOAMD64", "CGO_ENABLED", "GOFLAGS", "GOEXPERIMENT", "GOWORK",
 }
@@ -125,28 +125,24 @@ type Result struct {
 	// a caller keys on: a hit is the ABSENCE of work, never a success exit,
 	// because a success exit is also produced by a cache that does nothing at all.
 	Hit bool
-	// Key is the store key this build was published under ("" only when the key could not be
-	// computed, in which case Build degrades to an unconditional rebuild).
+	// Key is the store key this build was published under.
 	Key string
 }
 
 // Build resolves D-STORE-4's key for req, serves the entry from the store on a HIT without
 // running `go build`, and on a MISS compiles the provider binary, publishes it as a
 // content-addressed payload blob, records the keyed entry, and returns a hardlink view.
-//
-// A key-computation error is NEVER fatal to the caller's build: it degrades to an unconditional
-// rebuild published under no key — correct, just not reusable. A cache must never fail a build.
 func Build(ctx context.Context, req Request) (Result, error) {
 	store, err := storekit.Open()
 	if err != nil {
 		return Result{}, fmt.Errorf("plugin %q: opening the build store: %w", req.Name, err)
 	}
 
-	key, kerr := ComputeKey(req.SrcDir, req.Name)
-	keyStr := ""
-	if kerr == nil {
-		keyStr = key.String()
+	key, err := ComputeKey(req.SrcDir, req.Name)
+	if err != nil {
+		return Result{}, fmt.Errorf("plugin %q: the key of the build: %w", req.Name, err)
 	}
+	keyStr := key.String()
 
 	viewPath, verr := viewPathFor(req.Name, keyStr)
 	if verr != nil {
@@ -156,11 +152,7 @@ func Build(ctx context.Context, req Request) (Result, error) {
 	// Serialize concurrent builds of the SAME key, under the RUNTIME root — never inside the
 	// store tree (homes rule; storekit guards the store side). Two builders of the same input set
 	// serialize here; different input sets never contend.
-	lockKey := keyStr
-	if lockKey == "" {
-		lockKey = "plugin/" + req.Name // two builds without a key still write one view
-	}
-	release, lockErr := storekit.LockKey(lockKey, buildLockWait)
+	release, lockErr := storekit.LockKey(keyStr, buildLockWait)
 	if lockErr != nil {
 		return Result{}, fmt.Errorf("plugin %q: acquire build lock: %w", req.Name, lockErr)
 	}
@@ -208,24 +200,22 @@ func Build(ctx context.Context, req Request) (Result, error) {
 	if err := linkView(store, payloadDigest, viewPath); err != nil {
 		return Result{}, fmt.Errorf("plugin %q: link view %s: %w", req.Name, viewPath, err)
 	}
-	if kerr == nil {
-		// PutEntry writes the manifest blob itself (marshalled entry + index pointer), so this
-		// package never hand-rolls one. Annotations are the RESOLUTION RECORD (D-STORE-5) and sit
-		// deliberately outside every payload digest — a payload must not carry a timestamp, and
-		// the key's provenance belongs beside the key, not inside the bytes it addresses.
-		if _, eerr := store.PutEntry(storekit.Entry{
-			Key:       keyStr,
-			MediaType: MediaTypePluginBinary,
-			Payload:   payloadDigest,
-			Annotations: map[string]string{
-				"ai.opencharly.plugin.name":       filepath.Base(req.SrcDir),
-				"ai.opencharly.build.toolchain":   runtime.Version(),
-				"ai.opencharly.build.go_sum":      key.GoSum,
-				"ai.opencharly.build.key_version": keyVersion,
-			},
-		}); eerr != nil {
-			return Result{}, fmt.Errorf("plugin %q: record entry: %w", req.Name, eerr)
-		}
+	// PutEntry writes the manifest blob itself (marshalled entry + index pointer), so this
+	// package never hand-rolls one. Annotations are the RESOLUTION RECORD (D-STORE-5) and sit
+	// deliberately outside every payload digest — a payload must not carry a timestamp, and
+	// the key's provenance belongs beside the key, not inside the bytes it addresses.
+	if _, eerr := store.PutEntry(storekit.Entry{
+		Key:       keyStr,
+		MediaType: MediaTypePluginBinary,
+		Payload:   payloadDigest,
+		Annotations: map[string]string{
+			"ai.opencharly.plugin.name":       filepath.Base(req.SrcDir),
+			"ai.opencharly.build.toolchain":   runtime.Version(),
+			"ai.opencharly.build.go_sum":      key.GoSum,
+			"ai.opencharly.build.key_version": keyVersion,
+		},
+	}); eerr != nil {
+		return Result{}, fmt.Errorf("plugin %q: record entry: %w", req.Name, eerr)
 	}
 
 	return Result{ViewPath: viewPath, Digest: payloadDigest, Hit: false, Key: keyStr}, nil
@@ -259,8 +249,7 @@ func ComputeKey(srcDir, name string) (Key, error) {
 	fmt.Fprintf(h, "%s\n", keyVersion)
 	for _, root := range roots {
 		// The root's own PATH is deliberately NOT hashed — only its LABEL and content. Two
-		// worktrees with byte-identical trees key alike, and no absolute path can leak into a
-		// payload (D-STORE-6).
+		// worktrees with byte-identical trees key alike, and no absolute path is part of the key.
 		fmt.Fprintf(h, "root:%s\n", filepath.Base(root))
 		if herr := hashDirContent(h, root); herr != nil {
 			return Key{}, fmt.Errorf("hashing %s: %w", root, herr)
@@ -429,8 +418,7 @@ func hashFile(path string) (string, error) {
 
 // envComponents reads the build-relevant environment into the key's platform axis.
 //
-// TWO settings are special-cased, for ONE rule: GOWORK and GOFLAGS are both genuinely build inputs
-// (dropping either would be an incorrect cache — the worse error), but both routinely carry PATHS, and
+// TWO settings are special-cased, for ONE rule: GOWORK and GOFLAGS both routinely carry PATHS, and
 // a key embedding a machine-specific path makes the same input at two locations key differently, so
 // "cached once" degrades to "cached once per path". Neither is normalized to a path.
 func envComponents(env []string) map[string]string {
@@ -457,8 +445,8 @@ func envComponents(env []string) map[string]string {
 // `-pkgdir`). A future Go release adding another path-valued flag is therefore covered without an edit
 // here, which is the whole point of stating it as a rule rather than a list.
 //
-// A FILE contributes its content digest; a DIRECTORY contributes a TREE digest (the entryPath/mode/
-// content idiom hashDirContent already uses for the module source, with no absolute path in it) —
+// A FILE contributes its content digest; a DIRECTORY contributes a TREE digest (the path
+// and content hashDirContent uses for the module source, with no absolute path in it) —
 // because `go build` accepts directory-valued flags that change the build (`-pkgdir` holds compiled
 // packages), and a directory left verbatim would re-embed a path through the very rule meant to remove
 // them.
@@ -499,13 +487,13 @@ func goflagsIdentity(value string) string {
 
 // pathContentIdentity renders an existing filesystem entry as a CONTENT identity with nothing but
 // content in it: a file by its content digest, a directory by a TREE digest over its entries (relative
-// path, mode and content — the same idiom hashDirContent uses).
+// path and content, by hashDirContent).
 //
 // NO NAME PARTICIPATES, not even the basename. A directory's name is location, not content: including
 // it would make `-pkgdir=/a/foo` and `-pkgdir=/b/bar` with byte-identical trees key differently — a
 // false miss — and it would put this normalization out of step with goworkIdentity, which is
-// content-only. Keeping the name out also makes the rule the Lead ruled literally true: *content
-// identity, never location*. A caller wanting the name for diagnostics can take it from the path it
+// content-only. So the rule has no exception: content, never
+// location. A caller wanting the name for diagnostics can take it from the path it
 // already holds; it must never enter the composed key.
 //
 // It does NOT go through the store to reuse its tree idiom, deliberately: computing a cache KEY must
@@ -530,10 +518,7 @@ func pathContentIdentity(path string, isDir bool) (string, error) {
 
 // goworkIdentity renders a workspace setting as a CONTENT identity, never a path.
 //
-// GOWORK is a special case in the platform axis. A workspace genuinely changes dependency
-// resolution and therefore the build, so the input must stay in the key — dropping it would be an
-// incorrect cache, which is the worse error. But its value is normally a PATH ("/path/to/go.work"),
-// and a key embedding a machine-specific path is the same class of defect as a path-keyed cache one
+// Its value is normally a PATH ("/path/to/go.work"), and a key embedding a machine-specific path is the same class of defect as a path-keyed cache one
 // layer up: the same workspace CONTENT at two paths would key differently, so the entry would never
 // be shared across venues or hosts. So the component records "off", or a digest of the resolved go.work's content: a
 // different workspace still yields a different key, and no path enters the identity.
@@ -560,8 +545,8 @@ func goworkIdentity(value string) string {
 // buildEnvFor is the environment a plugin build runs under. It forces GOWORK=off: an
 // out-of-process plugin binary builds STANDALONE in the candy's own module, never in a repo
 // workspace, so a repo-root go.work listing only the COMPILED-IN plugin candies cannot reject a
-// non-member candy directory. It is also the environment the key's platform axis is read from, so
-// the key and the build cannot disagree about which environment produced the bytes.
+// non-member candy directory. The key is read from the caller's environment, not from this one: a
+// caller with a workspace gets another key for the same program.
 func buildEnvFor(env []string) []string {
 	out := make([]string, 0, len(env)+1)
 	for _, e := range env {
@@ -606,12 +591,8 @@ func viewPathFor(name, key string) (string, error) {
 		return "", fmt.Errorf("plugin %q: %w", name, err)
 	}
 	leaf := SafePluginBinName(filepath.Base(name))
-	suffix := "unkeyed"
-	if key != "" {
-		sum := sha256.Sum256([]byte(key))
-		suffix = hex.EncodeToString(sum[:8])
-	}
-	return filepath.Join(dir, leaf+"-"+suffix), nil
+	sum := sha256.Sum256([]byte(key))
+	return filepath.Join(dir, leaf+"-"+hex.EncodeToString(sum[:8])), nil
 }
 
 // envValue reads key out of an exec-style environment slice ("K=V"), last-wins like exec does.

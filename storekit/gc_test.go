@@ -7,16 +7,8 @@ import (
 	"testing"
 )
 
-// gc_test.go — the mutation answer for the reclaim surface.
-//
-// Every test here is written so that it FAILS if the production change is reverted: before
-// gc.go, there was no way to DELETE an entry, no way to NAME an unreferenced blob, and no way to
-// remove one. The tests therefore do not merely exercise new functions — they assert the two
-// properties that made the surface necessary:
-//
-//	1. a re-put entry's previous payload becomes UNREACHABLE and is then named by the sweep;
-//	2. a tree's MANIFEST and every file under it stay REACHABLE, which is what a sweep that
-//	   subtracted only Entry.Payload would get wrong.
+// These tests hold two properties: a sweep finds the content a key had before, and it finds no part of a stored tree,
+// neither its list nor a file.
 
 // newTestStore makes an empty store under a temp cache root and returns it.
 func newTestStore(t *testing.T) *Store {
@@ -46,10 +38,8 @@ func putPayload(t *testing.T, s *Store, key, data string) string {
 	return dgst
 }
 
-// TestUnreferencedBlobsNamesOnlyWhatNothingReaches is the change's core claim. A store with one
-// entry has exactly one reachable blob; the sweep names nothing. After the same key is re-put
-// with different bytes — the documented "previous payload stays in the store" case — the OLD
-// blob becomes unreachable and the sweep names exactly it, and nothing else.
+// TestUnreferencedBlobsNamesOnlyWhatNothingReaches: a store with one entry has nothing to sweep. After the key gets other
+// content, the earlier payload is in the list with its size, and the current one is not.
 func TestUnreferencedBlobsNamesOnlyWhatNothingReaches(t *testing.T) {
 	s := newTestStore(t)
 
@@ -60,7 +50,7 @@ func TestUnreferencedBlobsNamesOnlyWhatNothingReaches(t *testing.T) {
 		t.Fatalf("UnreferencedBlobs (after one put): %v", err)
 	}
 	if len(cand) != 0 {
-		t.Fatalf("a store whose only blob is referenced named %d candidate(s): %+v", len(cand), cand)
+		t.Fatalf("a store with one entry named %d candidate(s): %+v", len(cand), cand)
 	}
 
 	// The re-put. PutEntry's own contract says the previous payload stays as a blob; that is the
@@ -145,9 +135,8 @@ func TestUnreferencedBlobsKeepsEveryTreeBlob(t *testing.T) {
 	}
 }
 
-// TestRemoveBlobRefusesWhatAnEntryStillReaches pins the guard that separates this from a delete
-// primitive: a caller that listed candidates and then re-read them must not be able to free live
-// bytes on a second call.
+// TestRemoveBlobRefusesWhatAnEntryStillReaches : RemoveBlob refuses a blob that an entry has, and its file
+// stays.
 func TestRemoveBlobRefusesWhatAnEntryStillReaches(t *testing.T) {
 	s := newTestStore(t)
 	live := putPayload(t, s, "still-here", "live bytes")
@@ -161,12 +150,12 @@ func TestRemoveBlobRefusesWhatAnEntryStillReaches(t *testing.T) {
 }
 
 // TestRemoveBlobFreesASupersededPayloadAndOnlyThat walks the whole documented sequence: a re-put
-// orphans the old payload, the sweep names it, and removing it drops that blob while leaving the
-// current one intact — the bytes a caller actually gets back.
+// orphans the old payload, the sweep names it, and removing it drops that blob and leaves the
+// current one.
 func TestRemoveBlobFreesASupersededPayloadAndOnlyThat(t *testing.T) {
 	s := newTestStore(t)
 	first := putPayload(t, s, "k", "old")
-	_ = putPayload(t, s, "k", "new")
+	current := putPayload(t, s, "k", "new")
 
 	cand, err := s.UnreferencedBlobs()
 	if err != nil {
@@ -187,7 +176,10 @@ func TestRemoveBlobFreesASupersededPayloadAndOnlyThat(t *testing.T) {
 	if _, err := os.Stat(mustBlobPath(t, s, first)); !os.IsNotExist(err) {
 		t.Fatalf("the superseded blob still exists after removal: %v", err)
 	}
-	// And the sweep no longer names it: a removed blob does not come back as a candidate.
+	if got, err := s.ReadBlob(current); err != nil || string(got) != "new" {
+		t.Fatalf("the current payload has %q, %v", got, err)
+	}
+	// A removed blob does not come back as a candidate.
 	cand, err = s.UnreferencedBlobs()
 	if err != nil {
 		t.Fatal(err)
@@ -199,8 +191,8 @@ func TestRemoveBlobFreesASupersededPayloadAndOnlyThat(t *testing.T) {
 	}
 }
 
-// TestDeleteEntryDropsThePointerAndNothingElse is the mutation test for the entry half: deleting
-// an entry makes its payload the sweep's business, and no other entry's blobs are affected.
+// TestDeleteEntryDropsThePointerAndNothingElse : the payload of a deleted entry is free for a
+// sweep, and no other entry loses anything.
 func TestDeleteEntryDropsThePointerAndNothingElse(t *testing.T) {
 	newTestStore(t)
 	root := os.Getenv("CHARLY_CACHE_DIR")

@@ -3,12 +3,12 @@ package storekit
 // images_test.go — the CHARLY IMAGE STORE's properties, each arm keyed to the contract row it
 // would break:
 //
-//   - D-STORE-3 — one content-addressed store holds the artifact too, its tree is the layout and
-//     nothing else, and a rebuild moves the INDEX POINTER rather than mutating an entry;
-//   - D-STORE-5 — the name a caller asks by is the entry's KEY; the artifact is stored and served
-//     by the digest it resolved to;
-//   - D-STORE-7 — a live artifact keeps its whole graph reachable, and a superseded or deleted artifact's blobs become exactly the sweep's
-//     candidates;
+//   - D-STORE-3 — one content-addressed store holds the artifact too, and a rebuild
+//     changes the reference and no image;
+//   - D-STORE-5 — a reference is an entry of its own, and the image is stored and served by the
+//     digest it resolved to;
+//   - D-STORE-7 — a live artifact keeps its whole graph reachable, and a superseded or deleted artifact's blobs are free for a
+//     sweep;
 //   - D-STORE-6 — a stored payload carries no name and no timestamp;
 //   - and the export contract: an archive crossing the engine boundary carries
 //     `io.containerd.image.name`.
@@ -36,8 +36,7 @@ type imageParts struct {
 	digest   string
 }
 
-// newImageParts builds a minimal image whose layer bytes are distinct per call, so two "builds"
-// never accidentally share a layer.
+// newImageParts builds a minimal image with the given layer.
 func newImageParts(t *testing.T, layer string) imageParts {
 	t.Helper()
 	parts := imageParts{
@@ -167,7 +166,7 @@ func blobSet(t *testing.T, parts imageParts) map[string]bool {
 
 // TestImageStoreIsKeyedByTheArtifactDigest is the KEYING claim
 // (D-STORE-5, D-STORE-3, D-LAW-7): the store keys an artifact by the DIGEST it resolved to, the
-// reference rides as an annotation, and the stored payload carries neither a name nor a timestamp
+// reference is an entry of its own, and the stored payload carries neither a name nor a timestamp
 // (D-STORE-6).
 func TestImageStoreIsKeyedByTheArtifactDigest(t *testing.T) {
 	root := t.TempDir()
@@ -253,9 +252,9 @@ func TestImageStoreLiveArtifactKeepsItsWholeGraphReachable(t *testing.T) {
 }
 
 // TestImageStoreSupersededArtifactIsTheSweepsDecision is D-STORE-7 from the store's side: reclaiming
-// a superseded artifact is the SWEEP's decision, made from what the store exposes — the entry's key
-// (the digest), its reference and its build time — and never something a build performs. Deleting
-// one entry makes exactly that artifact's unshared blobs the sweep's candidates; the shared config
+// a superseded artifact is the SWEEP's decision, made from what the store exposes — the image's entry, whose
+// key is the digest, and the entry of its reference, which has the time — and never something a build performs. Deleting
+// one entry makes that artifact's unshared blobs the sweep's candidates; the shared config
 // and the live artifact stay.
 func TestImageStoreSupersededArtifactIsTheSweepsDecision(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
@@ -407,10 +406,9 @@ func TestConcurrentImageStoreAddsKeepEveryReference(t *testing.T) {
 }
 
 // TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference: writers adding byte-identical
-// content under different references all reach the SAME entry, so the merge reads the previous
-// entry and writes the new one under one lock, and every reference resolves afterwards. A merge
-// that read the entry first and wrote it afterwards would let a writer land between the two, and
-// the replace would drop that writer's reference.
+// content under different references all reach the SAME image entry, each reference is an entry of
+// its own, and every reference resolves afterwards. A writer that read the index before it took the
+// lock would write back an index without what another writer added in between.
 func TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
 	const writers = 8
@@ -636,9 +634,9 @@ func TestImageStoreRefusesAnUnsafeBlobPathInAnArchive(t *testing.T) {
 	}
 }
 
-// TestImageStoreArchiveIsStagedInTheStagingStore proves an image archive — as large as the
+// TestImageStoreArchiveIsStagedInTheStagingDirectory proves an image archive — as large as the
 // image — is created in the cache root's staging directory, never in $TMPDIR.
-func TestImageStoreArchiveIsStagedInTheStagingStore(t *testing.T) {
+func TestImageStoreArchiveIsStagedInTheStagingDirectory(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", cache)
 	tmp := t.TempDir()

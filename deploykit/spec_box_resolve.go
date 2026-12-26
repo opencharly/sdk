@@ -19,8 +19,8 @@ import (
 //
 // The box-resolve options are the SHARED spec.ResolveOpts (the loader scan/load options). deploykit
 // imports spec, so these entry points consume spec.ResolveOpts DIRECTLY -- there is no
-// deploykit-local twin (R3: one shape). charly's resolveVocabOpts fills the build vocabulary
-// (DistroCfg/BuilderCfg) on the spec.ResolveOpts before calling; only the box-resolve subset (the 5
+// deploykit-local twin (R3: one shape). The caller fills the build vocabulary
+// (DistroCfg/BuilderCfg) on the spec.ResolveOpts; only the box-resolve subset (the 5
 // fields below) is read here -- ExtraCandyRefs/InitCfg are consumed by the candy scan, never the box
 // resolve.
 
@@ -47,8 +47,7 @@ func specToBuildkit(o spec.ResolveOpts) buildkit.ResolveOpts {
 // never overwrite it, per the RCA'd K1-alpha regression #2). It is the genuine build-engine
 // render-prep DRIVE (buildkit.ResolveBox + RenderPrepBox + ProjectResolvedBox) the namespaced-box
 // fill needs — relocated out of charly core (#55 Cluster-B) because it writes buildkit host-render
-// caches. opts must already carry the project build vocabulary (charly's resolveVocabOpts fills it
-// before calling).
+// caches. opts must already carry the project build vocabulary (the caller fills it).
 func FillNamespaceBoxViews(sub *spec.Config, nsLayers map[string]spec.CandyReader, initCfg *spec.InitConfig, child, calver, dir string, opts spec.ResolveOpts, content OwnedContentSource, rp *spec.ResolvedProject) {
 	bkopts := specToBuildkit(opts)
 	// The init `depends_candy:` injection, for the NAMESPACED box set. This is the SECOND box-

@@ -15,7 +15,7 @@ import (
 )
 
 // Store is an OCI image layout: every cached item of charly, each once (D-STORE-3). It holds that layout and
-// nothing else. A lock is held on the directory itself, and a view, a tree of hard links for a program that needs
+// nothing else. The locks are held on its directories, so there is no lock file, and a view, a tree of hard links for a program that needs
 // real files, stands beside the store.
 type Store struct {
 	dir string
@@ -56,9 +56,7 @@ func (s *Store) indexPath() string { return filepath.Join(s.dir, indexFile) }
 // EnsureLayout creates the layout's blob directory and its `oci-layout` marker, so the directory
 // IS an OCI image layout, which an `oci-layout://` solve source requires. Idempotent: an existing marker is left untouched.
 //
-// A store populated only through `PutBlob` needs no marker (its index is what its readers read);
-// a store another PROCESS must discover as a layout — the image store, handed to a build daemon
-// as `--oci-layout <id>=<dir>` — does.
+// Every change of the index calls it, so a store with an entry is a layout that other OCI tools can open.
 func (s *Store) EnsureLayout() error {
 	if err := s.makeDirs(filepath.Join(s.dir, blobDir)); err != nil {
 		return fmt.Errorf("prepare the store %s: %w", s.dir, err)
@@ -143,12 +141,11 @@ func (s *Store) writeTemp(src io.Reader, mode os.FileMode, durable bool) (string
 // BlobPath returns the store's path for a content-addressed blob, so a caller can ASSERT that a view
 // shares the store's bytes (`SameFile(store.BlobPath(d), viewPath)`) instead of trusting it.
 //
-// There is deliberately NO ChmodBlob: every blob has blobMode, and a view shares it.
+// Every blob has blobMode, and a view shares it, so nothing changes the mode of one blob.
 func (s *Store) BlobPath(dgst string) (string, error) { return s.blobPath(dgst) }
 
-// HasBlob reports whether the store already holds a blob by digest — the primitive every
-// caller needs BEFORE it does any work: a digest that is present is never fetched, copied or
-// rebuilt.
+// HasBlob reports whether the store has a file for a digest. It does not read the file: Intact says whether its
+// content is right.
 func (s *Store) HasBlob(dgst string) bool {
 	p, err := s.blobPath(dgst)
 	if err != nil {
@@ -173,7 +170,11 @@ func (s *Store) openBlob(dgst string) (*os.File, error) {
 	return os.Open(path)
 }
 
-// ReadBlob returns a blob's bytes, VERIFIED against the digest they are addressed by. Content
+// ErrDamaged is the error of a blob whose file has not the content of its digest any more. Storing the content again
+// mends the file.
+var ErrDamaged = errors.New("the file in the store is damaged")
+
+// ReadBlob returns a blob's bytes, VERIFIED against the digest they are addressed by: ErrDamaged when they differ. Content
 // addressing is the point: it is what makes a store entry immutable and a cache hit safe.
 func (s *Store) ReadBlob(dgst string) ([]byte, error) {
 	f, err := s.openBlob(dgst)
@@ -190,14 +191,14 @@ func (s *Store) ReadBlob(dgst string) ([]byte, error) {
 		return nil, err
 	}
 	if got != dgst {
-		return nil, fmt.Errorf("blob %s does not match its content address (got %s)", dgst, got)
+		return nil, fmt.Errorf("blob %s does not match its content address (got %s): %w", dgst, got, ErrDamaged)
 	}
 	return data, nil
 }
 
 // PutBlob writes bytes into the store as a content-addressed blob and returns their digest. A blob that has the content
 // of its digest is never touched again: link(2) creates it, and the first of several writers wins. A rename over it would
-// let a concurrent link(2) or open(2) fail with ENOENT for a path that never stops existing. Only a damaged file is
+// let a concurrent link(2) fail with ENOENT for a path that never stops existing. Only a damaged file is
 // replaced so, because every read of it fails anyway.
 func (s *Store) PutBlob(data []byte) (string, error) { return s.putStream(bytes.NewReader(data)) }
 
@@ -232,12 +233,15 @@ func (s *Store) putStream(src io.ReadSeeker) (string, error) {
 }
 
 // stagedBlob is content that is whole and right, and has not its place in the store yet.
-type stagedBlob struct{ tmp, path, digest string }
+type stagedBlob struct {
+	store       *Store
+	tmp, digest string
+}
 
 // errOtherDigest is the error of content that is not what its digest says.
 var errOtherDigest = errors.New("the content has another digest")
 
-// stage copies the content of a digest beside the blobs of the store. Every copy into the store is made here.
+// stage copies the content of a digest into the staging directory beside the store. Every copy into the store is made here.
 func (s *Store) stage(src io.Reader, dgst string, durable bool) (stagedBlob, error) {
 	p, err := s.blobPath(dgst)
 	if err != nil {
@@ -255,10 +259,10 @@ func (s *Store) stage(src io.Reader, dgst string, durable bool) (stagedBlob, err
 		_ = os.Remove(tmp)
 		return stagedBlob{}, fmt.Errorf("%w: %s, want %s", errOtherDigest, got, dgst)
 	}
-	return stagedBlob{tmp: tmp, path: p, digest: dgst}, nil
+	return stagedBlob{store: s, tmp: tmp, digest: dgst}, nil
 }
 
-func (b stagedBlob) publish() error { return linkIntoStore(b.tmp, b.path, b.digest) }
+func (b stagedBlob) publish() error { return b.store.linkIntoStore(b.tmp, b.digest) }
 
 func (b stagedBlob) discard() { _ = os.Remove(b.tmp) }
 
@@ -274,18 +278,18 @@ func (s *Store) makeDirs(dir string) error {
 // privateDirMode is the mode of the store's directory, and of each directory that has views.
 const privateDirMode os.FileMode = 0o700
 
-// linkIntoStore gives the finished file tmp the path p of its blob, and removes the name tmp. A blob that stands there
+// linkIntoStore gives the finished file tmp the path of its blob, and removes the name tmp. A blob that stands there
 // with the content of its digest stays, a damaged one is replaced. A directory or a symlink there is an error.
-func linkIntoStore(tmp, p, dgst string) error {
+func (s *Store) linkIntoStore(tmp, dgst string) error {
 	defer func() { _ = os.Remove(tmp) }()
-	lerr := os.Link(tmp, p)
-	if !errors.Is(lerr, fs.ErrExist) {
-		return lerr
+	p, err := s.blobPath(dgst)
+	if err != nil {
+		return err
 	}
-	if there, err := os.Lstat(p); err != nil || !there.Mode().IsRegular() {
-		return errors.Join(lerr, err)
+	if err := os.Link(tmp, p); !errors.Is(err, fs.ErrExist) {
+		return err
 	}
-	if ok, err := intact(p, dgst); err != nil || ok {
+	if ok, err := s.Intact(dgst); err != nil || ok {
 		return err
 	}
 	return os.Rename(tmp, p)
@@ -298,17 +302,6 @@ func (s *Store) Intact(dgst string) (bool, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = f.Close() }()
-	got, err := digestOfStream(f)
-	return got == dgst, err
-}
-
-// intact reports whether the file at the path p has the content of the digest.
-func intact(p, dgst string) (bool, error) {
-	f, err := os.Open(p)
 	if err != nil {
 		return false, err
 	}
@@ -349,7 +342,7 @@ func (s *Store) AddFile(path, want string) (string, error) {
 	if err := s.makeDirs(filepath.Dir(blob)); err != nil {
 		return "", err
 	}
-	return dgst, linkIntoStore(path, blob, dgst)
+	return dgst, s.linkIntoStore(path, dgst)
 }
 
 // Blobs lists the digests the store holds, sorted. A blob is a regular file: a directory or a link is none.

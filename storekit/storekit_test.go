@@ -52,8 +52,7 @@ func assertCacheRootAndStore(t *testing.T, wantRoot string) {
 }
 
 // TestCacheRootDefaultsUnderXDGCache pins the ROOT itself: the cache belongs under
-// `$XDG_CACHE_HOME/charly`, NOT under the config root (the pre-existing deviation this package
-// ends).
+// `$XDG_CACHE_HOME/charly`, NOT under the config root.
 func TestCacheRootDefaultsUnderXDGCache(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", "")
 	t.Setenv("CHARLY_CACHE_HOME", "")
@@ -74,9 +73,9 @@ func TestCacheRootDefaultsUnderXDGCache(t *testing.T) {
 	}
 }
 
-// TestStoreNameCannotEscapeTheRoot: a store name is one path element, so a store can never be
-// created outside the cache root.
-func TestStoreNameCannotEscapeTheRoot(t *testing.T) {
+// TestACacheDirectoryCannotEscapeTheRoot: the name of a cache directory is one path element, so none
+// stands outside the cache root.
+func TestACacheDirectoryCannotEscapeTheRoot(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", "/tmp/charly-root")
 	for _, bad := range []string{"", ".", "..", "a/b", "../escape"} {
 		if _, err := CacheSubdir(bad); err == nil {
@@ -307,11 +306,8 @@ func TestMaterializeTreeRefusesAnEscapingPath(t *testing.T) {
 	}
 }
 
-// TestStoreTreeHoldsNoLocks is the guard for the homes rule: a store NEVER places a lock inside
-// its own tree (a lock is transient runtime state with no content address, and a digest-keyed
-// one could be shared between processes that must not share it). It runs a full store lifecycle
-// — put, read, link a single-file view, store and materialize a tree — and then asserts no
-// lock-like artifact exists anywhere under the store. It FAILS the moment somebody adds one.
+// TestStoreTreeHoldsNoLocks: a store has no lock file, also while somebody stores content and after a view was made. Its
+// locks are on its directories, and the file of LockKey is below the runtime root.
 func TestStoreTreeHoldsNoLocks(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
@@ -319,6 +315,11 @@ func TestStoreTreeHoldsNoLocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	written, err := st.Writing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = written() }()
 	payload := []byte("bytes")
 	dgst, err := st.PutBlob(payload)
 	if err != nil {
@@ -342,7 +343,10 @@ func TestStoreTreeHoldsNoLocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = RemoveView(filepath.Join(st.Dir(), "views", "tree")) })
-	if err := st.MaterializeTree(entry, filepath.Join(st.Dir(), "views", "tree")); err != nil {
+	if _, err := st.PutEntry(Entry{Key: "k", MediaType: "application/vnd.opencharly.test.v1", Tree: entry}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ViewTree(entry, filepath.Join(st.Dir(), "views", "tree")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -352,7 +356,7 @@ func TestStoreTreeHoldsNoLocks(t *testing.T) {
 		}
 		name := info.Name()
 		if strings.Contains(name, ".lock") || (info.IsDir() && name == "locks") {
-			t.Errorf("the store tree contains a lock artifact: %s — locks belong to the state/runtime roots, never inside a store", path)
+			t.Errorf("the store tree contains a lock artifact: %s — the locks of a store are on its directories", path)
 		}
 		return nil
 	})
@@ -412,8 +416,8 @@ func TestEntryIsKeyAddressable(t *testing.T) {
 		t.Fatalf("view is not the payload blob (same=%v err=%v)", same, err)
 	}
 
-	// A tree entry: no single payload digest by construction, so the tree manifest is the
-	// reference and MaterializeTree is the only view route.
+	// A tree entry: no single payload digest by construction, so the entry names the
+	// list of the tree, and a view of it is a tree of links.
 	src := filepath.Join(t.TempDir(), "export")
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
@@ -470,18 +474,28 @@ func TestPutEntryRefusesAnUnstoredPayload(t *testing.T) {
 	if _, err := st.PutEntry(Entry{Key: "k", MediaType: "application/vnd.opencharly.test.v1", Payload: missing}); err == nil {
 		t.Fatal("PutEntry accepted a payload the store does not hold")
 	}
-	// Exactly one of payload/tree, and a key and a media type are both required.
+	// A key, a media type, and exactly one of payload and tree are required.
 	if _, err := st.PutEntry(Entry{MediaType: "application/vnd.opencharly.test.v1"}); err == nil {
 		t.Fatal("PutEntry accepted an entry with no key")
 	}
-	if _, err := st.PutEntry(Entry{Key: "k", Payload: "", Tree: ""}); err == nil {
-		t.Fatal("PutEntry accepted an entry with neither payload nor tree")
+	there, err := st.PutBlob([]byte("content"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, e := range map[string]Entry{
+		"no media type":            {Key: "k", Payload: there},
+		"neither payload nor tree": {Key: "k", MediaType: "application/vnd.opencharly.test.v1"},
+		"payload and tree":         {Key: "k", MediaType: "application/vnd.opencharly.test.v1", Payload: there, Tree: there},
+	} {
+		if _, err := st.PutEntry(e); err == nil {
+			t.Errorf("PutEntry accepted an entry with %s", name)
+		}
 	}
 }
 
 // TestExportedRootsAreContract: the names of the roots are those of D-STORE-1, and each resolves.
 func TestExportedRootsAreContract(t *testing.T) {
-	want := map[Root]string{RootConfig: "config", RootCache: "cache", RootState: "state", RootRuntime: "runtime"}
+	want := map[Root]string{RootConfig: "config", RootData: "data", RootCache: "cache", RootState: "state", RootRuntime: "runtime"}
 	for r, name := range want {
 		if string(r) != name {
 			t.Errorf("Root %q has value %q, want %q", name, string(r), name)
@@ -501,7 +515,7 @@ func TestExportedRootsAreContract(t *testing.T) {
 	if rt != st {
 		t.Fatalf("Dir(RootRuntime) = %q with no XDG_RUNTIME_DIR, want the state root %q", rt, st)
 	}
-	for _, r := range []Root{RootConfig, RootCache} {
+	for _, r := range []Root{RootConfig, RootData, RootCache} {
 		if _, err := Dir(r); err != nil {
 			t.Errorf("Dir(%s): %v", r, err)
 		}
@@ -511,11 +525,8 @@ func TestExportedRootsAreContract(t *testing.T) {
 	}
 }
 
-// TestConcurrentPutBlobOfTheSameBytesSucceeds is the deterministic proof for the temp-file race: two
-// goroutines publish the SAME bytes at once. With the old digest-derived temp path (`p + ".tmp"`) they
-// shared one file and the loser's rename could fail with ENOENT — a spurious error under concurrency,
-// which is a real fault in the store rather than an acceptable race. Deterministic, no load, no sleep:
-// both puts must return the same digest with no error, and the store must hold exactly one blob.
+// TestConcurrentPutBlobOfTheSameBytesSucceeds: many put the same bytes at once. Each gets the digest, and the store has
+// one blob.
 func TestConcurrentPutBlobOfTheSameBytesSucceeds(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
@@ -558,22 +569,10 @@ func TestConcurrentPutBlobOfTheSameBytesSucceeds(t *testing.T) {
 	if len(blobs) != 1 {
 		t.Fatalf("store holds %d blobs after %d concurrent puts of the same bytes, want 1: %v", len(blobs), n, blobs)
 	}
-	// No temp files may survive the race.
-	ents, err := os.ReadDir(filepath.Join(st.Dir(), "blobs", "sha256"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range ents {
-		if strings.HasSuffix(e.Name(), ".tmp") {
-			t.Fatalf("a temp file survived the race: %s", e.Name())
-		}
-	}
+	nothingUnfinished(t, st)
 }
 
-// TestConcurrentPutEntryOfTheSameKeySucceeds is the deterministic proof for the SECOND call site of
-// the atomic write: the index write had its own FIXED temp path (`index.json.tmp`), so concurrent PutEntry
-// calls for the same key raced exactly as two PutBlob calls did — the loser's rename failed with
-// ENOENT. Both writers now go through one helper; this test fails without it.
+// TestConcurrentPutEntryOfTheSameKeySucceeds: many put one key at once. The index stays readable and has one entry.
 func TestConcurrentPutEntryOfTheSameKeySucceeds(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
@@ -603,7 +602,7 @@ func TestConcurrentPutEntryOfTheSameKeySucceeds(t *testing.T) {
 			t.Fatalf("a concurrent PutEntry of the same key failed: %v", err)
 		}
 	}
-	// The index must still be valid and single-valued, and no temp file may survive.
+	// The index is valid and has one entry for the key.
 	entries, err := st.Entries()
 	if err != nil {
 		t.Fatalf("the store index is unreadable after the race: %v", err)
@@ -611,15 +610,11 @@ func TestConcurrentPutEntryOfTheSameKeySucceeds(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("store holds %d entries for one key, want 1", len(entries))
 	}
-	if _, err := os.Stat(filepath.Join(st.Dir(), "index.json.tmp")); err == nil {
-		t.Fatal("a fixed temp file survived the race: index.json.tmp")
-	}
+	nothingUnfinished(t, st)
 }
 
-// TestConcurrentPutEntryOfDistinctKeysKeepsEveryEntry is the proof for the store index's DATA-LOSS bug:
-// with the unserialized read-modify-write, N goroutines writing DISTINCT keys all read the same
-// snapshot, each appends its descriptor, and the last rename silently drops every other entry. A
-// single-key test cannot observe that — the entries are identical, so losing one loses nothing.
+// TestConcurrentPutEntryOfDistinctKeysKeepsEveryEntry: many put different keys at once, and no entry is lost. With one
+// key alone a lost entry would not show.
 func TestConcurrentPutEntryOfDistinctKeysKeepsEveryEntry(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)

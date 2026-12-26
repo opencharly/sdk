@@ -26,17 +26,6 @@ func Encode[T any](v T, what string) spec.RawBody {
 	return b
 }
 
-// HasSlice reports whether a SLICE field should produce a body at all.
-//
-// `len() > 0`, NEVER `!= nil`: an empty non-nil slice marshals to "[]" — two non-empty bytes — so a
-// `len(body) > 0` predicate downstream would answer true for a value that declares nothing. The
-// guard has to ask the same question the predicate asks.
-func HasSlice[T any](v []T) bool { return len(v) > 0 }
-
-// HasMap reports whether a MAP field should produce a body. Same rule as HasSlice: `len() > 0`,
-// because a non-nil empty map marshals to "{}" and would read back as "declares nothing".
-func HasMap[V any](m map[string]V) bool { return len(m) > 0 }
-
 // DecodeMap reads a body that holds a MAPPING into typed entries keyed by name. Empty bytes mean
 // the candy declared nothing and yield nil; bytes that do not decode panic, as Decode does.
 func DecodeMap[V any](body spec.RawBody, what string) map[string]V {
@@ -68,10 +57,6 @@ func Entries[V any](open map[string]any, word string) (map[string]V, error) {
 	}
 	return entries, nil
 }
-
-// HasPtr reports whether a POINTER field should produce a body. A pointer's only "absent" is nil;
-// `len()` does not apply. Two functions rather than one because `[]T` does not accept a `*T`.
-func HasPtr[T any](v *T) bool { return v != nil }
 
 // Decode reads a body that holds a LIST into typed entries. Empty bytes mean the candy declared
 // nothing and yield nil; bytes that do not decode panic, because the producer marshals a typed

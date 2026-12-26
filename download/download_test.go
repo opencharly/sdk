@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -268,6 +269,113 @@ func TestAnAnswerFromAnotherPlaceIsRefused(t *testing.T) {
 	u.want(t, Request{}, "0123456789", "")
 }
 
+func TestAShortPartIsNotTheWholeFile(t *testing.T) {
+	u := serve(t, "0123456789")
+	u.cut = 4
+	if _, err := u.get(t, Request{}); err == nil {
+		t.Fatal("half a file was taken for the whole")
+	}
+	right := u.Config.Handler
+	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Range", "bytes 4-5/10")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("45"))
+	})
+	if _, err := u.get(t, Request{}); err == nil || !strings.Contains(err.Error(), "6 of 10 bytes") {
+		t.Fatalf("a part that ends early: %v", err)
+	}
+	u.Config.Handler, u.asks = right, nil
+	u.want(t, Request{}, "0123456789", "bytes=6-")
+}
+
+func TestAPartOfAFileOfUnknownSizeIsRefused(t *testing.T) {
+	u := serve(t, "0123456789")
+	u.cut = 4
+	if _, err := u.get(t, Request{}); err == nil {
+		t.Fatal("half a file was taken for the whole")
+	}
+	right := u.Config.Handler
+	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Range", "bytes 4-5/*")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("45"))
+	})
+	if _, err := u.get(t, Request{}); err == nil {
+		t.Fatal("a part of a file of unknown size was taken for the rest")
+	}
+	u.Config.Handler, u.asks = right, nil
+	u.want(t, Request{}, "0123456789", "")
+}
+
+// TestARefreshMendsADamagedEntry: the manifest or the record of an entry is a file like the one it names.
+func TestARefreshMendsADamagedEntry(t *testing.T) {
+	for part, digestOf := range map[string]func(index, manifest string) string{
+		"manifest": func(index, _ string) string { return index },
+		"record":   func(_, manifest string) string { return manifest },
+	} {
+		for name, harm := range map[string]func(string) error{
+			"damaged": func(path string) error {
+				return errors.Join(os.Chmod(path, 0o600), os.WriteFile(path, []byte("{}"), 0o600))
+			},
+			"lost": os.Remove,
+		} {
+			t.Run(part+" "+name, func(t *testing.T) {
+				u := serve(t, "content")
+				u.want(t, Request{}, "content", "")
+				store, err := storekit.Open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				var index struct{ Manifests []struct{ Digest string } }
+				readJSON(t, filepath.Join(store.Dir(), "index.json"), &index)
+				var manifest struct{ Config struct{ Digest string } }
+				at, err := store.BlobPath(index.Manifests[0].Digest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				readJSON(t, at, &manifest)
+				harmed, err := store.BlobPath(digestOf(index.Manifests[0].Digest, manifest.Config.Digest))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := harm(harmed); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := u.get(t, Request{}); !errors.Is(err, ErrDamaged) {
+					t.Errorf("without a refresh: %v", err)
+				}
+				u.asks = nil
+				u.want(t, Request{Refresh: true}, "content", "")
+				u.asks = nil
+				u.want(t, Request{}, "content")
+			})
+		}
+	}
+}
+
+func readJSON(t *testing.T, path string, into any) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAPatternInTheCacheRootIsAName: a directory may have characters a glob gives a meaning.
+func TestAPatternInTheCacheRootIsAName(t *testing.T) {
+	u := serve(t, "0123456789")
+	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(t.TempDir(), "a[b]c"))
+	u.cut = 4
+	if _, err := u.get(t, Request{}); err == nil {
+		t.Fatal("half a file was taken for the whole")
+	}
+	u.asks = nil
+	u.want(t, Request{}, "0123456789", "bytes=4-")
+}
+
 func TestALostBlobIsDownloadedAgain(t *testing.T) {
 	u := serve(t, "one")
 	u.want(t, Request{}, "one", "")
@@ -342,8 +450,8 @@ func damage(t *testing.T, content string) {
 	}
 }
 
-// TestARefreshDownloadsADamagedFileAgain, also when the server says that the file has not changed, and when a digest
-// pins it.
+// TestARefreshDownloadsADamagedFileAgain, also when the file on the server is the same, and when a digest pins it: the
+// request names no version, so the server sends all of it.
 func TestARefreshDownloadsADamagedFileAgain(t *testing.T) {
 	for name, pinned := range map[string]string{"no digest": "", "a digest": sha("content")} {
 		t.Run(name, func(t *testing.T) {
@@ -394,6 +502,10 @@ func TestAFileOfThisHost(t *testing.T) {
 	u.want(t, Request{URL: address, Refresh: true}, "two")
 	if _, err := u.get(t, Request{URL: "file://" + t.TempDir()}); err == nil {
 		t.Error("a directory was taken for a file")
+	}
+	u.want(t, Request{URL: "file://localhost" + strings.ReplaceAll(path, " ", "%20")}, "two")
+	if _, err := u.get(t, Request{URL: "file://elsewhere" + path}); err == nil {
+		t.Error("the file of another host was taken")
 	}
 }
 

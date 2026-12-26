@@ -68,19 +68,3 @@ func CollectBoxAlias(cfg *spec.Config, layers map[string]spec.CandyReader, boxNa
 
 	return result, nil
 }
-
-// ResolveBoxEngine returns the run engine for a specific box: candy-level engine requirements
-// (transitive closure) win over the global default. Deploy-time overrides come from
-// DeployNode.Engine via ResolveBoxEngineForDeploy / ResolveBoxEngineFromMeta. Relocated from
-// charly/engine.go (build-side resolve; distinct from the deploy-side ForDeploy/FromMeta twins).
-func ResolveBoxEngine(cfg *spec.Config, layers map[string]spec.CandyReader, boxName string, globalRunEngine string) string {
-	resolved, err := BoxDirectCandies(cfg, layers, boxName)
-	if err == nil {
-		for _, candyName := range resolved {
-			if layer, ok := layers[candyName]; ok && layer.Engine() != "" {
-				return layer.Engine()
-			}
-		}
-	}
-	return globalRunEngine
-}

@@ -15,8 +15,8 @@ import (
 // threads in as a plain `externalInPlace bool` parameter (a plain Go parameter, not a new wire
 // surface: there is no cross-process consumer for this data, so adding one would be exactly the
 // "seam a later wave deletes" anti-pattern). The HostRooted trait check reads node.Descent
-// directly -- every node these functions see comes from a LoadUnified'd project, whose loader
-// always stamps Descent (stampFleetDescents), so this is a pure wire-field read, never a registry
+// directly -- every node these functions see comes from a loaded project, whose nodes
+// always have Descent, so this is a pure wire-field read, never a registry
 // query.
 //
 // There is no ResolveBedCheckLevel here: its sole caller, core's check_bed_run.go's
@@ -55,8 +55,7 @@ import (
 //
 // ctx carries the invocation's RunEnv (a bed's CHARLY_DEPLOY_CONFIG): SaveDeployState resolves the
 // overlay path from it, so a bed's persist writes the BED's temp overlay, never the operator's real
-// ~/.config/charly/charly.yml. Without it a roster bed's member persist landed in the real overlay
-// (measured live after os.Setenv isolation was retired).
+// ~/.config/charly/charly.yml.
 func PersistBedDeployOverrides(ctx context.Context, name string, node DeployNode, externalInPlace bool, marshalNode func(name string, node *DeployNode) (*yaml.Node, error), read func() (*DeployConfig, error)) {
 	// A LOCAL or EXTERNAL in-place bed never runs `charly config` (it applies candies in
 	// place during `charly deploy add`), so the whole reason PersistBedDeployOverrides exists

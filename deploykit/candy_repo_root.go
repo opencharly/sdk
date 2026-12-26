@@ -18,8 +18,8 @@ import (
 //
 // THE RULE, in the loader's own terms. A candy's SourceDir is one of exactly two shapes:
 //
-//   - `<repo>` — a ROOT-LEVEL standalone candy (the candy de-submodule cutover: the manifest is
-//     the repo's own charly.yml). SubPathPrefix is "" and SourceDir IS the repo root.
+//   - `<repo>` — a candy at the root of its own repository (the manifest is the repo's own
+//     charly.yml). SubPathPrefix is "" and SourceDir IS the repo root.
 //   - `<repo>/<subpath><name>` — a candy in a subdirectory of a multi-candy repo. The loader records
 //     the subpath as `spec.CandyView.SubPathPrefix` for a REMOTE candy ("candy/")
 //     and leaves it empty for a LOCAL one, so
@@ -29,7 +29,7 @@ import (
 //
 // Nothing here probes the filesystem: the base is derived from the identity the loader already
 // resolved, so a repository cannot be "found" by the presence of an `.agents` tree. A layout probe
-// would accept both trees and put the dual-source state back (R5) — the base must be computable
+// would accept both trees, so there would be two sources — the base must be computable
 // without looking at what happens to exist.
 func candyRepoRoot(l CandyModel) (string, bool) {
 	if l == nil {

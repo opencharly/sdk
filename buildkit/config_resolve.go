@@ -22,20 +22,10 @@ import (
 // (spec/builder_resolve.go) as CONTRACT-layer computation. ResolveBox/ResolveAllBox below call
 // spec.EffectiveBuilderForBox for the builder-map leg.
 //
-// Charly's own config.go keeps THIN WRAPPER free functions named identically (ResolveBox /
-// ResolveAllBox) that fill the ONE LoadUnified-coupled fallback (loading the project's
-// distro:/builder: vocabulary when the caller didn't supply it) before delegating here — the
-// SAME "~35 STAY: LoadConfig/LoadConfigRaw + 2 fallback branches" the original scoping map
-// identified; this file's ResolveBox/ResolveAllBox REQUIRE opts.DistroCfg/BuilderCfg to already
-// be populated (no fallback, no LoadUnified anywhere in buildkit).
+// ResolveBox and ResolveAllBox need opts.DistroCfg and opts.BuilderCfg; the caller fills them.
 
-// ResolveOpts carries the box-resolution-relevant subset of charly's own (wider) ResolveOpts —
-// projected in by charly's thin wrapper. IncludeDisabled/IncludeDisabledNames/RequestedBoxes are
-// pure value/set fields; DistroCfg/BuilderCfg are the project's build vocabulary the caller must
-// supply (charly's wrapper fills them via LoadBuildConfigForBox when absent). Charly-only fields
-// that no function in this file reads (ExtraCandyRefs, InitCfg — consumed solely by
-// charly/layers.go's ScanAllCandyWithConfigOpts) deliberately stay OUT of this type; charly's own
-// ResolveOpts carries them alongside this projected subset.
+// ResolveOpts is what a caller chooses for the resolution of boxes. DistroCfg and BuilderCfg are the project's build
+// vocabulary, which the caller must supply.
 type ResolveOpts struct {
 	IncludeDisabled      bool            // skip the `enabled: false` check
 	IncludeDisabledNames map[string]bool // when non-empty, scope IncludeDisabled to these names only

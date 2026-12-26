@@ -113,7 +113,8 @@ func TestManyMendOneFile(t *testing.T) {
 	}
 }
 
-// TestNoBlobIsMendedThroughALink: what stands at the path of a blob and is no file is refused, and stays.
+// TestNoBlobIsMendedThroughALink: a link at the path of a blob is refused, and the file behind it is not
+// changed.
 func TestNoBlobIsMendedThroughALink(t *testing.T) {
 	dir := t.TempDir()
 	s, dgst := OpenStoreDir(filepath.Join(dir, "store")), "sha256:ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73"

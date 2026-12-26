@@ -14,10 +14,8 @@ import (
 
 // UnreferencedBlob is one blob no entry reaches, with the bytes it occupies.
 //
-// Size is the file's own length, which is what removing it frees: a blob is content-addressed and
-// linked — never copied — into views, so its own bytes are the only bytes attributable to it here.
-// A caller that reports a total should say "up to", for the same reason `/charly-core:clean` says
-// it of `--deep`: a link means the freed space can be less than the sum.
+// Size is the length of the file. Removing the blob frees that much only when no view has the file, so a report says
+// "up to".
 type UnreferencedBlob struct {
 	// Digest is the blob's content address, as Blobs() reports it (`<alg>:<hex>`).
 	Digest string
@@ -25,7 +23,8 @@ type UnreferencedBlob struct {
 	Size int64
 }
 
-// ReachableBlobs returns the digest of every blob an entry needs: its manifest, and what that names.
+// ReachableBlobs returns the digest of every blob an entry needs: its manifest, and what that names. When it cannot
+// read what an entry names, that is an error with the entry's key, so a sweep never takes what an entry may need.
 func (s *Store) ReachableBlobs() (map[string]bool, error) {
 	idx, err := s.readIndex()
 	if err != nil {

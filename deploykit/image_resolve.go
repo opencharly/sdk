@@ -1,12 +1,12 @@
 package deploykit
 
-// image_resolve.go — W3.7's ONE resolution order for a reference, whatever the
+// image_resolve.go — the ONE resolution order for a reference, whatever the
 // engine:
 //
 //  1. present in the target store                     → use it
 //  2. present in the charly image store               → import into the target
 //  3. present in the registry                         → pull into the target
-//  4. otherwise `build:ensure` (W3.6)                 → then step 2
+//  4. otherwise `build:ensure`                        → then step 2
 //
 // An empty tag resolves to the newest CalVer across the target store and the
 // charly store.
@@ -15,10 +15,8 @@ package deploykit
 // its OCI layout. That layout — the `oci-layout` marker, one `index.json`,
 // `blobs/<alg>/<digest>`, the atomic index rewrite under a cross-process lock, and
 // the `io.containerd.image.name` export annotation — lives in `sdk/storekit` as the
-// images of the one store. A layout reader/writer written
-// here would be the R2 duplication the store move (opencharly/sdk#460) existed to
-// remove, so the production CharlyImageSource below is the store's own answer with
-// no layout knowledge of its own.
+// images of the one store. This file
+// knows nothing of that layout: CharlyImageSource below asks the store.
 
 import (
 	"context"

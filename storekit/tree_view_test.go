@@ -309,7 +309,7 @@ func TestManyMakeOneView(t *testing.T) {
 }
 
 // TestAViewFollowsAMendedFile (D-STORE-3): after the store mended a damaged file, each view of the tree is made again,
-// under whatever name. A reader that has the file open keeps what it opened. The other views stay as they are.
+// under whatever name. A reader that has the file open keeps what it opened. A view that is right stays as it is.
 func TestAViewFollowsAMendedFile(t *testing.T) {
 	from, beside := t.TempDir(), t.TempDir()
 	if err := errors.Join(os.MkdirAll(filepath.Join(from, "sub"), 0o755), os.WriteFile(filepath.Join(from, "sub", "f"), []byte("right"), 0o600)); err != nil {

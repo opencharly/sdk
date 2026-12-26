@@ -133,11 +133,8 @@ func TestInjectedCandyReachesBaseChainCollectors(t *testing.T) {
 	}
 }
 
-// TestInjectionIsIdempotentAcrossChokepoints is the shared-state guard, and it is load-bearing in a
-// way it was not when the pass wrote a per-call resolved-box map: the pass now mutates a *spec.Config
-// that OUTLIVES one call, and both composition chokepoints — candy/plugin-build's
-// resolveBuildEngine and FillNamespaceBoxViews — can fire against
-// the SAME config in one process (the build path runs the first, then hands its cfg to the second).
+// TestInjectionIsIdempotentAcrossChokepoints: the pass changes a *spec.Config that outlives the call, so another pass over
+// the same config must add nothing.
 //
 // A double-injection would not merely lengthen a list: BoxCandyChain de-duplicates, but the candy
 // would be counted twice by anything reading the box's own order, so this asserts through both the
@@ -146,10 +143,10 @@ func TestInjectionIsIdempotentAcrossChokepoints(t *testing.T) {
 	cfg, layers := collectSeamFixture()
 	vocab := initVocabFixture()
 
-	InjectInitDependsCandy(cfg, layers, vocab) // chokepoint 1 — the build path
+	InjectInitDependsCandy(cfg, layers, vocab) // the first pass
 	after1 := append([]string(nil), boxCandy(t, cfg, "tutorial-shell")...)
-	InjectInitDependsCandy(cfg, layers, vocab) // chokepoint 2 — the envelope assembler
-	InjectInitDependsCandy(cfg, layers, vocab) // chokepoint 3 — the namespaced set
+	InjectInitDependsCandy(cfg, layers, vocab) // the second
+	InjectInitDependsCandy(cfg, layers, vocab) // the third
 
 	if got := boxCandy(t, cfg, "tutorial-shell"); !slices.Equal(got, after1) {
 		t.Fatalf("three passes over one config must equal one: %v -> %v", after1, got)

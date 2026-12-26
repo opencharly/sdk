@@ -35,18 +35,14 @@ import (
 // CollectShell, all of which re-walk cfg via BoxCandyChain), BoxDirectCandies, and FillBoxPlans —
 // follows for free.
 //
-// The first cut of this pass wrote the derived view instead (it mutated ResolvedBox.Candy), which is
-// why the injected candy reached the Containerfile but contributed nothing to any collector: the
-// image ran supervisord as PID 1 while the baked ai.opencharly.description label — the acceptance
-// plan `charly check box` runs — never mentioned it, so the shipped init went untested. Writing the
-// source is what keeps a composition-time transform from having to be re-applied per consumer.
+// A change of the derived view alone would reach the Containerfile and no collector: the image would run the init
+// as PID 1 while its baked acceptance plan never mentioned it.
 //
 // ORDERING. Because the resolved boxes derive from cfg, this pass MUST run BEFORE box resolution at
 // each composition chokepoint — candy/plugin-build's resolveBuildEngine and
 // FillNamespaceBoxViews (the namespaced set, resolved from the namespace's OWN config, so the
 // other does not reach it). It runs after the candy scan,
-// since it needs the scanned candy set to resolve the init; the remote-ref collection that reads the
-// authored list (charly/refs.go) runs before the scan and is therefore untouched by construction.
+// since it needs the scanned candy set to resolve the init.
 //
 // Placement: this needs BOTH the config and the candy graph (which candies trigger which init is a
 // whole-composition question), so it cannot live in buildkit.ResolveBox — that resolves ONE box in
@@ -110,7 +106,7 @@ func InjectInitDependsCandy(cfg *spec.Config, layers map[string]CandyModel, init
 		// candy's require:. Checking the RESOLVED order (not the authored list) is what makes this
 		// idempotent and keeps a box that already depends on the init from gaining a duplicate.
 		// The vocabulary names the init-runtime candy by its AUTHORED entry — a bare local name
-		// (`supervisord`) or, post-cutover, a pinned remote ref
+		// (`supervisord`) or a pinned remote ref
 		// (`@github.com/opencharly/layer-supervisord:v2026.271.1817`), exactly the two shapes
 		// `seam.cue`'s candy_ref documents. Every check below compares against the BARE ref
 		// (spec.BareCandyRef: no `@`, no `:version`), which is what the scanned map is keyed by
@@ -124,8 +120,8 @@ func InjectInitDependsCandy(cfg *spec.Config, layers map[string]CandyModel, init
 		}
 		// The order may already supply the init candy under a key that is NOT the bare name — a
 		// box that composes the wrapper repo (`github.com/opencharly/layer-supervisord`) or a
-		// sub-path candy ref. The tolerant name rule is asked BEFORE the scanned-set lookup,
-		// exactly as it was before this normalization: candyKeyForName is a NAME lookup and
+		// sub-path candy ref. The tolerant name rule is asked BEFORE the scanned-set lookup:
+		// candyKeyForName is a NAME lookup and
 		// cannot see the bare name on a wrapper-repo key, so asking it first reported every such
 		// box as unsatisfied even though its image starts fine.
 		if orderSatisfiesInitDepends(order, depends) {
@@ -133,10 +129,7 @@ func InjectInitDependsCandy(cfg *spec.Config, layers map[string]CandyModel, init
 		}
 		key, ok := candyKeyForName(layers, depends)
 		if !ok {
-			// The init candy is not in the project's scanned set at all, even though
-			// the loader fetches every init runtime the composition triggers. Reaching here therefore means the FETCH failed or the
-			// vocabulary's ref is unpinned-but-unresolvable — not that the project forgot to
-			// list something. Say so: the build would otherwise succeed, stamping this init and
+			// The init candy is not among the scanned candies. Say so: the build would otherwise succeed, stamping this init and
 			// its entrypoint onto an image with no binary to run, and surface at `charly start`
 			// as a bare "executable file not found in $PATH" naming neither the init nor the
 			// candy.

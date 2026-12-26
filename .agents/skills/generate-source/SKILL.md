@@ -22,7 +22,7 @@ there from the host's resolved-project envelope instead — `InvokeProvider("bui
 sdk.OpResolve)` with a `spec.ResolvedProjectRequest` returns a `spec.ResolvedProject` whose `Candies`
 hold every composed candy, local or remote, keyed by its reference, and whose `Boxes` give each box's
 candies and its `base`/`from`; `plugin-deploy-pod`'s `boxMountPoints` reads mount points this way. Do
-NOT go through `ParseCandyManifest`/`ProjectCandiesScanned` there: that scan desugars the candy
+NOT scan the candies there yourself: that desugars the candy
 `plan:` and needs the host's registry-derived `spec.Threaded` snapshot, which a plugin does not hold,
 so it fails on an ordinary candy whose plan carries a builtin step.
 

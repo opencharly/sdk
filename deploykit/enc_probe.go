@@ -87,8 +87,8 @@ func DefaultIsEncryptedMounted(plainDir string) bool {
 // lists its encrypted volumes with their cipher/plain dirs (encVolumes), and probes the initialized/mounted state
 // (IsEncryptedInitialized/IsEncryptedMounted). scopeDir is the scope-unit
 // directory component: DeployStorageDir(box,instance) for mount/unmount/passwd, or the
-// bare box name for the ensure path (a pre-existing derivation difference, identical
-// for the common empty-instance case, preserved exactly by this cutover). The result
+// bare box name for the ensure path (the same directory
+// when there is no instance). The result
 // is the self-contained plan candy/plugin-enc executes over OpExecute.
 func EncPlanFor(ctx context.Context, boxName, instance, volume, scopeDir string) ([]spec.EncVolumePlan, error) {
 	dc, err := loadEncDeployConfig(ctx)
@@ -98,17 +98,8 @@ func EncPlanFor(ctx context.Context, boxName, instance, volume, scopeDir string)
 	return EncPlanForConfig(dc, boxName, instance, volume, scopeDir)
 }
 
-// EncPlanForConfig is EncPlanFor's SEAM-ROUTABLE sibling: identical plan-building logic,
-// but takes an ALREADY-LOADED dc instead of reaching the package-level LoadDeployConfig()
-// itself. EncPlanFor is placement-DEPENDENT — it
-// silently degrades to "no encrypted volumes" (not an error) unless DeployStateHost is
-// registered, which only happens in charly-core's own init(); safe today because
-// candy/plugin-pod's command:config is compiled-in-only, but that is a per-BUILD fact, not
-// a guarantee (the exact class of latent bug candy/plugin-pod/remove_orchestration.go's
-// resolveSidecarNames hit and fixed the same way). A caller that might ever run
-// out-of-process loads dc itself (over the
-// executor reverse channel -- there is no pod-config-load-deploy host seam) and
-// calls this instead — see candy/plugin-pod/enc_cmd.go.
+// EncPlanForConfig is EncPlanFor for a deploy config the caller has loaded. EncPlanFor finds no encrypted volumes when no
+// DeployStateHost is registered, so a caller without one loads dc itself and calls this.
 func EncPlanForConfig(dc *DeployConfig, boxName, instance, volume, scopeDir string) ([]spec.EncVolumePlan, error) {
 	volumes, err := encVolumes(dc, boxName, instance)
 	if err != nil {

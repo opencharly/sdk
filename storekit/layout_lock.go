@@ -10,7 +10,8 @@ import (
 	"time"
 )
 
-// lockLayout serializes cooperating StoreKit writers by the OCI layout itself.
+// lockLayout is the lock of the index. Who changes the index or sweeps a blob takes it, on the directory of the layout
+// itself.
 // Different runtime roots or symlink paths to the same directory still lock the
 // same inode. Readers remain lock-free and the layout needs no sidecar.
 // Closing the descriptor releases the lock, including on process exit.

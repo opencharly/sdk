@@ -88,7 +88,7 @@ func TestDirReExportPinsEveryRoot(t *testing.T) {
 
 // TestCacheDirReExportHonoursTheOneOverride pins the override THROUGH the re-export: a plugin
 // that relocates its store with `CHARLY_CACHE_DIR` must reach the relocated root, and no other
-// root may follow it.
+// root follows it.
 func TestCacheDirReExportHonoursTheOneOverride(t *testing.T) {
 	home := t.TempDir()
 	pinRootsEnv(t, home)
@@ -113,6 +113,7 @@ func TestCacheDirReExportHonoursTheOneOverride(t *testing.T) {
 
 	for root, wantDir := range map[Root]string{
 		RootConfig:  filepath.Join(home, "xdg-config", "charly"),
+		RootData:    filepath.Join(home, "xdg-data", "charly"),
 		RootState:   filepath.Join(home, "xdg-state", "charly"),
 		RootRuntime: filepath.Join(home, "xdg-run", "charly"),
 	} {
@@ -125,15 +126,16 @@ func TestCacheDirReExportHonoursTheOneOverride(t *testing.T) {
 }
 
 // TestRootConstsAreTheContractRoots pins the re-export's IDENTITY, not only its values: because
-// `Root` is an alias and the four consts ARE the contract's, a plugin can pass a value across
-// the boundary in either direction with no conversion. A future "helpful" local re-declaration
-// would break this without changing any path.
+// `Root` is an alias and the constants ARE the contract's, a plugin can pass a value across
+// the boundary in either direction with no conversion. A second declaration here would
+// break this without changing any path.
 func TestRootConstsAreTheContractRoots(t *testing.T) {
 	pairs := []struct {
 		ours      Root
 		contracts storeroot.Root
 	}{
 		{RootConfig, storeroot.RootConfig},
+		{RootData, storeroot.RootData},
 		{RootCache, storeroot.RootCache},
 		{RootState, storeroot.RootState},
 		{RootRuntime, storeroot.RootRuntime},
@@ -152,8 +154,7 @@ func TestRootConstsAreTheContractRoots(t *testing.T) {
 	}
 }
 
-// TestDataRootAndSearchReExports pins the new data root and search-path re-exports against the
-// contract resolver, so the SDK cannot silently keep a second root set.
+// TestDataRootAndSearchReExports : the data root and the search paths are the ones DESIGN names.
 func TestDataRootAndSearchReExports(t *testing.T) {
 	home := t.TempDir()
 	pinRootsEnv(t, home)
@@ -222,7 +223,7 @@ func TestRuntimeRootFallsBackToTheStateRoot(t *testing.T) {
 	}
 }
 
-// TestStagingRoot_UnderTheCacheRoot proves transient staging resolves to the `staging` store
+// TestStagingRoot_UnderTheCacheRoot proves transient staging resolves to the `staging` directory
 // under the cache root, is created private, and never depends on $TMPDIR.
 func TestStagingRoot_UnderTheCacheRoot(t *testing.T) {
 	cache := t.TempDir()

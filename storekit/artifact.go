@@ -22,7 +22,8 @@ var ErrInvalidArtifact = errors.New("the directory holds no whole artifact")
 // Image Layout whose index names one artifact for one platform. The store takes in the whole artifact or nothing,
 // and the first one of a key stays.
 //
-// The entry is a tree, so ViewTree makes the directory an engine reads, and DeleteEntry deletes the artifact.
+// The entry is a tree, so ViewTree makes the directory an engine reads, and DeleteEntry takes the artifact out
+// of the index.
 func (s *Store) PutArtifact(key, dir string) error {
 	if key == "" {
 		return errors.New("a store entry has a key")

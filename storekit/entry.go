@@ -14,15 +14,16 @@ import (
 	"time"
 )
 
-// layoutLockWait bounds the wait for a lock of the store. The index is held for an instant, and who stores something
-// large may have the store for longer: a sweep then answers with ErrBusy.
+// layoutLockWait bounds the wait for a lock of the store. The one of the index is held for a change of the
+// index and for the sweep of one blob. Who stores something large may hold the one of the blobs
+// for longer: a sweep then answers with ErrBusy.
 const layoutLockWait = 30 * time.Second
 
 // AnnotationRefName is the annotation of the image spec that names what a descriptor of an index points at. The
 // store writes the key of an entry into it, so an OCI tool finds an entry by its key.
 const AnnotationRefName = "org.opencontainers.image.ref.name"
 
-// AnnotationCreated dates an entry: when its content was made or its tag resolved.
+// AnnotationCreated dates an entry: when its content was stored, or when its source last gave this answer.
 const AnnotationCreated = "org.opencontainers.image.created"
 
 const (
@@ -270,6 +271,9 @@ func (s *Store) entry(d indexDescriptor) (*Entry, error) {
 
 func (s *Store) readJSON(dgst string, into any) error {
 	raw, err := s.ReadBlob(dgst)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: %w", ErrDamaged, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -277,7 +281,7 @@ func (s *Store) readJSON(dgst string, into any) error {
 }
 
 // LookupEntry finds the entry of a key. It reads the index, the entry's manifest and its record, and none of its
-// files.
+// files. ErrDamaged says that the manifest or the record is damaged or lost: PutEntry makes them again.
 func (s *Store) LookupEntry(key string) (*Entry, bool, error) {
 	idx, err := s.readIndex()
 	if err != nil {

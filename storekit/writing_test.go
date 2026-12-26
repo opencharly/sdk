@@ -108,7 +108,7 @@ func TestABlobIsAFile(t *testing.T) {
 	}
 }
 
-// nothingUnfinished checks that nothing is left of what was being written, in the store and beside it.
+// nothingUnfinished checks that nothing is left in the staging directory beside the store.
 func nothingUnfinished(t *testing.T, s *Store) {
 	t.Helper()
 	staging, err := s.staging()
@@ -192,7 +192,7 @@ func TestALongWriterMakesTheStoreBusy(t *testing.T) {
 	}
 }
 
-// slowly is a context whose first look at it takes until the test goes on: it stops the check of an image midway.
+// slowly is a context that stops whoever looks at it more than `after` times, until the test goes on.
 type slowly struct {
 	context.Context
 	once         sync.Once
@@ -243,9 +243,10 @@ func TestTheIndexIsFreeWhileAnImageIsChecked(t *testing.T) {
 	}
 }
 
-// TestAViewNobodyFinishedGoes: a process that was killed while it made a view left a part of it.
-func TestAViewNobodyFinishedGoes(t *testing.T) {
-	s, dir, above := OpenStoreDir(filepath.Join(t.TempDir(), "store")), t.TempDir(), t.TempDir()
+// smallTree stores a directory with one file.
+func smallTree(t *testing.T, s *Store) string {
+	t.Helper()
+	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("content"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -253,6 +254,38 @@ func TestAViewNobodyFinishedGoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return tree
+}
+
+// TestAViewIsMadeWithoutTheLockOfTheIndex: linking a large tree takes long, and nobody has to wait for it to write an
+// entry.
+func TestAViewIsMadeWithoutTheLockOfTheIndex(t *testing.T) {
+	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	tree, view := smallTree(t, s), filepath.Join(t.TempDir(), "view")
+	t.Cleanup(func() { _ = RemoveView(view) })
+	release, err := s.lockLayout(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := make(chan error, 1)
+	go func() { made <- s.ViewTree(tree, view) }()
+	select {
+	case err := <-made:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the view waits for the lock of the index")
+	}
+	if err := release(); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestAViewNobodyFinishedGoes: a process that was killed while it made a view left a part of it.
+func TestAViewNobodyFinishedGoes(t *testing.T) {
+	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	above, tree := filepath.Join(t.TempDir(), "a[b]c"), smallTree(t, s)
 	if err := s.MaterializeTree(tree, filepath.Join(above, unfinishedView+"1")); err != nil {
 		t.Fatal(err)
 	}

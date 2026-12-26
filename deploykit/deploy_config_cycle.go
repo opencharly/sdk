@@ -67,7 +67,7 @@ type DeployConfigMutator func(dc *DeployConfig) (changed bool, err error)
 // bound: a config read-modify-write hold is milliseconds, so a concurrent writer normally QUEUES and
 // proceeds; a holder that outlives the bound — a cross-bed overlay collision or a stuck writer —
 // fails FAST with the holder named rather than reading as a legitimate slow build for the
-// 30-minute image-build bound (RCA issue 2).
+// 30-minute image-build bound.
 //
 // `save` is the caller's LOCK-HELD writer: it runs while this cycle holds perhost.Lock and must
 // therefore not acquire the lock itself (deploykit.SaveDeployConfig writes through perhost.Apply for

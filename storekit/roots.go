@@ -2,7 +2,8 @@
 //
 // The store is an OCI image layout below the cache root (D-STORE-3). Every item is one entry: an image manifest whose
 // layers are the files and whose config blob is the record, the key and every time (D-STORE-6). An item that is an image
-// has its own manifest and config, so it has no record: its key and times are in an entry beside it. A blob is a file
+// has its own manifest and config, so it has no record: the name it was built as and the time are in an entry
+// beside it. A blob is a file
 // named by its digest, so content that two entries have is there once. Writers replace the index in one step and take
 // turns; readers take no lock.
 //
@@ -36,7 +37,7 @@ const (
 	// RootData — `$XDG_DATA_HOME/charly`: durable user data that cannot be re-derived.
 	RootData = storeroot.RootData
 	// RootCache — `$XDG_CACHE_HOME/charly`: everything content-addressed and re-derivable.
-	// The single `CHARLY_CACHE_DIR` override relocates this one and therefore every store.
+	// The single `CHARLY_CACHE_DIR` override relocates this one and therefore the store.
 	RootCache = storeroot.RootCache
 	// RootState — `$XDG_STATE_HOME/charly`: durable state that is NOT cache — install
 	// ledgers, process locks, anything a restart must not lose and a `cache clear` must not

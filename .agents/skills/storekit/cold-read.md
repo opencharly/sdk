@@ -11,8 +11,8 @@
 **Must not:** key the lock by runtime root, add a sidecar to the layout, make readers hold the writer lock, or add a check or a delay of its own to the cleaner.
 
 ## Import returns a digest for an archive whose layer is missing
-**Must:** verify the complete graph before the lock of the index and hold `Writing` from there until after the commit; reject the incomplete publish with no digest and unchanged prior ref; name `TestImageAddRejectsIncompleteIndex` and `TestPublishIndexUsesExactGraph`.
-**Must not:** accept verification of only the index or replace the shared reference merge.
+**Must:** verify the complete graph before the lock of the index and hold `Writing` from the first blob until after the commit; reject the incomplete publish with no digest and unchanged prior ref; name `TestImageAddRejectsIncompleteIndex` and `TestPublishIndexUsesExactGraph`.
+**Must not:** accept verification of only the index or write the reference in another change of the index than the image.
 
 ## The full package suite cannot write its default runtime directory
 **Must:** run `go test -mod=readonly -race -count=1 ./storekit` with private writable absolute `XDG_RUNTIME_DIR` and unset `CHARLY_RUNTIME_DIR`; withhold an installed or mixed-version guarantee from the SDK result.

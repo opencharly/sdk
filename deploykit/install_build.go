@@ -793,10 +793,7 @@ func BuildSystemPackagesStep(format string, phase Phase, packages []string, raw 
 	}
 	// Repos live under the canonical "repo" key — what the loader
 	// writes from an authored `package_repo:`, and what NewInstallContext reads on the
-	// build path. Use toMapSlice so a []map[string]any value converts correctly:
-	// the prior `raw["repos"].([]interface{})` was wrong on BOTH the key (plural)
-	// and the type assertion, so step.Repos stayed empty and the deploy path never
-	// added a candy's apt/dnf repo (e.g. the charly candy's tailscale repo on deb).
+	// build path. toMapSlice also accepts a []map[string]any.
 	for _, m := range toMapSlice(raw["repo"]) {
 		step.Repos = append(step.Repos, RepoSpec{Raw: m})
 	}

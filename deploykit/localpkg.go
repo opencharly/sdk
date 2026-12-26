@@ -65,9 +65,7 @@ type hostBuilderContext struct {
 // container — the host-side (deploy) analog of the build-time multi-stage, fully config-driven:
 // it renders the builder's phase.install.host cell via the SAME RenderTemplate engine
 // (text/template). HOME/PIXI_CACHE_DIR/NPM_CONFIG_PREFIX/CARGO_HOME are injected by
-// BuilderRunOpts.Env before the script starts. Shared by BuildDepPkgsOnHost (this file) and
-// charly/builder_venue.go's runVenueHomeArtifactBuilder (still core — needs the injected
-// image-resolve/ensure seam, a genuine loader dependency).
+// BuilderRunOpts.Env before the script starts. BuildDepPkgsOnHost (this file) uses it.
 func RenderBuilderScript(s *BuilderStep, hostHome string) (string, error) {
 	if s.BuilderDef == nil {
 		return "", fmt.Errorf("builder %q: no builder definition (BuilderDef unset)", s.Builder)
@@ -105,10 +103,8 @@ type localPkgInstallContext struct {
 // localPkgGlobFromDownload derives the package-file glob from the format's
 // download_template URL. The download URL names the published package file
 // (e.g. "…/charly-${ARCH}.pkg.tar.zst"); the install template globs the staged
-// dir for the same file shape ("*.pkg.tar.zst"). With PkgGlob gone from the
-// schema (the release-package plugin builds packages now), the URL's extension
-// chain is the one stable signal shared by the download leg, the build leg, and
-// the install leg. Returns "" when the URL has no recognizable extension.
+// dir for the same file shape ("*.pkg.tar.zst"). The build leg and the install
+// leg both take the extension of the package file from this URL. Returns "" when the URL has no recognizable extension.
 func localPkgGlobFromDownload(downloadTemplate string) string {
 	base := filepath.Base(downloadTemplate)
 	// filepath.Base("") is "." — an empty/root URL has no file to glob.

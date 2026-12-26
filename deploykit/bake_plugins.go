@@ -63,14 +63,8 @@ func bakedPluginFileName(name string) string {
 	return buildcache.SafePluginBinName(filepath.Base(name))
 }
 
-// There is no local `buildPluginBinary` copy here: it would be a second cluster for one concept,
-// and two clusters differ in exactly the freshness behaviour that matters. The single
-// implementation carries CONTENT-STAMP REUSE -- a stamp over the candy's source tree plus its
-// transitive local `replace` targets, the toolchain and the build env, letting an unchanged plugin
-// skip its rebuild.
-//
-// EmitBakedPlugins calls sdk/buildcache -- the single implementation -- so the bake path and the
-// loader path share ONE key, ONE build and ONE set of freshness rules (R2: one canonical home).
+// EmitBakedPlugins builds a plugin through sdk/buildcache, which keys the program by its inputs (D-STORE-4), so an
+// unchanged plugin is not built again.
 
 // EmitBakedPlugins bakes each composing candy's `bake_plugin:` out-of-tree plugin binaries into the
 // FINAL image, staging under .build/<boxName>/.plugins/ and writing the COPY + chmod Containerfile

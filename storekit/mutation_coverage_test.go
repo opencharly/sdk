@@ -1,15 +1,7 @@
 package storekit
 
-// mutation_coverage_test.go — the store arms whose mutations must be made OBSERVABLE, each driven
-// into the exact branch the mutant changes and asserted against the original term's value.
-//
-// The standard is codified in /charly-internals:go-quality, "Mutation coverage — a kill requires
-// the test's inputs to reach the mutated term"; the artifactkit selector tests are its first
-// instance. Every test below drives the store into the exact branch (or past the
-// exact comparison) the mutant changes, and asserts a value only the ORIGINAL term produces.
-// Error paths are forced with real filesystem state — a frozen directory, a destination that is
-// a directory, a destination that is an existing file, a corrupt blob, an index with no media
-// type — never by asserting a branch the inputs cannot reach.
+// These tests drive the store into its error paths with real files: a directory nobody can write into, a directory in the
+// place of a blob, a damaged blob, an index that cannot be parsed.
 
 import (
 	"archive/tar"
@@ -22,8 +14,7 @@ import (
 	"testing"
 )
 
-// newMutationRoot isolates the cache and runtime roots for one test, so the store index's lock
-// (which lives outside the store tree) cannot collide between tests.
+// newMutationRoot gives a test its own cache root and runtime root.
 func newMutationRoot(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
@@ -116,7 +107,7 @@ func TestImageStoreHasReportsAnUnreadableIndex(t *testing.T) {
 }
 
 // writeImageArchiveWithIndex writes an OCI archive whose index.json is exactly idx. The shared
-// helper pins one index shape; the created-time and media-type arms need to vary it.
+// helper pins one index shape; the media-type and annotation tests vary it.
 func writeImageArchiveWithIndex(t *testing.T, path string, idx *storeIndex, blobs [][]byte) string {
 	t.Helper()
 	indexJSON, err := json.Marshal(idx)
@@ -151,9 +142,8 @@ func writeImageArchiveWithIndex(t *testing.T, path string, idx *storeIndex, blob
 	return path
 }
 
-// TestImageStorePreservesTheArchiveMediaType: indexMediaType returns a DECLARED media type, and archiveIndex defaults
-// only an ABSENT one. A docker-list archive is a real non-default type, so the mutant's substitution with the OCI index
-// default is observable both in the entry and in the archive it serves.
+// TestImageStorePreservesTheArchiveMediaType: the media type an archive declares, here Docker's list and not
+// the default, is kept in the entry and in the archive the store writes.
 func TestImageStorePreservesTheArchiveMediaType(t *testing.T) {
 	newMutationRoot(t)
 	store, err := OpenImageStore()
@@ -194,9 +184,8 @@ func TestImageStorePreservesTheArchiveMediaType(t *testing.T) {
 	}
 }
 
-// TestImageStoreStripsOnlyTheNamingAnnotations: the empty-map collapse
-// must fire only when NOTHING ELSE is left. A descriptor carrying one custom annotation keeps it;
-// the flipped condition would nil the whole map and drop it.
+// TestImageStoreStripsOnlyTheNamingAnnotations: a descriptor with another annotation
+// keeps it.
 func TestImageStoreStripsOnlyTheNamingAnnotations(t *testing.T) {
 	newMutationRoot(t)
 	store, err := OpenImageStore()
@@ -278,8 +267,8 @@ func TestImageStoreArchiveReportsABrokenEmbeddedIndex(t *testing.T) {
 }
 
 // TestReachableBlobsReportsABrokenImageGraph:
-// every level of walkImage's error propagation must abort reachability. Swallowing any one of
-// them makes a sweep believe the broken graph is live and safe to keep.
+// every level of walkImage's error propagation must abort reachability. A swallowed error
+// would make a sweep delete what the walk did not reach.
 func TestReachableBlobsReportsABrokenImageGraph(t *testing.T) {
 	indexWithDigestlessChild, err := json.Marshal(&storeIndex{
 		SchemaVersion: 2,
@@ -396,9 +385,9 @@ func TestRegistryReportsStoreReadFailures(t *testing.T) {
 	})
 }
 
-// TestPutBlobReportsAFailedRename: a rename that cannot replace its
-// destination must be an error, never a silent success. The destination is an existing directory.
-func TestPutBlobReportsAFailedRename(t *testing.T) {
+// TestPutBlobReportsAPlaceItCannotTake: a directory stands where the blob
+// belongs. That is an error, never a silent success.
+func TestPutBlobReportsAPlaceItCannotTake(t *testing.T) {
 	newMutationRoot(t)
 	st, err := Open()
 	if err != nil {
@@ -417,7 +406,7 @@ func TestPutBlobReportsAFailedRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := st.PutBlob(data); err == nil {
-		t.Fatal("PutBlob reported success although its rename could not replace a directory")
+		t.Fatal("PutBlob reported success although a directory stands in its place")
 	}
 }
 
@@ -448,7 +437,7 @@ func TestLinkBlobReplacesAnExistingView(t *testing.T) {
 	}
 	same, err := SameFile(blobPath, dest)
 	if err != nil {
-		t.Fatalf("the view was not materialized after the stale destination was removed: %v", err)
+		t.Fatalf("the view cannot be compared with the blob: %v", err)
 	}
 	if !same {
 		t.Fatal("the replaced view is not a hardlink to the store's blob")

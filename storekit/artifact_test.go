@@ -208,7 +208,7 @@ func TestAStoreThatFailsBlamesNoDirectory(t *testing.T) {
 	}
 }
 
-// TestManyPutAndViewOneArtifact: each of them reads the whole artifact after its own put.
+// TestManyPutAndViewOneArtifact: each of them reads the layer after its own put.
 func TestManyPutAndViewOneArtifact(t *testing.T) {
 	above := t.TempDir()
 	s, view := OpenStoreDir(filepath.Join(above, "store")), filepath.Join(above, "views", "artifact")

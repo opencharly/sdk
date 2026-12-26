@@ -51,18 +51,16 @@ content. If the SHA is the same as a cached build's parent (because
 the upstream image's content is unchanged), the whole rest of the
 build cache-hits. A CalVer bump on an unchanged upstream is free.
 
-The former `ai.opencharly.version` LABEL is **no longer emitted**: the
-schema-versioning removal cutover deleted the authored `version:`, so
-`sdk/deploykit/write_labels.go` drops the label and charly has no emitter left. The
-surviving per-candy identity is `ai.opencharly.candy_version`, read from
+charly writes no `ai.opencharly.version` label. The identity of each candy is
+`ai.opencharly.candy_version`, read from
 `layer.GetVersion()` (`CandyModel.Version`), which the loader sets from the candy's
 **git tag** — a source-derived value, STABLE across builds
 when no layer changed, so it does not shift the image's config → SHA and therefore
 does not cascade cache-misses to children via `FROM`. The local-image resolver still
-READS `ai.opencharly.version` as its primary ordering key (`spec/container/
+reads `ai.opencharly.version` as its primary ordering key (`spec/container/
 local_image_coneb.go`), but the label is absent on a locally-composed image, so
-ordering falls through to the `:<calver>` build tag. `EffectiveVersion` survives
-only as a documented, never-populated wire field (`schema/resolvedbox.cue`: the
+ordering falls through to the `:<calver>` build tag. `EffectiveVersion` is a
+documented wire field that nothing fills (`schema/resolvedbox.cue`: the
 highest candy git tag across the chain, else the base image's version).
 
 Cache-miss only happens when something in the build input genuinely
@@ -77,7 +75,6 @@ Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making
 
 | Label | Type | Example |
 |-------|------|---------|
-| `ai.opencharly.candy_version` | string | the candy's source-derived version — its GIT TAG, e.g. `"2026.144.1443"` |
 | `ai.opencharly.box` | string | `"openclaw"` |
 | `ai.opencharly.registry` | string | `"ghcr.io/opencharly"` (omitted if empty) |
 | `ai.opencharly.bootc` | string | `"true"` (omitted if false) |
@@ -102,7 +99,7 @@ Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making
 | `ai.opencharly.builder.provide` | JSON | `["pac","aur"]` producer-side capability: formats this image can build for others (builder images only) |
 | `ai.opencharly.status` | string | Effective status: `working`, `testing`, or `broken` (always emitted) |
 | `ai.opencharly.info` | string | Aggregated status info from image + non-working layers (omitted if empty) |
-| `ai.opencharly.candy_version` | JSON | `{"chrome":"2026.83.1430"}` candy name → CalVer (only versioned candies) |
+| `ai.opencharly.candy_version` | JSON | `{"chrome":"2026.83.1430"}` candy name → its git tag (only candies that have a version) |
 | `ai.opencharly.skill` | string | Skill documentation URL (omitted if no skill exists) |
 
 Tunnel configuration is NOT an OCI label — it is a deploy-time concern carried in `charly.yml` only.

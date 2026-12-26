@@ -24,12 +24,9 @@ import (
 // (OpResolve/OpEmit), the registry image probe
 // (InspectImageUser), and the few Config/BoxConfig reads — is threaded
 // in as a function-value SEAM field (one per host dependency a render
-// method reaches). The charly-side resolve half
-// (NewGenerator: LoadConfig/ScanAllCandy/loadProjectPlugins/ResolveAllBox/
-// ComputeIntermediates/GlobalCandyOrder) constructs this value and wires the
-// seams from the existing core functions; the podman orchestration
-// (runBoxBuild/runBoxGenerate/push/retry/manifest) lives in candy/plugin-build
-// and drives the build through the plugin's rows for this host-side render.
+// method reaches). The caller builds this value and fills the seams; the
+// podman orchestration (runBoxBuild/runBoxGenerate/push/retry/manifest)
+// lives in plugin-build.
 type Generator struct {
 	Dir            string
 	Candies        map[string]CandyModel
@@ -51,12 +48,11 @@ type Generator struct {
 	// image. A generator with no renderer refuses such a step.
 	Render stepkit.RenderSeam
 
-	// LocalPkgBuild is the dev-local-pkg build context: the in-development binary
-	// + plugins + CalVer + arch + charly.yml the release-package plugin builds
-	// the in-development package from (the `--dev-local-pkg` build path). Set by
-	// the check-bed runner (charly core) for a check instance; nil → the
-	// executor discovers defaults (the registered charly CLI and its build,
-	// runtime.GOARCH, the welded plugins dir, `<CandyDir>/charly.yml`).
+	// LocalPkgBuild says what the release-package command builds the package
+	// under test from: the binary, its CalVer, the architecture and the
+	// charly.yml. A check run sets it for a check instance. When it is nil, the
+	// registered charly CLI and its build, runtime.GOARCH and
+	// `<CandyDir>/charly.yml` are used.
 	LocalPkgBuild *spec.LocalPkgBuildContext
 
 	// Config + InitConfig are the RESOLVE-side inputs the host render-prep pass

@@ -11,15 +11,13 @@
 // ubuntu.* box). Each repo (the superproject + each checked-out box/<distro> submodule) is walked
 // as its own root and the results unioned; an uninitialised submodule (no charly.yml) is skipped.
 //
-// The candy de-submodule cutover (Phases 1-2) moved every candy to a standalone kind-prefixed
-// repo (layer-*, pod-*, vm-*, plugin-*). Phase 4 deletes the in-repo candy/ dirs, after which the
-// local FS walk alone finds only the residual fixtures. CollectEntitiesRemote extends discovery
-// with a REMOTE-REF-AWARE mode: it also collects every @github.com/opencharly/... ref from the
+// A candy lives in its own kind-prefixed repo (layer-*, pod-*, vm-*, plugin-*), which the walk of the
+// local files does not reach. CollectEntitiesRemote therefore also collects every @github.com/opencharly/... ref from the
 // walked files' require:/candy: lists, resolves each repo+tag via a CALLER-SUPPLIED resolver seam
 // and walks each fetched repo's candy dir (or repo-root
 // charly.yml for config candies) — fix-pointing until no new refs surface, the same transitive
-// closure the runtime scan materialises. The seam keeps this kit import-free: candywalk itself
-// still carries NO charly or sdk import — only the stdlib + yaml v4.
+// closure the runtime scan materialises. The caller supplies the resolver, so this package downloads
+// nothing itself.
 //
 // The package carries only the CONTRACT module + the pure kit (github.com/opencharly/spec for
 // ParseRemoteRef (F4.3), github.com/opencharly/sdk/kit for RepoLayoutDirs (F4.4)) — never charly,
@@ -99,8 +97,8 @@ func RepoRoots(root string) ([]Root, error) {
 	return roots, nil
 }
 
-// RemoteResolver resolves one remote candy ref to a LOCALLY FETCHED repo directory. It is the
-// caller-supplied seam that keeps this kit import-free. The returned dir must hold the fetched repo export (the same shape the
+// RemoteResolver resolves one remote candy ref to a LOCALLY FETCHED repo directory. The
+// caller supplies it, so this package downloads nothing itself. The returned dir must hold the fetched repo export (the same shape the
 // runtime's repo cache produces) so the walker can read its candy/ + root charly.yml.
 type RemoteResolver func(repoPath, version string) (fetchedDir string, err error)
 
@@ -112,8 +110,7 @@ func CollectEntities(roots []Root) ([]Entity, error) {
 	return collectEntitiesWithRemote(roots, nil, nil)
 }
 
-// CollectEntitiesRemote extends CollectEntities with the candy de-submodule cutover's
-// remote-ref-aware discovery (Phase 3): every @github.com/opencharly/... ref found in the walked
+// CollectEntitiesRemote is CollectEntities that also follows remote refs: every @github.com/opencharly/... ref found in the walked
 // files' require:/candy: lists is resolved through the caller-supplied seam and the fetched
 // repo's own candy entities (candy/<name>/charly.yml or the repo-root charly.yml for config
 // candies) are unioned into the result, TRANSITIVELY — a fetched repo's own require:/candy:
@@ -485,8 +482,7 @@ var (
 // dropped a branch (`:feat/…`) or a commit SHA with no error and no warning, so a fail-closed
 // generator (`charly marketplace generate`) validated a STALE entity and reported a failure the
 // author had no way to fix — the ref that would have corrected it was never collected
-// (opencharly/sdk#322). Collecting every form is the fix; the loader already re-resolves a MUTABLE
-// ref on each access, so handing it over is what makes the generator see the branch under test.
+// (opencharly/sdk#322). So every form is collected, and the generator sees the branch under test.
 //
 // The issue's second, "minimum" arm — hard-error on a declared ref the collector cannot name — was
 // MEASURED and REJECTED as a text-level check: a sweep of the org's tracked charly.yml files finds

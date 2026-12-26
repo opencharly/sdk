@@ -1,21 +1,12 @@
 package buildcache
 
-// buildcache_test.go — the PACKAGE half of phase 1's two-claim proof.
+// The properties of a build that is stored:
 //
-// These are mechanism claims, so a test is their instrument (R7): each one is written to FAIL
-// against the pre-cutover behaviour it replaces, and the ones that matter most are named as such
-// in their comments. The claims, in order:
-//
-//   1. The key COVERS ITS INPUTS — a change to the module source, to go.sum, to the toolchain, or
-//      to any build-env axis changes the key. (This is the property the deleted path-key could not
-//      have: it was unchanged by every one of those, which is why a stamp sidecar had to exist.)
-//   2. A HIT PERFORMS NO BUILD — observable as the absence of work, never as a success exit.
-//   3. A MISS ON A CHANGED INPUT — an edit to the source rekeys and rebuilds.
-//   4. THE ENTRY SHAPE — the store holds a keyed entry naming the payload, the payload is
-//      content-addressed, and the view SHARES the payload's inode (bytes exist once).
-//   5. NO SIDECAR — there is no `.stamp` beside the view and no `.lock` under the store tree. This
-//      is the R5 half of the claim, asserted positively so a future regression cannot reintroduce
-//      the bespoke format unnoticed.
+//   - its key covers the source, go.sum, the toolchain and the platform;
+//   - a second build of the same input runs no `go build`;
+//   - an edit of the source builds again;
+//   - the entry names the program, and the view is the same file, so its bytes are there once;
+//   - nothing stands beside the view, nothing is left in staging, and the store holds an OCI layout only.
 
 import (
 	"bytes"
@@ -117,10 +108,7 @@ func boolToInt(b bool) int {
 	return 0
 }
 
-// TestKey_CoversItsInputs is claim 1, and it is the phase's core: D-STORE-4's key is over the
-// module source, go.sum, the toolchain and the platform. Each sub-case changes EXACTLY ONE input
-// and requires the key to move — the property the deleted path-key lacked, and the reason the
-// deleted `.stamp` had to exist.
+// TestKey_CoversItsInputs: each case changes one input of D-STORE-4, and the key changes with it.
 func TestKey_CoversItsInputs(t *testing.T) {
 	dir := t.TempDir()
 	src := testModule(t, dir)
@@ -137,8 +125,7 @@ func TestKey_CoversItsInputs(t *testing.T) {
 		t.Fatalf("key toolchain = %q, want the building toolchain %q", base.Toolchain, runtime.Version())
 	}
 
-	// A source EDIT must rekey — this is `TestKey_CoversItsInputs`'s most important arm, because a
-	// path-keyed cache served a stale binary after an edit and that is the bug class #76 named.
+	// An edit of the source changes the key.
 	write(t, filepath.Join(src, "main.go"), "package main\n\nfunc main() { println(\"v2\") }\n")
 	edited, err := ComputeKey(src, "plugin-test")
 	if err != nil {
@@ -164,6 +151,12 @@ func TestKey_CoversItsInputs(t *testing.T) {
 		t.Fatal("a go.sum change did NOT change the key's go_sum component")
 	}
 
+	other := base
+	other.Toolchain = "go0"
+	if other.String() == baseStr {
+		t.Fatal("another toolchain did NOT change the key")
+	}
+
 	// A build-env change must rekey (the platform axis). Asserted on the composition rather than by
 	// rebuilding, because the env is read from the process.
 	k := plain
@@ -183,7 +176,7 @@ func TestKey_CoversItsInputs(t *testing.T) {
 	}
 }
 
-// TestBuild_HitPerformsNoBuild is claim 2: a second Build of an unchanged plugin issues no `go build`, as the
+// TestBuild_HitPerformsNoBuild: a second Build of an unchanged plugin issues no `go build`, as the
 // PATH shim counts them.
 func TestBuild_HitPerformsNoBuild(t *testing.T) {
 	isolate(t)
@@ -312,7 +305,19 @@ func TestBuild_ASweepTakesNoBuild(t *testing.T) {
 	}
 }
 
-// TestBuild_MissOnChangedInput is claim 3: an edit rekeys, so the next Build rebuilds.
+// TestBuild_NoKeyIsAnError: a program without a key would be built on each use, and nobody would know why.
+func TestBuild_NoKeyIsAnError(t *testing.T) {
+	isolate(t)
+	src := testModule(t, t.TempDir())
+	if err := errors.Join(os.RemoveAll(filepath.Join(src, "go.sum")), os.Mkdir(filepath.Join(src, "go.sum"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Build(context.Background(), Request{SrcDir: src, Name: "example"}); err == nil || !strings.Contains(err.Error(), "the key of the build") {
+		t.Errorf("a source whose key cannot be computed: %+v, %v", got, err)
+	}
+}
+
+// TestBuild_MissOnChangedInput: an edit rekeys, so the next Build rebuilds.
 func TestBuild_MissOnChangedInput(t *testing.T) {
 	isolate(t)
 	logPath := buildCountDir(t)
@@ -338,10 +343,10 @@ func TestBuild_MissOnChangedInput(t *testing.T) {
 	}
 }
 
-// TestBuild_EntryShapeAndSharedView is claim 4: the store holds a keyed entry naming the payload,
+// TestBuild_TheViewIsTheStoredFile: the store holds a keyed entry naming the payload,
 // the payload is content-addressed, and the view SHARES the payload's inode — so the bytes exist
 // once.
-func TestBuild_EntryShapeAndSharedView(t *testing.T) {
+func TestBuild_TheViewIsTheStoredFile(t *testing.T) {
 	isolate(t)
 	src := testModule(t, t.TempDir())
 	req := Request{SrcDir: src, Name: "plugin-test"}
@@ -406,8 +411,8 @@ func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 	}
 }
 
-// TestBuild_NoBespokeSidecars is claim 5, the R5 half: the format this phase deletes must not come
-// back. Asserted positively over the real trees, so a regression is caught rather than assumed away.
+// TestBuild_NoBespokeSidecars : a build leaves the view and the entry only. Nothing stands beside the view,
+// nothing is left in staging, and the store holds an OCI layout only.
 func TestBuild_NoBespokeSidecars(t *testing.T) {
 	isolate(t)
 	src := testModule(t, t.TempDir())
@@ -419,7 +424,7 @@ func TestBuild_NoBespokeSidecars(t *testing.T) {
 
 	// No `.stamp` beside the view: the key is the freshness answer, so no sidecar digest exists.
 	if _, err := os.Stat(res.ViewPath + ".stamp"); err == nil {
-		t.Fatalf("a `.stamp` sidecar exists at %s.stamp — the deleted format has been reintroduced", res.ViewPath)
+		t.Fatalf("a file stands beside the view: %s.stamp", res.ViewPath)
 	}
 	// Nothing of the build is left either.
 	staging, err := storekit.StagingRoot()
@@ -448,24 +453,13 @@ func TestBuild_NoBespokeSidecars(t *testing.T) {
 	}
 }
 
-// TestBuild_ConcurrentDistinctKeysLoseNoEntries — THE RULE-25 QUESTION: "what happens if two of me run
-// at once?"
-//
-// This is the shape that cost the mechanism a round: `storekit`'s index is a read-modify-write, and an
-// earlier fix made one STEP atomic (the file write) while nobody asked whether the OPERATION was safe —
-// so two writers for DIFFERENT keys both read the same snapshot, each appended, and the last rename
-// silently DROPPED the other's entry: six of twelve lost, a data-loss bug a single-key test cannot see.
-//
-// buildcache has the same shape one layer up — a key lookup plus a publish — so this test asks the same
-// question of THIS layer, with distinct keys deliberately (the case that collides), and asserts the
-// inventory afterwards. It depends on `storekit` serializing the index through its runtime-root file
-// lock; if that protection ever regresses, this test fails by COUNT rather than by error.
+// TestBuild_ConcurrentDistinctKeysLoseNoEntries: builds of different plugins write the index at the same time, and each
+// entry is there afterwards.
 func TestBuild_ConcurrentDistinctKeysLoseNoEntries(t *testing.T) {
 	isolate(t)
 	src := testModule(t, t.TempDir())
 
-	// Distinct NAMES → distinct view paths and distinct entries, with the SAME module source (so the
-	// expensive `go build` result is shared and the test measures the INDEX, not the compiler).
+	// Distinct names have distinct keys and views, so each builds, and all write the index at once.
 	const n = 8
 	names := make([]string, 0, n)
 	for i := range n {
@@ -530,20 +524,13 @@ func TestBuild_ConcurrentDistinctKeysLoseNoEntries(t *testing.T) {
 	}
 }
 
-// TestBuild_ConcurrentSameKeySerializes — the OTHER half of the rule-25 question: what happens when two
-// of me publish the SAME key at once?
+// TestBuild_ConcurrentSameKeySerializes: many build one plugin at once. One builds, and the others find its program:
 //
-// The per-KEY build lock serializes them, so the store never gets two racing publishers: exactly ONE of
-// the N concurrent builds compiles, the rest take the lock in turn and observe a HIT. Two properties are
-// checked, and the second is the one that matters:
+//  1. every caller gets a usable view and the same digest;
+//  2. there is exactly one `go build`, as the PATH shim counts them, so a lock that serializes nothing shows up as more
+//     builds.
 //
-//  1. every caller gets a usable view and the same digest (nobody is served a torn or empty state);
-//  2. the number of `go build` invocations is EXACTLY ONE, as the PATH shim counts them, so a lock
-//     that silently stopped serializing shows up as extra builds rather than as an error.
-//
-// Every INTERMEDIATE state is deliberately a MISS, never a wrong hit: the payload blob is published
-// before the view is linked, and the entry after both, so a reader catching the window sees "no view" or
-// "no entry" and rebuilds — the conservative direction (a needless rebuild, never a corrupt hit).
+// The entry comes last, so whoever finds no entry builds. A missing view is only linked again.
 func TestBuild_ConcurrentSameKeySerializes(t *testing.T) {
 	isolate(t)
 	logPath := buildCountDir(t)
@@ -643,28 +630,9 @@ func TestKey_IsTheSameForAViewOfTheSource(t *testing.T) {
 	}
 }
 
-// TestKey_GOWORKIsContentNotPath — the GOWORK axis, split out so each key axis is its own
-// test (a single 300-line assertion chain is both unreadable and, as CI found, over the
-// complexity gate).
+// TestKey_GOWORKIsContentNotPath: the same workspace at two paths gives the same key, and another workspace another one.
 func TestKey_GOWORKIsContentNotPath(t *testing.T) {
-	// GOWORK must be a CONTENT identity, never a path: the same workspace content at two different
-	// paths must key IDENTICALLY (otherwise "cached once" degrades to "cached once per path"), while
-	// different workspace content must key differently (a workspace changes dependency resolution).
-	//
-	// ⚑ These assertions go through envComponents with an EXPLICIT environment, and they have to:
-	// an earlier version of this block called goworkIdentity directly while the claim was about what
-	// the KEY records, and a mutation that reverted the wiring to the raw env value did NOT fail it —
-	// a false green. The instrument must exercise the same path the claim is about (the composition),
-	// not merely the helper the claim names.
-	//
-	// NOTE for a reader, CORRECTED in round 2: an earlier version of this comment said the running
-	// environment carried a local, uncommitted throwaway `go.work` "created only to compile against an
-	// unpublished sibling package". That was TRUE while this change was developed — `storekit` lived on
-	// a sibling branch and a workspace bridged it — and it is now FALSE and misleading: the bridge is
-	// gone, `storekit` is a package of THIS module, and the committed tree compiles with the committed
-	// `go.mod` alone. Verified: no `go.work` in the tree, `GOWORK=off go build ./...` → rc=0, and
-	// `github.com/opencharly/spec v0.2026287.1529` is the only spec dependency. No workspace is needed
-	// to build or test this package, so the note is replaced rather than left implying one is.
+	// The test goes through envComponents, because the claim is about what the key records.
 	wsA, wsB := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(wsA, "go.work"), "go 1.26.4\n\nuse ./a\n")
 	write(t, filepath.Join(wsB, "go.work"), "go 1.26.4\n\nuse ./a\n")
@@ -701,9 +669,7 @@ func TestKey_GOWORKIsContentNotPath(t *testing.T) {
 func TestKey_GOFLAGSIsMechanical(t *testing.T) {
 	// GOFLAGS is the SAME problem and gets the SAME rule: a path-valued input contributes its CONTENT,
 	// never its location — applied mechanically to ANY `-flag=<existing path>`, not to a list of the
-	// flags we happen to know. Proved by composition with an EXPLICIT environment, like GOWORK (a
-	// direct call to the helper would not exercise the wiring the claim is about — the false green
-	// this block's GOWORK sibling was corrected for).
+	// flags we happen to know. Proved by composition with an EXPLICIT environment, like GOWORK.
 	flagA, flagB := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(flagA, "modfile"), "module m\n")
 	write(t, filepath.Join(flagB, "modfile"), "module m\n")

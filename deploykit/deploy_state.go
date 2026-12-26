@@ -179,14 +179,13 @@ func RejectImageRefAsDeployName(box string) error {
 // `charly deploy add` (artifact-env collection) and `charly check live` (tests
 // overlay), so the two never diverge. Resolution order:
 //  1. by deploy NAME (the entry key) — the precise match;
-//  2. by the legacy "vm:<name>" key form;
-//  3. by scanning for any host-libvirt vm entry whose `vm:` field == vmName (or
+//  2. by scanning for any host-libvirt vm entry whose `from:` == vmName (or
 //     == name) — the fallback when the caller only knows the vm entity.
 //
 // "Is this a host-libvirt VM" is read off the node's loader-STAMPED descent
 // (deploy.IsVmVenue — the ssh venue + the exclusive host-resource lease) — never
 // a comparison against the substrate kind WORD. The stamp is present on every
-// node a LoadUnified'd project OR a per-host overlay read produces
+// node that a loaded project or the per-host overlay has
 // (every load derives it again from the substrate plugin's declared
 // #DeployTraits), and IsVmVenue deliberately excludes the
 // ssh-venue kubevirt substrate (no exclusive lease) -- exactly the set a substrate-word sniff
@@ -194,25 +193,11 @@ func RejectImageRefAsDeployName(box string) error {
 // `.Target` word-read.
 //
 // Keying by the deploy NAME first is load-bearing: a bed whose key differs
-// from its vm entity (e.g. check-k3s-vm -> vm: k3s-vm) is found by its key,
+// from its vm entity (e.g. check-k3s-vm -> from: k3s-vm) is found by its key,
 // not mis-resolved via the vm entity name.
 //
-// RCA #14 (FINAL/K5 unit 6a): the step-3 fallback scan has no uniqueness
-// guarantee — with N top-level vm deploys sharing one base template/entity
-// (a common shape: several disposable eval beds all `from: eval-vm`), a
-// first-wins match is genuinely AMBIGUOUS and, because Go randomizes map
-// iteration order per process, can silently return a DIFFERENT (unrelated)
-// deploy's node on different runs of the identical lookup — proven live:
-// `check-substrate` and `check-builder-vm` (both real top-level vm deploys,
-// so their own descendants' hoisted plan steps land on THEIR OWN Plan) vs
-// `check-group-vm`/`check-structkind-vm` (both promoted from a peer Member,
-// so their Plan was already relocated onto their FORMER parent's root before
-// promotion, leaving it empty) all shared `from: eval-vm` — a caller
-// resolving an unrelated vm entity could nondeterministically inherit
-// check-substrate's own hoisted plan steps, and their embedded venue then
-// points at check-substrate's own domain. err is non-nil ONLY when the
-// step-3 fallback scan finds 2+ candidates — steps 1-2 are exact-key matches
-// and never ambiguous.
+// Several VM deployments may share one `from:`. The scan then has no single answer, and Go's order of a map would pick
+// another one on each run, so that is an error. err is set only then.
 func FindVmDeployNode(deploys map[string]DeployNode, name, vmName string) (DeployNode, bool, error) {
 	if deploys == nil {
 		return DeployNode{}, false, nil
@@ -458,10 +443,8 @@ func ScopeVolumesToDeployKey(meta *spec.BoxMetadata, deployName, instance string
 }
 
 // SaveDeployState persists deployment parameters to charly.yml (best-effort). Merges onto any
-// existing entry to preserve fields from charly deploy import. The process-shared flock is a
-// kind-blind kit primitive (kit.AcquireFileLock on the deploy-config path) and the loader reaches
-// core through the DeployStateHost seam
-// (LoadUnifiedDeployConfig). marshalNode is the deploy-kind-specific node-form serializer the
+// existing entry to preserve fields from charly deploy import. It runs inside
+// MutateDeployConfig, which holds perhost.Lock. marshalNode is the deploy-kind-specific node-form serializer the
 // caller supplies (the callback SaveDeployConfig invokes per entry).
 //
 //nolint:gocyclo // field-by-field conditional persist; every branch is a peer (write-when-set)
@@ -616,13 +599,7 @@ func applyDeployState(dc *DeployConfig, boxName, instance string, input SaveDepl
 
 // CleanDeployEntry removes an image's entry from charly.yml (best-effort). Also removes global
 // service env vars injected by this image. If charly.yml becomes empty after removal, the file is
-// deleted. The flock is a kind-blind kit primitive
-// (kit.AcquireFileLock) and the loader reaches core through the DeployStateHost seam. marshalNode
-// is the deploy-kind-specific node-form serializer the caller supplies.
-// CleanDeployEntry removes an image's entry from charly.yml (best-effort). Also removes global
-// service env vars injected by this image. If charly.yml becomes empty after removal, the file is
-// deleted. The flock is a kind-blind kit primitive
-// (kit.AcquireFileLock) and the loader reaches core through the DeployStateHost seam. marshalNode
+// deleted. It runs inside MutateDeployConfig, which holds perhost.Lock. marshalNode
 // is the deploy-kind-specific node-form serializer the caller supplies.
 //
 // read is the current-state re-read this load-mutate-save performs. A nil read falls back to the

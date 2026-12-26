@@ -12,6 +12,8 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
+	"syscall"
 )
 
 // tree.go — DIRECTORY payloads in the store.
@@ -39,8 +41,8 @@ import (
 type TreeFile struct {
 	// Digest is the file's content address (its blob in this store).
 	Digest string `json:"digest"`
-	// Mode is the file's permission bits. It travels here because it is part of the inode, and a
-	// view has the inode of the blob: there each file has blobMode.
+	// Mode is the file's permission bits. It is recorded here because a blob
+	// has one mode for all: in a view each file has blobMode.
 	Mode uint32 `json:"mode"`
 }
 
@@ -57,12 +59,12 @@ type TreeEntry struct {
 	Dirs []string `json:"dirs,omitempty"`
 }
 
-// PutTree stores a directory as a tree entry and returns the digest of its MANIFEST blob (the
-// entry's identity). Every file is a content-addressed blob, so identical files across trees —
-// and across releases — are stored once; a file already present is not rewritten.
+// PutTree stores the files of a directory and a list of them, and returns the digest of the list, which goes into
+// Entry.Tree. It makes no entry: until PutEntry a sweep may take all of it, so the caller holds Writing. A file that two
+// trees have is stored once, and one that is there is written again only when it is damaged.
 func (s *Store) PutTree(dir, mediaType string) (string, error) {
 	if mediaType == "" {
-		return "", fmt.Errorf("a stored tree must declare its media type (the entry's identity)")
+		return "", fmt.Errorf("a stored tree must declare its media type")
 	}
 	entry := TreeEntry{MediaType: mediaType, Files: map[string]TreeFile{}, Links: map[string]string{}}
 	err := filepath.WalkDir(dir, func(at string, d fs.DirEntry, err error) error {
@@ -235,8 +237,13 @@ func (s *Store) ViewTree(entryDigest, view string) error {
 	if ok, err := s.shows(view, entry); err != nil || ok {
 		return err
 	}
-	// Under the lock, so that nobody takes a view away that another charly has just made.
-	release, err := s.lockLayout(context.Background())
+	above := filepath.Dir(view)
+	if err := os.MkdirAll(above, privateDirMode); err != nil {
+		return err
+	}
+	// The views of one directory are made one after the other, so nobody takes a view away that another charly has just
+	// made. The store is free meanwhile: a tree can have many files.
+	release, err := lockDir(context.Background(), above, syscall.LOCK_EX)
 	if err != nil {
 		return err
 	}
@@ -244,17 +251,16 @@ func (s *Store) ViewTree(entryDigest, view string) error {
 	if ok, err := s.shows(view, entry); err != nil || ok {
 		return err
 	}
-	above := filepath.Dir(view)
-	if err := os.MkdirAll(above, privateDirMode); err != nil {
-		return err
-	}
 	// Under the lock nobody else makes a view, so this is what a killed process left. It keeps space in use.
-	left, err := filepath.Glob(filepath.Join(above, unfinishedView+"*"))
+	there, err := os.ReadDir(above)
 	if err != nil {
 		return err
 	}
-	for _, view := range left {
-		if err := RemoveView(view); err != nil {
+	for _, left := range there {
+		if !strings.HasPrefix(left.Name(), unfinishedView) {
+			continue
+		}
+		if err := RemoveView(filepath.Join(above, left.Name())); err != nil {
 			return err
 		}
 	}

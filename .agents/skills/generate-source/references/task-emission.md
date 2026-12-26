@@ -29,15 +29,7 @@ All install-task logic lives in `sdk/deploykit` (`tasks_emit.go` + `tasks_render
 
 The `plugin:` verb case is placement-agnostic above the registry. `plugin: command` is the one special case — it rehydrates `plugin_input.command` and emits via the SAME `EmitCmd` as the literal `command` verb. Every other `plugin:` step resolves its provider via `providerRegistry.ResolveVerb`: a builtin `ProvisionActor` renders an act shell `RUN` in-proc (the zero-JSON fast path, `resolveProvisionScript`), while ANY other resolved provider — an external `grpcProvider` (host-built + connected by the build-time plugin connect seam `loadProjectPlugins` (`charly/plugin_loader.go`); the former host-side `NewGenerator` is DELETED), or a builtin emitting a richer fragment — renders via `invokeOpEmitFragmentOpt`, which calls `prov.Invoke(OpEmit)` with the step's `plugin_input` (`op.Params`) + a `spec.BuildEnv` descriptor (`op.Env`) and splices the returned `spec.EmitReply.Fragment` verbatim into the Containerfile. An unresolved verb is a loud error, never a silently-dropped step. This is the build half of operator-authorized build-time plugin execution — see `/charly-internals:plugin` (placement) + `/charly-build:generate`. (`invokeOpEmitFragmentOpt`'s core is factored into the shared `invokeOpEmitFragment` seam, which the DEPLOY-mode pod-overlay `dispatchOCIStep` external-step arm (reached by the candy's `deploykit.OCITarget.EmitStepOp` over `HostBuild("step-emit","oci-emit-step")`) ALSO uses to bake an `external:<word>` `class:step` step declaring `StepContract.Emits=true` — F-STEP-EMIT, see `/charly-internals:install-plan`.)
 
-### `Task` struct (`spec/spec/cue_types_gen.go`, CUE-generated; it moved out of `charly/layers.go`)
-
-Flat struct with verb-discriminator fields. Exactly one of `Cmd` / `Mkdir` / `Copy` / `Write` / `Link` / `Download` / `Setcap` / `Build` must be non-empty. Shared modifiers (`User`, `Mode`, `To`, `Target`, `Content`, `Extract`, `Include`, `Env`, `Caps`, `Comment`) are validated per-verb in `candy/plugin-box/validate_rules.go:validateCandyTasks`.
-
-```go
-func (t *Task) Kind() (string, error)   // returns verb or error ("no action" / "conflicting actions")
-```
-
-The `Layer` struct that feeds emission carries its `require:` / `candy:` refs as `[]CandyRef` (one typed list each — no parallel bare/raw arrays), and its `Has*` predicates (`HasEnv`/`HasPorts`/`HasVolumes`/…) are derived methods (only the filesystem-probe caches like `HasPixiToml` stay fields). Which layers reach this emission pipeline is decided upstream by the reachability-scoped, per-entity-version resolver (the git tag is the fetch coordinate; the layer's own `version:` is the identity) — see `/charly-internals:go` "Remote-layer resolver".
+Emission reads a candy through `spec.CandyReader`. Its version is the candy's git tag. Which candies reach this pipeline is decided before it, by what the box composes — see `/charly-internals:go` "Remote-layer resolver".
 
 ### Emitter helpers (all in `sdk/deploykit/tasks_emit.go`)
 

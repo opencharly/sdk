@@ -11,16 +11,8 @@ import (
 // as VmDeployEntryKeys/IsAutoVmDeployEntry, which
 // already live here operating on deploykit's own *DeployConfig.
 //
-// The plugin-primaries-coupled marshal callback (saveDeployConfigNodeForm) is NOT hoistable — the
-// marshal needs a charly-package-private registry-derived lookup, pluginPrimaryFor, with no sdk
-// exposure today (see charly/deploy_nodeform.go's own header for the proven-but-undeferred HOW) —
-// so it stays an INJECTED save callback, mirroring SaveDeployConfig's own marshalNode-callback
-// shape. The process-shared deploy-config FLOCK is NO LONGER injected: both bodies below run inside
-// MutateDeployConfig (deploy_config_cycle.go), THE one locked read-modify-write cycle every overlay
-// writer now shares, so the WHOLE read→decide→write critical section still runs under ONE lock hold
-// while the two per-candy lock copies are gone (R3). Splitting the decision logic into a
-// separate plugin-side call fed by a stale prior read would reintroduce the lost-update race
-// RCA #6/#7 (referenced below) already fixed -- that design was considered and rejected.
+// The caller supplies the function that marshals the entries, as SaveDeployConfig takes one. Both bodies below run inside
+// MutateDeployConfig (deploy_config_cycle.go), so the whole read, decide and write is under ONE lock hold.
 
 // SaveVmDeployState writes the updated VmDeployState into ~/.config/charly/charly.yml for the given
 // deploy name. Idempotent — overwrites the deploy.<name>.vm_state block. vmEntity is the kind:vm
@@ -105,8 +97,8 @@ func saveVmStateInto(dc *DeployConfig, deployName, vmEntity string, state *spec.
 	// Legacy overylay-data cutover (one-touch, the pattern the retired
 	// PruneStaleVmDottedTwin used): a pre-cutover overlay keyed THIS deploy's
 	// per-host state under the dashed "vm:"+VmDomainIdentity(identity) canonical key.
-	// Nothing writes that key now, and the identity-keyed lookups
-	// (VmStateFromDeployConfig) can never read it, so it would sit
+	// Nothing writes that key, and a lookup by identity
+	// does not read it, so it would sit
 	// orphaned — a stale duplicate carrying an old instance-id. Drop it on
 	// the next write for this identity: the identity entry above is now canonical. The
 	// old WRITE was also the one that left raw dotted twins; those already share the
