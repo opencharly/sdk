@@ -4,11 +4,12 @@ package deploykit
 // spec/exec/charly_plugins.go puts a plugin tree on the venue and a plan cannot know WHERE by
 // digest (it is compiled host-side, before any delivery), so the plan points every venue shell at
 // StablePluginsPath and the delivery publishes that name. These tests pin the three cases that
-// matter, including the one the old guard vetoed silently.
+// matter.
 
 import (
 	"testing"
 
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -26,8 +27,8 @@ func TestShellHookCarriesPluginsWithoutAnyEnv(t *testing.T) {
 	if hook == nil {
 		t.Fatal("a plugin-serving layer with no env must still produce a shell hook, or the venue never learns where the plugin tree is")
 	}
-	if got := hook.EnvVars[PluginsEnvVar]; got != StablePluginsPath {
-		t.Fatalf("hook.EnvVars[%s] = %q, want %q", PluginsEnvVar, got, StablePluginsPath)
+	if got := hook.EnvVars[specexec.PluginsEnvVar]; got != specexec.StablePluginsPath {
+		t.Fatalf("hook.EnvVars[%s] = %q, want %q", specexec.PluginsEnvVar, got, specexec.StablePluginsPath)
 	}
 }
 
@@ -45,8 +46,8 @@ func TestShellHookOmitsTheVariableWhenNoPluginsAreServed(t *testing.T) {
 	if hook == nil {
 		t.Fatal("a layer with env must still produce a hook")
 	}
-	if _, ok := hook.EnvVars[PluginsEnvVar]; ok {
-		t.Fatalf("a layer serving no plugins must not carry %s — it would claim an undelivered capability", PluginsEnvVar)
+	if _, ok := hook.EnvVars[specexec.PluginsEnvVar]; ok {
+		t.Fatalf("a layer serving no plugins must not carry %s — it would claim an undelivered capability", specexec.PluginsEnvVar)
 	}
 	if got := hook.EnvVars["RIPGREP_CONFIG_PATH"]; got == "" {
 		t.Fatal("the candy's own env must survive the plugin addition")

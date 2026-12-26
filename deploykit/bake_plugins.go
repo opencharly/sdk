@@ -9,6 +9,7 @@ import (
 
 	"github.com/opencharly/sdk/buildcache"
 	"github.com/opencharly/sdk/buildkit"
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -20,15 +21,10 @@ import (
 // THIS FILE HOLDS THE CONSTANTS AND THE EMIT LOGIC, wired by NewRenderGeneratorFromProject. The
 // BUILD lives in sdk/buildcache, so THIS path calls the one implementation.
 //
-// Only the emit logic is here: no local buildPluginBinary copy and none of its
-// safePluginBinName/pluginBuildCacheDir/pluginSourceTag helpers. EmitBakedPlugins runs in-process,
-// with zero host round-trip.
-//
-// Two constants below mirror names charly/plugin_loader.go owns (a path and an env var), and each
-// says so where it is declared; nothing here claims what that loader does with them.
+// EmitBakedPlugins runs in-process, with zero host round-trip.
 
 // bakedPluginDir is the FHS system path a candy's `bake_plugin:` step copies a pre-built provider
-// binary to at image-build time. Byte-identical to charly/plugin_loader.go's constant.
+// binary to at image-build time.
 const bakedPluginDir = "/usr/lib/charly/plugins"
 
 // bakedPluginImageDir is where an IMAGE bake writes its provider binaries — deliberately NOT
@@ -47,15 +43,10 @@ const bakedPluginDir = "/usr/lib/charly/plugins"
 // which no distro package owns, and that is what makes a bake collision-free for EVERY package
 // build rather than for the ones we happen to know about.
 //
-// The image registers the directory through CHARLY_PLUGIN_DIR (see bakedPluginEnv), which
+// The image registers the directory through CHARLY_PLUGIN_DIR (specexec.PluginsEnvVar), which
 // charly's loader searches FIRST — ahead of the FHS dir — so every baked plugin still resolves in
 // the deployed container while the package's own plugins stay reachable from the FHS path.
 const bakedPluginImageDir = "/usr/local/lib/charly/plugins"
-
-// bakedPluginEnv is the env var an image sets to register bakedPluginImageDir with the
-// in-container charly. The name is duplicated (not imported) from charly/plugin_loader.go's
-// bakedPluginDirs, which owns the search-order contract; a rename there must be mirrored here.
-const bakedPluginEnv = "CHARLY_PLUGIN_DIR"
 
 // bakedPluginFileName is the filename a baked plugin binary takes under bakedPluginDir. Keys by the
 // plugin candy's LEAF name (the last path segment) — STABLE across how the candy is referenced.
@@ -63,14 +54,8 @@ func bakedPluginFileName(name string) string {
 	return buildcache.SafePluginBinName(filepath.Base(name))
 }
 
-// There is no local `buildPluginBinary` copy here: it would be a second cluster for one concept,
-// and two clusters differ in exactly the freshness behaviour that matters. The single
-// implementation carries CONTENT-STAMP REUSE -- a stamp over the candy's source tree plus its
-// transitive local `replace` targets, the toolchain and the build env, letting an unchanged plugin
-// skip its rebuild.
-//
-// EmitBakedPlugins calls sdk/buildcache -- the single implementation -- so the bake path and the
-// loader path share ONE key, ONE build and ONE set of freshness rules (R2: one canonical home).
+// EmitBakedPlugins builds a plugin through sdk/buildcache, which keys the program by its inputs (D-STORE-4), so an
+// unchanged plugin is not built again.
 
 // EmitBakedPlugins bakes each composing candy's `bake_plugin:` out-of-tree plugin binaries into the
 // FINAL image, staging under .build/<boxName>/.plugins/ and writing the COPY + chmod Containerfile
@@ -114,8 +99,8 @@ func EmitBakedPlugins(ctx context.Context, b *strings.Builder, buildDir, boxName
 			if !envEmitted {
 				fmt.Fprintf(b, "# Baked plugins go to %s, NOT into the distro package's own plugin directory\n", bakedPluginImageDir)
 				fmt.Fprintf(b, "# (issue #595: a build step writing there makes the charly install refuse the image).\n")
-				fmt.Fprintf(b, "# The in-container charly searches %s FIRST, so they still resolve at runtime.\n", bakedPluginEnv)
-				fmt.Fprintf(b, "ENV %s=%s\n", bakedPluginEnv, bakedPluginImageDir)
+				fmt.Fprintf(b, "# The in-container charly searches %s FIRST, so they still resolve at runtime.\n", specexec.PluginsEnvVar)
+				fmt.Fprintf(b, "ENV %s=%s\n", specexec.PluginsEnvVar, bakedPluginImageDir)
 				envEmitted = true
 			}
 			fmt.Fprintf(b, "# Bake plugin %q (required by %q) for in-container charly\n", key, candyName)

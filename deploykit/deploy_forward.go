@@ -1,14 +1,10 @@
 package deploykit
 
-// deploy_forward.go — a deployment's published guest ports + kubeconfig server-URL rewriting,
-// moved from charly/k3s_post.go (Cutover B unit 5, P13-KERNEL-B). Both functions are pure: no
+// deploy_forward.go — a deployment's published guest ports + kubeconfig server-URL rewriting.
+// Both functions are pure: no
 // loader, no registry, no I/O — they only transform already-resolved data (a deploy node's
-// realized publication records, or kubeconfig text plus a guest->host port map). The LoadUnified-coupled orchestration around them — resolving
-// which VM entity/deploy a forward belongs to, reading the persisted
-// allocation from the deploy-config ledger, deciding whether a deploy is a
-// k3s-server deploy at all — stays host-side in charly/k3s_post.go:
-// LoadUnified/materialize is K1-permanent core (the K1-spike finding stands,
-// R-E2), so no further enabler moves that orchestration here.
+// realized publication records, or kubeconfig text plus a guest->host port map).
+// Which VM entity or deploy a forward belongs to is for the caller to resolve.
 
 import (
 	"fmt"

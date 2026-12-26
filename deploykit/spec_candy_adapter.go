@@ -1,6 +1,6 @@
 package deploykit
 
-// spec_candy_adapter.go — the SERIALIZED-model adapter (task #60, Unit A). A resolving PLUGIN
+// spec_candy_adapter.go — the SERIALIZED-model adapter. A resolving PLUGIN
 // (validate route-i, the deploy-add walk) holds the resolved-project envelope — spec.CandyModel
 // (build model) + spec.CandyView (identity/graph) per candy — but BuildDeployPlan / ResolveCandyOrder
 // consume the deploykit.CandyModel INTERFACE (implemented in charly by the runtime *Candy). This
@@ -8,9 +8,8 @@ package deploykit
 // re-runs the deploy-plan compile + the resolution-graph checks WITHOUT the runtime *Candy graph
 // (no materialize seam — it reads RESOLVED data). The filesystem-probe methods (HasFile / PixiManifest
 // / GetHasPixiLock) resolve via live os.Stat against SourceDir (candy sources are on the same host;
-// stdlib only — import-pure). Spike-proven (scratchpad/k3d-scoping-map.md §1(c)): 38/40 methods are
-// direct field reads over the spec views, CandyRef is a bare-string conversion, and the DEPLOY walk
-// touches only the snapshot-safe subset + HasFile + HasContent.
+// stdlib only — import-pure). The other methods are
+// direct field reads over the spec views, and CandyRef is a bare-string conversion.
 
 import (
 	"os"
@@ -35,11 +34,7 @@ func NewSpecCandyModel(m spec.CandyModel, v spec.CandyView) CandyModel {
 
 // RawCandy returns the underlying (CandyModel, CandyView) pair this adapter wraps — the escape
 // hatch a caller that needs the RAW wire structs (not the narrower CandyReader method set) can
-// reach via a type assertion (W9: charly core's ResolvedProject.CandyModels/.Candies are typed as
-// raw struct maps, populated directly from the scan pipeline's own (m, v) — since ScanAllCandy's
-// FINAL return is the wrapped spec.CandyReader, this is how the ONE caller that still needs the
-// pre-wrap shape gets it back, without a parallel "raw scan" entry point or widening CandyReader
-// with identity-only fields (Description/Status/Info/Plugin) no OTHER consumer needs).
+// reach via a type assertion: the maps of a ResolvedProject (resolved_project.go) hold them.
 func (a *specCandyAdapter) RawCandy() (spec.CandyModel, spec.CandyView) { return a.m, a.v }
 
 // identity / scalars
@@ -132,40 +127,35 @@ func (a *specCandyAdapter) HasFormatPackages() bool {
 	return len(a.m.TagSections) > 0 || len(a.m.TopPackages) > 0
 }
 func (a *specCandyAdapter) HasContent() bool {
-	// Host-precomputed (#67): the live *Candy.HasContent() verdict (env/ports/route/volumes/
+	// Host-precomputed: whether the candy has content (env/ports/route/volumes/
 	// aliases/libvirt/init + fs-probe caches the envelope cannot recompute faithfully), carried
-	// on the CandyModel so the candy-graph composition matches the pre-move core render.
+	// on the CandyModel.
 	return a.m.HasContent
 }
 func (a *specCandyAdapter) HasInstallFiles() bool {
-	// Host-precomputed (#67): the live *Candy.HasInstallFiles() verdict (packages + fs-probe
+	// Host-precomputed: whether the candy has install files (packages + fs-probe
 	// detection + tasks), carried on the CandyModel — distinct from HasContent (the pixi-
 	// bound intermediate detection gates on this narrower predicate).
 	return a.m.HasInstallFiles
 }
 
-// HasInit reports whether this candy triggers the NAMED init system — the per-init-system lookup
-// (W9 finding): CandyView.InitSystems is the host-completed cross-candy map PopulateCandyInitSystem
-// (charly) / its loaderkit port populates once, after every candy in the project is scanned,
-// mirroring the live *Candy.HasInit(initName) exactly. Previously approximated via ServiceFiles/
-// Service non-empty (ignoring initName entirely) because the envelope carried no per-init field —
-// that approximation silently mismatched the live *Candy for any consumer asking about a SPECIFIC
-// init system (e.g. this package's own EmitInitFragmentStages).
+// HasInit reports whether this candy triggers the NAMED init system — the per-init-system lookup:
+// CandyView.InitSystems is the cross-candy map that the host fills once, after every
+// candy in the project is scanned.
 func (a *specCandyAdapter) HasInit(initName string) bool {
 	return a.v.InitSystems[initName]
 }
 
 func (a *specCandyAdapter) GetExternalBuilder() string { return a.m.ExternalBuilder }
 
-// Identity-view scalars (W9): widely-needed enough for a real interface method — see the
+// Identity-view scalars: widely-needed enough for a real interface method — see the
 // CandyReader interface doc.
 func (a *specCandyAdapter) GetStatus() string      { return a.v.Status }
 func (a *specCandyAdapter) GetDescription() string { return a.v.Description }
 
 // GetSubPathPrefix — the parent dir within the repo for a remote candy's COPY-source
-// (RepoPath + SubPathPrefix + ref). Filled on the CandyView by the resolve projector (#67
-// build-render move); the build-mode render (candyCopySource) reads it to reproduce remote
-// COPY sources WITHOUT the live *Candy. (Was stubbed "" while build-mode was host-only.)
+// (RepoPath + SubPathPrefix + ref). Filled on the CandyView by the resolve projector; the build-mode render (candyCopySource) reads it to reproduce remote
+// COPY sources.
 func (a *specCandyAdapter) GetSubPathPrefix() string { return a.v.SubPathPrefix }
 
 // OCI-label-collector surface (CollectSecurity/CollectHooks/layer_secrets): direct
@@ -184,11 +174,9 @@ func (a *specCandyAdapter) SecretAccept() []EnvDependency  { return a.m.SecretAc
 func (a *specCandyAdapter) MCPRequire() []EnvDependency    { return a.m.MCPRequire }
 func (a *specCandyAdapter) MCPAccept() []EnvDependency     { return a.m.MCPAccept }
 
-// W9 mass-edit interface-completeness fill: the 42-file repoint's remaining accessors.
 // Alias/Volume/EnvProvides/MCPProvide read off CandyView (the identity/graph half — these
 // carry the LIST-subcommand detail, not the build model); Artifact/Capabilities/
-// RequiresCapabilities/Engine/Libvirt/Secret/PortSpecs read off CandyModel (the build half,
-// widened with the same 5 fields added to #CandyModel alongside this fill).
+// RequiresCapabilities/Engine/Libvirt/Secret/PortSpecs read off CandyModel (the build half).
 // Alias decodes the box model's opaque alias list through the shared crossing.
 func (a *specCandyAdapter) Alias() []AliasYAML {
 	return decodeOpaque[AliasYAML](a.v.Aliases, "aliases")
@@ -228,7 +216,7 @@ func (a *specCandyAdapter) HasMCPRequires() bool               { return len(a.m.
 func (a *specCandyAdapter) HasSecretAccepts() bool             { return len(a.m.SecretAccept) > 0 }
 func (a *specCandyAdapter) HasSecretRequires() bool            { return len(a.m.SecretRequire) > 0 }
 
-// Plugin declaration (W9): the candy's OWN `plugin:` block, read off the identity/graph view.
+// Plugin declaration: the candy's OWN `plugin:` block, read off the identity/graph view.
 func (a *specCandyAdapter) IsPluginCandy() bool          { return a.v.IsPlugin }
 func (a *specCandyAdapter) GetPluginSource() string      { return a.v.PluginSource }
 func (a *specCandyAdapter) GetPluginProviders() []string { return a.v.PluginProviders }
@@ -236,7 +224,7 @@ func (a *specCandyAdapter) GetPluginRequires() []spec.PluginRequirement {
 	return a.v.PluginRequires
 }
 
-// Federated-control-plane declarations (W9): the candy's `agent_provide:`/`terminal_profile:`
+// Federated-control-plane declarations: the candy's `agent_provide:`/`terminal_profile:`
 // surfaces, read off the identity/graph view.
 func (a *specCandyAdapter) AgentProvide() []spec.AgentRuntimeCapability { return a.v.AgentProvide }
 func (a *specCandyAdapter) HasAgentProvides() bool                      { return len(a.v.AgentProvide) > 0 }
