@@ -1,14 +1,7 @@
 package deploykit
 
-// deploy_members_test.go — relocated + adapted from charly/deploy_members_test.go (#55 W3 A4).
-// TestIsPodMember/TestTearDownMembers_* covered isPodMember/tearDownMembers via bare
-// spec.DeployNode{Target: "pod"} fixtures, relying on core's OLD nodeTraits' registry-fallback
-// branch (Descent nil → resolve via the live provider registry). The relocated
-// deploy.IsVmVenue/deploy.IsContainerVenue predicates read ONLY the wire-stamped node.Descent (no
-// registry access, matching candy/plugin-check's own registry-free twin) — every node
-// BringUpMembers/TearDownMembers sees in practice comes from an already-loaded, Descent-stamped
-// project, so fixtures here stamp Descent directly instead of relying on a registry fallback that
-// does not exist at this layer.
+// The deploy.IsVmVenue/deploy.IsContainerVenue predicates read ONLY the wire-stamped node.Descent, and every node
+// BringUpMembers/TearDownMembers sees comes from a loaded, Descent-stamped project, so the fixtures here stamp Descent.
 
 import (
 	"context"
@@ -48,7 +41,7 @@ func localNode() *spec.DeployNode {
 }
 
 // TestIsVmVenue_IsContainerVenue covers the routing predicates BringUpMembers/TearDownMembers
-// dispatch on, over Descent-stamped fixtures (the shape every LoadUnified'd node carries).
+// dispatch on, over Descent-stamped fixtures (the shape every node of a loaded project carries).
 func TestIsVmVenue_IsContainerVenue(t *testing.T) {
 	if !deploy.IsContainerVenue(podNode()) {
 		t.Errorf("a container-venue node should be a pod member")
@@ -70,13 +63,12 @@ func TestIsVmVenue_IsContainerVenue(t *testing.T) {
 	}
 }
 
-// TestTearDownMembers_RoutingAndOrder: TearDownMembers iterates members in sorted order and
+// TestTearDownMembers_RoutingAndOrder: TearDownMembers iterates members in the order of the list and
 // routes a pod member to `charly remove --purge`, a non-pod member to `charly deploy del
 // --assume-yes` — the same iteration/routing logic BringUpMembers uses, verified here with the
 // stubbable proc.RunCharlySubcommand package var (no side effects). The flag itself is proven
 // valid against real Kong parsing by TestDeployDelArgv_KongAccepts (this stub-based test cannot —
-// it never invokes flag parsing, which is exactly how a `--yes`/`--force` drift once slipped
-// through).
+// it never invokes flag parsing).
 func TestTearDownMembers_RoutingAndOrder(t *testing.T) {
 	orig := proc.RunCharlySubcommandCtx
 	defer func() { proc.RunCharlySubcommandCtx = orig }()
@@ -85,9 +77,6 @@ func TestTearDownMembers_RoutingAndOrder(t *testing.T) {
 		calls = append(calls, args)
 		return nil
 	}
-	// The ONE ordered member list (Cutover C task 0): authored order replaces the map-era
-	// sorted-key iteration — the fixture lists the members in the order the old sorted map
-	// produced (alpha before zeta).
 	node := &spec.DeployNode{Member: []spec.Member{
 		{Name: "alpha-host", Position: spec.PositionDeployLevel, Node: localNode()},
 		{Name: "zeta-pod", Position: spec.PositionDeployLevel, Node: podNode()},
@@ -96,7 +85,7 @@ func TestTearDownMembers_RoutingAndOrder(t *testing.T) {
 		t.Fatalf("TearDownMembers: %v", err)
 	}
 	want := [][]string{
-		spec.DeployDelArgv("alpha-host"),  // sorted first; non-pod → deploy del --assume-yes (unattended)
+		spec.DeployDelArgv("alpha-host"),  // first in the list; non-pod → deploy del --assume-yes (unattended)
 		{"remove", "zeta-pod", "--purge"}, // pod → remove --purge
 	}
 	if !reflect.DeepEqual(calls, want) {

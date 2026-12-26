@@ -16,19 +16,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// enc_probe.go — the encrypted-volume STATE-PROBE + plan-building functions relocated from
-// charly/enc.go (Cutover B unit 2). These are genuinely portable (no provider-registry or
-// credential-store coupling — pure FS probes, exec.Command wrappers, and charly.yml reads
-// via the SAME deploykit.LoadDeployConfig every deploy-config consumer already uses), so they
-// move here rather than staying behind a HostBuild seam. The verb:enc OpExecute dispatch is now
-// fully plugin-owned (candy/plugin-deploy-pod + candy/plugin-pod each drive verb:enc via their own
-// InvokeProvider; there is no core encExecViaPlugin shim and no pod-config-enc-mounts seam).
-// coreCredentialAccess is plugin-side in candy/plugin-deploy-pod's buildOverlay
-// (deploykit.CredentialAccessViaExecutor, mirroring candy/plugin-fleet/secrets_artifacts.go).
-// candy/plugin-deploy-pod
-// had ALREADY hand-duplicated 3 of these (isEncryptedMountedLocal/cipherPopulatedPlainEmptyLocal/
-// verifyBindMountsLocal in config_setup_helpers.go) because the originals weren't movable as a
-// whole — those duplicates are deleted in the same cutover, now calling this package instead (R3).
+// enc_probe.go — the state probe of encrypted volumes and the building of their plans. It needs no provider registry and
+// no credential store: file-system probes, exec.Command wrappers, and charly.yml read by deploykit.LoadDeployConfig.
 
 // ResolveEncVolumeDir returns the volume directory for an encrypted volume.
 // If the volume has an explicit Host path, use it directly.
@@ -87,8 +76,8 @@ func DefaultIsEncryptedMounted(plainDir string) bool {
 // lists its encrypted volumes with their cipher/plain dirs (encVolumes), and probes the initialized/mounted state
 // (IsEncryptedInitialized/IsEncryptedMounted). scopeDir is the scope-unit
 // directory component: DeployStorageDir(box,instance) for mount/unmount/passwd, or the
-// bare box name for the ensure path (a pre-existing derivation difference, identical
-// for the common empty-instance case, preserved exactly by this cutover). The result
+// bare box name for the ensure path (the same directory
+// when there is no instance). The result
 // is the self-contained plan candy/plugin-enc executes over OpExecute.
 func EncPlanFor(ctx context.Context, boxName, instance, volume, scopeDir string) ([]spec.EncVolumePlan, error) {
 	dc, err := loadEncDeployConfig(ctx)
@@ -98,17 +87,8 @@ func EncPlanFor(ctx context.Context, boxName, instance, volume, scopeDir string)
 	return EncPlanForConfig(dc, boxName, instance, volume, scopeDir)
 }
 
-// EncPlanForConfig is EncPlanFor's SEAM-ROUTABLE sibling: identical plan-building logic,
-// but takes an ALREADY-LOADED dc instead of reaching the package-level LoadDeployConfig()
-// itself. EncPlanFor is placement-DEPENDENT — it
-// silently degrades to "no encrypted volumes" (not an error) unless DeployStateHost is
-// registered, which only happens in charly-core's own init(); safe today because
-// candy/plugin-pod's command:config is compiled-in-only, but that is a per-BUILD fact, not
-// a guarantee (the exact class of latent bug candy/plugin-pod/remove_orchestration.go's
-// resolveSidecarNames hit and fixed the same way). A caller that might ever run
-// out-of-process loads dc itself via loaderkit.LoadHostDeployConfigViaExecutor (over the
-// executor reverse channel -- there is no pod-config-load-deploy host seam) and
-// calls this instead — see candy/plugin-pod/enc_cmd.go.
+// EncPlanForConfig is EncPlanFor for a deploy config the caller has loaded. EncPlanFor finds no encrypted volumes when no
+// DeployStateHost is registered, so a caller without one loads dc itself and calls this.
 func EncPlanForConfig(dc *DeployConfig, boxName, instance, volume, scopeDir string) ([]spec.EncVolumePlan, error) {
 	volumes, err := encVolumes(dc, boxName, instance)
 	if err != nil {

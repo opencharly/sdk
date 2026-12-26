@@ -3,7 +3,7 @@ package deploykit
 // install_build.go — the InstallPlan compiler.
 //
 // BuildDeployPlan walks a resolved image plus its candy set and produces
-// an InstallPlan (charly/install_plan.go) — the IR that both the OCI target
+// an InstallPlan — the IR that both the OCI target
 // (Containerfile emission) and the host target (shell + podman execution)
 // consume.
 //
@@ -27,13 +27,13 @@ import (
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/sdk/buildkit"
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
-// HostContext (the deploy-compile host-context value carrier) now lives in spec
-// (spec.HostContext, #55 K4 import-purity) — a hand-written spec value type reached here via the
-// `type HostContext = spec.HostContext` forwarder in compiler_deps.go, so this compile mechanism
-// (BuildDeployPlan + the compile helpers) is unchanged. See spec/spec/host_context.go for the
+// HostContext (the deploy-compile host-context value carrier) is spec.HostContext, a hand-written
+// spec value type reached here via the `type HostContext = spec.HostContext` forwarder in
+// compiler_deps.go. See spec/spec/host_context.go for the
 // shape rationale (4 wire scalars + json:"-" in-process fields; opaque RawBody crossing).
 
 // BuildDeployPlan compiles one Candy into an InstallPlan.
@@ -118,10 +118,7 @@ func BuildDeployPlan(ctx context.Context, ex *sdk.Executor, layer CandyModel, im
 	}
 	plan.Steps = append(plan.Steps, runSteps...)
 
-	// 4. Services: both legacy `service:` (supervisord INI fragments) and
-	// `system_services:` (systemd unit names). After the Task 6 migration
-	// lands these both flow through a unified `services:` schema; for now
-	// we read the two fields independently.
+	// 4. Services.
 	svcSteps, err := CompileServiceSteps(ctx, ex, layer, img, hostCtx)
 	if err != nil {
 		return nil, fmt.Errorf("BuildDeployPlan: compiling service steps for %q: %w", layer.GetName(), err)
@@ -248,15 +245,11 @@ func ComputeDeployID(box string, layers, addCandies []string) string {
 // img.Distro is the AUTHORITATIVE deploy-target distro chain and always wins: the caller's
 // synthetic-box construction sets the operator host's tags for a host target / the GUEST's for a
 // vm target (candy/plugin-fleet/candy_select.go's syntheticHostBoxFromEnvelope /
-// syntheticVmBoxFromEnvelope, K4 unit B), and ResolveBox the image's — so a vm deploy resolves
+// syntheticVmBoxFromEnvelope), and ResolveBox the image's — so a vm deploy resolves
 // the guest distro, a host deploy the operator's, a pod/image deploy the image's. For a host deploy
 // img.Distro[0] == hostCtx.Distro (both from DetectHostDistro; PrimaryTag() ==
-// Tags[0]), so this is byte-identical to the old host path while fixing vm
-// deploys (whose hostCtx.Distro is the OPERATOR's distro, NOT the guest's — the
-// detectHostContext default). hostCtx.Distro is only a fallback when img carries
-// no distro. (Package resolution already uses img via CompileSystemPackageSteps,
-// so making the plan's distro img-authoritative also removes a latent
-// inconsistency, never introduces one.)
+// Tags[0]), and for a vm deploy hostCtx.Distro is the OPERATOR's distro, NOT the guest's.
+// hostCtx.Distro is only for an img that carries no distro.
 func PrimaryDistroTag(img *ResolvedBox, hostCtx HostContext) string {
 	if len(img.Distro) > 0 {
 		return img.Distro[0]
@@ -271,24 +264,6 @@ func PrimaryDistroTag(img *ResolvedBox, hostCtx HostContext) string {
 // Shell hook compilation
 // ---------------------------------------------------------------------------
 
-// PluginsEnvVar is the variable charly's loader reads first: `CHARLY_PLUGIN_DIR` PREPENDS a
-// directory ahead of the FHS packaged dir, so a venue whose charly is a delivered binary can be
-// pointed at a delivered plugin tree (charly/plugin_loader.go).
-const PluginsEnvVar = "CHARLY_PLUGIN_DIR"
-
-// StablePluginsPath is the name a deploy's plugin tree is reachable at. The CANONICAL constant
-// lives in spec/exec (spec/exec/charly_plugins.go). This literal is therefore a SECOND spelling
-// of one value - R2 debt, filed as opencharly/sdk#399 and swept in the same change that advances
-// this module's spec pin.
-//
-// Do NOT conflate the two imports this package uses, which an earlier version of this comment
-// did: `spec/spec` (the root package) is imported for spec.CandyModel and spec.CandyView, which
-// this compiler needs TODAY; `spec/exec` is where the canonical constant lives TOMORROW, once
-// the pin advances. The constant is not in the pinned spec release at all - this module pins
-// spec v0.2026287.1529 - so the literal is not a choice but the only possible spelling today.
-// The debt is the PIN, not the constant.
-const StablePluginsPath = "/tmp/charly-plugins"
-
 // CompileShellHookStep returns a ShellHookStep for the candy's env: and
 // path_append: fields, or nil if the candy contributes neither.
 //
@@ -297,9 +272,9 @@ const StablePluginsPath = "/tmp/charly-plugins"
 // resolves the token at emit time against the home of the actual deploy
 // destination — img.Home for the OCI/pod-overlay build, the host home for
 // the local deploy target, and the GUEST home (via the SSH executor's ResolveHome)
-// for the vm deploy. Baking img.Home here was wrong for VM deploys: the
-// synthetic plan's Home was the host operator's home, so env.d on the guest
-// pointed at /home/<operator> instead of /home/<guest-user>. See
+// for the vm deploy. With img.Home baked in here, the env.d of a
+// VM guest would point at /home/<operator> instead of /home/<guest-user>, because
+// the synthetic plan's Home is the host operator's. See
 // InstallPlan.ResolveHome.
 func CompileShellHookStep(layer CandyModel, img *ResolvedBox) *ShellHookStep {
 	envCfg := ResolveEnvConfig(layer, img)
@@ -331,7 +306,7 @@ func CompileShellHookStep(layer CandyModel, img *ResolvedBox) *ShellHookStep {
 	// only with it: pointing the loader at a path no deploy filled would claim a capability the
 	// deployment does not have.
 	if len(providers) > 0 {
-		vars[PluginsEnvVar] = StablePluginsPath
+		vars[specexec.PluginsEnvVar] = specexec.StablePluginsPath
 	}
 
 	var paths []string
@@ -791,12 +766,9 @@ func BuildSystemPackagesStep(format string, phase Phase, packages []string, raw 
 		Keys:              extractStringSlice(raw, "keys"),
 		RawInstallContext: raw,
 	}
-	// Repos live under the canonical "repo" key — what loaderkit's package derivation
+	// Repos live under the canonical "repo" key — what the loader
 	// writes from an authored `package_repo:`, and what NewInstallContext reads on the
-	// build path. Use toMapSlice so a []map[string]any value converts correctly:
-	// the prior `raw["repos"].([]interface{})` was wrong on BOTH the key (plural)
-	// and the type assertion, so step.Repos stayed empty and the deploy path never
-	// added a candy's apt/dnf repo (e.g. the charly candy's tailscale repo on deb).
+	// build path. toMapSlice also accepts a []map[string]any.
 	for _, m := range toMapSlice(raw["repo"]) {
 		step.Repos = append(step.Repos, RepoSpec{Raw: m})
 	}

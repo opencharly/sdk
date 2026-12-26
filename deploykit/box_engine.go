@@ -6,16 +6,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// box_engine.go — the two per-deploy engine-resolution functions with NO project-loader
-// dependency. Homed here (not kit) because
+// box_engine.go — the engine a deployment runs on. It is here and not in kit because
 // ResolveBoxEngineForDeploy needs LoadDeployConfigForRead, a deploykit-only mechanism (kit cannot
-// import deploykit — that would cycle). ResolveBoxEngine (the *Config/*Candy/LoadConfig-bound
-// variant) lives in sdk/deploykit/box_build_resolve.go; ResolveBoxEngineFromDir/ImageRuntime have
-// no live definition. The consumers of ResolveBoxEngineForDeploy are all candies:
-// candy/plugin-deploy-pod/resolve.go, candy/plugin-pod/{pod_cmd,service_resolve,
-// remove_orchestration}.go, candy/plugin-preempt/holder_dispatch.go, and
-// candy/plugin-substrate/status_flat.go (CHECK-wave container-resolve
-// dedup).
+// import deploykit — that would cycle).
 
 // ResolveBoxEngineForDeploy resolves the run engine from the per-host deploy config,
 // falling back to globalEngine. No charly.yml (project) dependency.

@@ -5,16 +5,8 @@ package deploykit
 // up ALONGSIDE it on the shared `charly` network (NOT nested inside it) — members are reachable
 // by `${HOST:<name>}` and are never check-live'd themselves.
 //
-// R3 3-way audit (before this move): candy/plugin-fleet/members_persist.go already does the
-// ADJACENT per-member deploy-override PERSIST immediately before calling bring-up, and
-// candy/plugin-check/venue.go independently re-implements a registry-free nodeTraits twin. The
-// audit found the ACTUAL duplication risk was narrower than "the whole engine" — it was the
-// venue-CLASSIFICATION predicate (isVmMember/isPodMember): a naive lift would have added a
-// FOURTH copy. It is resolved by deploy.IsVmVenue/deploy.IsContainerVenue (beside the equally
-// shared deploy.HostRooted) as the ONE shared predicate -- every node BringUpMembers/
-// TearDownMembers sees comes from an already-loaded, Descent-stamped project (foldMembers marks
-// only the folded top-level copy), so a registry-fallback branch would be dead weight here,
-// exactly as it is for candy/plugin-check's own registry-free twin.
+// deploy.IsVmVenue and deploy.IsContainerVenue say which venue a member has: every node here comes from a loaded,
+// Descent-stamped project.
 //
 // BringUpMembers/TearDownMembers shell out via spec/proc.RunCharlySubcommand (a `charly <verb>`
 // re-entrant CLI call in the SAME process the caller runs in -- NOT a HostBuild("cli")

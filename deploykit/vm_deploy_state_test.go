@@ -13,10 +13,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// vm_deploy_state_test.go — ported from charly/vm_deploy_state_test.go (F6 vm-lifecycle move,
-// coneB-vmlifecycle): SaveVmDeployState/RemoveVmDeployEntry moved here, so their coverage moves
-// with them. deploykit's own test binary has no charly/LoadUnified available (DeployStateHost is a
-// charly-process-only registration — see deploy_file.go's own header), so these tests stub
+// vm_deploy_state_test.go covers SaveVmDeployState/RemoveVmDeployEntry. deploykit's own
+// test binary has no loader (see DeployStateHost in deploy_file.go), so these tests stub
 // LoadUnifiedDeployConfig with an in-memory *DeployConfig instead of a real per-host overlay file:
 // the stub returns the SAME live object on every call, so in-place mutations "persist" across
 // SaveVmDeployState/RemoveVmDeployEntry calls exactly like a real file would, without needing a
@@ -209,10 +207,10 @@ func TestSaveVmDeployState_NamespacedIdentityKeyRoundTrips(t *testing.T) {
 	}
 }
 
-// TestSaveVmDeployState_PrunesLegacyDashedCanonicalKey pins the legacy-DATA cutover: a
-// pre-cutover overlay keyed the same deploy's per-host state under the DASHED
-// "vm:"+VmDomainIdentity(identity) canonical key. The identity-keyed write must drop that
-// orphan on the next write (it can never be read again) without touching unrelated entries.
+// TestSaveVmDeployState_PrunesLegacyDashedCanonicalKey: an overlay
+// file can hold the same deploy's per-host state under the DASHED key
+// "vm:"+VmDomainIdentity(identity) too. The identity-keyed write must drop that
+// entry, which no lookup by the identity as a key finds, without touching unrelated ones.
 func TestSaveVmDeployState_PrunesLegacyDashedCanonicalKey(t *testing.T) {
 	save := newFakeVmDeployStateHost(t)
 
@@ -221,7 +219,7 @@ func TestSaveVmDeployState_PrunesLegacyDashedCanonicalKey(t *testing.T) {
 	if identity == legacy || spec.VmDomainIdentity(identity) != "charly-check-k3s-vm" {
 		t.Fatalf("test assumption broken: legacy key derivation for %q", identity)
 	}
-	// Seed a pre-cutover overlay: the old canonical (dashed) key + an unrelated deploy.
+	// Seed an overlay with the dashed key and an unrelated deploy.
 	if err := save(&DeployConfig{Deploy: map[string]DeployNode{
 		legacy:         {Target: "vm", From: "k3s-vm", VmState: &spec.VmDeployState{InstanceID: "33799"}},
 		"other-deploy": {Image: "x"},
@@ -254,12 +252,9 @@ func keysOfDeploy(m map[string]DeployNode) []string {
 	return out
 }
 
-// TestSaveVmDeployState_PreservesEphemeralOnSubsequentWrite is the regression test for the
-// FINAL/K5 unit 6a RCA #7 live-probe-caught bug: registerEphemeralIfMarked (candy/plugin-fleet's
+// TestSaveVmDeployState_PreservesEphemeralOnSubsequentWrite: registerEphemeralIfMarked (candy/plugin-fleet's
 // ephemeral family) persists .VmState.Ephemeral under the canonical deploy-IDENTITY key BEFORE
-// `charly vm create`'s own state writes (e.g. a publication persist) run — RCA #6's key
-// unification made this the COMMON ordering (the two writers never collided on separate keys
-// before). A naive wholesale `entry.VmState = state` would silently ERASE the just-registered
+// `charly vm create`'s own state writes (e.g. a publication persist) run. A naive wholesale `entry.VmState = state` would silently ERASE the just-registered
 // Ephemeral block, since the vm-create caller's state is never told about ephemeral registration.
 func TestSaveVmDeployState_PreservesEphemeralOnSubsequentWrite(t *testing.T) {
 	save := newFakeVmDeployStateHost(t)
@@ -301,7 +296,7 @@ func TestSaveVmDeployState_PreservesEphemeralOnSubsequentWrite(t *testing.T) {
 		t.Errorf("InstanceID = %q, want 41897 (the vm-create write's own field)", entry.VmState.InstanceID)
 	}
 	if entry.VmState.Ephemeral == nil {
-		t.Fatal("Ephemeral block was ERASED by the subsequent vm-create write — the RCA #7 bug")
+		t.Fatal("Ephemeral block was ERASED by the subsequent vm-create write")
 	}
 	if entry.VmState.Ephemeral.ID != "abc123" {
 		t.Errorf("Ephemeral.ID = %q, want \"abc123\" (preserved from the register-time write)", entry.VmState.Ephemeral.ID)
@@ -345,12 +340,10 @@ func TestSaveVmDeployState_ReverseOrderingRoundTrips(t *testing.T) {
 	}
 }
 
-// TestSplitVmAddress_LedgerIdentityRegression is the regression test for the FINAL/K5 unit 6a
-// RCA #9 live-probe-caught bug: `deploy del vm:<dotted-name>` silently no-op'd because
-// ComputeDeployID hashes the deploy name VERBATIM, and the raw "vm:"-prefixed CLI form hashed to a
-// COMPLETELY DIFFERENT ID than the plain form the add-time tree walk records in the ledger
-// (verified live: 6413f8070aaa6087 vs d81fff596411fea4 for the exact same logical deployment).
-// Proves vmshared.SplitVmAddress's stripped form produces the IDENTICAL deployID as the plain
+// TestSplitVmAddress_LedgerIdentityRegression:
+// ComputeDeployID hashes the deploy name VERBATIM, and the raw "vm:"-prefixed CLI form hashes to a
+// COMPLETELY DIFFERENT ID than the plain form the add-time tree walk records in the ledger, so
+// `deploy del vm:<dotted-name>` would do nothing with it. Proves vmshared.SplitVmAddress's stripped form produces the IDENTICAL deployID as the plain
 // add-time form -- the invariant hostBuildDeployNodeDelDispatch relies on. Lives here rather
 // than sdk/vmshared (SplitVmAddress's own package)
 // because it exercises the ComputeDeployID interaction specifically — vmshared cannot import
@@ -361,15 +354,14 @@ func TestSplitVmAddress_LedgerIdentityRegression(t *testing.T) {
 
 	addID := ComputeDeployID(addTimeName, nil, nil)
 
-	// The BUG, preserved as a documented negative case: computing the ID from the raw,
+	// The negative case: computing the ID from the raw,
 	// unstripped CLI address produces a DIFFERENT id than the ledger was recorded under.
 	buggyDelID := ComputeDeployID(delTimeAddress, nil, nil)
 	if buggyDelID == addID {
 		t.Fatalf("test assumption broken: the raw prefixed form no longer collides differently (got %q == %q) — re-verify ComputeDeployID's contract before trusting this regression test", buggyDelID, addID)
 	}
 
-	// THE FIX: strip via vmshared.SplitVmAddress before computing the ID — must match the
-	// add-time ID.
+	// Stripped via vmshared.SplitVmAddress, it must match the add-time ID.
 	plain, isVm := vmshared.SplitVmAddress(delTimeAddress)
 	if !isVm {
 		t.Fatal("vmshared.SplitVmAddress did not recognize the vm: prefix")
