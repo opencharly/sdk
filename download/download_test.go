@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/opencharly/sdk/internal/sweeptest"
 	"github.com/opencharly/sdk/storekit"
 )
 
@@ -283,6 +284,63 @@ func TestALostBlobIsDownloadedAgain(t *testing.T) {
 	u.want(t, Request{}, "one", "")
 }
 
+// TestADamagedFileIsNoAnswer: without a refresh, the user is told how to repair it, and the server is not asked.
+func TestADamagedFileIsNoAnswer(t *testing.T) {
+	for name, pinned := range map[string]string{"no digest": "", "a digest": sha("content")} {
+		t.Run(name, func(t *testing.T) {
+			u := serve(t, "content")
+			u.want(t, Request{SHA256: pinned}, "content", "")
+			damage(t, "content")
+			if got, err := u.get(t, Request{SHA256: pinned}); !errors.Is(err, ErrDamaged) || !strings.Contains(err.Error(), "--refresh") {
+				t.Errorf("got %q, %v", got, err)
+			}
+			if len(u.asks) != 0 {
+				t.Errorf("the server was asked %q", u.asks)
+			}
+		})
+	}
+}
+
+// TestASweepTakesNoDownload: a sweep that runs all the time takes nothing that has not its entry yet.
+func TestASweepTakesNoDownload(t *testing.T) {
+	u := serve(t, "content")
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := sweeptest.Start(t, store.UnreferencedBlobs, func(b storekit.UnreferencedBlob) error { return store.RemoveBlob(b.Digest) }, storekit.ErrInUse)
+	for n := range 60 {
+		// The second address has the content of the first one, which no entry holds any more.
+		for _, address := range []string{"/a", "/b"} {
+			if _, err := u.get(t, Request{URL: fmt.Sprintf("%s%s%d", u.URL, address, n), SHA256: sha("content")}); err != nil {
+				t.Error(err)
+			}
+			if _, err := store.DeleteEntry(Key(fmt.Sprintf("%s%s%d", u.URL, address, n))); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	if stop() == 0 {
+		t.Error("the sweep took nothing, so this test shows nothing")
+	}
+}
+
+// damage writes other content into the stored file of this content.
+func damage(t *testing.T, content string) {
+	t.Helper()
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := store.BlobPath("sha256:" + sha(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Chmod(blob, 0o600), os.WriteFile(blob, []byte("consent"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestARefreshDownloadsADamagedFileAgain, also when the server says that the file has not changed, and when a digest
 // pins it.
 func TestARefreshDownloadsADamagedFileAgain(t *testing.T) {
@@ -290,17 +348,7 @@ func TestARefreshDownloadsADamagedFileAgain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			u := serve(t, "content")
 			u.want(t, Request{SHA256: pinned}, "content", "")
-			store, err := storekit.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
-			blob, err := store.BlobPath("sha256:" + sha("content"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := errors.Join(os.Chmod(blob, 0o600), os.WriteFile(blob, []byte("consent"), 0o600)); err != nil {
-				t.Fatal(err)
-			}
+			damage(t, "content")
 			u.want(t, Request{SHA256: pinned, Refresh: true}, "content", "")
 		})
 	}

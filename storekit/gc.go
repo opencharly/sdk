@@ -80,16 +80,24 @@ func (s *Store) UnreferencedBlobs() ([]UnreferencedBlob, error) {
 	return out, nil
 }
 
+// ErrInUse is the error of a blob that an entry has.
+var ErrInUse = errors.New("an entry still reaches it")
+
 // RemoveBlob deletes ONE blob by digest. It is the caller's destructive half, never implicit.
 //
-// It REFUSES a digest an entry still reaches: a sweep that has not re-read the store since it
+// It REFUSES, with ErrInUse, a digest an entry still reaches: a sweep that has not re-read the store since it
 // listed candidates must not be able to free live bytes on a second call. That check is one
 // Entries() walk, and it is the difference between a GC and a delete primitive.
 func (s *Store) RemoveBlob(dgst string) error {
-	release, err := s.lockLayout(context.Background())
+	written, err := s.sweeping()
 	if os.IsNotExist(err) {
 		return nil
 	}
+	if err != nil {
+		return fmt.Errorf("another process stores content: %w", err)
+	}
+	defer func() { _ = written() }()
+	release, err := s.lockLayout(context.Background())
 	if err != nil {
 		return err
 	}
@@ -99,7 +107,7 @@ func (s *Store) RemoveBlob(dgst string) error {
 		return err
 	}
 	if live[dgst] {
-		return fmt.Errorf("refusing to remove %s: an entry still reaches it", dgst)
+		return fmt.Errorf("refusing to remove %s: %w", dgst, ErrInUse)
 	}
 	p, err := s.blobPath(dgst)
 	if err != nil {

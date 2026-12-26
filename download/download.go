@@ -65,7 +65,8 @@ func hash(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Get returns the digest of the file's blob in the store, and downloads the file where the store lacks it.
+// Get returns the digest of the file's blob in the store, and downloads the file where the store lacks it. It has read
+// the content: a damaged file is ErrDamaged.
 func Get(ctx context.Context, store *storekit.Store, req Request) (string, error) {
 	if dgst, ok, err := stored(store, req); ok || err != nil {
 		return dgst, err
@@ -94,10 +95,11 @@ func stored(store *storekit.Store, req Request) (string, bool, error) {
 	}
 	pinned := pin(req)
 	if pinned == "" {
-		if !ok || req.Refresh || !store.HasBlob(entry.Payload) {
+		if !ok || req.Refresh {
 			return "", false, nil
 		}
-		return entry.Payload, true, nil
+		there, err := has(store, req, entry.Payload)
+		return entry.Payload, there, err
 	}
 	if there, err := has(store, req, pinned); err != nil || !there {
 		return "", false, err
@@ -105,16 +107,40 @@ func stored(store *storekit.Store, req Request) (string, bool, error) {
 	if ok && entry.Payload == pinned {
 		return pinned, true, nil
 	}
-	// The content came from elsewhere. This URL's entry keeps it from now on.
+	// The content came from elsewhere. This URL's entry keeps it from now on, unless a sweep has just taken it.
+	release, err := store.Writing()
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = release() }()
+	if !store.HasBlob(pinned) {
+		return "", false, nil
+	}
 	return pinned, true, record(store, req.URL, pinned, "")
 }
 
-// has reports whether the store has the file. A refresh reads it: a damaged file is downloaded again.
+// ErrDamaged is the error of a stored file that has not the content of its digest any more.
+var ErrDamaged = errors.New("the stored file is damaged; --refresh downloads it again")
+
+// has reports whether the store has the file, and reads it to its end. On a refresh, a damaged file counts as none.
 func has(store *storekit.Store, req Request, dgst string) (bool, error) {
-	if req.Refresh {
-		return store.Intact(dgst)
+	if ok, err := store.Intact(dgst); ok || err != nil || req.Refresh {
+		return ok, err
 	}
-	return store.HasBlob(dgst), nil
+	// The file is damaged, or a sweep has taken it. While this process may store content, no sweep takes anything.
+	release, err := store.Writing()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = release() }()
+	if !store.HasBlob(dgst) {
+		return false, nil
+	}
+	ok, err := store.Intact(dgst)
+	if err == nil && !ok {
+		err = fmt.Errorf("%s: %w", req.URL, ErrDamaged)
+	}
+	return ok, err
 }
 
 func record(store *storekit.Store, address, dgst, validator string) error {
@@ -242,6 +268,11 @@ func validatorOf(resp *http.Response) string {
 }
 
 func finish(store *storekit.Store, req Request, part *partial) (string, error) {
+	release, err := store.Writing()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = release() }()
 	dgst, err := store.AddFile(part.path, pin(req))
 	if err != nil {
 		return "", errors.Join(err, part.remove())

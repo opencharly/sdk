@@ -5,7 +5,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// The crossing lives in sdk/rawbody so loaderkit and deploykit share ONE implementation.
+// The crossing lives in sdk/rawbody.
 func decodeOpaque[T any](body spec.RawBody, what string) []T { return rawbody.Decode[T](body, what) }
 func decodeOpaqueOne[T any](body spec.RawBody, what string) *T {
 	return rawbody.DecodeOne[T](body, what)

@@ -63,6 +63,11 @@ func (s *Store) PutArtifact(key, dir string) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidArtifact, err)
 	}
+	release, err := s.Writing()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
 	for _, blob := range blobs {
 		if err := blob.publish(); err != nil {
 			return err
@@ -118,6 +123,8 @@ func (s *Store) oneArtifact() (indexDescriptor, error) {
 	switch {
 	case layout.Version != "1.0.0":
 		return none, fmt.Errorf("an image layout of the version %q", layout.Version)
+	case idx.SchemaVersion != 2:
+		return none, fmt.Errorf("an index of the schema version %d", idx.SchemaVersion)
 	case len(idx.Manifests) != 1:
 		return none, fmt.Errorf("the index names %d artifacts, not one", len(idx.Manifests))
 	case idx.Manifests[0].MediaType != mediaTypeOCIManifest:
@@ -135,12 +142,4 @@ func readJSONFile(path string, into any) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
-}
-
-func (s *Store) openBlob(dgst string) (*os.File, error) {
-	path, err := s.blobPath(dgst)
-	if err != nil {
-		return nil, err
-	}
-	return os.Open(path)
 }

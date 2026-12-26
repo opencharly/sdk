@@ -135,8 +135,8 @@ func TestInjectedCandyReachesBaseChainCollectors(t *testing.T) {
 
 // TestInjectionIsIdempotentAcrossChokepoints is the shared-state guard, and it is load-bearing in a
 // way it was not when the pass wrote a per-call resolved-box map: the pass now mutates a *spec.Config
-// that OUTLIVES one call, and all three composition chokepoints — candy/plugin-build's
-// resolveBuildEngine, loaderkit.ProjectResolvedProject and FillNamespaceBoxViews — can fire against
+// that OUTLIVES one call, and both composition chokepoints — candy/plugin-build's
+// resolveBuildEngine and FillNamespaceBoxViews — can fire against
 // the SAME config in one process (the build path runs the first, then hands its cfg to the second).
 //
 // A double-injection would not merely lengthen a list: BoxCandyChain de-duplicates, but the candy

@@ -106,7 +106,7 @@ func EncPlanFor(ctx context.Context, boxName, instance, volume, scopeDir string)
 // candy/plugin-pod's command:config is compiled-in-only, but that is a per-BUILD fact, not
 // a guarantee (the exact class of latent bug candy/plugin-pod/remove_orchestration.go's
 // resolveSidecarNames hit and fixed the same way). A caller that might ever run
-// out-of-process loads dc itself via loaderkit.LoadHostDeployConfigViaExecutor (over the
+// out-of-process loads dc itself (over the
 // executor reverse channel -- there is no pod-config-load-deploy host seam) and
 // calls this instead — see candy/plugin-pod/enc_cmd.go.
 func EncPlanForConfig(dc *DeployConfig, boxName, instance, volume, scopeDir string) ([]spec.EncVolumePlan, error) {

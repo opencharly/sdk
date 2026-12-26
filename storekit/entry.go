@@ -90,7 +90,8 @@ type storeIndex struct {
 }
 
 // PutEntry stores an entry under its key and returns the digest of its manifest. An entry that had the key
-// before loses it; its content stays until a sweep finds that no entry has it.
+// before loses it; its content stays until a sweep finds that no entry has it. Who stores content for an entry calls
+// Writing before.
 func (s *Store) PutEntry(e Entry) (string, error) {
 	if err := e.check(); err != nil {
 		return "", err
@@ -221,12 +222,14 @@ func (s *Store) descriptor(mediaType, dgst string) (indexDescriptor, error) {
 	if err != nil {
 		return indexDescriptor{}, err
 	}
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		return indexDescriptor{}, fmt.Errorf("%s is not in the store", dgst)
-	}
-	if err != nil {
+	case err != nil:
 		return indexDescriptor{}, err
+	case !info.Mode().IsRegular():
+		return indexDescriptor{}, fmt.Errorf("%s is no file", path)
 	}
 	return indexDescriptor{MediaType: mediaType, Digest: dgst, Size: info.Size()}, nil
 }

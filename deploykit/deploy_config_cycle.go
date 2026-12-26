@@ -55,8 +55,8 @@ type DeployConfigMutator func(dc *DeployConfig) (changed bool, err error)
 // returns the fresh config the mutation ran against, so an in-memory caller can adopt it as its new
 // view instead of continuing on its stale snapshot.
 //
-// read is the caller's overlay reader (a plugin passes its loader-backed
-// loaderkit.LoadHostDeployConfigViaExecutor; an in-proc host caller passes LoadDeployConfig). save
+// read is the caller's overlay reader (a plugin passes its own
+// loader-backed reader; an in-proc host caller passes LoadDeployConfig). save
 // is the caller's persist callback (a SaveDeployConfig closure carrying that caller's node-form
 // marshal). Both are injected for the SAME reason every other write path injects them: the
 // deploy-kind-specific marshal and the placement-specific read are the caller's responsibility,

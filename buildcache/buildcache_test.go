@@ -19,6 +19,7 @@ package buildcache
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -29,6 +30,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/opencharly/sdk/internal/sweeptest"
 	"github.com/opencharly/sdk/storekit"
 )
 
@@ -215,6 +217,61 @@ func TestBuild_HitPerformsNoBuild(t *testing.T) {
 	}
 	if second.ViewPath != first.ViewPath {
 		t.Fatalf("the hit returned view %s, want %s", second.ViewPath, first.ViewPath)
+	}
+}
+
+// TestBuild_DamagedBinaryIsBuiltAgain: a hit has read the binary, and the new build mends the file and the view.
+func TestBuild_DamagedBinaryIsBuiltAgain(t *testing.T) {
+	isolate(t)
+	logPath := buildCountDir(t)
+	req := Request{SrcDir: testModule(t, t.TempDir()), Name: "plugin-test"}
+	first, err := Build(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := store.BlobPath(first.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Chmod(blob, 0o700), os.WriteFile(blob, []byte("no program"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Build(context.Background(), req)
+	if err != nil || again.Hit || countLines(t, logPath) != 2 {
+		t.Fatalf("hit %v, %d builds, %v", again.Hit, countLines(t, logPath), err)
+	}
+	if whole, err := store.Intact(first.Digest); err != nil || !whole {
+		t.Errorf("the stored binary is mended: %v, %v", whole, err)
+	}
+	if same, err := storekit.SameFile(blob, again.ViewPath); err != nil || !same {
+		t.Errorf("the view is the mended file: %v, %v", same, err)
+	}
+}
+
+// TestBuild_ASweepTakesNoBuild: a sweep that runs all the time takes no binary that has not its entry yet.
+func TestBuild_ASweepTakesNoBuild(t *testing.T) {
+	isolate(t)
+	req := Request{SrcDir: testModule(t, t.TempDir()), Name: "plugin-test"}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := sweeptest.Start(t, store.UnreferencedBlobs, func(b storekit.UnreferencedBlob) error { return store.RemoveBlob(b.Digest) }, storekit.ErrInUse)
+	for range 8 {
+		res, err := Build(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.DeleteEntry(res.Key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stop() == 0 {
+		t.Error("the sweep took nothing, so this test shows nothing")
 	}
 }
 

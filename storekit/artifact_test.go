@@ -1,6 +1,7 @@
 package storekit
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -118,6 +119,18 @@ func TestADirectoryThatHoldsNoWholeArtifactLeavesNothing(t *testing.T) {
 		"another version": func(_ *testing.T, dir, _ string) error {
 			return os.WriteFile(filepath.Join(dir, LayoutFile), []byte(`{"imageLayoutVersion":"2.0.0"}`), 0o600)
 		},
+		"an old index": func(_ *testing.T, dir, _ string) error {
+			raw, err := os.ReadFile(filepath.Join(dir, indexFile))
+			old := bytes.Replace(raw, []byte(`"schemaVersion":2`), []byte(`"schemaVersion":1`), 1)
+			if bytes.Equal(raw, old) {
+				return errors.New("the index has no version")
+			}
+			return errors.Join(err, os.WriteFile(filepath.Join(dir, indexFile), old, 0o600))
+		},
+		"a directory for a layer": func(t *testing.T, dir, layer string) error {
+			at := blob(t, dir, layer)
+			return errors.Join(os.Remove(at), os.Mkdir(at, 0o700))
+		},
 		"no artifact":   func(t *testing.T, dir, _ string) error { writeIndex(t, dir); return nil },
 		"two artifacts": func(t *testing.T, dir, _ string) error { is := imageIn(t, dir); writeIndex(t, dir, is, is); return nil },
 		"several platforms": func(t *testing.T, dir, _ string) error {
@@ -137,6 +150,14 @@ func TestADirectoryThatHoldsNoWholeArtifactLeavesNothing(t *testing.T) {
 		"a wrong manifest": func(t *testing.T, dir, _ string) error {
 			damage(t, blob(t, dir, imageIn(t, dir).Digest), []byte("{}"))
 			return nil
+		},
+		"a linked index": func(t *testing.T, dir, _ string) error {
+			at, beside := filepath.Join(dir, indexFile), filepath.Join(t.TempDir(), "index")
+			return errors.Join(os.Rename(at, beside), os.Symlink(beside, at))
+		},
+		"a linked directory": func(t *testing.T, dir, _ string) error {
+			at, beside := filepath.Join(dir, blobDir), filepath.Join(t.TempDir(), "blobs")
+			return errors.Join(os.Rename(at, beside), os.Symlink(beside, at))
 		},
 		"a linked layer": func(t *testing.T, dir, layer string) error {
 			at, beside := blob(t, dir, layer), filepath.Join(t.TempDir(), "layer")

@@ -181,6 +181,11 @@ func (s *ImageStore) Add(archivePath, ref string) (string, error) {
 			return "", fmt.Errorf("the OCI archive %s names %q but is being added as %q: the entry's key IS the reference the image was built as", archivePath, named, ref)
 		}
 	}
+	release, err := s.store.Writing()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = release() }()
 	if err := s.copyArchiveBlobs(archivePath); err != nil {
 		return "", err
 	}
@@ -325,11 +330,7 @@ func (s *ImageStore) writeEntryArchive(ref string, entry *Entry, w io.Writer) er
 		if err != nil {
 			return err
 		}
-		path, err := s.store.blobPath(dgst)
-		if err != nil {
-			return err
-		}
-		f, err := os.Open(path)
+		f, err := s.store.openBlob(dgst)
 		if err != nil {
 			return fmt.Errorf("open blob %s for %s: %w", dgst, ref, err)
 		}

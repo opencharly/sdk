@@ -2,11 +2,7 @@
 //
 // DESIGN.md §3.1 makes each plugin own its candy body, and I1/D-SCH-7 says the contract carries
 // bytes rather than importing those shapes. That leaves exactly two operations at every seam — write
-// the bytes, and read them back — and they live HERE rather than once per consumer because sdk's two
-// consumers (`loaderkit` and `deploykit`) do not import each other: without a shared package each
-// would carry its own copy, and the copies drift. That is not hypothetical: the first two copies of
-// this crossing disagreed within one PR — one guarded on `!= nil` and one on `len() > 0`, and the
-// `!= nil` one answered the wrong question for a slice.
+// the bytes, and read them back — and they live HERE, so that each has one implementation.
 package rawbody
 
 import (

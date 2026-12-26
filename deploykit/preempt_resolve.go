@@ -25,7 +25,7 @@ import (
 // the reader's stderr warning so the caller is identifiable.
 //
 // read is the per-host-overlay loader (placement-invariant: a plugin caller injects
-// loaderkit.LoadHostDeployConfigViaExecutor; a host in-proc caller may pass a LoadDeployConfig
+// its own; a host in-proc caller may pass a LoadDeployConfig
 // wrapper). MergedDeployTree does not hard-wire LoadDeployConfigForRead, which would silently
 // degrade to project-only when DeployStateHost is nil -- a placement-dependent correctness
 // regression for the compiled-in arbiter. The reader is injected so the compiled-in

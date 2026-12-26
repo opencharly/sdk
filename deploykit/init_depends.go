@@ -42,9 +42,9 @@ import (
 // source is what keeps a composition-time transform from having to be re-applied per consumer.
 //
 // ORDERING. Because the resolved boxes derive from cfg, this pass MUST run BEFORE box resolution at
-// each composition chokepoint — candy/plugin-build's resolveBuildEngine, loaderkit's
-// ProjectResolvedProject, and FillNamespaceBoxViews (the namespaced set, resolved from the
-// namespace's OWN config and so reached by neither of the other two). It runs after the candy scan,
+// each composition chokepoint — candy/plugin-build's resolveBuildEngine and
+// FillNamespaceBoxViews (the namespaced set, resolved from the namespace's OWN config, so the
+// other does not reach it). It runs after the candy scan,
 // since it needs the scanned candy set to resolve the init; the remote-ref collection that reads the
 // authored list (charly/refs.go) runs before the scan and is therefore untouched by construction.
 //
@@ -134,8 +134,7 @@ func InjectInitDependsCandy(cfg *spec.Config, layers map[string]CandyModel, init
 		key, ok := candyKeyForName(layers, depends)
 		if !ok {
 			// The init candy is not in the project's scanned set at all, even though
-			// loaderkit's fetch seed (initDependsSeeds) materializes every init runtime the
-			// composition triggers. Reaching here therefore means the FETCH failed or the
+			// the loader fetches every init runtime the composition triggers. Reaching here therefore means the FETCH failed or the
 			// vocabulary's ref is unpinned-but-unresolvable — not that the project forgot to
 			// list something. Say so: the build would otherwise succeed, stamping this init and
 			// its entrypoint onto an image with no binary to run, and surface at `charly start`

@@ -1,13 +1,13 @@
 // Package storekit is charly's one store of cached items, and names the directories charly keeps things in.
 //
 // The store is an OCI image layout below the cache root (D-STORE-3). Every item is one entry: an image manifest whose
-// layers are the files and whose config blob is the record, the key and every time (D-STORE-6). A blob is a file named
-// by its digest, so content that two entries have is there once. Writers replace the index in one step and take turns;
-// readers take no lock.
+// layers are the files and whose config blob is the record, the key and every time (D-STORE-6). An item that is an image
+// has its own manifest and config, so it has no record: its key and times are in an entry beside it. A blob is a file
+// named by its digest, so content that two entries have is there once. Writers replace the index in one step and take
+// turns; readers take no lock.
 //
-// Three things below the cache root are neither in the store nor views of it: the repositories that `loaderkit` gets
-// through `github.com/opencharly/spec/refs`, the state of the BuildKit daemon that `buildkitdrive` starts, and the
-// lock files of running builds.
+// Two things below the cache root are neither in the store nor views of it: the state of the BuildKit daemon that
+// `buildkitdrive` starts, and the lock files of running builds.
 //
 // A program that needs real files gets a view: hard links to the blobs, in a directory beside the store. A view
 // takes no space of its own, and deleting it loses nothing.

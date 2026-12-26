@@ -7,7 +7,7 @@
 |---|---|---|
 | `Box` | `ai.opencharly.box` | The box's name. Its presence tells a charly image from another. |
 | `Version` | `ai.opencharly.version` | Read, never written: the local-image resolver orders by it when an image has one, else by the `:<calver>` build tag. |
-| `CandyVersion` | `ai.opencharly.candy_version` | The tag the candy was fetched at, set by the loader (`loaderkit/scan_orchestrate.go`). |
+| `CandyVersion` | `ai.opencharly.candy_version` | The tag the candy was fetched at, set by the loader. |
 | `Init` | `ai.opencharly.init` | The init system's name. |
 | `InitDef` | `ai.opencharly.init_def` | `entrypoint`, `fallback_entrypoint`, `management_tool`, `management_commands`: the only source of the container's entrypoint (`kit.ResolveEntrypointFromMeta`) and of service management in it. |
 | `ServiceNames` | the label the init names (`meta.InitLabelKey`) | The names of that init's services. The map lists the field under `LabelInit`, because its own label's name depends on the init. |

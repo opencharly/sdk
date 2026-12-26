@@ -12,8 +12,7 @@ import (
 // Each is PURE over
 // (cfg, layers, resolved-box) — no registry, loader, filesystem, or package-main type — so both
 // charly core AND candy/plugin-build (running the build-engine RESOLVE plugin-side) call the ONE
-// copy. The uf-COUPLED assembler + template projection stay in loaderkit (they read
-// *spec.UnifiedFile); the host-coupled leg (resolveResources) stays host, while the namespaced-box
+// copy. The host-coupled leg (resolveResources) stays host, while the namespaced-box
 // resolve runs ENTIRELY plugin-side — see candy/plugin-build/resolve_legs.go's fillNamespacedBoxes +
 // FillNamespaceBoxViews (spec_box_resolve.go).
 
@@ -95,7 +94,7 @@ func RawCandyPair(r spec.CandyReader) (spec.CandyModel, spec.CandyView, bool) {
 // resolved-project envelope: RawCandyPair plus the `skill:` nodes the candy OWNS (`skill.owner`
 // naming this candy), from `skills`, the skill nodes of the scope that authored the candy.
 //
-// One function serves both scopes, the ROOT scope (loaderkit.ResolveProject) and each IMPORT
+// One function serves both scopes, the ROOT scope and each IMPORT
 // NAMESPACE's fold (plugin-build's FillNamespacedBoxes), so an imported candy whose only content
 // is the skills it owns projects with those skills; RawCandyPair alone would project it as empty,
 // and the validator would refuse it for having no install content, though the generator installs

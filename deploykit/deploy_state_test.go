@@ -429,7 +429,7 @@ func TestFindVmDeployNode_AmbiguousFallbackErrors(t *testing.T) {
 // vmDescent is the loader-STAMPED host-libvirt vm descent — the substrate
 // plugin's declared #DeployTraits (ssh venue + exclusive host-resource lease)
 // projected by spec.DescentFromTraits. Every node a LoadUnified'd project or a
-// per-host overlay read produces carries this shape (loaderkit.StampDeployDescents),
+// per-host overlay read produces carries this shape,
 // so it is the realistic fixture for a persisted vm deploy node.
 func vmDescent() *spec.DescentDescriptor {
 	return spec.DescentFromTraits(&spec.DeployTraits{Venue: "ssh", MachineVenue: true, ExclusiveVenue: true})

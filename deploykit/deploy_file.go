@@ -42,12 +42,9 @@ import (
 //
 // E/M justification (the kernel/plugin boundary law): LoadUnifiedDeployConfig is a kind-blind
 // MECHANISM (M) — it loads ANY per-host charly.yml through the unified loader and returns its
-// ProjectDeployConfig, never branching on a deploy kind. It lives in the seam (not in deploykit
-// directly) ONLY because the LoadUnified orchestration has not yet relocated to sdk/loaderkit:
-// once that lands, plugin-fleet calls loaderkit.LoadUnified directly and this seam goes entirely.
+// ProjectDeployConfig, never branching on a deploy kind. It is a seam because this module has no loader.
 // The deploy-kind-specific marshal is NOT here -- it is the caller's responsibility, supplied as
-// a callback to SaveDeployConfig (a kind-blind file shell). This seam field is removed when the
-// LoadUnified orchestration lands.
+// a callback to SaveDeployConfig (a kind-blind file shell).
 type StateHostMechanisms struct {
 	// LoadUnifiedDeployConfig loads a per-host charly.yml configDir through the unified
 	// loader and returns its ProjectDeployConfig (or nil, nil when absent / empty).
@@ -146,7 +143,7 @@ func PruneEmptyProvides() DeployConfigSaveOption {
 // A nil failsafeRead falls back to LoadDeployConfig — the DeployStateHost-backed host read, so
 // an IN-PROCESS host caller passes nil and behaves exactly as before. A plugin caller that is
 // NOT guaranteed to hold the charly-init DeployStateHost registration (an out-of-process
-// command:deploy) passes its OWN loader-backed reader (loaderkit.LoadHostDeployConfigViaExecutor),
+// command:deploy) passes its OWN loader-backed reader,
 // so SaveDeployConfig does not depend on the DeployStateHost package var to re-check the on-disk
 // file. Follows the marshalNode-param precedent: the host-coupled leg is injected, not hard-wired.
 //

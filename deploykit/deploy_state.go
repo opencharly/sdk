@@ -187,8 +187,8 @@ func RejectImageRefAsDeployName(box string) error {
 // (deploy.IsVmVenue — the ssh venue + the exclusive host-resource lease) — never
 // a comparison against the substrate kind WORD. The stamp is present on every
 // node a LoadUnified'd project OR a per-host overlay read produces
-// (loaderkit.StampDeployDescents re-derives it from the substrate plugin's
-// declared #DeployTraits on every load), and IsVmVenue deliberately excludes the
+// (every load derives it again from the substrate plugin's declared
+// #DeployTraits), and IsVmVenue deliberately excludes the
 // ssh-venue kubevirt substrate (no exclusive lease) -- exactly the set a substrate-word sniff
 // would select, but reached by trait. Boundary law: consult the trait, not the word; there is no
 // `.Target` word-read.
@@ -630,7 +630,7 @@ func applyDeployState(dc *DeployConfig, boxName, instance string, input SaveDepl
 // "DeployStateHost==nil → skip" guard (a nil-read caller with no DeployStateHost registered is not
 // compiled to touch the ledger, so the clean is skipped rather than clobbering an unreadable
 // file). A plugin caller (out-of-process command:pod) injects its OWN loader-backed reader
-// (loaderkit.LoadHostDeployConfigViaExecutor), so CleanDeployEntry does not require the
+// so CleanDeployEntry does not require the
 // DeployStateHost package var -- the same reader-callback shape SaveDeployConfig and
 // SaveDeployState use. The reader is ALSO threaded as SaveDeployConfig's failsafeRead so the
 // data-safety re-check uses the same loader-backed read, not the DeployStateHost-backed one.

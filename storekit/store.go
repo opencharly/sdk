@@ -158,18 +158,34 @@ func (s *Store) HasBlob(dgst string) bool {
 	if err != nil {
 		return false
 	}
-	st, err := os.Stat(p)
-	return err == nil && !st.IsDir()
+	st, err := os.Lstat(p)
+	return err == nil && st.Mode().IsRegular()
+}
+
+// openBlob opens the file of a blob. A directory or a link in its place is no blob.
+func (s *Store) openBlob(dgst string) (*os.File, error) {
+	path, err := s.blobPath(dgst)
+	if err != nil {
+		return nil, err
+	}
+	switch is, err := os.Lstat(path); {
+	case err != nil:
+		return nil, err
+	case !is.Mode().IsRegular():
+		return nil, fmt.Errorf("%s is no file", path)
+	}
+	return os.Open(path)
 }
 
 // ReadBlob returns a blob's bytes, VERIFIED against the digest they are addressed by. Content
 // addressing is the point: it is what makes a store entry immutable and a cache hit safe.
 func (s *Store) ReadBlob(dgst string) ([]byte, error) {
-	p, err := s.blobPath(dgst)
+	f, err := s.openBlob(dgst)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read blob %s: %w", dgst, err)
 	}
-	data, err := os.ReadFile(p)
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(f)
 	if err != nil {
 		return nil, fmt.Errorf("read blob %s: %w", dgst, err)
 	}
@@ -204,12 +220,8 @@ func (s *Store) putStream(src io.ReadSeeker) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p, err := s.blobPath(dgst)
-	if err != nil {
-		return "", err
-	}
 	if s.HasBlob(dgst) {
-		if ok, err := intact(p, dgst); err != nil || ok {
+		if ok, err := s.Intact(dgst); err != nil || ok {
 			return dgst, err
 		}
 	}
@@ -283,18 +295,19 @@ func linkIntoStore(tmp, p, dgst string) error {
 	return os.Rename(tmp, p)
 }
 
-// Intact reports whether the store has a blob and the file of it has the content of its digest. It reads the whole file:
-// it is for a user who asks for a refresh, not for every lookup.
+// Intact reports whether the store has a blob and the file of it has the content of its digest. It reads the whole
+// file.
 func (s *Store) Intact(dgst string) (bool, error) {
-	p, err := s.blobPath(dgst)
-	if err != nil {
-		return false, err
-	}
-	ok, err := intact(p, dgst)
+	f, err := s.openBlob(dgst)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	return ok, err
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	got, err := digestOfStream(f)
+	return got == dgst, err
 }
 
 // intact reports whether the file at the path p has the content of the digest.

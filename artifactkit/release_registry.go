@@ -77,6 +77,11 @@ func ReadRegistryRelease(ctx context.Context, registry ociregistry.Interface, im
 			return cached, err
 		}
 	}
+	written, err := st.Writing()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = written() }()
 	pull := releaseGraphReader{registry: registry, repo: ref.Repository, store: st, remaining: budget.MaxBytes, maxManifests: budget.MaxManifests, seen: map[digest.Digest]int64{}}
 	if err := pull.read(ctx, raw); err != nil {
 		return nil, err

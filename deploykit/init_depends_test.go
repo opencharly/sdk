@@ -39,7 +39,7 @@ func initVocabFixture() *spec.InitConfig {
 }
 
 // serviceCandy is a candy declaring a base exec service (the shape every init-runtime schema
-// renders) and the scan-time InitSystems map loaderkit.PopulateCandyInitSystem fills.
+// renders) and the InitSystems map that the scan of the candies fills.
 func serviceCandy(name string, inits ...string) CandyModel {
 	triggers := map[string]bool{}
 	for _, i := range inits {
@@ -269,11 +269,10 @@ func TestInjectInitDependsCandy_NilConfig(t *testing.T) {
 	InjectInitDependsCandy(nil, map[string]CandyModel{"sshd": serviceCandy("sshd", "supervisord")}, initVocabFixture())
 }
 
-// TestFillNamespaceBoxViews_InjectsInitDependsCandy is the THIRD box-composition path, and the one
+// TestFillNamespaceBoxViews_InjectsInitDependsCandy is the SECOND box-composition path, and the one
 // a reviewer is right to demand evidence for before the old validator guard is deleted: an import
 // namespace's boxes are resolved from the namespace's OWN config inside FillNamespaceBoxViews, so
-// they pass through NEITHER candy/plugin-build's resolveBuildEngine NOR
-// loaderkit.ProjectResolvedProject's fresh-box loop. Without the injection call there, a namespaced
+// they do not pass through candy/plugin-build's resolveBuildEngine. Without the injection call there, a namespaced
 // box composing service candies would have its init RESOLVED (RenderPrepBox bakes
 // ai.opencharly.init) while its init candy was never added — precisely the defect this pass closes.
 func TestFillNamespaceBoxViews_InjectsInitDependsCandy(t *testing.T) {

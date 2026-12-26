@@ -38,7 +38,7 @@ import (
 // read is the current-state re-read that cycle performs. A nil read falls back to
 // LoadDeployConfig — the DeployStateHost-backed host read — so an IN-PROCESS host caller passes nil
 // and behaves exactly as before. A plugin caller (out-of-process command:vm) injects its OWN
-// loader-backed reader (loaderkit.LoadHostDeployConfigViaExecutor), so SaveVmDeployState does not
+// loader-backed reader so SaveVmDeployState does not
 // require the DeployStateHost package var -- the same reader-callback shape SaveDeployConfig and
 // SaveDeployState use.
 func SaveVmDeployState(deployName, vmEntity string, state *spec.VmDeployState, save func(*DeployConfig) error, read func() (*DeployConfig, error), ctx context.Context) error {

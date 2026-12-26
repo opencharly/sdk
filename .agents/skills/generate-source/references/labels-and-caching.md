@@ -56,8 +56,7 @@ schema-versioning removal cutover deleted the authored `version:`, so
 `sdk/deploykit/write_labels.go` drops the label and charly has no emitter left. The
 surviving per-candy identity is `ai.opencharly.candy_version`, read from
 `layer.GetVersion()` (`CandyModel.Version`), which the loader sets from the candy's
-**git tag** (`sdk/loaderkit/scan_orchestrate.go` assigns `winner.GitTag`; the arbiter
-is `sdk/loaderkit/candy_version.go`) — a source-derived value, STABLE across builds
+**git tag** — a source-derived value, STABLE across builds
 when no layer changed, so it does not shift the image's config → SHA and therefore
 does not cascade cache-misses to children via `FROM`. The local-image resolver still
 READS `ai.opencharly.version` as its primary ordering key (`spec/container/
@@ -78,7 +77,7 @@ Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making
 
 | Label | Type | Example |
 |-------|------|---------|
-| `ai.opencharly.candy_version` | string | the candy's source-derived version — its GIT TAG (`sdk/loaderkit/scan_orchestrate.go`), e.g. `"2026.144.1443"` |
+| `ai.opencharly.candy_version` | string | the candy's source-derived version — its GIT TAG, e.g. `"2026.144.1443"` |
 | `ai.opencharly.box` | string | `"openclaw"` |
 | `ai.opencharly.registry` | string | `"ghcr.io/opencharly"` (omitted if empty) |
 | `ai.opencharly.bootc` | string | `"true"` (omitted if false) |

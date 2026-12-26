@@ -49,7 +49,7 @@ import (
 // read is the current-state re-read this load-mutate-save performs. A nil read falls back to
 // SaveDeployState's own DeployStateHost-backed read (the in-proc host path). A plugin caller
 // (out-of-process command:check / command:deploy) injects its OWN loader-backed reader
-// (loaderkit.LoadHostDeployConfigViaExecutor), so PersistBedDeployOverrides does not require the
+// so PersistBedDeployOverrides does not require the
 // DeployStateHost package var -- the same reader-callback shape SaveDeployConfig and
 // SaveDeployState use.
 //

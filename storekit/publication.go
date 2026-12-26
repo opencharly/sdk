@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 )
@@ -22,11 +21,7 @@ func (r contextBlobReader) Read(p []byte) (int, error) {
 }
 
 func verifyBlobStreaming(ctx context.Context, s *Store, d string) error {
-	path, err := s.blobPath(d)
-	if err != nil {
-		return err
-	}
-	f, err := os.Open(path)
+	f, err := s.openBlob(d)
 	if err != nil {
 		return err
 	}
@@ -42,7 +37,7 @@ func verifyBlobStreaming(ctx context.Context, s *Store, d string) error {
 }
 
 // PublishIndex publishes a staged OCI image index and its referenced content
-// to the same StoreKit image inventory as Add. The returned digest identifies
+// to the same StoreKit image inventory as Add. Who stages the content calls Writing before. The returned digest identifies
 // those exact bytes; a failed publication does not move ref.
 func (s *ImageStore) PublishIndex(ctx context.Context, digest, ref string) (string, error) {
 	if err := ctx.Err(); err != nil {

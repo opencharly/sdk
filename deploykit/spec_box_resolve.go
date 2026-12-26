@@ -51,11 +51,10 @@ func specToBuildkit(o spec.ResolveOpts) buildkit.ResolveOpts {
 // before calling).
 func FillNamespaceBoxViews(sub *spec.Config, nsLayers map[string]spec.CandyReader, initCfg *spec.InitConfig, child, calver, dir string, opts spec.ResolveOpts, content OwnedContentSource, rp *spec.ResolvedProject) {
 	bkopts := specToBuildkit(opts)
-	// The init `depends_candy:` injection, for the NAMESPACED box set. This is the THIRD box-
-	// composition path (beside candy/plugin-build's resolveBuildEngine and
-	// loaderkit.ProjectResolvedProject's fresh-box loop) and it needs the pass just as much: an
+	// The init `depends_candy:` injection, for the NAMESPACED box set. This is the SECOND box-
+	// composition path (beside candy/plugin-build's resolveBuildEngine) and it needs the pass just as much: an
 	// import namespace's boxes are resolved from the namespace's OWN config here, so they never
-	// pass through either of the other two seams. Without it a namespaced box composing service
+	// pass through the other one. Without it a namespaced box composing service
 	// candies would get ai.opencharly.init baked by the RenderPrepBox below — the init RESOLVED —
 	// while its init candy was never added, which is exactly the defect this pass exists to close.
 	// MUST run BEFORE the resolve loop: the pass writes the authored composition on `sub`, and the

@@ -174,10 +174,12 @@ func Build(ctx context.Context, req Request) (Result, error) {
 	// half-published view. No `go build` on this path, and the entry lookup is ONE index read
 	// (LookupEntry), not a directory walk.
 	if verifyView(viewPath) == nil {
-		if entry, ok, lerr := store.LookupEntry(keyStr); lerr == nil && ok && entry.Payload != "" && store.HasBlob(entry.Payload) {
-			return Result{ViewPath: viewPath, Digest: entry.Payload, Hit: true, Key: keyStr}, nil
+		if entry, ok, lerr := store.LookupEntry(keyStr); lerr == nil && ok && entry.Payload != "" {
+			if whole, err := store.Intact(entry.Payload); err == nil && whole {
+				return Result{ViewPath: viewPath, Digest: entry.Payload, Hit: true, Key: keyStr}, nil
+			}
 		}
-		// The view exists but its entry is missing, unreadable, or names an absent payload: fall
+		// The view exists but its entry is missing or unreadable, or its payload is absent or damaged: fall
 		// through and rebuild, which republishes both. Never silently serve a view the cache
 		// surface cannot see or evict — that would hide a store state from `charly cache status`
 		// and `charly clean`.
@@ -203,6 +205,11 @@ func Build(ctx context.Context, req Request) (Result, error) {
 	}
 	_ = os.Remove(tmp) // the blob is the cache's content; the temp file was only a build product
 
+	written, werr := store.Writing()
+	if werr != nil {
+		return Result{}, fmt.Errorf("plugin %q: %w", req.Name, werr)
+	}
+	defer func() { _ = written() }()
 	payloadDigest, perr := store.PutBlob(binary)
 	if perr != nil {
 		return Result{}, fmt.Errorf("plugin %q: publish payload blob: %w", req.Name, perr)

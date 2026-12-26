@@ -66,9 +66,7 @@ func TestSpecCandyAdapter_HasInit_PerInitLookup(t *testing.T) {
 
 // TestSpecCandyAdapter_GetPluginRequires proves the adapter reaches the candy's declared
 // inter-plugin dependencies through the resolved view (CandyView.PluginRequires), beside
-// GetPluginSource/GetPluginProviders — the surface the host's requires gate reads. The
-// scan-time half (that populateFromYAML populates the field) is
-// TestScanInlineCandy_PluginRequires in sdk/loaderkit.
+// GetPluginSource/GetPluginProviders — the surface the host's requires gate reads.
 func TestSpecCandyAdapter_GetPluginRequires(t *testing.T) {
 	empty := NewSpecCandyModel(spec.CandyModel{Name: "plain"}, spec.CandyView{Name: "plain"})
 	if got := empty.GetPluginRequires(); len(got) != 0 {

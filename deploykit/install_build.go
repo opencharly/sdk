@@ -791,7 +791,7 @@ func BuildSystemPackagesStep(format string, phase Phase, packages []string, raw 
 		Keys:              extractStringSlice(raw, "keys"),
 		RawInstallContext: raw,
 	}
-	// Repos live under the canonical "repo" key — what loaderkit's package derivation
+	// Repos live under the canonical "repo" key — what the loader
 	// writes from an authored `package_repo:`, and what NewInstallContext reads on the
 	// build path. Use toMapSlice so a []map[string]any value converts correctly:
 	// the prior `raw["repos"].([]interface{})` was wrong on BOTH the key (plural)

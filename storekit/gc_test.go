@@ -1,6 +1,7 @@
 package storekit
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -151,8 +152,8 @@ func TestRemoveBlobRefusesWhatAnEntryStillReaches(t *testing.T) {
 	s := newTestStore(t)
 	live := putPayload(t, s, "still-here", "live bytes")
 
-	if err := s.RemoveBlob(live); err == nil {
-		t.Fatalf("RemoveBlob(%s) removed a blob an entry still reaches", live)
+	if err := s.RemoveBlob(live); !errors.Is(err, ErrInUse) {
+		t.Fatalf("RemoveBlob(%s) of a blob an entry still reaches answers %v", live, err)
 	}
 	if _, err := os.Stat(mustBlobPath(t, s, live)); err != nil {
 		t.Fatalf("the refused blob is gone from disk: %v", err)

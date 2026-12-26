@@ -14,6 +14,7 @@ import (
 	"cuelabs.dev/go/oci/ociregistry"
 	"cuelabs.dev/go/oci/ociregistry/ociclient"
 	"cuelabs.dev/go/oci/ociregistry/ociref"
+	"github.com/opencharly/sdk/internal/sweeptest"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencontainers/go-digest"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -163,6 +164,35 @@ func TestReadRegistryRelease(t *testing.T) {
 				t.Fatalf("offline release=%v, err=%v", offline, err)
 			}
 		})
+	}
+}
+
+// TestASweepTakesNoRelease: a sweep that runs all the time takes no part of a release that has not its entry yet.
+func TestASweepTakesNoRelease(t *testing.T) {
+	source := storekit.OpenStoreDir(t.TempDir())
+	platform := v1.Platform{OS: "linux", Architecture: "amd64"}
+	descs, bin, _, _, _ := publicPathFixture(t, source, platform)
+	index := indexWith(t, source, descs)
+	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	images, err := storekit.OpenImageStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, client, ref, _ := releaseRegistryFixture(t, source, index, "", "")
+	store := images.Store()
+	stop := sweeptest.Start(t, store.UnreferencedBlobs, func(b storekit.UnreferencedBlob) error { return store.RemoveBlob(b.Digest) }, storekit.ErrInUse)
+	for range 10 {
+		got, err := ReadRegistryRelease(t.Context(), client, images, ref, index.Digest, platform, fixtureTransferBudget)
+		if err != nil || !bytes.Equal(got.Executable, bin) {
+			t.Fatalf("%v, %v", got, err)
+		}
+		if _, err := images.Delete(index.Digest.String()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stop() == 0 {
+		t.Error("the sweep took nothing, so this test shows nothing")
 	}
 }
 

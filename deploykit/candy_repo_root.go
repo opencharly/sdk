@@ -21,9 +21,8 @@ import (
 //   - `<repo>` — a ROOT-LEVEL standalone candy (the candy de-submodule cutover: the manifest is
 //     the repo's own charly.yml). SubPathPrefix is "" and SourceDir IS the repo root.
 //   - `<repo>/<subpath><name>` — a candy in a subdirectory of a multi-candy repo. The loader records
-//     the subpath as `spec.CandyView.SubPathPrefix` for a REMOTE candy ("candy/", from
-//     loaderkit.scanRepoCandyDir / scan_candy.go) and leaves it empty for a LOCAL one
-//     (scan_candy.go: "filled by the resolve projector for remote candies, not at scan time"), so
+//     the subpath as `spec.CandyView.SubPathPrefix` for a REMOTE candy ("candy/")
+//     and leaves it empty for a LOCAL one, so
 //     the same shape is recovered structurally for a local candy: `<repo>/candy/<name>` is the
 //     local project loader's ONLY candy placement (`discover: candy`), which is why the suffix is
 //     recoverable at all rather than guessed.

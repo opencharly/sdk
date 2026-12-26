@@ -16,8 +16,7 @@
 // local FS walk alone finds only the residual fixtures. CollectEntitiesRemote extends discovery
 // with a REMOTE-REF-AWARE mode: it also collects every @github.com/opencharly/... ref from the
 // walked files' require:/candy: lists, resolves each repo+tag via a CALLER-SUPPLIED resolver seam
-// (out-of-process generators use spec/refs.DownloadRepo; an in-proc caller could supply the
-// loader's EnsureRepoDownloaded), and walks each fetched repo's candy dir (or repo-root
+// and walks each fetched repo's candy dir (or repo-root
 // charly.yml for config candies) — fix-pointing until no new refs surface, the same transitive
 // closure the runtime scan materialises. The seam keeps this kit import-free: candywalk itself
 // still carries NO charly or sdk import — only the stdlib + yaml v4.
@@ -101,9 +100,7 @@ func RepoRoots(root string) ([]Root, error) {
 }
 
 // RemoteResolver resolves one remote candy ref to a LOCALLY FETCHED repo directory. It is the
-// caller-supplied seam that keeps this kit import-free: an out-of-process generator supplies
-// spec/refs.DownloadRepo (or a wrapper), an in-proc caller supplies the loader's
-// EnsureRepoDownloaded. The returned dir must hold the fetched repo export (the same shape the
+// caller-supplied seam that keeps this kit import-free. The returned dir must hold the fetched repo export (the same shape the
 // runtime's repo cache produces) so the walker can read its candy/ + root charly.yml.
 type RemoteResolver func(repoPath, version string) (fetchedDir string, err error)
 
