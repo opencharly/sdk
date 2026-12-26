@@ -117,7 +117,7 @@ func (s *Store) addToTree(entry *TreeEntry, at, rel string, d fs.DirEntry) error
 	return nil
 }
 
-// ReadTree decodes a tree entry's manifest.
+// ReadTree reads the list of a tree by its digest, which is the Tree of an entry.
 func (s *Store) ReadTree(entryDigest string) (*TreeEntry, error) {
 	raw, err := s.ReadBlob(entryDigest)
 	if err != nil {
@@ -151,7 +151,7 @@ func (s *Store) IntactTree(entryDigest string) (bool, error) {
 }
 
 // MaterializeTree reconstructs a stored tree at dest, a new or an empty directory. Its files are HARDLINKS to
-// the store's blobs, so they have blobMode, and nobody can write into its directories: a view has what the entry has.
+// the store's blobs, so they have blobMode, and its directories have no write permission: a view has what the entry has.
 // RemoveView deletes it. The file set is created deterministically (paths sorted) so a
 // partial failure is reproducible rather than order-dependent.
 func (s *Store) MaterializeTree(entryDigest, dest string) error {
@@ -221,8 +221,8 @@ func chmodDirs(dir string, mode os.FileMode) error {
 	})
 }
 
-// unfinishedView begins the name of a view that is not whole. It stands beside its place, because a directory nobody
-// can write into cannot move to another one.
+// unfinishedView begins the name of a view that is not whole yet, or that is being replaced. It stands beside its place,
+// because a directory without write permission cannot move into another one.
 const unfinishedView = ".next-"
 
 // ViewTree makes the view of a stored tree at the path view, unless it stands there. It appears whole, so several
@@ -280,7 +280,7 @@ func (s *Store) ViewTree(entryDigest, view string) error {
 }
 
 // shows reports whether the directory view has the files the store has of the tree. It compares the files, not what
-// they contain: nobody can put another file into a view.
+// they contain: a view has no write permission, so another file there is one the store has mended since.
 func (s *Store) shows(view string, entry *TreeEntry) (bool, error) {
 	if there, err := os.Lstat(view); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -303,7 +303,7 @@ func (s *Store) shows(view string, entry *TreeEntry) (bool, error) {
 	return true, nil
 }
 
-// RemoveView deletes a view. The store keeps what it showed. A view that is not there is no error.
+// RemoveView deletes a view. It takes nothing from the store. A view that is not there is no error.
 func RemoveView(view string) error {
 	if there, err := os.Lstat(view); errors.Is(err, fs.ErrNotExist) {
 		return nil

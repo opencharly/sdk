@@ -452,7 +452,7 @@ func SaveDeployState(boxName, instance string, input SaveDeployStateInput, marsh
 	// The lock hold, the fresh re-read inside it, and the nil-config self-heal are
 	// MutateDeployConfig's (deploy_config_cycle.go) — THE one locked read-modify-write cycle every
 	// overlay writer shares. The write is best-effort, so a lock/read/write failure warns rather
-	// than propagating, exactly as this body's own inline lock did before.
+	// than propagating.
 	// Thread the same reader into the fail-safe re-check so an out-of-process caller's write
 	// path never falls back to the DeployStateHost-backed LoadDeployConfig (nil → host default).
 	save := func(dc *DeployConfig) error { return SaveDeployConfig(dc, marshalNode, read, ctx) }

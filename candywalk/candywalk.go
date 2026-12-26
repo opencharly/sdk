@@ -11,7 +11,7 @@
 // ubuntu.* box). Each repo (the superproject + each checked-out box/<distro> submodule) is walked
 // as its own root and the results unioned; an uninitialised submodule (no charly.yml) is skipped.
 //
-// A candy lives in its own kind-prefixed repo (layer-*, pod-*, vm-*, plugin-*), which the walk of the
+// Most candies live in their own kind-prefixed repo (layer-*, pod-*, vm-*, plugin-*), which the walk of the
 // local files does not reach. CollectEntitiesRemote therefore also collects every @github.com/opencharly/... ref from the
 // walked files' require:/candy: lists, resolves each repo+tag via a CALLER-SUPPLIED resolver seam
 // and walks each fetched repo's candy dir (or repo-root

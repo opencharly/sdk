@@ -34,8 +34,8 @@ const blobDir = "blobs"
 // indexFile is the index of the layout, with one descriptor for each entry.
 const indexFile = "index.json"
 
-// OpenStoreDir opens the store rooted at dir (an existing layout, or a path a pull will
-// populate).
+// OpenStoreDir opens the store rooted at dir (an existing layout, or a path that becomes one with the
+// first write).
 func OpenStoreDir(dir string) *Store { return &Store{dir: dir} }
 
 // Open opens the store of this host.
@@ -53,10 +53,10 @@ func (s *Store) Dir() string { return s.dir }
 // indexPath is the store's `index.json`.
 func (s *Store) indexPath() string { return filepath.Join(s.dir, indexFile) }
 
-// EnsureLayout creates the layout's blob directory and its `oci-layout` marker, so the directory
-// IS an OCI image layout, which an `oci-layout://` solve source requires. Idempotent: an existing marker is left untouched.
+// EnsureLayout creates the layout's blob directory and its `oci-layout` marker. An existing marker is left untouched.
 //
-// Every change of the index calls it, so a store with an entry is a layout that other OCI tools can open.
+// Every change of the index calls it, so a store with an entry is a layout that other OCI tools can open, as an
+// `oci-layout://` solve source has to be.
 func (s *Store) EnsureLayout() error {
 	if err := s.makeDirs(filepath.Join(s.dir, blobDir)); err != nil {
 		return fmt.Errorf("prepare the store %s: %w", s.dir, err)
@@ -313,7 +313,7 @@ func (s *Store) Intact(dgst string) (bool, error) {
 }
 
 // AddFile moves a finished file into the store as a blob and returns its digest. The file stands on the filesystem
-// of the store, below StagingRoot, and nobody writes it any more: it becomes the blob, so a file of many gigabytes is
+// of the store, below StagingRoot, and nobody writes it any more: it becomes the blob, or goes when the store has the content already, so a file of many gigabytes is
 // read once and never copied. A link to a file is refused. With want, a file of another digest is an error, and the
 // store stays as it is.
 func (s *Store) AddFile(path, want string) (string, error) {
@@ -376,7 +376,7 @@ func (s *Store) Blobs() ([]string, error) {
 }
 
 // LinkBlob makes the view of one file at the path dest: a hard link to the blob, never a copy, so its bytes are on the
-// disk once. Where no hard link is possible, as on another filesystem, that is an error. What stands at dest is replaced
+// disk once. Where no hard link is possible, as on another filesystem, that is an error. A file or a link at dest is replaced
 // in one step, so many may ask for one view at once, and a program always finds a whole file there.
 func (s *Store) LinkBlob(dgst, dest string) error {
 	src, err := s.blobPath(dgst)
@@ -423,7 +423,7 @@ func SameFile(a, b string) (bool, error) {
 }
 
 // DigestOf renders the sha256 content address of a byte slice, in the `sha256:<hex>` form the
-// store and the artifact annotations use.
+// store uses.
 func DigestOf(data []byte) (string, error) {
 	sum := sha256.Sum256(data)
 	return sha256Address(sum[:]), nil

@@ -4,7 +4,7 @@ package storekit
 //
 //	GET /v2/                                the version of the API
 //	GET /v2/<name>/tags/list                the keys of the entries that can be a tag
-//	GET /v2/<name>/manifests/<tag|digest>   the manifest of an entry, by its key or its digest
+//	GET /v2/<name>/manifests/<tag|digest>   the manifest or the index of an entry, by its key, or any one by its digest
 //	GET /v2/<name>/blobs/<digest>           a blob
 //
 // Every method but GET and HEAD is refused. An entry whose key cannot be a tag is not in the list of tags; its manifest
@@ -86,8 +86,8 @@ func (v *registryView) tags(w http.ResponseWriter, storeName string) {
 	writeJSON(w, http.StatusOK, map[string]any{"name": storeName, "tags": tags})
 }
 
-// manifest answers `manifests/<tag|digest>`. A tag resolves to the digest of the
-// entry's manifest, and a digest is served directly if the store holds it.
+// manifest answers `manifests/<tag|digest>`. A tag resolves to the digest of the entry's manifest, and a digest is
+// served when the store has a manifest or an index of that digest.
 func (v *registryView) manifest(w http.ResponseWriter, ref string) {
 	idx, err := v.store.readIndex()
 	if err != nil {
@@ -107,16 +107,38 @@ func (v *registryView) manifest(w http.ResponseWriter, ref string) {
 		http.Error(w, "reading the manifest: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	var manifest struct {
-		MediaType string `json:"mediaType"`
-	}
-	if json.Unmarshal(data, &manifest) != nil || !isImageMediaType(manifest.MediaType) {
-		http.NotFound(w, nil) // the blob is a file, not a manifest
+	mediaType := manifestMediaType(data)
+	if mediaType == "" {
+		http.NotFound(w, nil) // the blob is a file, neither a manifest nor an index
 		return
 	}
-	w.Header().Set("Content-Type", manifest.MediaType)
+	w.Header().Set("Content-Type", mediaType)
 	w.Header().Set("Docker-Content-Digest", digest)
 	_, _ = w.Write(data)
+}
+
+// manifestMediaType is the media type of a manifest or an index, and empty for any other content. OCI lets both leave
+// their media type out: then an index is what has manifests, and a manifest what has a config.
+func manifestMediaType(data []byte) string {
+	var is struct {
+		SchemaVersion int             `json:"schemaVersion"`
+		MediaType     string          `json:"mediaType"`
+		Manifests     json.RawMessage `json:"manifests"`
+		Config        json.RawMessage `json:"config"`
+	}
+	switch {
+	case json.Unmarshal(data, &is) != nil:
+		return ""
+	case isImageMediaType(is.MediaType):
+		return is.MediaType
+	case is.MediaType != "" || is.SchemaVersion != 2:
+		return ""
+	case is.Manifests != nil:
+		return MediaTypeOCIIndex
+	case is.Config != nil:
+		return mediaTypeOCIManifest
+	}
+	return ""
 }
 
 func (v *registryView) blob(w http.ResponseWriter, digest string) {

@@ -121,7 +121,8 @@ func nothingUnfinished(t *testing.T, s *Store) {
 	}
 }
 
-// TestNothingUnfinishedStandsInTheStore: a process that is killed while it stores something leaves the store as it was.
+// TestNothingUnfinishedStandsInTheStore: a process that is killed while it stores something leaves nothing in the store
+// that is not whole.
 func TestNothingUnfinishedStandsInTheStore(t *testing.T) {
 	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
 	if err := storeEntry(s, "test/a", "content"); err != nil {
@@ -208,7 +209,7 @@ func (c *slowly) Err() error {
 	return c.Context.Err()
 }
 
-// TestTheIndexIsFreeWhileAnImageIsChecked: an image can have many gigabytes, and everybody needs the index.
+// TestTheIndexIsFreeWhileAnImageIsChecked: an image can have many gigabytes, and every writer needs the lock of the index.
 func TestTheIndexIsFreeWhileAnImageIsChecked(t *testing.T) {
 	root := t.TempDir()
 	s := OpenStoreDir(filepath.Join(root, "store"))
@@ -283,7 +284,7 @@ func TestAViewIsMadeWithoutTheLockOfTheIndex(t *testing.T) {
 	}
 }
 
-// TestAReplacedEntryIsNoDamage: an entry is replaced and a sweep takes its old manifest, while a reader still has the
+// TestAReplacedEntryIsNoDamage: an entry is replaced and a sweep takes its old manifest or its old file, while a reader still has the
 // index from before. The reader looks again when the sweep is over.
 func TestAReplacedEntryIsNoDamage(t *testing.T) {
 	for name, read := range map[string]func(*Store) error{

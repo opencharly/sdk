@@ -72,7 +72,7 @@ func TestAcquireFileLock_BlockingWaitsForRelease(t *testing.T) {
 // lock of another directory is free.
 func TestAcquireLocalPkgBuildLock_IsKeyedByTheDirectory(t *testing.T) {
 	cache := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", cache)
+	t.Setenv("CHARLY_CACHE_HOME", cache)
 	locks := func() (found []string) {
 		if err := filepath.WalkDir(cache, func(at string, d fs.DirEntry, err error) error {
 			if err == nil && !d.IsDir() {

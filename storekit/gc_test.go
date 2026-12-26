@@ -7,8 +7,7 @@ import (
 	"testing"
 )
 
-// These tests hold two properties: a sweep finds the content a key had before, and it finds no part of a stored tree,
-// neither its list nor a file.
+// These tests cover the sweep: what it finds, what it never finds, what RemoveBlob refuses, and what DeleteEntry leaves.
 
 // newTestStore makes an empty store under a temp cache root and returns it.
 func newTestStore(t *testing.T) *Store {
@@ -64,10 +63,8 @@ func TestUnreferencedBlobsNamesOnlyWhatNothingReaches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UnreferencedBlobs (after re-put): %v", err)
 	}
-	// A re-put orphans TWO blobs, and the count is the LESS interesting half of it: the
-	// superseded PAYLOAD (the documented leak) and the superseded ENTRY MANIFEST, because the
-	// index keeps one descriptor per key and the older manifest is a blob like any other. Assert
-	// each by identity, so the test states the property rather than an incidental total.
+	// A re-put also orphans the entry's earlier manifest, so the test looks for the payload by its digest, not for a
+	// total.
 	var payloadCand *UnreferencedBlob
 	for i := range cand {
 		if cand[i].Digest == first {

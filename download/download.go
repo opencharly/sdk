@@ -1,8 +1,8 @@
 // Package download fetches the file at a URL into the store, once.
 //
 // A file that a digest pins is never asked for again once the store has its content. For any other the store records
-// what the URL gave (D-STORE-5), and the server is asked again only on a refresh, which transfers nothing when the
-// file is still the same.
+// what the URL gave (D-STORE-5), and the server is asked again on a refresh, or when the store has lost the content. A
+// refresh transfers nothing when the server names the version of the file and it is still the same.
 package download
 
 import (
@@ -46,7 +46,7 @@ type Request struct {
 	Secret string
 	// Refresh asks the server again for a file no digest pins, and downloads a file again that is damaged in the store.
 	Refresh bool
-	// Logf reports each transfer; nil is silent.
+	// Logf reports each transfer from a server; nil is silent.
 	Logf func(format string, args ...any)
 }
 
@@ -66,8 +66,8 @@ func hash(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Get returns the digest of the file's blob in the store, and downloads the file where the store lacks it. It has read
-// the content: a damaged file is ErrDamaged.
+// Get returns the digest of the file's blob in the store. It downloads the file when the store lacks it, and on a
+// refresh as Request.Refresh says. It has read the content: without a refresh, a damaged file is ErrDamaged.
 func Get(ctx context.Context, store *storekit.Store, req Request) (string, error) {
 	if dgst, ok, err := stored(store, req); ok || err != nil {
 		return dgst, err
@@ -108,7 +108,7 @@ func stored(store *storekit.Store, req Request) (string, bool, error) {
 	if ok && entry.Payload == pinned {
 		return pinned, true, nil
 	}
-	// The content came from elsewhere. This URL's entry keeps it from now on, unless a sweep has just taken it.
+	// The store has the content, but not from this URL. The URL's entry keeps it from now on, unless a sweep has just taken it.
 	release, err := store.Writing()
 	if err != nil {
 		return "", false, err
@@ -140,7 +140,8 @@ func has(store *storekit.Store, req Request, dgst string) (bool, error) {
 	if ok, err := store.Intact(dgst); ok || err != nil || req.Refresh {
 		return ok, err
 	}
-	// The file is damaged, or a sweep has taken it. While this process may store content, no sweep takes anything.
+	// The file is damaged or not there. While this process may store content, no sweep takes anything, so what the second
+	// look finds is so.
 	release, err := store.Writing()
 	if err != nil {
 		return false, err
@@ -191,7 +192,7 @@ func fetch(ctx context.Context, store *storekit.Store, req Request) (string, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	whole := int64(-1) // the size of the file, when the answer says it
+	whole := int64(-1) // the size of the file, which only a partial answer sets
 	switch resp.StatusCode {
 	case http.StatusNotModified:
 		return known, record(store, req.URL, known, validator)
@@ -203,7 +204,7 @@ func fetch(ctx context.Context, store *storekit.Store, req Request) (string, err
 		// The answer may end before the file does. Without the size nobody could tell, so that is refused as well.
 		var from, to int64
 		if n, _ := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &from, &to, &whole); n != 3 || from != part.size {
-			return "", errors.Join(fmt.Errorf("the server continued at another place: %q", resp.Header.Get("Content-Range")), part.remove())
+			return "", errors.Join(fmt.Errorf("the server did not continue at byte %d of a file of known size: %q", part.size, resp.Header.Get("Content-Range")), part.remove())
 		}
 	case http.StatusRequestedRangeNotSatisfiable:
 		// The whole file is there already when it ends where the partial one does.
@@ -401,7 +402,8 @@ func (p *partial) release() {
 // a file system takes.
 const maxValidator = 90
 
-// restart begins the file anew, as the version the validator names. It removes what earlier downloads left of the URL.
+// restart begins the file anew, as the version the validator names. It removes what earlier downloads left of the URL,
+// except what another process has open.
 func (p *partial) restart(validator string) error {
 	p.release()
 	left, err := p.left()
@@ -459,7 +461,7 @@ func (p *partial) append(body io.Reader) error {
 }
 
 // View returns a path with the content of a stored file, for a program that needs a file with a name: a hard link
-// beside the store. The path holds the digest, so what stands there never changes.
+// beside the store. The path holds the digest, so it never stands for another content.
 func View(store *storekit.Store, dgst, ext string) (string, error) {
 	dir, err := storekit.CacheSubdir("download")
 	if err != nil {

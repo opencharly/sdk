@@ -1,6 +1,6 @@
 package storekit
 
-// These tests drive the store into its error paths with real files: a directory nobody can write into, a directory in the
+// Most of these tests drive the store into its error paths with real files: a directory nobody can write into, a directory in the
 // place of a blob, a damaged blob, an index that cannot be parsed.
 
 import (
@@ -266,8 +266,7 @@ func TestImageStoreArchiveReportsABrokenEmbeddedIndex(t *testing.T) {
 	}
 }
 
-// TestReachableBlobsReportsABrokenImageGraph:
-// every level of walkImage's error propagation must abort reachability. A swallowed error
+// TestReachableBlobsReportsABrokenImageGraph: an error of walkImage must abort reachability. A swallowed error
 // would make a sweep delete what the walk did not reach.
 func TestReachableBlobsReportsABrokenImageGraph(t *testing.T) {
 	indexWithDigestlessChild, err := json.Marshal(&storeIndex{

@@ -18,7 +18,7 @@ import (
 	"github.com/opencharly/spec/storeroot"
 )
 
-// pinRootsEnv pins every input the resolver reads, so no arm here can observe the developer
+// pinRootsEnv pins every input a root is resolved from, so no arm here can observe the developer
 // host's real directories. Each XDG variable gets a DISTINCT directory, so a root that returns
 // another root's path cannot coincidentally match its expectation.
 func pinRootsEnv(t *testing.T, home string) {
@@ -86,10 +86,10 @@ func TestDirReExportPinsEveryRoot(t *testing.T) {
 	}
 }
 
-// TestCacheDirReExportHonoursTheOneOverride pins the override THROUGH the re-export: a plugin
+// TestCacheDirReExportHonoursCharlyCacheDir pins `CHARLY_CACHE_DIR` THROUGH the re-export: a plugin
 // that relocates its store with `CHARLY_CACHE_DIR` must reach the relocated root, and no other
 // root follows it.
-func TestCacheDirReExportHonoursTheOneOverride(t *testing.T) {
+func TestCacheDirReExportHonoursCharlyCacheDir(t *testing.T) {
 	home := t.TempDir()
 	pinRootsEnv(t, home)
 	relocated := filepath.Join(home, "relocated-store")

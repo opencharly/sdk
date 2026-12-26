@@ -9,7 +9,7 @@ import (
 )
 
 // What an entry had under its key before, and what a deleted entry had, stays in the store as blobs that no entry
-// reaches. The functions here find these and remove what the caller picks, so a command can report first and
+// reaches, unless another entry has them. The functions here find these and remove what the caller picks, so a command can report first and
 // delete after.
 
 // UnreferencedBlob is one blob no entry reaches, with the bytes it occupies.
@@ -24,7 +24,7 @@ type UnreferencedBlob struct {
 }
 
 // ReachableBlobs returns the digest of every blob an entry needs: its manifest, and what that names. When it cannot
-// read what an entry names, that is an error with the entry's key, so a sweep never takes what an entry may need.
+// read a manifest or an index on the way, that is an error with the entry's key, so a sweep never takes what an entry may need.
 func (s *Store) ReachableBlobs() (map[string]bool, error) {
 	idx, err := s.readIndex()
 	if err != nil {

@@ -269,7 +269,7 @@ const (
 // charlyImageSource is the PRODUCTION CharlyImageSource: the charly image store as
 // `sdk/storekit` owns it. Every method is the store's own answer — the adapter adds
 // nothing but the context discipline — because a second reading of `index.json`
-// here would be exactly the duplication this move removed.
+// here would be a second implementation of the layout.
 type charlyImageSource struct {
 	store *storekit.ImageStore
 }

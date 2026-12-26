@@ -37,7 +37,7 @@ const (
 	// RootData — `$XDG_DATA_HOME/charly`: durable user data that cannot be re-derived.
 	RootData = storeroot.RootData
 	// RootCache — `$XDG_CACHE_HOME/charly`: everything content-addressed and re-derivable.
-	// The single `CHARLY_CACHE_DIR` override relocates this one and therefore the store.
+	// `CHARLY_CACHE_HOME`, or else `CHARLY_CACHE_DIR`, relocates this one and therefore the store.
 	RootCache = storeroot.RootCache
 	// RootState — `$XDG_STATE_HOME/charly`: durable state that is NOT cache — install
 	// ledgers, process locks, anything a restart must not lose and a `cache clear` must not
@@ -64,8 +64,7 @@ func Dirs(r Root) ([]string, error) { return storeroot.Dirs(r) }
 // Search finds a relative file across the root's search path.
 func Search(r Root, rel string) (string, bool, error) { return storeroot.Search(r, rel) }
 
-// CacheDir resolves the cache root: `$XDG_CACHE_HOME/charly`, or `CHARLY_CACHE_DIR` when set.
-// The store and its views live under it.
+// CacheDir resolves the cache root: `CHARLY_CACHE_HOME`, or else `CHARLY_CACHE_DIR`, or else `$XDG_CACHE_HOME/charly`.
 func CacheDir() (string, error) { return storeroot.CacheDir() }
 
 // DataDir resolves the durable data root (`$XDG_DATA_HOME/charly`).
@@ -74,8 +73,8 @@ func DataDir() (string, error) { return storeroot.DataDir() }
 // storeDirName is the directory of the store below the cache root.
 const storeDirName = "store"
 
-// CacheSubdir returns a directory of the cache root that stands beside the store: the views of one kind, or what is
-// still being written. Its name is a single path element.
+// CacheSubdir returns the path of a directory of the cache root: the store, the views of one kind, or what is still
+// being written. Its name is a single path element.
 func CacheSubdir(name string) (string, error) {
 	if name == "" || strings.ContainsRune(name, filepath.Separator) || name == "." || name == ".." {
 		return "", fmt.Errorf("invalid name %q of a cache directory", name)

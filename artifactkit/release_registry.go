@@ -22,7 +22,7 @@ type ReleaseTransferBudget struct {
 }
 
 // ReadRegistryRelease fetches the complete OCI graph named by ref through the
-// caller's registry connection, verifies it with ReadRelease, then publishes
+// caller's registry connection, verifies the selected platform with ReadRelease, then publishes
 // its exact index in images. A pinned, published match can be reopened offline.
 // The caller owns registry selection, authentication, the request deadline,
 // and the graph budget. Missing data under a published pin is returned as an

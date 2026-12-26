@@ -7,8 +7,8 @@ package storekit
 //     changes the reference and no image;
 //   - D-STORE-5 — a reference is an entry of its own, and the image is stored and served by the
 //     digest it resolved to;
-//   - D-STORE-7 — a live artifact keeps its whole graph reachable, and a superseded or deleted artifact's blobs are free for a
-//     sweep;
+//   - D-STORE-7 — a live artifact keeps its whole graph reachable, and the blobs that only a deleted artifact has are free
+//     for a sweep;
 //   - D-STORE-6 — a stored payload carries no name and no timestamp;
 //   - and the export contract: an archive crossing the engine boundary carries
 //     `io.containerd.image.name`.
@@ -348,7 +348,7 @@ func TestImageStoreAddRefusesAnUnnamedOrMismatchedArchive(t *testing.T) {
 		t.Fatalf("Add accepted an archive naming %q as %q", named, added)
 	}
 	if !strings.Contains(err.Error(), named) || !strings.Contains(err.Error(), added) {
-		t.Errorf("the refusal names neither the archive's reference nor the requested one: %v", err)
+		t.Errorf("the refusal does not name both the archive's reference and the requested one: %v", err)
 	}
 }
 
@@ -446,8 +446,8 @@ func TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference(t *testing
 }
 
 // TestImageStoreArchiveCarriesTheNamingAnnotationAndOnlyItsBlobs is the ARCHIVE contract: the
-// marker, an index whose descriptor names the full reference, and exactly the blobs that image
-// reaches. A copy of `blobs/` would carry every other image the host ever built.
+// marker, an index whose descriptor names the full reference, and the blobs that image
+// reaches, with none of another image. A copy of `blobs/` would carry every other image of the store.
 func TestImageStoreArchiveCarriesTheNamingAnnotationAndOnlyItsBlobs(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
 	store, err := OpenImageStore()

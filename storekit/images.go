@@ -1,6 +1,6 @@
 package storekit
 
-// A built image is an entry of the store (D-STORE-3). Its key is its own digest, so a rebuild is a new entry and
+// A built image is an entry of the store (D-STORE-3). Its key is its own digest, so a rebuild with other content is a new entry and
 // the previous one stays until Delete or DeleteEntry takes it out of the index. What a reference means is an entry of
 // its own: its file holds the digest of the image as text, and its record has the time (D-STORE-5, D-STORE-6). So a
 // reference that moves changes no image and no other reference.
@@ -39,7 +39,7 @@ const (
 )
 
 // archiveEpoch is the modification time every member of a materialised archive carries. A fixed
-// time is what makes two archives of one stored image the same bytes: the store's blobs are
+// time is what makes two archives of one stored image under one reference the same bytes: the store's blobs are
 // immutable, so the timestamps are the only thing that could differ per call.
 var archiveEpoch = time.Unix(0, 0)
 
@@ -63,9 +63,8 @@ func OpenImageStore() (*ImageStore, error) {
 // Store is the store the images are in.
 func (s *ImageStore) Store() *Store { return s.store }
 
-// isImageMediaType reports whether a media type names an OCI image manifest or index — the four
-// structural types whose bytes this package may interpret. Anything else (a config, a layer, a
-// cache payload) is an opaque leaf it must never parse.
+// isImageMediaType reports whether a media type is that of an image manifest or an image index, in the OCI or the
+// Docker form. walkImageGraph reads these four and takes every other blob for a leaf.
 func isImageMediaType(mediaType string) bool {
 	switch mediaType {
 	case MediaTypeOCIIndex, mediaTypeOCIManifest, mediaTypeDockerList, mediaTypeDockerManifest:
@@ -396,9 +395,8 @@ func (s *ImageStore) archiveIndex(ref string, entry *Entry) ([]byte, error) {
 	return out, nil
 }
 
-// blobsOf returns every blob the entry's artifact reaches, sorted, excluding the entry's own
-// payload when it IS the root document the archive writes as `index.json` (that member is written
-// from the annotated copy, not from the stored bytes).
+// blobsOf returns every blob the entry's artifact reaches, sorted, without the entry's own
+// payload, which is the root document: the archive has an annotated copy of it as `index.json`.
 func (s *ImageStore) blobsOf(entry *Entry) ([]string, error) {
 	raw, err := s.store.ReadBlob(entry.Payload)
 	if err != nil {
@@ -447,7 +445,7 @@ func tarFile(tw *tar.Writer, name string, src io.Reader, size int64) error {
 		return err
 	}
 	// tar.Writer refuses a stream that writes more or fewer than Size bytes, so an
-	// archive with a blob that changed is an error, never a truncated image.
+	// archive with a blob of another size is an error, never a truncated image.
 	_, err := io.Copy(tw, src)
 	return err
 }
@@ -542,7 +540,7 @@ func archiveBlobDigest(name string) (string, error) {
 // Every question about what an image needs is answered by this walk: what a sweep keeps (ReachableBlobs), what an
 // archive carries (blobsOf), what is checked before an image gets its entry (checkImage), and what PutArtifact copies.
 //
-// Only the four image media types are parsed. Anything else is a leaf that is visited and never read, so JSON that
+// Only the four image media types are parsed. Anything else is a leaf that is visited and not read here, so JSON that
 // another entry holds is never taken for a manifest.
 func (s *Store) walkImageGraph(dgst, mediaType string, visit func(dgst string) error) error {
 	if dgst == "" {

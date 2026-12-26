@@ -53,7 +53,7 @@ func releaseDataPayload(store *storekit.Store, d v1.Descriptor, artifact string)
 	return readReleaseBlob(store, m.Layers[0])
 }
 
-// A correctly addressed arbitrary text file cannot stand in for charly.yml.
+// A correctly addressed text that is no YAML mapping cannot stand in for charly.yml.
 func releaseDocument(store *storekit.Store, d v1.Descriptor) ([]byte, error) {
 	raw, err := releaseDataPayload(store, d, documentType)
 	if err != nil {

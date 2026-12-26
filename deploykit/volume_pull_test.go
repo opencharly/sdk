@@ -345,9 +345,10 @@ func TestRunVolumePull_ASecondVolumeDownloadsNothing(t *testing.T) {
 	}
 }
 
-// TestRunVolumePull_ADamagedStoredFileIsNotCopied: the volume stays empty, and the error says what repairs the file.
+// TestRunVolumePull_ADamagedStoredFileIsNotCopied: the volume does not get the file, and the error is
+// download.ErrDamaged.
 func TestRunVolumePull_ADamagedStoredFileIsNotCopied(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	t.Setenv("CHARLY_RUNTIME_DIR", t.TempDir())
 	content := []byte("weights")
 	src := filepath.Join(t.TempDir(), "model.bin")

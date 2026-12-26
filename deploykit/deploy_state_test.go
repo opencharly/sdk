@@ -350,10 +350,10 @@ func TestFindDeployNode(t *testing.T) {
 	}
 }
 
-// TestFindVmDeployNode_AmbiguousFallbackErrors: the step-3 fallback scan (matching by vm entity when the caller's name
+// TestFindVmDeployNode_AmbiguousFallbackErrors: the step-2 fallback scan (matching by vm entity when the caller's name
 // doesn't key a top-level entry directly) must ERROR on 2+ candidates, never
 // first-win: Go randomizes map iteration order, so that would return
-// an unrelated deploy's node in some runs. Steps 1-2 (exact key match) stay unambiguous by
+// an unrelated deploy's node in some runs. Step 1 (exact key match) is unambiguous by
 // construction and must never error.
 func TestFindVmDeployNode_AmbiguousFallbackErrors(t *testing.T) {
 	deploys := map[string]DeployNode{

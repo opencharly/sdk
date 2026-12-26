@@ -11,10 +11,8 @@ import (
 )
 
 // lockLayout is the lock of the index. Who changes the index or sweeps a blob takes it, on the directory of the layout
-// itself.
-// Different runtime roots or symlink paths to the same directory still lock the
-// same inode. Readers remain lock-free and the layout needs no sidecar.
-// Closing the descriptor releases the lock, including on process exit.
+// itself. Different runtime roots or symlink paths to the same directory still lock the same inode. Readers do not take
+// this lock, and the layout needs no sidecar. Closing the descriptor releases the lock, including on process exit.
 func (s *Store) lockLayout(ctx context.Context) (func() error, error) {
 	return lockDir(ctx, s.dir, syscall.LOCK_EX)
 }
@@ -33,8 +31,8 @@ func (s *Store) Writing() (release func() error, err error) {
 	return lockDir(context.Background(), blobs, syscall.LOCK_SH)
 }
 
-// ErrBusy is the error of a wait for a lock on a directory, of the store or of its views, that took too long. The
-// other process is alive, because its locks end with it.
+// ErrBusy is the error of a wait for a lock on a directory, of the store or of its views, that took too long. Who
+// has the lock is alive, because the locks of a process end with it.
 var ErrBusy = errors.New("another process has the lock for too long")
 
 // sweeping waits until nobody stores content, and keeps writers away.

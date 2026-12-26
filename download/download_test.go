@@ -565,7 +565,7 @@ func TestAViewIsTheStoredFile(t *testing.T) {
 	}
 }
 
-// TestTwoRuntimeRootsDoNotMeet: a second process with another runtime root does not wait for the first one, and
+// TestTwoRuntimeRootsDoNotMeet: a second download with another runtime root does not wait for the first one, and
 // downloads the same URL beside it. The first one has half of the file when the second one starts.
 func TestTwoRuntimeRootsDoNotMeet(t *testing.T) {
 	for name, etag := range map[string]string{"the server names the file": `"one"`, "it does not": ""} {

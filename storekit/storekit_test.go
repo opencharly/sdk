@@ -306,8 +306,8 @@ func TestMaterializeTreeRefusesAnEscapingPath(t *testing.T) {
 	}
 }
 
-// TestTheStoreIsThatLayoutAndNothingElse: a store has no lock file, also while somebody stores content and after a view was made. Its
-// locks are on its directories, and the file of LockKey is below the runtime root.
+// TestTheStoreIsThatLayoutAndNothingElse (D-STORE-3): a store has no lock file and no view, also while somebody stores
+// content and after a view was made.
 func TestTheStoreIsThatLayoutAndNothingElse(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
@@ -375,8 +375,8 @@ func TestTheStoreIsThatLayoutAndNothingElse(t *testing.T) {
 }
 
 // TestEntryIsKeyAddressable is the property a pure content-addressed store lacks: the KEY is
-// not derivable from the payload, so it must be recorded — and a lookup by key must be an INDEX
-// read, not a payload walk, because the caller has to decide HIT/MISS before it fetches
+// not derivable from the payload, so it must be recorded — and a lookup by key must read the index
+// and no payload, because the caller has to decide HIT/MISS before it fetches
 // anything. Also covers both entry shapes (a single payload and a tree) and key replacement.
 func TestEntryIsKeyAddressable(t *testing.T) {
 	root := t.TempDir()

@@ -127,13 +127,13 @@ func (a *specCandyAdapter) HasFormatPackages() bool {
 	return len(a.m.TagSections) > 0 || len(a.m.TopPackages) > 0
 }
 func (a *specCandyAdapter) HasContent() bool {
-	// Host-precomputed: the live *Candy.HasContent() verdict (env/ports/route/volumes/
+	// Host-precomputed: whether the candy has content (env/ports/route/volumes/
 	// aliases/libvirt/init + fs-probe caches the envelope cannot recompute faithfully), carried
 	// on the CandyModel.
 	return a.m.HasContent
 }
 func (a *specCandyAdapter) HasInstallFiles() bool {
-	// Host-precomputed: the live *Candy.HasInstallFiles() verdict (packages + fs-probe
+	// Host-precomputed: whether the candy has install files (packages + fs-probe
 	// detection + tasks), carried on the CandyModel — distinct from HasContent (the pixi-
 	// bound intermediate detection gates on this narrower predicate).
 	return a.m.HasInstallFiles
@@ -155,7 +155,7 @@ func (a *specCandyAdapter) GetDescription() string { return a.v.Description }
 
 // GetSubPathPrefix — the parent dir within the repo for a remote candy's COPY-source
 // (RepoPath + SubPathPrefix + ref). Filled on the CandyView by the resolve projector; the build-mode render (candyCopySource) reads it to reproduce remote
-// COPY sources WITHOUT the live *Candy.
+// COPY sources.
 func (a *specCandyAdapter) GetSubPathPrefix() string { return a.v.SubPathPrefix }
 
 // OCI-label-collector surface (CollectSecurity/CollectHooks/layer_secrets): direct

@@ -23,7 +23,7 @@ const layoutLockWait = 30 * time.Second
 // store writes the key of an entry into it, so an OCI tool finds an entry by its key.
 const AnnotationRefName = "org.opencontainers.image.ref.name"
 
-// AnnotationCreated dates an entry: when its content was stored, or when its source last gave this answer.
+// AnnotationCreated dates an entry: when it was made, or when its source last gave this answer.
 const AnnotationCreated = "org.opencontainers.image.created"
 
 const (
@@ -41,17 +41,17 @@ const (
 // Entry is what the store holds under one key: a single file (Payload) or a tree of files (Tree), one of the
 // two.
 //
-// On disk it is an OCI image manifest. Its layers are the files, and its config blob is the record: the key and
-// the annotations, with every time among them, so none is part of the content (D-STORE-6). A payload that is an
-// image has a manifest of its own, so that is the entry, and it has no record: what is to be recorded of an image is
-// an entry beside it.
+// On disk it is an OCI image manifest. Its layers are the files, those of a tree after the list of them, and its
+// config blob is the record: the key and the annotations, with every time among them, so none is part of the content
+// (D-STORE-6). A payload that is an image is a manifest or an index already, so that is the entry, and it has no
+// record: what is to be recorded of an image is an entry beside it.
 type Entry struct {
-	// Key is the identity of the inputs, given by the caller, who has to know it before the content exists. Two
-	// keys may have the same content, which is then stored once.
+	// Key is what the entry is found by: the identity of the inputs, known before the content exists, or the digest of
+	// an image. Two keys may have the same content, which is then stored once.
 	Key string
 	// MediaType says what the content is.
 	MediaType string
-	// Payload is the digest of the single file.
+	// Payload is the digest of the single file, or of the manifest or the index of an image.
 	Payload string
 	// Tree is the digest PutTree returned.
 	Tree string
@@ -90,7 +90,7 @@ type storeIndex struct {
 	Manifests     []indexDescriptor `json:"manifests"`
 }
 
-// PutEntry stores an entry under its key and returns the digest of its manifest. An entry that had the key
+// PutEntry stores an entry under its key and returns the digest of its manifest, which for an image is its own. An entry that had the key
 // before loses it; its content stays until a sweep finds that no entry has it. Who stores content for an entry calls
 // Writing before.
 func (s *Store) PutEntry(e Entry) (string, error) {
@@ -120,7 +120,7 @@ func (e Entry) check() error {
 }
 
 // put gives the key of an entry to it. The caller holds the lock of the index, which a sweep takes as well, so
-// each file is there from this check on.
+// each file it checks stays there. Of an image that is the manifest or the index only: checkImage checks the rest.
 func (s *Store) put(idx *storeIndex, e Entry) (manifest string, err error) {
 	desc, err := s.describe(e)
 	if err != nil {

@@ -14,5 +14,5 @@ func HumanBytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %ciB",
-		float64(n)/float64(div), "KMGTP"[exp])
+		float64(n)/float64(div), "KMGTPE"[exp])
 }

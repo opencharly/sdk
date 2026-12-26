@@ -33,8 +33,8 @@ import (
 // charly command family both call.
 
 // StateHostMechanisms holds the one function the load and save bodies need and this module does not have: the loader of
-// a per-host charly.yml. A program that has the loader registers it with RegisterDeployStateHost. Without it the write
-// paths do nothing, and the read paths find no file.
+// a per-host charly.yml. A program that has the loader registers it with RegisterDeployStateHost. Without it
+// SaveDeployState and CleanDeployEntry do nothing unless the caller gives a reader, and LoadDeployConfig finds no file.
 //
 // The loader never branches on a deploy kind, and the deploy-kind-specific marshal is NOT here: it is the caller's
 // responsibility, supplied as a callback to SaveDeployConfig.
@@ -45,7 +45,7 @@ type StateHostMechanisms struct {
 }
 
 // DeployStateHost is what RegisterDeployStateHost was given. Nil-safe: the write paths (SaveDeployState /
-// CleanDeployEntry) no-op when it is nil; LoadDeployConfig returns (nil, nil) (absent file) so
+// CleanDeployEntry) no-op when it is nil and the caller gives no reader; LoadDeployConfig returns (nil, nil) (absent file) so
 // the read-only validate/inspect paths work without a registration. A plugin/SDK consumer that
 // never writes the per-host ledger leaves it nil.
 var DeployStateHost *StateHostMechanisms

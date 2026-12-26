@@ -29,7 +29,7 @@ func registryDo(t *testing.T, h http.Handler, method, path string) *httptest.Res
 	return rec
 }
 
-// THE ENUMERATION: exactly these reads answer, and every mutating method refuses.
+// THE ENUMERATION: these reads answer, and every mutating method is refused.
 func TestRegistryServesExactlyTheFourReads(t *testing.T) {
 	s, manifest, payloadDigest, payload := registryFixture(t)
 	h := Registry(s)
@@ -71,5 +71,32 @@ func TestRegistryServesExactlyTheFourReads(t *testing.T) {
 	rec := registryDo(t, h, http.MethodGet, "/v2/registry/blobs/"+payloadDigest)
 	if body, _ := io.ReadAll(rec.Body); string(body) != payload {
 		t.Fatalf("blob body = %q, want %q", body, payload)
+	}
+}
+
+// TestTheRegistryServesWhatLeavesItsTypeOut: OCI does not require the media type in a manifest or an index. A file that
+// only looks a little like one is not served as one.
+func TestTheRegistryServesWhatLeavesItsTypeOut(t *testing.T) {
+	s := OpenStoreDir(t.TempDir())
+	for content, want := range map[string]string{
+		`{"schemaVersion":2,"manifests":[]}`:                      MediaTypeOCIIndex,
+		`{"schemaVersion":2,"config":{},"layers":[]}`:             mediaTypeOCIManifest,
+		`{"schemaVersion":2}`:                                     "",
+		`{"manifests":[]}`:                                        "",
+		`{"schemaVersion":2,"mediaType":"text/x","manifests":[]}`: "",
+		`no JSON`: "",
+	} {
+		dgst, err := s.PutBlob([]byte(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := registryDo(t, Registry(s), http.MethodGet, "/v2/x/manifests/"+dgst)
+		if want == "" {
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("%s: %d", content, rec.Code)
+			}
+		} else if got := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || got != want {
+			t.Errorf("%s: %d, %q, want %q", content, rec.Code, got, want)
+		}
 	}
 }

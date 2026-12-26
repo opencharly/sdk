@@ -31,8 +31,8 @@ func put(t *testing.T, s *Store, e Entry) string {
 	return manifest
 }
 
-// TestTheStoreIsOneDirectoryOfTheCache: every kind of item is in the same store (D-STORE-3), below the root the
-// user sets (D-STORE-1).
+// TestTheStoreIsOneDirectoryOfTheCache: Open and OpenImageStore give the same store (D-STORE-3), below the root the user
+// sets (D-STORE-1).
 func TestTheStoreIsOneDirectoryOfTheCache(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_HOME", root)
@@ -49,7 +49,7 @@ func TestTheStoreIsOneDirectoryOfTheCache(t *testing.T) {
 	}
 }
 
-// TestAnEntryIsAnImageManifest: the layers are the files, the config is the record with the key and the time, and
+// TestAnEntryIsAnImageManifest: the layers are the files, those of a tree after its list, the config is the record with the key and the time, and
 // the index names the entry by its key (D-STORE-3, D-STORE-6).
 func TestAnEntryIsAnImageManifest(t *testing.T) {
 	s := OpenStoreDir(t.TempDir())
@@ -222,7 +222,7 @@ func TestTheRegistryServesManifests(t *testing.T) {
 	}
 }
 
-// TestARefreshChangesNoEntry: asking again for what a name means makes a new entry and leaves the old one as it was,
+// TestARefreshChangesNoEntry: asking again for what a name means makes a new manifest and changes no manifest that is there,
 // also when the answer is the same. Another key with the same content keeps its own time (D-STORE-3, D-STORE-6).
 func TestARefreshChangesNoEntry(t *testing.T) {
 	s := OpenStoreDir(t.TempDir())

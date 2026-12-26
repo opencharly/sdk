@@ -20,7 +20,7 @@ func TestMain(m *testing.M) {
 	reexectest.Record()
 	cache, err := os.MkdirTemp("", "charly-deploykit-test-") // no test writes into the cache of the user
 	if err == nil {
-		err = os.Setenv("CHARLY_CACHE_DIR", cache)
+		err = os.Setenv("CHARLY_CACHE_HOME", cache)
 	}
 	if err != nil {
 		panic(err)

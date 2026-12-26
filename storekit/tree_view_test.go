@@ -60,7 +60,7 @@ func contents(t *testing.T, dir string) map[string]string {
 	return found
 }
 
-// repository is a directory with everything a repository can hold.
+// repository is a directory with files, directories and links, as a repository can hold them.
 func repository(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -209,8 +209,8 @@ func TestAViewOfAnEmptyDirectoryIsAnEmptyDirectory(t *testing.T) {
 	}
 }
 
-// TestAViewHasWhatWasStoredAndNothingElse (D-STORE-3): nobody replaces a file of a view, adds one or takes one away,
-// so the same tree always shows the same content. Whatever else stands at its path is no view.
+// TestAViewHasWhatWasStoredAndNothingElse (D-STORE-3): without a change of modes, nobody replaces a file of a view, adds one or
+// takes one away, so the same tree shows the same content. Whatever else stands at its path is no view.
 func TestAViewHasWhatWasStoredAndNothingElse(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("no mode stops root")
