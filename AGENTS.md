@@ -3,9 +3,8 @@
 The OpenCharly plugin SDK (`github.com/opencharly/sdk`): the plugin serve surface
 (root package `sdk`), the plugin-author helpers (`kit/`), the InstallPlan
 step vocabulary (`deploykit/`), the Containerfile render machinery (`buildkit/`),
-the container-engine client (`enginekit/`), the unified-config parse
-(`loaderkit/`), the agent control plane (`agentkit/`), and the shared VM types
-(`vmshared/`). It is a CONSUMER of the separate contract module
+the container-engine client (`enginekit/`), the agent control plane
+(`agentkit/`), and the shared VM types (`vmshared/`). It is a CONSUMER of the separate contract module
 **`github.com/opencharly/spec`** (wire/IR/param types, proto, CUE schema source,
 fabric primitives) — it does not own or generate them.
 
@@ -15,8 +14,7 @@ must be true here, and the umbrella `AGENTS.md` says how to follow it: its autho
 decide every disagreement, and this file only adds what `sdk` alone needs.
 
 **Every package here is a RENDERER of a shape DESIGN.md owns.** `deploykit/` renders
-InstallPlan steps, `buildkit/` renders a Containerfile, `loaderkit/` parses the
-unified config, and `vmshared/` carries the VM types (`kit/`, `enginekit/` and
+InstallPlan steps, `buildkit/` renders a Containerfile, and `vmshared/` carries the VM types (`kit/`, `enginekit/` and
 `agentkit/` the same way). A hand-written shape in the SDK that DESIGN.md does not
 define is a **defect, not an implementation detail**: it is reimplemented to the DESIGN
 shape (`/charly-internals:design`), and deleted in that same cutover (C6).
@@ -28,7 +26,7 @@ Canonical files:
 - `sdk.go`, `describe.go`, `verb.go`, `executor.go`, `relay.go` — the root-package
   serve surface, the `describe` answer, the host-descriptor executor client and the
   streaming primitives.
-- `kit/`, `deploykit/`, `buildkit/`, `enginekit/`, `loaderkit/`, `agentkit/`,
+- `kit/`, `deploykit/`, `buildkit/`, `enginekit/`, `agentkit/`,
   `vmshared/` — the per-surface mechanism packages.
 - `.github/workflows/ci.yml` — the Go gates (gofmt, vet, test, cross-compile
   matrix for `amd64`, `arm64`, `arm`, `386`).

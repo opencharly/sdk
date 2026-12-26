@@ -15,7 +15,7 @@ import (
 // init_scope_test.go — init selection reads each candy's #Content resolved for the image. A
 // service declared only under an `os_override:` tag section selects that init on the image whose
 // tag chain matches the section and on no other image. The fixtures carry the scan-time
-// InitSystems map PopulateCandyInitSystem fills, so the unmodified scan-time reader selects the
+// InitSystems map the host fills, so the unmodified scan-time reader selects the
 // init for every image and the per-image assertions fail without the image-scoped reader.
 
 // archOnlyInitServiceCandy declares a service only under `os_override.arch`, and the scan-time

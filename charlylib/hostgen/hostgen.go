@@ -2,8 +2,7 @@
 // list (`<name>@<tag>` lines, the format of charly's scripts/host-command-plugins.txt): a go.mod
 // requiring the sdk and each pinned plugin, and a main.go registering each plugin with
 // charlylib.Run. It names no plugin; adding one changes only the pins. Used by the
-// cmd/charly-lib-gen command (the release build) and by deploykit's check-bed build of the
-// in-development package.
+// cmd/charly-lib-gen command (the release build).
 package hostgen
 
 import (

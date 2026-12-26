@@ -16,11 +16,11 @@ import (
 // which is how EVERY box the superproject builds is reached after the box inversion (boxes live
 // in the box/<distro> submodules, mounted as import namespaces).
 //
-// Before BoxOwner these collectors read the qualified name through the flat, root-internal
-// cfg.BoxConfig / cfg.WalkBaseChain lookups, found nothing, and returned an EMPTY result — so an
-// imported box baked no ai.opencharly.description (ADE's plan: label, leaving `charly check box`
+// A collector that read the qualified name through the flat, root-internal cfg.BoxConfig /
+// cfg.WalkBaseChain lookups would find nothing and return an EMPTY result — so an
+// imported box would bake no ai.opencharly.description (ADE's plan: label, leaving `charly check box`
 // answering "No plan steps defined for this image" and exiting GREEN), no port (hence no EXPOSE),
-// no volume, security, shell or alias. Each test below fails on the pre-fix code.
+// no volume, security, shell or alias.
 
 // nsFixture builds a root Config importing one namespace `distro` that owns a two-level base
 // chain (`app` on `base`), plus the flat candy map shared across namespaces (its keys are bare
@@ -131,8 +131,7 @@ func TestBoxDirectCandies_ImportedBoxResolvesOwnCandies(t *testing.T) {
 
 // TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel is the discriminating guard for the
 // defect: an imported box MUST bake a non-empty ai.opencharly.description, carrying both its
-// candy-chain plans and its own box-level plan. Pre-fix the set was nil and the label was omitted
-// entirely, so `charly check box` found no plan and passed vacuously.
+// candy-chain plans and its own box-level plan. Without the label `charly check box` finds no plan and passes vacuously.
 func TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel(t *testing.T) {
 	root, layers := nsFixture()
 	readers := make(map[string]spec.CandyReader, len(layers))
@@ -177,7 +176,7 @@ func TestCollectBoxEndpoints_ImportedBoxInheritsChainEndpoints(t *testing.T) {
 }
 
 // Two candies providing one endpoint name: identical definitions merge, different ones are an
-// authoring error that every consumer surfaces — the projection (validate/inspect), the baked
+// authoring error that every consumer surfaces — the baked
 // labels (render-prep) and the Containerfile EXPOSE — instead of silently keeping one.
 func TestCollectBoxEndpoints_ConflictSurfacesEverywhere(t *testing.T) {
 	cfg := boxCfg(map[string][]string{"app": {"a", "b"}})
@@ -192,14 +191,6 @@ func TestCollectBoxEndpoints_ConflictSurfacesEverywhere(t *testing.T) {
 	_, err := CollectBoxEndpoints(cfg, clash, "app")
 	if err == nil || !strings.Contains(err.Error(), `"web"`) || !strings.Contains(err.Error(), "a and b") {
 		t.Fatalf("conflict: want an error naming web, a and b, got %v", err)
-	}
-	readers := map[string]spec.CandyReader{}
-	for k, v := range clash {
-		readers[k] = v
-	}
-	var view spec.ResolvedBoxView
-	if err := ProjectBoxAggregates(cfg, readers, "app", &buildkit.ResolvedBox{}, &view); err == nil {
-		t.Fatal("ProjectBoxAggregates must fail on an endpoint conflict")
 	}
 	g := NewRenderGenerator()
 	g.Config, g.Candies = cfg, clash
@@ -250,20 +241,15 @@ func TestCollectBoxEndpoints_OneAddressUnderTwoNames(t *testing.T) {
 	}
 }
 
-// A candy-chain walk error (here an unknown candy) is NOT an endpoint conflict: the projection and
-// the EXPOSE emission leave the aggregate empty like every other chain collector, so plugin-box's
+// A candy-chain walk error (here an unknown candy) is NOT an endpoint conflict: the
+// EXPOSE emission leaves the aggregate empty like every other chain collector, so plugin-box's
 // validation reports the unknown candy with its own wording (did-you-mean) instead of this early,
-// terser error preempting it — the regression sdk#682 introduced and this fixes.
+// terser error preempting it.
 func TestCollectBoxEndpoints_ChainErrorIsNotFatal(t *testing.T) {
 	cfg := boxCfg(map[string][]string{"app": {"nonexistent"}})
 	layers := map[string]CandyModel{}
 	if _, err := CollectBoxEndpoints(cfg, layers, "app"); err == nil || IsEndpointConflict(err) {
 		t.Fatalf("an unknown candy must be a chain error, not a conflict: %v", err)
-	}
-	readers := map[string]spec.CandyReader{}
-	var view spec.ResolvedBoxView
-	if err := ProjectBoxAggregates(cfg, readers, "app", &buildkit.ResolvedBox{}, &view); err != nil {
-		t.Fatalf("ProjectBoxAggregates must not fail on a chain error (plugin-box reports it): %v", err)
 	}
 	g := NewRenderGenerator()
 	g.Config = cfg
@@ -336,10 +322,8 @@ func TestCollectBoxAlias_ImportedBoxCollectsCandyAndBoxAliases(t *testing.T) {
 	}
 }
 
-// TestCollectChainDataEntries_ImportedBoxCollectsChainData covers the ELEVENTH site — the one a
-// token-keyed grep for `BoxConfig(boxName)` missed, because it spelled the same lookup
-// `BoxConfig(current)` inside a hand-rolled copy of the base-chain walk. Pre-fix an imported box
-// emitted NO ai.opencharly.data entries at all.
+// TestCollectChainDataEntries_ImportedBoxCollectsChainData: an imported box has its
+// ai.opencharly.data entries.
 //
 // The assertions are on the entry's CONTENT (volume / staging / candy / dest), not on mere
 // non-emptiness: a length check alone would pass on a wrongly-derived staging path, and the whole

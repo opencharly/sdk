@@ -1,19 +1,14 @@
 package deploykit
 
-// deploy_state_test.go — sdk-level coverage for the deploy STATE-MODEL body relocated
-// out of charly/deploy.go into sdk/deploykit by K5-Unit-1. The moved functions had ZERO
-// sdk-level tests (the pr-validator F1/F2 finding on sdk PR #54); these tests exercise
-// them LIVE in the sdk gate so (a) each would FAIL without the moved code (check-coverage
-// gate) and (b) the green `go test ./...` output is a real live invocation of the moved
-// code (earning `analysed on a live system` honestly).
+// deploy_state_test.go — sdk-level coverage for the deploy STATE-MODEL.
 //
 // Coverage:
-//   - ExportAllBox against a constructed *spec.ResolvedProject (the #67 keystone).
+//   - ExportAllBox against a constructed *spec.ResolvedProject.
 //   - SaveDeployConfig round-trip through a stub DeployStateHost (the 1-op
 //     LoadUnifiedDeployConfig seam) + CHARLY_DEPLOY_CONFIG tempdir redirect + a stub
 //     marshalNode callback (exercises LoadDeployConfig's fail-safe, and the atomic
-//     tempfile+rename write). The deploy-kind-specific marshal
-//     itself is tested charly-side (it lives in charly/deploy_nodeform.go).
+//     tempfile+rename write). The real
+//     marshalNode is MarshalDeployNode, in deploy_nodeform.go.
 //   - RegisterDeployStateHost seam (the charly init hook, 1-op).
 //   - The pure helpers DescriptionInfo / IsSameBaseBox / RemoveBySource / RemoveByExactSource.
 
@@ -32,9 +27,9 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// --- ExportAllBox — the #67 keystone (#ResolvedProject envelope → DeployConfig) ---
+// --- ExportAllBox (#ResolvedProject envelope → DeployConfig) ---
 
-// TestExportAllBox_ProjectsBoxAuthoredOverlayFromResolvedProject pins the #67 keystone:
+// TestExportAllBox_ProjectsBoxAuthoredOverlayFromResolvedProject pins that
 // ExportAllBox reads the box-authored deploy-overlay surfaces (description /
 // env / env_file / security / network) off the spec.ResolvedProject envelope -- NOT a
 // live *Config graph. A box with at least one set field is emitted; a fully-zero box is
@@ -112,15 +107,14 @@ func TestExportAllBox_NilSafe(t *testing.T) {
 // caller-supplied marshalNode callback per entry,
 // and the atomic tempfile+os.Rename write. CHARLY_DEPLOY_CONFIG redirects the write to a
 // tempdir so the test never touches the operator's real per-host overlay. The marshalNode
-// stub emits a simple node-form body (the deploy-kind-specific marshal lives in
-// charly/deploy_nodeform.go and is tested charly-side).
+// stub emits a simple node-form body (the real one is MarshalDeployNode).
 func TestSaveDeployConfig_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "charly.yml")
 	t.Setenv(kit.DeployConfigEnv, dest)
 
 	// Stub the ONE host Mechanism SaveDeployConfig reaches through DeployStateHost (the
-	// LoadUnified hop for the fail-safe re-check). The marshal is the caller's callback.
+	// read for the fail-safe re-check). The marshal is the caller's callback.
 	stub := &StateHostMechanisms{
 		LoadUnifiedDeployConfig: func(configDir string) (*DeployConfig, error) {
 			return nil, nil // absent file → LoadDeployConfig returns (empty, nil) → fail-safe passes
@@ -315,9 +309,7 @@ func TestRemoveByExactSource(t *testing.T) {
 	}
 }
 
-// TestFindDeployNode covers the whole-tree name search (Cutover B unit 5, P13-KERNEL-B —
-// moved from charly/k3s_post.go's findDeployNodeByName/findDeployNodePtrByName, which had
-// no dedicated test coverage in charly; this closes that gap at the new home). A node may
+// TestFindDeployNode covers the whole-tree name search. A node may
 // be found at the top level or anywhere in the ONE ordered member tree (both positions, at
 // any depth); a name present nowhere in the tree returns nil.
 func TestFindDeployNode(t *testing.T) {
@@ -358,12 +350,10 @@ func TestFindDeployNode(t *testing.T) {
 	}
 }
 
-// TestFindVmDeployNode_AmbiguousFallbackErrors covers RCA #14 (FINAL/K5 unit
-// 6a): the step-3 fallback scan (matching by vm entity when the caller's name
+// TestFindVmDeployNode_AmbiguousFallbackErrors: the step-2 fallback scan (matching by vm entity when the caller's name
 // doesn't key a top-level entry directly) must ERROR on 2+ candidates, never
-// first-win — proven live to silently return a DIFFERENT (unrelated) deploy's
-// node across separate process runs, because Go randomizes map iteration
-// order per process. Steps 1-2 (exact key match) stay unambiguous by
+// first-win: Go randomizes map iteration order, so that would return
+// an unrelated deploy's node in some runs. Step 1 (exact key match) is unambiguous by
 // construction and must never error.
 func TestFindVmDeployNode_AmbiguousFallbackErrors(t *testing.T) {
 	deploys := map[string]DeployNode{
@@ -428,8 +418,8 @@ func TestFindVmDeployNode_AmbiguousFallbackErrors(t *testing.T) {
 
 // vmDescent is the loader-STAMPED host-libvirt vm descent — the substrate
 // plugin's declared #DeployTraits (ssh venue + exclusive host-resource lease)
-// projected by spec.DescentFromTraits. Every node a LoadUnified'd project or a
-// per-host overlay read produces carries this shape (loaderkit.StampDeployDescents),
+// projected by spec.DescentFromTraits. Every node a loaded project or a
+// per-host overlay read produces carries this shape,
 // so it is the realistic fixture for a persisted vm deploy node.
 func vmDescent() *spec.DescentDescriptor {
 	return spec.DescentFromTraits(&spec.DeployTraits{Venue: "ssh", MachineVenue: true, ExclusiveVenue: true})
@@ -505,8 +495,7 @@ func TestPathLeaf(t *testing.T) {
 	}
 }
 
-// TestClassifyNodeTarget covers the W4 pure-helpers relocation (moved from
-// charly/deploy_add_cmd.go): node.Target wins when set; otherwise a
+// TestClassifyNodeTarget: node.Target wins when set; otherwise a
 // ref-based deploy's path LEAF classifies "host"/"local" as the local
 // target and everything else as pod.
 func TestClassifyNodeTarget(t *testing.T) {
@@ -533,13 +522,11 @@ func TestClassifyNodeTarget(t *testing.T) {
 	}
 }
 
-// TestSaveDeployState_PluginSideReader pins the #55 K4 config-write seam-collapse: a NON-NIL
+// TestSaveDeployState_PluginSideReader pins that a NON-NIL
 // injected reader makes SaveDeployState persist deploy-state even when DeployStateHost is nil —
-// the OUT-OF-PROCESS command:deploy case, where the write now runs plugin-side (deploykit.SaveDeployState
-// with the plugin's own loader-backed reader + loader-threaded Primaries) instead of over the deleted
-// "deploy-config-save-state" host seam. Without the reader param, SaveDeployState returns early at
-// `if DeployStateHost == nil` and writes NOTHING, so this test FAILS on the pre-refactor code
-// (check-coverage gate).
+// the OUT-OF-PROCESS command:deploy case, where the write runs plugin-side (deploykit.SaveDeployState
+// with the plugin's own loader-backed reader + loader-threaded Primaries). Without the reader param, SaveDeployState returns early at
+// `if DeployStateHost == nil` and writes NOTHING.
 func TestSaveDeployState_PluginSideReader(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "charly.yml")
@@ -628,14 +615,8 @@ func TestApplyDeployState_EmptyEngineDoesNotClear(t *testing.T) {
 	}
 }
 
-// TestCleanDeployEntry_RemovesTheProvidesSection is opencharly/sdk#634: a removal that empties
-// the provides lists must DELETE the section from the FILE. Before the fix, SaveDeployConfig
-// wrote `provides:` only when the config carried one, so a nil Provides meant "nothing to write"
-// and the stale section survived while the removal printed "Removed env provides from <box>" —
-// measured on a real deployment: two remove runs each reported the removal and the
-// `source: immich-cdi` entry survived both.
-//
-// FAILS WITHOUT THE CHANGE: the file still carries `provides:` (and its entry) after the clean.
+// TestCleanDeployEntry_RemovesTheProvidesSection: a removal that empties
+// the provides lists must DELETE the section from the FILE (opencharly/sdk#634).
 // A second deploy keeps the file alive, so the assertion exercises the SAVE path rather than the
 // empty-config file-removal branch.
 func TestCleanDeployEntry_RemovesTheProvidesSection(t *testing.T) {
