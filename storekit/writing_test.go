@@ -77,6 +77,15 @@ func TestABlobIsAFile(t *testing.T) {
 			if s.HasBlob(dgst) {
 				t.Error("the store says that it has the blob")
 			}
+			if list, err := s.Blobs(); err != nil || len(list) != 0 {
+				t.Errorf("the store lists %v, %v", list, err)
+			}
+			if free, err := s.UnreferencedBlobs(); err != nil || len(free) != 0 {
+				t.Errorf("a sweep would take %v, %v", free, err)
+			}
+			if same, err := SameFile(at, beside); same || err != nil {
+				t.Errorf("a view of it is right: %v, %v", same, err)
+			}
 			if ok, err := s.Intact(dgst); ok || err == nil {
 				t.Errorf("intact: %v, %v", ok, err)
 			}

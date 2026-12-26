@@ -9,9 +9,7 @@ import (
 
 // captureStderr runs fn with os.Stderr redirected to a pipe and returns whatever was written.
 // A shared kit test helper (agent_forward_test.go asserts
-// loud-warning behavior with it). Given its own file (#55 U5) when tunnel_metadata_test.go — the dead
-// tunnel-config duplicate it had been co-located with — was retired; the helper is generic and
-// outlives that file.
+// loud-warning behavior with it).
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
 	orig := os.Stderr

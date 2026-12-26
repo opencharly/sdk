@@ -201,8 +201,8 @@ func (s *Store) ReadBlob(dgst string) ([]byte, error) {
 
 // PutBlob writes bytes into the store as a content-addressed blob and returns their digest. A blob that has the content
 // of its digest is never touched again: link(2) creates it, and the first of several writers wins. A rename over it would
-// let a concurrent link(2) or open(2) fail with ENOENT for a path that never stops existing (measured: btrfs ~47%, tmpfs
-// ~2.5% of the attempts). Only a damaged file is replaced so, because every read of it fails anyway.
+// let a concurrent link(2) or open(2) fail with ENOENT for a path that never stops existing. Only a damaged file is
+// replaced so, because every read of it fails anyway.
 func (s *Store) PutBlob(data []byte) (string, error) { return s.putStream(bytes.NewReader(data)) }
 
 // putFile is PutBlob for the content of a file of any size. The file stays where it is.
@@ -350,7 +350,7 @@ func (s *Store) AddFile(path, want string) (string, error) {
 	return dgst, linkIntoStore(path, blob, dgst)
 }
 
-// Blobs lists the digests the store holds, sorted.
+// Blobs lists the digests the store holds, sorted. A blob is a regular file: a directory or a link is none.
 func (s *Store) Blobs() ([]string, error) {
 	var out []string
 	algs, err := os.ReadDir(filepath.Join(s.dir, blobDir))
@@ -369,7 +369,7 @@ func (s *Store) Blobs() ([]string, error) {
 			return nil, err
 		}
 		for _, e := range ents {
-			if e.IsDir() || strings.HasSuffix(e.Name(), tempSuffix) {
+			if !e.Type().IsRegular() || strings.HasSuffix(e.Name(), tempSuffix) {
 				continue
 			}
 			out = append(out, alg.Name()+":"+e.Name())
@@ -406,13 +406,13 @@ func (s *Store) LinkBlob(dgst, dest string) error {
 }
 
 // SameFile reports whether two paths are the same file — the measurable form of "the view and
-// the blob are one set of bytes". Callers ASSERT this rather than assuming it.
+// the blob are one set of bytes". A link is not the file it leads to. Callers ASSERT this rather than assuming it.
 func SameFile(a, b string) (bool, error) {
-	fa, err := os.Stat(a)
+	fa, err := os.Lstat(a)
 	if err != nil {
 		return false, err
 	}
-	fb, err := os.Stat(b)
+	fb, err := os.Lstat(b)
 	if err != nil {
 		return false, err
 	}
