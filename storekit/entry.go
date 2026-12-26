@@ -300,7 +300,7 @@ func (s *Store) LookupEntry(key string) (e *Entry, ok bool, err error) {
 // Settled runs a read that begins at the index, such as a lookup and the reading of what it found, and takes no lock
 // (D-STORE-3). While it runs, another process may give the key a new entry, and a sweep may take what the old one had.
 // Then the index is another one, so what the read answered with ErrDamaged says nothing, and it runs again. In a store
-// that others change all the time this ends after 30 seconds, with the last answer.
+// that others change all the time, the read that ends after more than 30 seconds is the last one, and its answer counts.
 func (s *Store) Settled(read func() error) error { return s.settledWithin(read, layoutLockWait) }
 
 func (s *Store) settledWithin(read func() error, wait time.Duration) error {

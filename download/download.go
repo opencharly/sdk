@@ -93,7 +93,7 @@ func Get(ctx context.Context, store *storekit.Store, req Request) (string, error
 func stored(store *storekit.Store, req Request) (string, bool, error) {
 	pinned := pin(req)
 	if pinned == "" {
-		return first(store, req)
+		return recalled(store, req)
 	}
 	entry, ok, err := lookup(store, req)
 	if err != nil {
@@ -117,8 +117,8 @@ func stored(store *storekit.Store, req Request) (string, bool, error) {
 	return pinned, true, record(store, req.URL, pinned, "")
 }
 
-// first is the digest the first download of the URL gave. A refresh asks the server.
-func first(store *storekit.Store, req Request) (dgst string, there bool, err error) {
+// recalled finds the file that the entry of the URL has. On a refresh it finds none, so the server is asked.
+func recalled(store *storekit.Store, req Request) (dgst string, there bool, err error) {
 	if req.Refresh {
 		return "", false, nil
 	}

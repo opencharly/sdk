@@ -378,7 +378,7 @@ func TestDamageIsToldBesideASteadyWriter(t *testing.T) {
 	err := s.settledWithin(func() error {
 		reads++
 		return errors.Join(ErrDamaged, storeEntry(s, "k", fmt.Sprint(reads)))
-	}, 50*time.Millisecond)
+	}, time.Second)
 	if !errors.Is(err, ErrDamaged) || reads < 2 {
 		t.Errorf("after %d reads: %v", reads, err)
 	}

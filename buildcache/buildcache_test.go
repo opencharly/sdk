@@ -737,13 +737,43 @@ func TestKey_AFileBehindALinkIsNotBesideIt(t *testing.T) {
 	}
 }
 
-// TestKey_AFileBehindALinkMayBeClosed: such a file ends no build that does not need it.
+// TestKey_SeesWhichDirectoryALinkLeadsTo, also when that directory was read before and the link outside the source changed.
+func TestKey_SeesWhichDirectoryALinkLeadsTo(t *testing.T) {
+	above, src := t.TempDir(), testModule(t, t.TempDir())
+	write(t, filepath.Join(above, "v1", "a.go"), "package v // one\n")
+	write(t, filepath.Join(above, "v2", "a.go"), "package v // two\n")
+	for link, at := range map[string]string{"a": "v1", "b": "v2", "c": "cur"} {
+		if err := os.Symlink(filepath.Join(above, at), filepath.Join(src, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := make([]string, 0, 2)
+	for _, now := range []string{"v1", "v2"} {
+		cur := filepath.Join(above, "cur")
+		_ = os.Remove(cur) // there is none the first time
+		if err := os.Symlink(now, cur); err != nil {
+			t.Fatal(err)
+		}
+		key, err := ComputeKey(t.Context(), src, "plugin-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, key.String())
+	}
+	if keys[0] == keys[1] {
+		t.Error("the link leads to another directory, and the key is the same")
+	}
+}
+
+// TestKey_AFileBehindALinkMayBeClosed: what the user cannot read ends no build that does not need it.
 func TestKey_AFileBehindALinkMayBeClosed(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("no mode stops root")
 	}
 	src, closed := testModule(t, t.TempDir()), filepath.Join(t.TempDir(), "closed")
-	if err := errors.Join(os.WriteFile(closed, nil, 0o000), os.Symlink(closed, filepath.Join(src, "note"))); err != nil {
+	beside := filepath.Dir(src)
+	if err := errors.Join(os.WriteFile(closed, nil, 0o000), os.Symlink(closed, filepath.Join(src, "note")), os.Symlink("..", filepath.Join(src, "up")),
+		os.WriteFile(filepath.Join(beside, "file"), nil, 0o000), os.Mkdir(filepath.Join(beside, "directory"), 0o000)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ComputeKey(t.Context(), src, "plugin-test"); err != nil {

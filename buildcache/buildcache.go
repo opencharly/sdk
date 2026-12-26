@@ -325,9 +325,9 @@ func askGo(ctx context.Context, dir string, into any, args ...string) error {
 
 // hashDirContent feeds every regular file under root into h: its path below root and its bytes. Go compiles what is
 // behind a link, so a link to a file counts as that file, and a link to a directory as its text and what is in the
-// directory, wherever that stands. Each directory is read once. A link to nothing, or to a file the user cannot read,
-// counts as its text: the build says so if it needs the file. The mode of a file stays out: `go build` does not read it,
-// and a view from the store does not have it.
+// directory, wherever that stands. Each directory is read once and has a number, which stands for it where a link leads
+// to it again. A link to nothing counts as its text, and what the user cannot read as its path: the build says so if it
+// needs it. The mode of a file stays out: `go build` does not read it, and a view from the store does not have it.
 //
 // .git is skipped, the directory and the file that a worktree or a submodule has in its place: it says nothing about the
 // bytes the compiler reads, and the file names a place on this host. A submodule bump still invalidates, because it
@@ -337,25 +337,33 @@ func hashDirContent(h io.Writer, root string) error {
 	if err != nil {
 		return err
 	}
-	return hashTree(h, top, map[string]bool{})
+	return hashTree(h, top, map[string]int{})
 }
 
-// hashTree is hashDirContent for a root without a link in its path. seen has the directories that were read.
-func hashTree(h io.Writer, root string, seen map[string]bool) error {
+// hashTree is hashDirContent for a root without a link in its path. seen has the number of each directory that was read.
+func hashTree(h io.Writer, root string, seen map[string]int) error {
 	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			fmt.Fprintf(h, "unreadable %s\n", rel)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" || seen[path] {
+			if d.Name() == ".git" {
 				return filepath.SkipDir
 			}
-			seen[path] = true
+			if n, read := seen[path]; read {
+				fmt.Fprintf(h, "D %d\n", n)
+				return filepath.SkipDir
+			}
+			seen[path] = len(seen)
 			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
 		}
 		switch {
 		case d.Name() == ".git":
@@ -363,6 +371,9 @@ func hashTree(h io.Writer, root string, seen map[string]bool) error {
 			return hashLink(h, path, rel, seen)
 		case d.Type().IsRegular():
 			sum, err := hashFile(path)
+			if errors.Is(err, fs.ErrPermission) {
+				sum, err = "unreadable", nil
+			}
 			if err != nil {
 				return err
 			}
@@ -372,7 +383,7 @@ func hashTree(h io.Writer, root string, seen map[string]bool) error {
 	})
 }
 
-func hashLink(h io.Writer, path, rel string, seen map[string]bool) error {
+func hashLink(h io.Writer, path, rel string, seen map[string]int) error {
 	text, err := os.Readlink(path)
 	if err != nil {
 		return err
