@@ -3,7 +3,7 @@ package deploykit
 // install_build.go — the InstallPlan compiler.
 //
 // BuildDeployPlan walks a resolved image plus its candy set and produces
-// an InstallPlan (charly/install_plan.go) — the IR that both the OCI target
+// an InstallPlan — the IR that both the OCI target
 // (Containerfile emission) and the host target (shell + podman execution)
 // consume.
 //

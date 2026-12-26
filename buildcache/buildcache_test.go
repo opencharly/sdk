@@ -651,8 +651,8 @@ func TestKey_IsTheSameForAViewOfTheSource(t *testing.T) {
 
 // TestKey_GOFLAGSIsMechanical — the GOFLAGS axis: the rule must be a RULE, not a list.
 func TestKey_GOFLAGSIsMechanical(t *testing.T) {
-	// A path-valued input contributes its CONTENT,
-	// never its location — applied mechanically to ANY `-flag=<existing path>`, not to a list of the
+	// An absolute path contributes its CONTENT,
+	// never its location — applied mechanically to ANY `-flag=<existing absolute path>`, not to a list of the
 	// flags we happen to know. Proved by composition with an EXPLICIT environment.
 	flagA, flagB := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(flagA, "modfile"), "module m\n")

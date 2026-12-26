@@ -442,10 +442,10 @@ func envComponents(srcDir string, env []string) map[string]string {
 }
 
 // goflagsIdentity renders GOFLAGS as a CONTENT identity: every flag and value is kept verbatim,
-// EXCEPT that a flag value which resolves to an existing FILESYSTEM ENTRY is replaced by that entry's
-// content identity.
+// EXCEPT that an absolute path of an existing FILESYSTEM ENTRY is replaced by that entry's
+// content identity. A relative value stays, with the content of the entry it names in srcDir beside it.
 //
-// The rule is "a path-valued input contributes its content, never its location", applied MECHANICALLY
+// The rule is "an absolute path contributes its content, never its location", applied MECHANICALLY
 // to any flag — not to the handful of flags we happen to know about today (`-overlay`, `-modfile`,
 // `-pkgdir`). A future Go release adding another path-valued flag is therefore covered without an edit
 // here, which is the whole point of stating it as a rule rather than a list.
@@ -456,8 +456,8 @@ func envComponents(srcDir string, env []string) map[string]string {
 // packages), and a directory left verbatim would re-embed a path through the very rule meant to remove
 // them.
 //
-// The trigger is deliberately conservative: only a `-flag=value` form whose value EXISTS ON DISK is
-// rewritten. A value that does not exist is left verbatim — it cannot differ by location, and
+// The trigger is deliberately conservative: only a `-flag=value` form whose value EXISTS ON DISK gets
+// a content identity. A value that does not exist is left verbatim — it cannot differ by location, and
 // rewriting it would invent a distinction the cache does not need; the failure direction there is a
 // false MISS (a needless rebuild), never a wrong hit, which is the conservative side. A value that
 // exists but cannot be read is named (`unreadable:<digest>`), never silently dropped.

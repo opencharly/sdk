@@ -480,7 +480,7 @@ func ExportAllBox(rp *spec.ResolvedProject) *DeployConfig {
 	sort.Strings(names)
 	for _, name := range names {
 		view := rp.Boxes[name]
-		// Schema v4: Tunnel / DNS / Engine are not sourced from BoxConfig (they are
+		// Tunnel / DNS / Engine are not sourced from BoxConfig (they are
 		// deploy-only).
 		entry := DeployNode{
 			Description: view.Description,

@@ -23,17 +23,17 @@ func TestCacheRootHonoursTheCacheOverrides(t *testing.T) {
 	t.Run("CHARLY_CACHE_DIR relocates it", func(t *testing.T) {
 		t.Setenv("CHARLY_CACHE_HOME", "")
 		t.Setenv("CHARLY_CACHE_DIR", "/tmp/explicit-charly-cache")
-		assertCacheRootAndStore(t, "/tmp/explicit-charly-cache")
+		assertCacheRoot(t, "/tmp/explicit-charly-cache")
 	})
 
 	t.Run("CHARLY_CACHE_HOME wins when both are set", func(t *testing.T) {
 		t.Setenv("CHARLY_CACHE_DIR", "/tmp/explicit-charly-cache")
 		t.Setenv("CHARLY_CACHE_HOME", "/tmp/charly-cache-home")
-		assertCacheRootAndStore(t, "/tmp/charly-cache-home")
+		assertCacheRoot(t, "/tmp/charly-cache-home")
 	})
 }
 
-func assertCacheRootAndStore(t *testing.T, wantRoot string) {
+func assertCacheRoot(t *testing.T, wantRoot string) {
 	t.Helper()
 	got, err := CacheDir()
 	if err != nil {

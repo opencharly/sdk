@@ -7,8 +7,8 @@ package deploykit
 //   - SaveDeployConfig round-trip through a stub DeployStateHost (the 1-op
 //     LoadUnifiedDeployConfig seam) + CHARLY_DEPLOY_CONFIG tempdir redirect + a stub
 //     marshalNode callback (exercises LoadDeployConfig's fail-safe, and the atomic
-//     tempfile+rename write). The deploy-kind-specific marshal
-//     itself is tested charly-side (it lives in charly/deploy_nodeform.go).
+//     tempfile+rename write). The real
+//     marshalNode is MarshalDeployNode, in deploy_nodeform.go.
 //   - RegisterDeployStateHost seam (the charly init hook, 1-op).
 //   - The pure helpers DescriptionInfo / IsSameBaseBox / RemoveBySource / RemoveByExactSource.
 
@@ -107,8 +107,7 @@ func TestExportAllBox_NilSafe(t *testing.T) {
 // caller-supplied marshalNode callback per entry,
 // and the atomic tempfile+os.Rename write. CHARLY_DEPLOY_CONFIG redirects the write to a
 // tempdir so the test never touches the operator's real per-host overlay. The marshalNode
-// stub emits a simple node-form body (the deploy-kind-specific marshal lives in
-// charly/deploy_nodeform.go and is tested charly-side).
+// stub emits a simple node-form body (the real one is MarshalDeployNode).
 func TestSaveDeployConfig_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "charly.yml")

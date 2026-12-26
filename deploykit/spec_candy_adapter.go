@@ -34,11 +34,7 @@ func NewSpecCandyModel(m spec.CandyModel, v spec.CandyView) CandyModel {
 
 // RawCandy returns the underlying (CandyModel, CandyView) pair this adapter wraps — the escape
 // hatch a caller that needs the RAW wire structs (not the narrower CandyReader method set) can
-// reach via a type assertion (charly core's ResolvedProject.CandyModels/.Candies are typed as
-// raw struct maps, populated directly from the scan pipeline's own (m, v) — since ScanAllCandy's
-// FINAL return is the wrapped spec.CandyReader, this is how the ONE caller that still needs the
-// pre-wrap shape gets it back, without a parallel "raw scan" entry point or widening CandyReader
-// with identity-only fields (Description/Status/Info/Plugin) no OTHER consumer needs).
+// reach via a type assertion: the maps of a ResolvedProject (resolved_project.go) hold them.
 func (a *specCandyAdapter) RawCandy() (spec.CandyModel, spec.CandyView) { return a.m, a.v }
 
 // identity / scalars

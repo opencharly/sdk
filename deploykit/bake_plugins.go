@@ -21,15 +21,10 @@ import (
 // THIS FILE HOLDS THE CONSTANTS AND THE EMIT LOGIC, wired by NewRenderGeneratorFromProject. The
 // BUILD lives in sdk/buildcache, so THIS path calls the one implementation.
 //
-// Only the emit logic is here: no local buildPluginBinary copy and none of its
-// safePluginBinName/pluginBuildCacheDir/pluginSourceTag helpers. EmitBakedPlugins runs in-process,
-// with zero host round-trip.
-//
-// Two constants below mirror names charly/plugin_loader.go owns (a path and an env var), and each
-// says so where it is declared; nothing here claims what that loader does with them.
+// EmitBakedPlugins runs in-process, with zero host round-trip.
 
 // bakedPluginDir is the FHS system path a candy's `bake_plugin:` step copies a pre-built provider
-// binary to at image-build time. Byte-identical to charly/plugin_loader.go's constant.
+// binary to at image-build time.
 const bakedPluginDir = "/usr/lib/charly/plugins"
 
 // bakedPluginImageDir is where an IMAGE bake writes its provider binaries — deliberately NOT
