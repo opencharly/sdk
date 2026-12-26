@@ -260,6 +260,7 @@ func TestTreeEntryStoresADirectoryOnce(t *testing.T) {
 	}
 
 	dest := filepath.Join(st.Dir(), "views", "cache-export")
+	t.Cleanup(func() { _ = RemoveView(dest) })
 	if err := st.MaterializeTree(entryDigest, dest); err != nil {
 		t.Fatalf("MaterializeTree: %v", err)
 	}
@@ -340,6 +341,7 @@ func TestStoreTreeHoldsNoLocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = RemoveView(filepath.Join(st.Dir(), "views", "tree")) })
 	if err := st.MaterializeTree(entry, filepath.Join(st.Dir(), "views", "tree")); err != nil {
 		t.Fatal(err)
 	}
@@ -433,6 +435,7 @@ func TestEntryIsKeyAddressable(t *testing.T) {
 	if te.Tree != tree || te.Payload != "" {
 		t.Fatalf("tree entry = %+v, want the tree digest and no payload", te)
 	}
+	t.Cleanup(func() { _ = RemoveView(filepath.Join(st.Dir(), "views", "cache")) })
 	if err := st.MaterializeTree(te.Tree, filepath.Join(st.Dir(), "views", "cache")); err != nil {
 		t.Fatalf("MaterializeTree: %v", err)
 	}

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 )
@@ -84,6 +85,7 @@ func TestAViewOfATreeIsWhatWasStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = RemoveView(view) })
 	if err := store.MaterializeTree(tree, view); err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +118,7 @@ func TestEveryFileOfAViewIsTheStoredOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = RemoveView(view) })
 	if err := store.MaterializeTree(tree, view); err != nil {
 		t.Fatal(err)
 	}
@@ -195,10 +198,98 @@ func TestAViewOfAnEmptyDirectoryIsAnEmptyDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := filepath.Join(t.TempDir(), "view")
+	t.Cleanup(func() { _ = RemoveView(view) })
 	if err := s.MaterializeTree(entry, view); err != nil {
 		t.Fatal(err)
 	}
 	if below, err := os.ReadDir(view); err != nil || len(below) != 0 {
 		t.Errorf("the view = %v, %v; want an empty directory", below, err)
+	}
+}
+
+// TestAViewHasWhatWasStoredAndNothingElse (D-STORE-3): nobody replaces a file of a view, adds one or takes one away,
+// so the same tree always shows the same content. Whatever else stands at its path is no view.
+func TestAViewHasWhatWasStoredAndNothingElse(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("no mode stops root")
+	}
+	from := t.TempDir()
+	if err := errors.Join(os.MkdirAll(filepath.Join(from, "sub"), 0o755), os.WriteFile(filepath.Join(from, "sub", "f"), []byte("right"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	s := OpenStoreDir(t.TempDir())
+	tree, err := s.PutTree(from, testTree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := filepath.Join(t.TempDir(), "above", "view")
+	t.Cleanup(func() { _ = RemoveView(view) })
+	if err := s.ViewTree(tree, view); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "other")
+	if err := os.WriteFile(other, []byte("wrong"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for what, change := range map[string]error{
+		"replacing a file":  os.Rename(other, filepath.Join(view, "sub", "f")),
+		"adding a file":     os.WriteFile(filepath.Join(view, "more"), nil, 0o600),
+		"removing a file":   os.Remove(filepath.Join(view, "sub", "f")),
+		"writing in a file": os.WriteFile(filepath.Join(view, "sub", "f"), nil, 0o600),
+	} {
+		if !errors.Is(change, fs.ErrPermission) {
+			t.Errorf("%s: %v", what, change)
+		}
+	}
+	if err := s.ViewTree(tree, view); err != nil {
+		t.Errorf("a view that stands there: %v", err)
+	}
+	if want := map[string]string{".": "directory", "sub": "directory", "sub/f": `file "right"`}; !maps.Equal(contents(t, view), want) {
+		t.Errorf("the view has %v", contents(t, view))
+	}
+	if err := errors.Join(RemoveView(view), RemoveView(view)); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(filepath.Dir(view)); err != nil || len(left) != 0 {
+		t.Errorf("beside a removed view: %v, %v", left, err)
+	}
+	for _, stands := range []error{os.WriteFile(view, nil, 0o600), errors.Join(os.Remove(view), os.Symlink(from, view))} {
+		if stands != nil {
+			t.Fatal(stands)
+		}
+		if err := s.ViewTree(tree, view); err == nil {
+			t.Error("a file or a link was taken for a view")
+		}
+	}
+}
+
+// TestManyMakeOneView: each of them has the whole view, and nothing else stays beside it.
+func TestManyMakeOneView(t *testing.T) {
+	from := t.TempDir()
+	for i := range 50 {
+		if err := os.WriteFile(filepath.Join(from, fmt.Sprint(i)), []byte(fmt.Sprint(i)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := OpenStoreDir(t.TempDir())
+	tree, err := s.PutTree(from, testTree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := filepath.Join(t.TempDir(), "view")
+	t.Cleanup(func() { _ = RemoveView(view) })
+	var all sync.WaitGroup
+	for range 16 {
+		all.Go(func() {
+			if err := s.ViewTree(tree, view); err != nil {
+				t.Error(err)
+			} else if got, err := os.ReadDir(view); err != nil || len(got) != 50 {
+				t.Errorf("%d files, %v", len(got), err)
+			}
+		})
+	}
+	all.Wait()
+	if beside, err := os.ReadDir(filepath.Dir(view)); err != nil || len(beside) != 1 {
+		t.Errorf("beside the view: %v, %v", beside, err)
 	}
 }

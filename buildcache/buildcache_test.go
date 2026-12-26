@@ -524,6 +524,7 @@ func TestKey_IsTheSameForAViewOfTheSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = storekit.RemoveView(view) })
 	if err := store.MaterializeTree(tree, view); err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ Before anything new is cached, and before changing entries, image ingestion, dig
 
 ### There is one store, and an entry is an image manifest
 
-**When:** anything is to be cached. **Do:** open the store with `storekit.Open()` and put an entry with a key made from all its inputs, `<kind>/<name>@<digest>`. `PutEntry` writes the manifest: the files are its layers, and the time and what else you record go into its config blob. Never make a second directory for entries. A program that needs real files gets a view from `LinkBlob` or `MaterializeTree`, in a directory `CacheSubdir` gives, beside the store. **Done when:** `skopeo copy oci:<cache root>/store:<key> oci:<somewhere>:x` copies the entry (D-STORE-3, D-STORE-6).
+**When:** anything is to be cached. **Do:** open the store with `storekit.Open()` and put an entry with a key made from all its inputs, `<kind>/<name>@<digest>`. `PutEntry` writes the manifest: the files are its layers, and the time and what else you record go into its config blob. Never make a second directory for entries. A program that needs real files gets a view, from `LinkBlob` for a file and `ViewTree` for a directory, in a directory `CacheSubdir` gives, beside the store. Nobody can write into a `ViewTree`; delete it with `RemoveView`. **Done when:** `skopeo copy oci:<cache root>/store:<key> oci:<somewhere>:x` copies the entry (D-STORE-3, D-STORE-6).
 
 ### A file from a URL comes through `download`
 

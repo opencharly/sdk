@@ -1,5 +1,5 @@
 ## A new command caches the answer of a slow query, and an outside program needs the answer as a file
-**Must:** open the store with `storekit.Open()`; put an entry with `PutEntry` under a key of all inputs; give the program a view beside the store with `LinkBlob` or `MaterializeTree` in a directory of `CacheSubdir`; record the time in the entry's annotations.
+**Must:** open the store with `storekit.Open()`; put an entry with `PutEntry` under a key of all inputs; give the program a view beside the store with `LinkBlob` or `ViewTree` in a directory of `CacheSubdir`; record the time in the entry's annotations.
 **Must not:** make another cache directory for entries, put the view into the store, or put a time into the content.
 
 ## A plugin's disk image is at a URL without a digest, and the user complains that each run asks the server

@@ -2,6 +2,7 @@ package storekit
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"iter"
@@ -133,7 +134,8 @@ func (s *Store) ReadTree(entryDigest string) (*TreeEntry, error) {
 }
 
 // MaterializeTree reconstructs a stored tree at dest, a new or an empty directory. Its files are HARDLINKS to
-// the store's blobs, so they have blobMode. The file set is created deterministically (paths sorted) so a
+// the store's blobs, so they have blobMode, and nobody can write into its directories: a view has what the entry has.
+// RemoveView deletes it. The file set is created deterministically (paths sorted) so a
 // partial failure is reproducible rather than order-dependent.
 func (s *Store) MaterializeTree(entryDigest, dest string) error {
 	entry, err := s.ReadTree(entryDigest)
@@ -168,7 +170,67 @@ func (s *Store) MaterializeTree(entryDigest, dest string) error {
 			return err
 		}
 	}
+	if err := os.MkdirAll(dest, 0o755); err != nil { // a tree without a file
+		return err
+	}
+	return chmodDirs(dest, viewDirMode)
+}
+
+// viewDirMode is the mode of every directory of a view.
+const viewDirMode os.FileMode = 0o555
+
+// chmodDirs gives every directory at and below dir the mode. It reads a directory after it has its mode.
+func chmodDirs(dir string, mode os.FileMode) error {
+	return filepath.WalkDir(dir, func(at string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		return os.Chmod(at, mode)
+	})
+}
+
+// ViewTree makes the view of a stored tree at the path view, unless it stands there. It appears whole, so several
+// charly may ask for one view at once. Anything at that path that is no directory is an error.
+func (s *Store) ViewTree(entryDigest, view string) error {
+	switch there, err := os.Lstat(view); {
+	case err == nil && there.IsDir():
+		return nil
+	case err == nil:
+		return fmt.Errorf("the view %s is no directory", view)
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	above := filepath.Dir(view)
+	if err := os.MkdirAll(above, 0o755); err != nil {
+		return err
+	}
+	next, err := os.MkdirTemp(above, ".next-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = RemoveView(next) }()
+	if err := s.MaterializeTree(entryDigest, next); err != nil {
+		return err
+	}
+	// Another charly may have made the same view in the meantime.
+	if err := os.Rename(next, view); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
 	return nil
+}
+
+// RemoveView deletes a view. The store keeps what it showed. A view that is not there is no error.
+func RemoveView(view string) error {
+	if there, err := os.Lstat(view); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	} else if there.IsDir() {
+		if err := chmodDirs(view, 0o755); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(view)
 }
 
 // contained refuses a stored path, which is data, that leads out of the view: by itself, or through a link
