@@ -29,7 +29,7 @@ type LoaderExecutor = spec.LoaderExecutor
 // whether the current load is running inside the walk's connect-declared-kind pre-pass
 // (inKindConnectPass). The compiled-in host implements it (charly's hostLoaderExecutor); an
 // out-of-process plugin executor does not (plugins have no connect pass). LoadSeamsFromExecutor
-// uses it to bypass the materialized-tree cache for the connect pass's transient, deferred-entity
+// uses it to bypass the stored merged tree for the connect pass's transient, deferred-entity
 // materialization (see the MaterializeLoadedProject seam below — R1, the external-kind decode
 // regression). Structural: adding the method to a LoaderExecutor implementation needs NO spec
 // change.
@@ -48,13 +48,8 @@ func LoadSeamsFromExecutor(exec LoaderExecutor) LoadSeams {
 	return LoadSeams{
 		RunBootstrapPhase: exec.RunBootstrapPhase,
 		WalkProject:       exec.WalkProject,
-		// The materialize leg is the CUE-unify hotspot every CLI subcommand child re-runs (see
-		// load_cache.go — the 32-lane stall root). Wrapping it with the host-side materialized-tree
-		// cache here — the ONE seam constructor BOTH placements (compiled-in hostLoaderExecutor and
-		// the out-of-process executorLoaderExecutor) drive LoadUnified through — lets same-state
-		// loads across the wave's separate OS processes reuse the first child's materialization
-		// instead of re-running the unify. The cache never fails a load: every cache failure
-		// degrades to exec.MaterializeLoadedProject exactly as before.
+		// Merging the project through CUE takes long, and every process of a charly run needs the result, so
+		// it is kept in the store (load_cache.go). Both placements of the loader build their seams here.
 		//
 		// CONNECT-PASS BYPASS (R1, the external-kind decode regression): the walk's
 		// connect-declared-kind pre-pass re-loads the project (connectDeclaredKindPlugins →

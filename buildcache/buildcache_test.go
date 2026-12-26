@@ -262,7 +262,7 @@ func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 
 	store, err := storekit.Open()
 	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 
 	entry, ok, err := store.LookupEntry(res.Key)
@@ -395,7 +395,7 @@ func TestBuild_ConcurrentDistinctKeysLoseNoEntries(t *testing.T) {
 	// index append shows up here as a missing key — the data-loss signature, not an error.
 	store, err := storekit.Open()
 	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 	for i, r := range res {
 		if r.Key == "" {
@@ -499,7 +499,7 @@ func TestBuild_ConcurrentSameKeySerializes(t *testing.T) {
 	// The store holds exactly ONE entry for that key.
 	store, err := storekit.Open()
 	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 	entries, err := store.Entries()
 	if err != nil {

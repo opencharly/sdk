@@ -27,7 +27,6 @@ import (
 	"sync"
 
 	"github.com/opencharly/sdk/buildkit"
-	"github.com/opencharly/spec/cache"
 	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/refs"
@@ -88,10 +87,13 @@ func reshapeViewIdentity() string {
 // identity and prove the view path re-keys on a schema/loader change.
 var reshapeViewIdentityFn = func() string {
 	// Derive the view identity from the SAME (schema, loader) components the
-	// materialized-tree cache key uses (schemaLoaderComponents → cache.KeyDigest), so the
-	// two cache layers re-key on exactly the same schema/loader change (R3 — one identity
-	// computation, not two). 16 hex chars keeps the path suffix short.
-	return cache.KeyDigest(schemaLoaderComponents())[:viewIdentityLen]
+	// key of a merged tree uses, so the two change on exactly the same schema/loader change.
+	// 16 hex chars keeps the path suffix short.
+	digest, err := digestOf(schemaLoaderComponents())
+	if err != nil {
+		panic("a map of strings has no JSON: " + err.Error())
+	}
+	return digest[:viewIdentityLen]
 }
 
 // reshapeViewPath is the content-addressed derived-view directory for a pristine cache

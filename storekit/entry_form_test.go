@@ -3,6 +3,7 @@ package storekit
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -253,5 +254,35 @@ func TestARefreshChangesNoEntry(t *testing.T) {
 		if err != nil || idx.Manifests[idx.at[key]].Digest != want[0] || e.Annotations[AnnotationCreated] != want[1] {
 			t.Errorf("%s is %+v, %v, want %v", key, e, err, want)
 		}
+	}
+}
+
+// A process that uses a store for long has only the newest index open, however often the index was replaced.
+func TestOnlyTheNewestIndexIsOpen(t *testing.T) {
+	s := newTestStore(t)
+	dgst, err := s.PutBlob([]byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		if _, err := s.PutEntry(Entry{Key: fmt.Sprint("k/", i), MediaType: MediaTypeRecord, Payload: dgst}); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := s.LookupEntry("k/0"); err != nil || !ok {
+			t.Fatalf("lookup: %v, %v", ok, err)
+		}
+	}
+	files, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Skipf("SKIP: the open files of a process are not listed here: %v", err)
+	}
+	open := 0
+	for _, f := range files {
+		if at, err := os.Readlink(filepath.Join("/proc/self/fd", f.Name())); err == nil && strings.HasPrefix(at, filepath.Join(s.Dir(), indexFile)) {
+			open++
+		}
+	}
+	if open != 1 {
+		t.Fatalf("%d files of the index are open, want 1", open)
 	}
 }

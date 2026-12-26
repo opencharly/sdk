@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/opencharly/sdk/storekit"
 )
@@ -30,6 +31,9 @@ import (
 // Media type of a plugin-build payload. RFC 6838 conformant and opencharly-namespaced, so an
 // entry is self-describing without claiming to be a runnable container image.
 const MediaTypePluginBinary = "application/vnd.opencharly.plugin.binary.v1"
+
+// buildLockWait bounds the wait for another process that builds the same plugin.
+const buildLockWait = 30 * time.Minute
 
 // viewDirName is the directory of the built binaries below the cache root, beside the store.
 const viewDirName = "plugin"
@@ -156,7 +160,11 @@ func Build(ctx context.Context, req Request) (Result, error) {
 	// Serialize concurrent builds of the SAME key, under the RUNTIME root — never inside the
 	// store tree (homes rule; storekit guards the store side). Two builders of the same input set
 	// serialize here; different input sets never contend.
-	release, lockErr := acquireBuildLock(keyStr, req.Name)
+	lockKey := keyStr
+	if lockKey == "" {
+		lockKey = "plugin/" + req.Name // two builds without a key still write one view
+	}
+	release, lockErr := storekit.LockKey(lockKey, buildLockWait)
 	if lockErr != nil {
 		return Result{}, fmt.Errorf("plugin %q: acquire build lock: %w", req.Name, lockErr)
 	}

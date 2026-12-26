@@ -73,6 +73,7 @@ func TestAcquireFileLock_BlockingWaitsForRelease(t *testing.T) {
 
 // The build lock of a package directory is keyed by that directory: a second taker waits for the first.
 func TestAcquireLocalPkgBuildLock_BlockingWaitsForRelease(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
 	src := filepath.Join(t.TempDir(), "pkg", "arch")
 	first, err := AcquireLocalPkgBuildLock(src)
 	if err != nil {

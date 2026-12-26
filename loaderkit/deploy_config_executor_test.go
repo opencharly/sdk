@@ -41,6 +41,7 @@ func (c configProjectionClient) Project(_ context.Context, _ *pb.ProjectInput, _
 }
 
 func TestLoadDeployConfigViaExecutorCacheOnly(t *testing.T) {
+	isolateCacheRoot(t)
 	dir := t.TempDir()
 	t.Setenv(SystemConfigEnv, filepath.Join(t.TempDir(), "absent.yml"))
 	if err := os.WriteFile(filepath.Join(dir, spec.UnifiedFileName), []byte("cache:\n  git: {}\n"), 0o644); err != nil {
@@ -59,11 +60,7 @@ func TestLoadDeployConfigViaExecutorCacheOnly(t *testing.T) {
 // A save of the per-host document writes what its read returned, so the read must not return the
 // deployments an `import:` mounts.
 func TestLoadDeployConfigViaExecutorSavesOwnDeploymentsOnly(t *testing.T) {
-	// The fake walk yields one cache key for any document, so the materialize cache would
-	// answer with another test's tree.
-	cached := materializedTreeCacheEnabled
-	materializedTreeCacheEnabled = false
-	t.Cleanup(func() { materializedTreeCacheEnabled = cached })
+	isolateCacheRoot(t) // the fake walk yields one key for any document, so another test's tree would be the answer
 	dir := t.TempDir()
 	t.Setenv(SystemConfigEnv, filepath.Join(t.TempDir(), "absent.yml"))
 	path := filepath.Join(dir, spec.UnifiedFileName)

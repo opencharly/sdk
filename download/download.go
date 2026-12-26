@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/opencharly/sdk/storekit"
-	"github.com/opencharly/spec/lock"
 )
 
 // MediaType is the media type of a download's entry.
@@ -71,7 +70,7 @@ func Get(ctx context.Context, store *storekit.Store, req Request) (string, error
 	if dgst, ok, err := stored(store, req); ok || err != nil {
 		return dgst, err
 	}
-	release, err := lockURL(req.URL)
+	release, err := storekit.LockKey(Key(req.URL), lockWait)
 	if err != nil {
 		return "", err
 	}
@@ -125,18 +124,6 @@ func record(store *storekit.Store, address, dgst, validator string) error {
 	}
 	_, err := store.PutEntry(storekit.Entry{Key: Key(address), MediaType: MediaType, Payload: dgst, Annotations: notes})
 	return err
-}
-
-func lockURL(address string) (func() error, error) {
-	root, err := storekit.Dir(storekit.RootRuntime)
-	if err != nil {
-		return nil, err
-	}
-	dir := filepath.Join(root, "download")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	return lock.AcquireFileLockWithin(filepath.Join(dir, hash(address)+".lock"), true, lockWait)
 }
 
 func fetch(ctx context.Context, store *storekit.Store, req Request) (string, error) {

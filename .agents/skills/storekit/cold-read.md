@@ -25,3 +25,7 @@
 ## Reading a cached file says that it does not match its content address
 **Must:** store the same content again, or refresh it, and then make the view again.
 **Must not:** delete the store, or change the stored file by hand.
+
+## Several commands start at once, and each needs the same content that takes ten minutes to make
+**Must:** take `storekit.LockKey` with the key, look the key up again under the lock, make the content only without an entry, and release after `PutEntry`; give a `wait` that is longer than the work.
+**Must not:** hold the lock for a lookup that finds the entry, put a lock file into the store, or poll for the entry.

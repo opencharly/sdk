@@ -2,14 +2,16 @@ package loaderkit
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/opencharly/spec/cache"
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -18,12 +20,11 @@ import (
 // removal cutover); the field is still carried as plain document data.
 const testSchemaVersion = "2026.240.1943"
 
-// load_cache_test.go — the materialized-tree cache contract (load_cache.go): a same-state
+// load_cache_test.go — the contract of the stored merged tree (load_cache.go): a same-state
 // materialization is computed ONCE and reused; the second load performs NO unify (the
 // underlying materializer is called EXACTLY once — the counter is the cache-hit witness). The
 // no-cache behavior (the materializer called once per load) fails the SameState assertion, so
-// removing the cache wrapper from LoadSeamsFromExecutor breaks this test — see also
-// TestMaterializedCache_DisabledReMaterializes for the explicit no-cache signature.
+// removing the cache wrapper from LoadSeamsFromExecutor breaks this test.
 
 // countingExecutor implements spec.LoaderExecutor with a COUNTING materialize leg: the
 // materialize-call count is the cache-hit witness (a hit serves the stored tree WITHOUT calling
@@ -85,12 +86,13 @@ func testMaterializedState() (spec.LoadedProject, spec.UnifiedFile) {
 	return lp, res
 }
 
-// isolateCacheRoot points the materialized-tree cache at a fresh temp dir for the test's
+// isolateCacheRoot points the store at a fresh temp dir for the test's
 // lifetime (never the developer's real cache). It sets the compatibility cache override —
 // CHARLY_CACHE_DIR — rather than a private per-cache variable, which no longer exists.
 func isolateCacheRoot(t *testing.T) {
 	t.Helper()
 	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_RUNTIME_DIR", t.TempDir())
 }
 
 // TestMaterializedCache_SameStateMaterializesOnce is THE cache contract: two sequential
@@ -176,106 +178,6 @@ func TestMaterializedCache_ConnectPassBypassesCache(t *testing.T) {
 	}
 }
 
-// TestMaterializedCache_DisabledReMaterializes is the explicit no-cache signature: with the cache
-// disabled every load materializes — exactly the failure mode "the materializer call-count > 1"
-// the SameState test would hit if the cache were removed.
-func TestMaterializedCache_DisabledReMaterializes(t *testing.T) {
-	isolateCacheRoot(t)
-	prev := materializedTreeCacheEnabled
-	materializedTreeCacheEnabled = false
-	defer func() { materializedTreeCacheEnabled = prev }()
-
-	lp, res := testMaterializedState()
-	exec := &countingExecutor{canned: lp, result: res}
-	seams := LoadSeamsFromExecutor(exec)
-	for i := 0; i < 2; i++ {
-		merged := &spec.UnifiedFile{}
-		if err := seams.MaterializeLoadedProject(&lp, merged, map[int64]*spec.UnifiedFile{}); err != nil {
-			t.Fatalf("load %d: %v", i+1, err)
-		}
-	}
-	if exec.materializeCalls != 2 {
-		t.Fatalf("disabled cache must materialize per load, got %d calls", exec.materializeCalls)
-	}
-}
-
-// TestMaterializedCache_TTLExpiryReMaterializes proves the TTL: an entry past materializeCacheTTL
-// is a miss and the unify re-runs (a negative TTL is always stale — deterministic, no sleep).
-// TestMaterializedCache_ValidWhileInputsUnchanged is the DOCKER cache rule (the clean
-// architecture replacing the removed 1h TTL): an entry whose components match the current inputs
-// is VALID regardless of AGE — a stale timestamp is never a miss. The materialize counts stay at
-// one across two loads even when the entry's Resolved is aged far beyond any hour.
-func TestMaterializedCache_ValidWhileInputsUnchanged(t *testing.T) {
-	isolateCacheRoot(t)
-	lp, res := testMaterializedState()
-	exec := &countingExecutor{canned: lp, result: res}
-	seams := LoadSeamsFromExecutor(exec)
-
-	merged1 := &spec.UnifiedFile{}
-	if err := seams.MaterializeLoadedProject(&lp, merged1, map[int64]*spec.UnifiedFile{}); err != nil {
-		t.Fatalf("first materialize: %v", err)
-	}
-	if exec.materializeCalls != 1 {
-		t.Fatalf("first load must materialize once, got %d", exec.materializeCalls)
-	}
-	// Age the entry far beyond any possible TTL (the timestamp is RECLAMATION data only now).
-	store, serr := materializedStore()
-	if serr != nil {
-		t.Fatalf("materializedStore: %v", serr)
-	}
-	key, _, err := loadedProjectCacheKey(&lp)
-	if err != nil {
-		t.Fatalf("key: %v", err)
-	}
-	e, ok := store.Get(key)
-	if !ok {
-		t.Fatalf("store.Get: no entry for the materialized key")
-	}
-	e.Resolved = time.Now().Add(-720 * time.Hour)
-	if err := store.PutEntry(key, e); err != nil {
-		t.Fatalf("store.PutEntry: %v", err)
-	}
-	// Same inputs, very old entry: still a HIT (no time validity).
-	merged2 := &spec.UnifiedFile{}
-	if err := seams.MaterializeLoadedProject(&lp, merged2, map[int64]*spec.UnifiedFile{}); err != nil {
-		t.Fatalf("second materialize: %v", err)
-	}
-	if exec.materializeCalls != 1 {
-		t.Fatalf("an old entry with matching components MUST be served (Docker rule — no time expiry), got %d calls", exec.materializeCalls)
-	}
-}
-
-// TestMaterializedCache_PruneReclaimsStorage is the Docker builder --keep-storage analogue: the
-// write path reclaims the OLDEST entries when the count exceeds the cap. Reclamation is
-// STORAGE-bound only — it never invalidates a valid entry.
-func TestMaterializedCache_PruneReclaimsStorage(t *testing.T) {
-	isolateCacheRoot(t)
-	prev := materializedCacheMaxEntries
-	materializedCacheMaxEntries = 2
-	defer func() { materializedCacheMaxEntries = prev }()
-
-	lp1, res := testMaterializedState()
-	exec := &countingExecutor{canned: lp1, result: res}
-	seams := LoadSeamsFromExecutor(exec)
-	// Three distinct project states force three writes (each past the cap of 2).
-	states := []spec.LoadedProject{lp1, lp1, lp1}
-	states[1].ID = 101
-	states[2].ID = 102
-	for i := range states {
-		merged := &spec.UnifiedFile{}
-		if err := seams.MaterializeLoadedProject(&states[i], merged, map[int64]*spec.UnifiedFile{}); err != nil {
-			t.Fatalf("state %d: %v", i, err)
-		}
-	}
-	store, serr := materializedStore()
-	if serr != nil {
-		t.Fatalf("materializedStore: %v", serr)
-	}
-	if n := store.Len(); n > 2 {
-		t.Fatalf("prune must keep at most %d entries, got %d", materializedCacheMaxEntries, n)
-	}
-}
-
 // TestMaterializedCache_KeySensitiveToEnvelope is the invalidation rule: any config/ref change =
 // a new key. Two envelopes differing in ANY state byte (a config body here) must materialize
 // twice; the derived keys must differ.
@@ -294,11 +196,11 @@ func TestMaterializedCache_KeySensitiveToEnvelope(t *testing.T) {
 	}
 	lp2.Docs[0].Project.Nodes[0].Body = json.RawMessage(`{"box":"fedora","vm":{"ram_gb":8}}`)
 
-	k1, _, err := loadedProjectCacheKey(&lp1)
+	k1, err := mergedTreeKey(&lp1)
 	if err != nil {
 		t.Fatalf("key 1: %v", err)
 	}
-	k2, _, err := loadedProjectCacheKey(&lp2)
+	k2, err := mergedTreeKey(&lp2)
 	if err != nil {
 		t.Fatalf("key 2: %v", err)
 	}
@@ -319,46 +221,99 @@ func TestMaterializedCache_KeySensitiveToEnvelope(t *testing.T) {
 	}
 }
 
-// TestMaterializedCache_CorruptEntryDegradesAndSelfHeals proves the failure contract: a corrupt
-// cache entry is a miss (never a load error), the unify re-runs, and the STORE overwrites the bad
-// file — so the NEXT same-state load hits a good entry.
-func TestMaterializedCache_CorruptEntryDegradesAndSelfHeals(t *testing.T) {
+// A merged tree whose file is damaged in the store is made again, and the store has it again after that.
+func TestMaterializedCache_DamagedTreeIsMadeAgain(t *testing.T) {
 	isolateCacheRoot(t)
 	lp, res := testMaterializedState()
-	key, _, err := loadedProjectCacheKey(&lp)
-	if err != nil {
-		t.Fatalf("key: %v", err)
-	}
-	cacheDir, err := materializedCacheDir()
-	if err != nil {
-		t.Fatalf("cache dir: %v", err)
-	}
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-		t.Fatalf("mkdir cache dir: %v", err)
-	}
-	// The Store's on-disk filename is sha256(key).json — seed the corrupt bytes there.
-	if err := os.WriteFile(filepath.Join(cacheDir, cache.HashHex(key)+".json"), []byte("{not json"), 0o644); err != nil {
-		t.Fatalf("seed corrupt entry: %v", err)
-	}
-
 	exec := &countingExecutor{canned: lp, result: res}
 	seams := LoadSeamsFromExecutor(exec)
-	merged1 := &spec.UnifiedFile{}
-	if err := seams.MaterializeLoadedProject(&lp, merged1, map[int64]*spec.UnifiedFile{}); err != nil {
-		t.Fatalf("load over corrupt entry must not fail: %v", err)
+	load := func(want int) *spec.UnifiedFile {
+		t.Helper()
+		merged := &spec.UnifiedFile{}
+		if err := seams.MaterializeLoadedProject(&lp, merged, map[int64]*spec.UnifiedFile{}); err != nil {
+			t.Fatal(err)
+		}
+		if exec.materializeCalls != want {
+			t.Fatalf("merged %d times, want %d", exec.materializeCalls, want)
+		}
+		return merged
 	}
-	if exec.materializeCalls != 1 {
-		t.Fatalf("corrupt entry must re-materialize once, got %d calls", exec.materializeCalls)
+	first := load(1)
+	key, err := mergedTreeKey(&lp)
+	if err != nil {
+		t.Fatal(err)
 	}
-	merged2 := &spec.UnifiedFile{}
-	if err := seams.MaterializeLoadedProject(&lp, merged2, map[int64]*spec.UnifiedFile{}); err != nil {
-		t.Fatalf("second load: %v", err)
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if exec.materializeCalls != 1 {
-		t.Fatalf("self-healed entry must serve the second load, got %d calls", exec.materializeCalls)
+	entry, err := store.ReadEntry(key)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(merged1, merged2) {
-		t.Errorf("self-healed reconstruction differs from the original")
+	blob, err := store.BlobPath(entry.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Chmod(blob, 0o644), os.WriteFile(blob, []byte("{"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	load(2)
+	if again := load(2); !reflect.DeepEqual(first, again) {
+		t.Errorf("the mended tree is %#v, want %#v", again, first)
+	}
+}
+
+// An entry that is no merged tree, though its file is whole, is no answer either.
+func TestMaterializedCache_EntryThatIsNoTreeIsMadeAgain(t *testing.T) {
+	isolateCacheRoot(t)
+	lp, res := testMaterializedState()
+	key, err := mergedTreeKey(&lp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dgst, err := store.PutBlob([]byte("[]"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PutEntry(storekit.Entry{Key: key, MediaType: mediaTypeMergedTree, Payload: dgst}); err != nil {
+		t.Fatal(err)
+	}
+	exec := &countingExecutor{canned: lp, result: res}
+	merged := &spec.UnifiedFile{}
+	if err := LoadSeamsFromExecutor(exec).MaterializeLoadedProject(&lp, merged, map[int64]*spec.UnifiedFile{}); err != nil {
+		t.Fatal(err)
+	}
+	if exec.materializeCalls != 1 || merged.RootDir != res.RootDir {
+		t.Fatalf("merged %d times, root %q; want once and %q", exec.materializeCalls, merged.RootDir, res.RootDir)
+	}
+}
+
+// Processes that load one project at the same time merge it once.
+func TestMaterializedCache_ManyLoadsMergeOnce(t *testing.T) {
+	isolateCacheRoot(t)
+	lp, res := testMaterializedState()
+	var merges atomic.Int32
+	var loads sync.WaitGroup
+	for range 8 {
+		loads.Go(func() {
+			err := MaterializeLoadedProjectCached(&lp, &spec.UnifiedFile{}, map[int64]*spec.UnifiedFile{}, func(_ *spec.LoadedProject, merged *spec.UnifiedFile, _ map[int64]*spec.UnifiedFile) error {
+				merges.Add(1)
+				*merged = res
+				return nil
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	loads.Wait()
+	if n := merges.Load(); n != 1 {
+		t.Fatalf("merged %d times, want once", n)
 	}
 }
 
@@ -398,11 +353,11 @@ func TestMaterializedCache_LoadUnifiedEndToEnd(t *testing.T) {
 func TestLoadedProjectCacheKeyCoversTheEmbeddedDefaults(t *testing.T) {
 	a := &spec.LoadedProject{EmbeddedDefaultsDigest: "sha256:old"}
 	b := &spec.LoadedProject{EmbeddedDefaultsDigest: "sha256:new"}
-	ka, _, err := loadedProjectCacheKey(a)
+	ka, err := mergedTreeKey(a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	kb, _, err := loadedProjectCacheKey(b)
+	kb, err := mergedTreeKey(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,8 +381,8 @@ func TestMaterializedCache_UnresolvableRootIsAnError(t *testing.T) {
 	if err == nil {
 		t.Fatal("MaterializeLoadedProject succeeded with an unresolvable cache root, want an error")
 	}
-	if !strings.Contains(err.Error(), "materialized-tree cache") {
-		t.Fatalf("error = %q, want it to name the materialized-tree cache", err)
+	if !strings.Contains(err.Error(), "the store of merged projects") {
+		t.Fatalf("error = %q, want it to name the store of merged projects", err)
 	}
 	if exec.materializeCalls != 0 {
 		t.Fatalf("materialization ran %d time(s) despite the unresolved cache root", exec.materializeCalls)

@@ -24,7 +24,7 @@ func newTestStore(t *testing.T) *Store {
 	t.Setenv("CHARLY_CACHE_DIR", root)
 	s, err := Open()
 	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 	if err := os.MkdirAll(s.Dir(), 0o755); err != nil {
 		t.Fatalf("mkdir store: %v", err)

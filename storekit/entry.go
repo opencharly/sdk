@@ -359,7 +359,9 @@ func (s *Store) readIndex() (*readIndexFile, error) {
 		_ = file.Close()
 		return nil, fmt.Errorf("read the store index %s: %w", path, err)
 	}
-	indexes.Store(path, idx)
+	if old, ok := indexes.Swap(path, idx); ok {
+		_ = old.(*readIndexFile).file.Close() // it was open so that no other file could take its inode
+	}
 	return idx, nil
 }
 
