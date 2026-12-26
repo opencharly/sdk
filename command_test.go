@@ -221,10 +221,11 @@ func TestServeCommandOfHandsOverTheArguments(t *testing.T) {
 		Box string   `json:"box"`
 		Tag []string `json:"tag,omitempty"`
 		Dry bool     `json:"dry_run"`
+		Job int64    `json:"job,omitempty"`
 	}
 	one := clientOf(t, echoServer{defined: func(stream pb.Charly_RunServer) error {
 		return ServeCommandOf(stream, "build", func(_ context.Context, c Command, a build) error {
-			_, err := fmt.Fprintf(c.Stdout, "%s %v %t %s %s %d", a.Box, a.Tag, a.Dry, c.Format, c.Directory, len(c.Args))
+			_, err := fmt.Fprintf(c.Stdout, "%s %v %t %d %s %s %d", a.Box, a.Tag, a.Dry, a.Job, c.Format, c.Directory, len(c.Args))
 			return err
 		})
 	}})
@@ -242,7 +243,7 @@ func TestServeCommandOfHandsOverTheArguments(t *testing.T) {
 		key, config string
 		want        string // empty: the call is refused
 	}{
-		"one command":               {one, "build", `{"box":"web","tag":["a","b"],"dry_run":true}`, "web [a b] true json /srv 0"},
+		"one command":               {one, "build", `{"box":"web","tag":["a","b"],"dry_run":true,"job":9007199254740993}`, "web [a b] true 9007199254740993 json /srv 0"},
 		"an argument there is none": {one, "build", `{"box":"web","args":["a"]}`, ""},
 		"a value of another type":   {one, "build", `{"box":"web","dry_run":"yes"}`, ""},
 		"a path":                    {several, "box", `{"build":{"box":"web"}}`, "true false"},
