@@ -283,6 +283,20 @@ func linkIntoStore(tmp, p, dgst string) error {
 	return os.Rename(tmp, p)
 }
 
+// Intact reports whether the store has a blob and the file of it has the content of its digest. It reads the whole file:
+// it is for a user who asks for a refresh, not for every lookup.
+func (s *Store) Intact(dgst string) (bool, error) {
+	p, err := s.blobPath(dgst)
+	if err != nil {
+		return false, err
+	}
+	ok, err := intact(p, dgst)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return ok, err
+}
+
 // intact reports whether the file at the path p has the content of the digest.
 func intact(p, dgst string) (bool, error) {
 	f, err := os.Open(p)

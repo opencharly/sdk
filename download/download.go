@@ -44,7 +44,7 @@ type Request struct {
 	SHA256 string
 	// Secret is sent as a bearer credential.
 	Secret string
-	// Refresh asks the server again for a file no digest pins.
+	// Refresh asks the server again for a file no digest pins, and downloads a file again that is damaged in the store.
 	Refresh bool
 	// Logf reports each transfer; nil is silent.
 	Logf func(format string, args ...any)
@@ -100,14 +100,22 @@ func stored(store *storekit.Store, req Request) (string, bool, error) {
 		}
 		return entry.Payload, true, nil
 	}
-	if !store.HasBlob(pinned) {
-		return "", false, nil
+	if there, err := has(store, req, pinned); err != nil || !there {
+		return "", false, err
 	}
 	if ok && entry.Payload == pinned {
 		return pinned, true, nil
 	}
 	// The content came from elsewhere. This URL's entry keeps it from now on.
 	return pinned, true, record(store, req.URL, pinned, "")
+}
+
+// has reports whether the store has the file. A refresh reads it: a damaged file is downloaded again.
+func has(store *storekit.Store, req Request, dgst string) (bool, error) {
+	if req.Refresh {
+		return store.Intact(dgst)
+	}
+	return store.HasBlob(dgst), nil
 }
 
 func record(store *storekit.Store, address, dgst, validator string) error {
@@ -206,7 +214,10 @@ func copyFile(store *storekit.Store, req Request, part *partial, path string) (s
 // recorded returns what the store has of a file that is refreshed, and what the server called it.
 func recorded(store *storekit.Store, req Request) (dgst, validator string, err error) {
 	entry, ok, err := store.LookupEntry(Key(req.URL))
-	if err != nil || !ok || req.SHA256 != "" || !store.HasBlob(entry.Payload) {
+	if err != nil || !ok || req.SHA256 != "" {
+		return "", "", err
+	}
+	if there, err := has(store, req, entry.Payload); err != nil || !there {
 		return "", "", err
 	}
 	return entry.Payload, entry.Annotations[annotationValidator], nil

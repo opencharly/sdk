@@ -134,3 +134,40 @@ func TestNoBlobIsMendedThroughALink(t *testing.T) {
 		t.Errorf("the file behind the link has %q, %v", got, err)
 	}
 }
+
+// TestATreeIsIntactWithEachOfItsFiles: neither its list nor a file of it may be damaged or lost.
+func TestATreeIsIntactWithEachOfItsFiles(t *testing.T) {
+	from := t.TempDir()
+	if err := errors.Join(os.WriteFile(filepath.Join(from, "f"), []byte("content"), 0o600), os.WriteFile(filepath.Join(from, "g"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	s := OpenStoreDir(t.TempDir())
+	put := func() (string, []string) {
+		tree, err := s.PutTree(from, testTree)
+		if err != nil {
+			t.Fatal(err)
+		}
+		blobs, err := s.Blobs()
+		if err != nil || len(blobs) != 3 {
+			t.Fatalf("the store has %v, %v", blobs, err)
+		}
+		return tree, blobs
+	}
+	tree, blobs := put()
+	for _, dgst := range blobs {
+		path, _ := s.BlobPath(dgst)
+		for what, spoil := range map[string]func(){
+			"damaged": func() { damage(t, path, []byte("other")) },
+			"lost":    func() { _ = os.Remove(path) },
+		} {
+			if ok, err := s.IntactTree(tree); err != nil || !ok {
+				t.Fatalf("a tree that is right: %v, %v", ok, err)
+			}
+			spoil()
+			if ok, err := s.IntactTree(tree); err != nil || ok {
+				t.Errorf("with %s %s: %v, %v", dgst, what, ok, err)
+			}
+			put()
+		}
+	}
+}

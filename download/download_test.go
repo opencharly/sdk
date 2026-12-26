@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -280,6 +281,29 @@ func TestALostBlobIsDownloadedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.want(t, Request{}, "one", "")
+}
+
+// TestARefreshDownloadsADamagedFileAgain, also when the server says that the file has not changed, and when a digest
+// pins it.
+func TestARefreshDownloadsADamagedFileAgain(t *testing.T) {
+	for name, pinned := range map[string]string{"no digest": "", "a digest": sha("content")} {
+		t.Run(name, func(t *testing.T) {
+			u := serve(t, "content")
+			u.want(t, Request{SHA256: pinned}, "content", "")
+			store, err := storekit.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			blob, err := store.BlobPath("sha256:" + sha("content"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(os.Chmod(blob, 0o600), os.WriteFile(blob, []byte("consent"), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			u.want(t, Request{SHA256: pinned, Refresh: true}, "content", "")
+		})
+	}
 }
 
 func TestTheSecretIsSent(t *testing.T) {

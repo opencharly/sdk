@@ -131,6 +131,23 @@ func (s *Store) ReadTree(entryDigest string) (*TreeEntry, error) {
 	return &entry, nil
 }
 
+// IntactTree is Intact for a tree: its list and each of its files.
+func (s *Store) IntactTree(entryDigest string) (bool, error) {
+	if ok, err := s.Intact(entryDigest); err != nil || !ok {
+		return false, err
+	}
+	entry, err := s.ReadTree(entryDigest)
+	if err != nil {
+		return false, err
+	}
+	for _, file := range entry.Files {
+		if ok, err := s.Intact(file.Digest); err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 // MaterializeTree reconstructs a stored tree at dest, a new or an empty directory. Its files are HARDLINKS to
 // the store's blobs, so they have blobMode, and nobody can write into its directories: a view has what the entry has.
 // RemoveView deletes it. The file set is created deterministically (paths sorted) so a

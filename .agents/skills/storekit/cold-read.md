@@ -17,3 +17,11 @@
 ## The full package suite cannot write its default runtime directory
 **Must:** run `go test -mod=readonly -race -count=1 ./storekit` with private writable absolute `XDG_RUNTIME_DIR` and unset `CHARLY_RUNTIME_DIR`; withhold an installed or mixed-version guarantee from the SDK result.
 **Must not:** skip the fallback test or claim the component result proves an installed consumer.
+
+## A driver hands over an image as a directory, and an engine has to start it later
+**Must:** call `PutArtifact` with the key of the inputs; treat `ErrInvalidArtifact` as a fault of the directory; give the engine a `ViewTree` of the entry's tree; delete the entry before the view.
+**Must not:** pack the directory into an archive, or point the engine at the driver's directory or at the store.
+
+## Reading a cached file says that it does not match its content address
+**Must:** store the same content again, or refresh it, and then make the view again.
+**Must not:** delete the store, or change the stored file by hand.
