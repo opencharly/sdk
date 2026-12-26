@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -39,14 +38,14 @@ func Missing(ctx context.Context, names []spec.OsPackage) ([]spec.OsPackage, err
 // managers ask the package manager of each package format, and say of a name whether the host lacks it.
 var managers = map[string]func(context.Context, []spec.OsPackage) (func(string) bool, error){
 	"pac": func(ctx context.Context, names []spec.OsPackage) (func(string) bool, error) {
-		out, status, err := ask(ctx, names, "pacman", "-T", "--")
+		out, status, err := ask(ctx, names, "/usr/bin/pacman", "-T", "--")
 		if err == nil && status != 0 && status != 127 { // 127: it lacks those it prints
 			err = fmt.Errorf("pacman ended with status %d", status)
 		}
 		return in(strings.Fields(out)), err
 	},
 	"deb": func(ctx context.Context, _ []spec.OsPackage) (func(string) bool, error) {
-		out, status, err := ask(ctx, nil, "dpkg-query", "-W", "-f", "${db:Status-Status}\t${Package}\t${Provides}\n")
+		out, status, err := ask(ctx, nil, "/usr/bin/dpkg-query", "-W", "-f", "${db:Status-Status}\t${Package}\t${Provides}\n")
 		if err == nil && status != 0 {
 			err = fmt.Errorf("dpkg-query ended with status %d", status)
 		}
@@ -54,7 +53,7 @@ var managers = map[string]func(context.Context, []spec.OsPackage) (func(string) 
 		return func(name string) bool { return !has(name) }, err
 	},
 	"rpm": func(ctx context.Context, names []spec.OsPackage) (func(string) bool, error) {
-		out, status, err := ask(ctx, names, "rpm", "-q", "--whatprovides", "--")
+		out, status, err := ask(ctx, names, "/usr/bin/rpm", "-q", "--whatprovides", "--")
 		var lacks []string
 		for line := range strings.Lines(out) {
 			if name, ok := strings.CutPrefix(strings.TrimSpace(line), "no package provides "); ok {
@@ -94,13 +93,14 @@ func in(names []string) func(string) bool {
 	return func(name string) bool { return set[name] }
 }
 
-// ask runs a package manager, whose words are those of the C locale, and gives what it prints and its status.
+// ask runs a package manager, whose words are those of the C locale, and gives what it prints and its status. It is named
+// by its path, because a plugin has no PATH (D-PROTO-2).
 func ask(ctx context.Context, names []spec.OsPackage, program string, args ...string) (string, int, error) {
 	for _, name := range names {
 		args = append(args, string(name))
 	}
 	cmd := exec.CommandContext(ctx, program, args...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.Env = []string{"LC_ALL=C"}
 	var said bytes.Buffer
 	cmd.Stderr = &said
 	out, err := cmd.Output()

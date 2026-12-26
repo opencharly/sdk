@@ -9,8 +9,9 @@ import (
 )
 
 // TestThisHostSaysWhatItLacks asks the package manager of the host it runs on: a package every system of the family has,
-// something a package provides under another name, and one that nobody has.
+// something a package provides under another name, and one that nobody has. A plugin has no environment (D-PROTO-2).
 func TestThisHostSaysWhatItLacks(t *testing.T) {
+	t.Setenv("PATH", "")
 	host, err := hostenv.DetectHostDistro()
 	if err != nil {
 		t.Skip(err)
