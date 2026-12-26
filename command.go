@@ -96,13 +96,11 @@ func readCommand[A any](raw json.RawMessage) (c Command, arguments A, err error)
 	if err := readMessage("#RunInput", raw, &in); err != nil {
 		return c, arguments, err
 	}
-	var written struct { // the numbers of in.Config are floats, which have not every digit
-		Config json.RawMessage `json:"config"`
+	config, err := json.Marshal(in.Config)
+	if err != nil {
+		return c, arguments, fmt.Errorf("#RunInput.config: %w", err)
 	}
-	if err := json.Unmarshal(raw, &written); err != nil {
-		return c, arguments, fmt.Errorf("#RunInput: %w", err)
-	}
-	dec := json.NewDecoder(bytes.NewReader(written.Config))
+	dec := json.NewDecoder(bytes.NewReader(config))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&arguments); err != nil {
 		return c, arguments, fmt.Errorf("#RunInput.config: %w", err)
