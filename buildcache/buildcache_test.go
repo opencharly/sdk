@@ -160,7 +160,7 @@ func TestKey_CoversItsInputs(t *testing.T) {
 	for name, v := range plain.BuildEnv {
 		k.BuildEnv[name] = v
 	}
-	k.BuildEnv["GOARCH"] = "arm64"
+	k.BuildEnv["GOARCH"] += "-other" // so it is not that of the host, whichever that is
 	if k.String() == plain.String() {
 		t.Fatal("a GOARCH change did NOT change the key — the platform axis is not covered")
 	}
