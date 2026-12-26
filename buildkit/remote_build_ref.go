@@ -1,11 +1,7 @@
 package buildkit
 
-// remote_build_ref.go — the pure remote-ref pivot DETECTION for `charly box build` (the BUILD-cone
-// "every capability is a plugin" cutover, P8b): decide whether a build must pivot to a remote @ref
-// source. This is the detection half only — a shallow charly.yml peek, never the K1 loader — so it
-// lives plugin-side in sdk; the K1-coupled RESOLUTION of the returned ref (EnsureRepoDownloaded →
-// clone/cache) stays a thin host seam (charly's "remote-image-resolve" HostBuild). Relocated from
-// charly core's former BuildCmd.checkRemoteRefsAndPivot / detectRemoteIncludePassthrough.
+// remote_build_ref.go decides for `charly box build` whether a build must go to a remote @ref source. It only looks
+// into charly.yml: the caller fetches the repository of the ref.
 
 import (
 	"encoding/json"
@@ -23,7 +19,7 @@ import (
 // and returns that ref. An explicit remote ref among the requested boxes wins first; otherwise a
 // thin workspace whose SOLE import is one flat remote ref auto-pivots a locally-undeclared image to
 // that upstream source (so `cd ~/projects/ecovoyage && charly box build versa` rebuilds from
-// upstream without any flags). Byte-equivalent to the former core BuildCmd.checkRemoteRefsAndPivot.
+// upstream without any flags).
 // Callers pass boxes already run through NormalizeBoxArgs.
 func DetectRemoteBuildRef(dir string, boxes []string) (string, bool) {
 	for _, img := range boxes {

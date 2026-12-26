@@ -11,16 +11,8 @@ import (
 // as VmDeployEntryKeys/IsAutoVmDeployEntry, which
 // already live here operating on deploykit's own *DeployConfig.
 //
-// The plugin-primaries-coupled marshal callback (saveDeployConfigNodeForm) is NOT hoistable — the
-// marshal needs a charly-package-private registry-derived lookup, pluginPrimaryFor, with no sdk
-// exposure today (see charly/deploy_nodeform.go's own header for the proven-but-undeferred HOW) —
-// so it stays an INJECTED save callback, mirroring SaveDeployConfig's own marshalNode-callback
-// shape. The process-shared deploy-config FLOCK is NO LONGER injected: both bodies below run inside
-// MutateDeployConfig (deploy_config_cycle.go), THE one locked read-modify-write cycle every overlay
-// writer now shares, so the WHOLE read→decide→write critical section still runs under ONE lock hold
-// while the two per-candy lock copies are gone (R3). Splitting the decision logic into a
-// separate plugin-side call fed by a stale prior read would reintroduce the lost-update race
-// RCA #6/#7 (referenced below) already fixed -- that design was considered and rejected.
+// The caller supplies the function that saves the config. Both bodies below run inside
+// MutateDeployConfig (deploy_config_cycle.go), so the whole read, decide and write is under ONE lock hold.
 
 // SaveVmDeployState writes the updated VmDeployState into ~/.config/charly/charly.yml for the given
 // deploy name. Idempotent — overwrites the deploy.<name>.vm_state block. vmEntity is the kind:vm
@@ -36,9 +28,9 @@ import (
 // drop each other's entry.
 //
 // read is the current-state re-read that cycle performs. A nil read falls back to
-// LoadDeployConfig — the DeployStateHost-backed host read — so an IN-PROCESS host caller passes nil
-// and behaves exactly as before. A plugin caller (out-of-process command:vm) injects its OWN
-// loader-backed reader (loaderkit.LoadHostDeployConfigViaExecutor), so SaveVmDeployState does not
+// LoadDeployConfig — the DeployStateHost-backed host read — so an IN-PROCESS host caller passes nil.
+// A plugin caller (out-of-process command:vm) injects its OWN
+// loader-backed reader so SaveVmDeployState does not
 // require the DeployStateHost package var -- the same reader-callback shape SaveDeployConfig and
 // SaveDeployState use.
 func SaveVmDeployState(deployName, vmEntity string, state *spec.VmDeployState, save func(*DeployConfig) error, read func() (*DeployConfig, error), ctx context.Context) error {
@@ -82,16 +74,13 @@ func saveVmStateInto(dc *DeployConfig, deployName, vmEntity string, state *spec.
 	// (entry.From), so teardown resolves the entity from the entry, never from a
 	// lossy key transform.
 	entry := VmDeployEntry(dc, deployName, vmEntity)
-	// Ephemeral-registration ordering contract (RCA #7, FINAL/K5 unit 6a, live-probe-caught):
+	// Ephemeral-registration ordering contract:
 	// registerEphemeralIfMarked persists .VmState.Ephemeral under THIS SAME canonical key BEFORE
-	// `charly vm create`'s own state writes run (e.g. a publication persist) — RCA #6's key
-	// unification made this THE common case (the two writers never collided before, since
-	// Writer B's now-eliminated dual key hid the interaction). A caller's `state` here is NEVER
+	// `charly vm create`'s own state writes run (e.g. a publication persist). A caller's `state` here is NEVER
 	// told about ephemeral registration (a SEPARATE concern candy/plugin-fleet's ephemeral family
 	// owns), so a wholesale `entry.VmState = state` would silently ERASE a just-registered
 	// ephemeral block whenever the incoming state carries none. PRESERVE it explicitly — this is
-	// NOT a general deep-merge; every OTHER VmState field is still a full overwrite, exactly as
-	// before.
+	// NOT a general deep-merge; every OTHER VmState field is a full overwrite.
 	var priorEphemeral *spec.EphemeralRuntime
 	if entry.VmState != nil {
 		priorEphemeral = entry.VmState.Ephemeral
@@ -102,15 +91,10 @@ func saveVmStateInto(dc *DeployConfig, deployName, vmEntity string, state *spec.
 	}
 	dc.Deploy[deployName] = entry
 
-	// Legacy overylay-data cutover (one-touch, the pattern the retired
-	// PruneStaleVmDottedTwin used): a pre-cutover overlay keyed THIS deploy's
-	// per-host state under the dashed "vm:"+VmDomainIdentity(identity) canonical key.
-	// Nothing writes that key now, and the identity-keyed lookups
-	// (VmStateFromDeployConfig) can never read it, so it would sit
-	// orphaned — a stale duplicate carrying an old instance-id. Drop it on
-	// the next write for this identity: the identity entry above is now canonical. The
-	// old WRITE was also the one that left raw dotted twins; those already share the
-	// NEW identity key's shape, so re-writing at the identity key overwrites them.
+	// An overlay file can hold this deploy's state under the dashed key
+	// "vm:"+VmDomainIdentity(identity) too. A write under the identity does not update that key, and a lookup by the identity as
+	// a key does not find it, so the entry
+	// would stay as a stale duplicate with an old instance-id: this write drops it.
 	if legacy := "vm:" + spec.VmDomainIdentity(deployName); legacy != deployName {
 		delete(dc.Deploy, legacy)
 	}

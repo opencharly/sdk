@@ -11,7 +11,7 @@ import (
 // adapter) carrying only a Hook config — the minimal fixture MergeCandyHooks needs.
 func candyWithHooks(h *HooksConfig) CandyModel {
 	// The IR carries the hook as OPAQUE BYTES (I1/D-SCH-7), so the fixture marshals the authored
-	// shape exactly as loaderkit's producer does — the adapter decodes it back.
+	// shape as the loader does — the adapter decodes it back.
 	b, err := json.Marshal(h)
 	if err != nil {
 		panic(err)

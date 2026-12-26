@@ -16,7 +16,7 @@ import (
 // from charly/render_prep.go + charly/render_baked_metadata.go in K3-U3). Fills the
 // build-render caches on *ResolvedBox by reading the scanned candy set (spec.CandyReader)
 // + Config/InitConfig — the EXACT computations generateContainerfile previously inlined.
-// The host (charly's toDeploykit) constructs a Generator carrying Config/InitConfig/Boxes/
+// The caller constructs a Generator carrying Config/InitConfig/Boxes/
 // Candies/Dir and drives RenderPrepAll before the resolved-project envelope is projected;
 // the projector copies the filled caches into the envelope (ResolvedBoxView.BakedMetadata/
 // RenderCandyOrder/InitSystem/InitDef/ActiveInits/Caps). The plugin-build render Generator

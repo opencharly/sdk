@@ -29,6 +29,14 @@ type relayTestClient struct {
 	venue    func(*pb.VenueInput) (*pb.VenueOutput, error)
 	closure  func(*pb.ClosureInput) (*pb.ClosureOutput, error)
 	lease    func(*pb.LeaseInput) (*pb.LeaseOutput, error)
+	project  func(*pb.ProjectInput) (*pb.ProjectOutput, error)
+}
+
+func (c relayTestClient) Project(_ context.Context, in *pb.ProjectInput, _ ...grpc.CallOption) (*pb.ProjectOutput, error) {
+	if c.project == nil {
+		return nil, &unexpectedRPCCall{name: "project"}
+	}
+	return c.project(in)
 }
 
 func (c relayTestClient) Resolve(_ context.Context, in *pb.ResolveInput, _ ...grpc.CallOption) (*pb.ResolveOutput, error) {
@@ -466,6 +474,32 @@ func TestClosureAsksTheClosureRowAndDecodesTheReport(t *testing.T) {
 	if p.Word != "vm" || p.Repo != "opencharly/plugin-vm" || p.Rev != "3f1c0a9d2b4e6f8091a2b3c4d5e6f708192a3b4c" || len(p.Tag) != 2 || p.Tag[0] != "main" || p.Tag[1] != "v2026.276.1100" || !p.Used || p.Run != "binary" ||
 		len(p.Via) != 1 || len(p.Via[0]) != 1 || p.Via[0][0] != "vm" || len(p.Provide) != 1 || p.Provide[0] != "kind:vm" {
 		t.Errorf("decoded plugin = %+v, want every field of the reply", p)
+	}
+}
+
+// TestProjectAsksForTheIdentityAndDecodesTheReply proves Executor.Project sends the identity under
+// the key `host:project`, gives the resolved project back, and hands on the error of core (D-PROTO-13).
+func TestProjectAsksForTheIdentityAndDecodesTheReply(t *testing.T) {
+	var gotIn, gotHdr []byte
+	client := relayTestClient{project: func(in *pb.ProjectInput) (*pb.ProjectOutput, error) {
+		gotIn, gotHdr = in.GetProject(), in.GetHeaderJson()
+		return &pb.ProjectOutput{Project: []byte(`{"kind":"box"}`)}, nil
+	}}
+	out, err := NewInProcExecutor(client, "test").Project(relayTestCtx(), "github.com/opencharly/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotIn) != `{"identity":"github.com/opencharly/app"}` || !strings.Contains(string(gotHdr), `"key":"host:project"`) {
+		t.Errorf("project asked with %s under %s, want the identity under host:project", gotIn, gotHdr)
+	}
+	if out.Kind != "box" {
+		t.Errorf("the resolved project = %+v, want the reply", out)
+	}
+	denied := relayTestClient{project: func(*pb.ProjectInput) (*pb.ProjectOutput, error) {
+		return nil, callerror.Errorf("denied", "host:project is not permitted for this caller")
+	}}
+	if _, err := NewInProcExecutor(denied, "test").Project(relayTestCtx(), "x"); err == nil || !strings.Contains(err.Error(), "not permitted") {
+		t.Errorf("the error of core = %v, want it handed on", err)
 	}
 }
 

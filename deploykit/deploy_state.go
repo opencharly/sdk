@@ -124,8 +124,8 @@ func InstallOptsApplyTo(o *InstallOptsConfig, opts EmitOpts) EmitOpts {
 // `charly update`, `charly status`, `charly remove`) — before any downstream code reads
 // c.Image or c.Instance. Without this, Pattern A instance deploys leak
 // past the canonicalization boundary and downstream code conflates the
-// deploy key with the image short-name (see Bug 2/3 RCA notes —
-// MergeDeployOntoMetadata composes wrong key, port/env overlays drop).
+// deploy key with the image short-name: MergeDeployOntoMetadata composes the wrong key, and
+// port/env overlays drop.
 func CanonicalizeDeployArg(arg, instance string) (box, inst string) {
 	if instance != "" || arg == "" {
 		return arg, instance
@@ -179,40 +179,25 @@ func RejectImageRefAsDeployName(box string) error {
 // `charly deploy add` (artifact-env collection) and `charly check live` (tests
 // overlay), so the two never diverge. Resolution order:
 //  1. by deploy NAME (the entry key) — the precise match;
-//  2. by the legacy "vm:<name>" key form;
-//  3. by scanning for any host-libvirt vm entry whose `vm:` field == vmName (or
+//  2. by scanning for any host-libvirt vm entry whose `from:` == vmName (or
 //     == name) — the fallback when the caller only knows the vm entity.
 //
 // "Is this a host-libvirt VM" is read off the node's loader-STAMPED descent
 // (deploy.IsVmVenue — the ssh venue + the exclusive host-resource lease) — never
 // a comparison against the substrate kind WORD. The stamp is present on every
-// node a LoadUnified'd project OR a per-host overlay read produces
-// (loaderkit.StampDeployDescents re-derives it from the substrate plugin's
-// declared #DeployTraits on every load), and IsVmVenue deliberately excludes the
+// node that a loaded project or the per-host overlay has
+// (every load derives it again from the substrate plugin's declared
+// #DeployTraits), and IsVmVenue deliberately excludes the
 // ssh-venue kubevirt substrate (no exclusive lease) -- exactly the set a substrate-word sniff
 // would select, but reached by trait. Boundary law: consult the trait, not the word; there is no
 // `.Target` word-read.
 //
 // Keying by the deploy NAME first is load-bearing: a bed whose key differs
-// from its vm entity (e.g. check-k3s-vm -> vm: k3s-vm) is found by its key,
+// from its vm entity (e.g. check-k3s-vm -> from: k3s-vm) is found by its key,
 // not mis-resolved via the vm entity name.
 //
-// RCA #14 (FINAL/K5 unit 6a): the step-3 fallback scan has no uniqueness
-// guarantee — with N top-level vm deploys sharing one base template/entity
-// (a common shape: several disposable eval beds all `from: eval-vm`), a
-// first-wins match is genuinely AMBIGUOUS and, because Go randomizes map
-// iteration order per process, can silently return a DIFFERENT (unrelated)
-// deploy's node on different runs of the identical lookup — proven live:
-// `check-substrate` and `check-builder-vm` (both real top-level vm deploys,
-// so their own descendants' hoisted plan steps land on THEIR OWN Plan) vs
-// `check-group-vm`/`check-structkind-vm` (both promoted from a peer Member,
-// so their Plan was already relocated onto their FORMER parent's root before
-// promotion, leaving it empty) all shared `from: eval-vm` — a caller
-// resolving an unrelated vm entity could nondeterministically inherit
-// check-substrate's own hoisted plan steps, and their embedded venue then
-// points at check-substrate's own domain. err is non-nil ONLY when the
-// step-3 fallback scan finds 2+ candidates — steps 1-2 are exact-key matches
-// and never ambiguous.
+// Several VM deployments may share one `from:`. The scan then has no single answer, and Go's order of a map would pick
+// another one on each run, so that is an error. err is set only then.
 func FindVmDeployNode(deploys map[string]DeployNode, name, vmName string) (DeployNode, bool, error) {
 	if deploys == nil {
 		return DeployNode{}, false, nil
@@ -246,14 +231,6 @@ func FindVmDeployNode(deploys map[string]DeployNode, name, vmName string) (Deplo
 // FindVmDeployNode (which searches only the top level) — this one searches
 // for an unqualified NAME anywhere, needed when the caller only has the
 // node's bare key, not its path from a root.
-//
-// Moved from charly/k3s_post.go (Cutover B unit 5, P13-KERNEL-B): a pure
-// DeployNode-tree search with zero loader/registry dependency — the
-// scoping-map re-audit found this was the ONLY genuinely movable piece of
-// its family; the LoadUnified-coupled orchestration around it (resolving
-// which deploy owns a VM entity, reading the persisted port-forward
-// allocation) stays host-side, since LoadUnified/materialize is
-// K1-permanent core (R-E2).
 func FindDeployNode(deploy map[string]DeployNode, name string) *DeployNode {
 	for k := range deploy {
 		n := deploy[k]
@@ -299,7 +276,7 @@ func IsAutoVmDeployEntry(entry DeployNode) bool {
 	probe.VmState = nil
 	probe.Target = ""
 	probe.From = ""
-	probe.Descent = nil // loader-DERIVED (Cutover H), never operator-authored
+	probe.Descent = nil // loader-DERIVED, never operator-authored
 	return reflect.DeepEqual(probe, DeployNode{})
 }
 
@@ -362,11 +339,7 @@ type DeployConfig = spec.DeployConfig
 // every yaml-tagged field of DeployNode via reflect: a field copies
 // from src → dst when src's value is non-zero (string != "", slice/map/ptr
 // not nil, bool != false, numeric != 0). This makes adding a new field to
-// DeployNode automatically merge-correct — the pre-2026-05 hand-rolled
-// per-field merge silently dropped 19+ fields (the port record, Description,
-// Secret, Sidecar, Shell, Kubernetes, ForwardGpgAgent, ForwardSSHAgent,
-// Kind, Replica, Restart, Schedule, Resources, Expose, Storage, Probes,
-// Cpus, Ram, DiskSize) whenever any merge → save cycle ran.
+// DeployNode automatically merge-correct.
 //
 // The yaml tag `-` (currently only DeployNode.Inside, a derived
 // runtime field) skips the merge. Untagged fields are also skipped.
@@ -384,11 +357,9 @@ func MergeDeployConfigs(configs ...*DeployConfig) *DeployConfig {
 	return result
 }
 
-// --- deploy state-model helpers relocated from charly/deploy.go (K5-Unit-1) ---
-// These pure helpers moved out of core alongside the load/save/merge/clean/saveDeployState
-// bodies: they carry NO core Mechanism dep (only spec types + deploykit's own primitives),
-// so they live here unconditionally. The ONE core-coupled op (LoadUnified) reaches deploykit
-// through the seam var in deploy_file.go (DeployStateHost), filled by charly at init.
+// --- deploy state-model helpers ---
+// They need only spec types and deploykit's own primitives. The one op of the host reaches deploykit
+// through the seam var in deploy_file.go (DeployStateHost).
 
 // Named is the interface for provides entries (shared pipeline logic). spec.EnvProvideEntry and
 // MCPProvideEntry both satisfy it via their GetName/GetSource methods. It lives in the same
@@ -458,24 +429,19 @@ func ScopeVolumesToDeployKey(meta *spec.BoxMetadata, deployName, instance string
 }
 
 // SaveDeployState persists deployment parameters to charly.yml (best-effort). Merges onto any
-// existing entry to preserve fields from charly deploy import. The process-shared flock is a
-// kind-blind kit primitive (kit.AcquireFileLock on the deploy-config path) and the loader reaches
-// core through the DeployStateHost seam
-// (LoadUnifiedDeployConfig). marshalNode is the deploy-kind-specific node-form serializer the
+// existing entry to preserve fields from charly deploy import. It runs inside
+// MutateDeployConfig, which holds perhost.Lock. marshalNode is the deploy-kind-specific node-form serializer the
 // caller supplies (the callback SaveDeployConfig invokes per entry).
 //
 //nolint:gocyclo // field-by-field conditional persist; every branch is a peer (write-when-set)
 func SaveDeployState(boxName, instance string, input SaveDeployStateInput, marshalNode func(name string, node *DeployNode) (*yaml.Node, error), read func() (*DeployConfig, error), ctx context.Context) {
 	// read is the current-state re-read this load-mutate-save performs. A nil read falls back to
 	// LoadDeployConfigForWrite — the DeployStateHost-backed host read — so an IN-PROCESS host
-	// caller passes nil and behaves exactly as before, INCLUDING the "can't read → don't write"
+	// caller passes nil and has the "can't read → don't write"
 	// data-safety guard (a nil-read caller with no DeployStateHost registered is not compiled to
 	// touch the ledger, so the write is skipped rather than clobbering an unreadable file). A
 	// plugin caller (out-of-process command:deploy) injects its OWN loader-backed reader, so
-	// SaveDeployState does not require the DeployStateHost package var. NAMED EXIT: the nil-read
-	// branch is DI serving the still-in-proc host callers
-	// (bed_session / CleanDeployEntry) — NOT a transitional shim; it dies when the last migrates
-	// plugin-side in its own deferred cone.
+	// SaveDeployState does not require the DeployStateHost package var.
 	loadBase := read
 	if loadBase == nil {
 		if DeployStateHost == nil {
@@ -486,7 +452,7 @@ func SaveDeployState(boxName, instance string, input SaveDeployStateInput, marsh
 	// The lock hold, the fresh re-read inside it, and the nil-config self-heal are
 	// MutateDeployConfig's (deploy_config_cycle.go) — THE one locked read-modify-write cycle every
 	// overlay writer shares. The write is best-effort, so a lock/read/write failure warns rather
-	// than propagating, exactly as this body's own inline lock did before.
+	// than propagating.
 	// Thread the same reader into the fail-safe re-check so an out-of-process caller's write
 	// path never falls back to the DeployStateHost-backed LoadDeployConfig (nil → host default).
 	save := func(dc *DeployConfig) error { return SaveDeployConfig(dc, marshalNode, read, ctx) }
@@ -616,13 +582,7 @@ func applyDeployState(dc *DeployConfig, boxName, instance string, input SaveDepl
 
 // CleanDeployEntry removes an image's entry from charly.yml (best-effort). Also removes global
 // service env vars injected by this image. If charly.yml becomes empty after removal, the file is
-// deleted. The flock is a kind-blind kit primitive
-// (kit.AcquireFileLock) and the loader reaches core through the DeployStateHost seam. marshalNode
-// is the deploy-kind-specific node-form serializer the caller supplies.
-// CleanDeployEntry removes an image's entry from charly.yml (best-effort). Also removes global
-// service env vars injected by this image. If charly.yml becomes empty after removal, the file is
-// deleted. The flock is a kind-blind kit primitive
-// (kit.AcquireFileLock) and the loader reaches core through the DeployStateHost seam. marshalNode
+// deleted. It runs inside MutateDeployConfig, which holds perhost.Lock. marshalNode
 // is the deploy-kind-specific node-form serializer the caller supplies.
 //
 // read is the current-state re-read this load-mutate-save performs. A nil read falls back to the
@@ -630,7 +590,7 @@ func applyDeployState(dc *DeployConfig, boxName, instance string, input SaveDepl
 // "DeployStateHost==nil → skip" guard (a nil-read caller with no DeployStateHost registered is not
 // compiled to touch the ledger, so the clean is skipped rather than clobbering an unreadable
 // file). A plugin caller (out-of-process command:pod) injects its OWN loader-backed reader
-// (loaderkit.LoadHostDeployConfigViaExecutor), so CleanDeployEntry does not require the
+// so CleanDeployEntry does not require the
 // DeployStateHost package var -- the same reader-callback shape SaveDeployConfig and
 // SaveDeployState use. The reader is ALSO threaded as SaveDeployConfig's failsafeRead so the
 // data-safety re-check uses the same loader-backed read, not the DeployStateHost-backed one.

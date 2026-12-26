@@ -9,7 +9,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// preempt_resolve.go — portable (LoadUnified-free) resource-arbiter deploy-tree helpers,
+// preempt_resolve.go — portable resource-arbiter deploy-tree helpers,
 // servable off a plain map[string]spec.DeployNode: the shape both a freshly-loaded uf.Deploy
 // (host-side) and a resolved-project envelope's rp.Deploy (plugin-side, via
 // Executor.InvokeProvider("build","project", OpResolve) — there is no HostBuild("resolved-project")
@@ -25,10 +25,9 @@ import (
 // the reader's stderr warning so the caller is identifiable.
 //
 // read is the per-host-overlay loader (placement-invariant: a plugin caller injects
-// loaderkit.LoadHostDeployConfigViaExecutor; a host in-proc caller may pass a LoadDeployConfig
+// its own; a host in-proc caller may pass a LoadDeployConfig
 // wrapper). MergedDeployTree does not hard-wire LoadDeployConfigForRead, which would silently
-// degrade to project-only when DeployStateHost is nil -- a placement-dependent correctness
-// regression for the compiled-in arbiter. The reader is injected so the compiled-in
+// degrade to project-only when DeployStateHost is nil, so the result would depend on where the arbiter runs. The reader is injected so the compiled-in
 // candy/plugin-preempt arbiter and the
 // plugin-vm config-resolve Claimant computation load the per-host overlay placement-invariantly.
 // A nil read → no merge (project passes through unchanged) — the semantics the
