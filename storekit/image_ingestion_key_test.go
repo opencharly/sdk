@@ -7,7 +7,7 @@ import (
 )
 
 func TestAddReturnsTheArtifactPublishedByThatCall(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	images, err := OpenImageStore()
 	if err != nil {
@@ -32,7 +32,7 @@ func TestAddReturnsTheArtifactPublishedByThatCall(t *testing.T) {
 		{original, first.digest},
 		{current, next.digest},
 	} {
-		staged, err := images.ArchiveByDigest(check.key)
+		staged, err := images.ArchiveByDigest(check.key, "example.invalid/x:1")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +52,7 @@ func TestAddReturnsTheArtifactPublishedByThatCall(t *testing.T) {
 }
 
 func TestAddDoesNotReturnAKeyForARefusedExport(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	images, err := OpenImageStore()
 	if err != nil {

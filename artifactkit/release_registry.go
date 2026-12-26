@@ -22,7 +22,7 @@ type ReleaseTransferBudget struct {
 }
 
 // ReadRegistryRelease fetches the complete OCI graph named by ref through the
-// caller's registry connection, verifies it with ReadRelease, then publishes
+// caller's registry connection, verifies the selected platform with ReadRelease, then publishes
 // its exact index in images. A pinned, published match can be reopened offline.
 // The caller owns registry selection, authentication, the request deadline,
 // and the graph budget. Missing data under a published pin is returned as an
@@ -43,7 +43,7 @@ func ReadRegistryRelease(ctx context.Context, registry ociregistry.Interface, im
 			return nil, err
 		}
 	}
-	st := storekit.OpenStoreDir(images.Dir())
+	st := images.Store()
 	if err := st.EnsureLayout(); err != nil {
 		return nil, err
 	}
@@ -77,6 +77,11 @@ func ReadRegistryRelease(ctx context.Context, registry ociregistry.Interface, im
 			return cached, err
 		}
 	}
+	written, err := st.Writing()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = written() }()
 	pull := releaseGraphReader{registry: registry, repo: ref.Repository, store: st, remaining: budget.MaxBytes, maxManifests: budget.MaxManifests, seen: map[digest.Digest]int64{}}
 	if err := pull.read(ctx, raw); err != nil {
 		return nil, err

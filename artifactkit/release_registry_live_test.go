@@ -31,7 +31,7 @@ func TestReadRegistryReleaseLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	images, err := storekit.OpenImageStore()
 	if err != nil {

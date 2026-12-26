@@ -2,19 +2,12 @@ package storekit
 
 // roots_test.go — the RE-EXPORT's per-root coverage.
 //
-// `Dir` and `CacheDir` no longer compute anything: they delegate to the contract module's ONE
+// `Dir` and `CacheDir` compute nothing: they delegate to the contract module's ONE
 // resolver (`github.com/opencharly/spec/storeroot`), so that the plugin HOST — which may import
 // only `spec/*` — and every plugin reach the same roots from the same code.
 //
-// The package's pre-existing tests pin the cache root's default and its override, the root
-// NAMES, the runtime→state fallback and that an unknown root errors — so a `Dir` that stopped
-// distinguishing roots AT ALL is caught there (measured: `Dir` returning `CacheDir()` for every
-// root fails `TestExportedConstantsAndRootsAreContract` on "Dir accepted an unknown root name").
-// What none of them pins is each root's RESOLVED VALUE: they accept any error-free path for
-// config and state and only compare runtime against state. Measured, with these arms removed: a
-// `Dir` that maps `RootConfig` onto `RootState` leaves the whole package GREEN. After the
-// delegation, `Dir`'s per-root answer IS the contract, so these arms pin it: each root's exact
-// path, and — root by root — that the re-export agrees with the contract resolver.
+// The other tests of the package accept any path for config and state. These pin the answer for
+// each root: its exact path, and that the re-export agrees with the contract resolver.
 
 import (
 	"os"
@@ -25,7 +18,7 @@ import (
 	"github.com/opencharly/spec/storeroot"
 )
 
-// pinRootsEnv pins every input the resolver reads, so no arm here can observe the developer
+// pinRootsEnv pins every input a root is resolved from, so no arm here can observe the developer
 // host's real directories. Each XDG variable gets a DISTINCT directory, so a root that returns
 // another root's path cannot coincidentally match its expectation.
 func pinRootsEnv(t *testing.T, home string) {
@@ -93,10 +86,10 @@ func TestDirReExportPinsEveryRoot(t *testing.T) {
 	}
 }
 
-// TestCacheDirReExportHonoursTheOneOverride pins the override THROUGH the re-export: a plugin
+// TestCacheDirReExportHonoursCharlyCacheDir pins `CHARLY_CACHE_DIR` THROUGH the re-export: a plugin
 // that relocates its store with `CHARLY_CACHE_DIR` must reach the relocated root, and no other
-// root may follow it.
-func TestCacheDirReExportHonoursTheOneOverride(t *testing.T) {
+// root follows it.
+func TestCacheDirReExportHonoursCharlyCacheDir(t *testing.T) {
 	home := t.TempDir()
 	pinRootsEnv(t, home)
 	relocated := filepath.Join(home, "relocated-store")
@@ -120,6 +113,7 @@ func TestCacheDirReExportHonoursTheOneOverride(t *testing.T) {
 
 	for root, wantDir := range map[Root]string{
 		RootConfig:  filepath.Join(home, "xdg-config", "charly"),
+		RootData:    filepath.Join(home, "xdg-data", "charly"),
 		RootState:   filepath.Join(home, "xdg-state", "charly"),
 		RootRuntime: filepath.Join(home, "xdg-run", "charly"),
 	} {
@@ -132,15 +126,16 @@ func TestCacheDirReExportHonoursTheOneOverride(t *testing.T) {
 }
 
 // TestRootConstsAreTheContractRoots pins the re-export's IDENTITY, not only its values: because
-// `Root` is an alias and the four consts ARE the contract's, a plugin can pass a value across
-// the boundary in either direction with no conversion. A future "helpful" local re-declaration
-// would break this without changing any path.
+// `Root` is an alias and the constants ARE the contract's, a plugin can pass a value across
+// the boundary in either direction with no conversion. A second declaration here would
+// break this without changing any path.
 func TestRootConstsAreTheContractRoots(t *testing.T) {
 	pairs := []struct {
 		ours      Root
 		contracts storeroot.Root
 	}{
 		{RootConfig, storeroot.RootConfig},
+		{RootData, storeroot.RootData},
 		{RootCache, storeroot.RootCache},
 		{RootState, storeroot.RootState},
 		{RootRuntime, storeroot.RootRuntime},
@@ -159,8 +154,7 @@ func TestRootConstsAreTheContractRoots(t *testing.T) {
 	}
 }
 
-// TestDataRootAndSearchReExports pins the new data root and search-path re-exports against the
-// contract resolver, so the SDK cannot silently keep a second root set.
+// TestDataRootAndSearchReExports : the data root and the search paths are the ones DESIGN names.
 func TestDataRootAndSearchReExports(t *testing.T) {
 	home := t.TempDir()
 	pinRootsEnv(t, home)
@@ -205,7 +199,7 @@ func mustDirs(t *testing.T, root Root) []string {
 // TestRuntimeRootFallsBackToTheStateRoot pins the ONE inherited fallback through the re-export: a
 // process with no `XDG_RUNTIME_DIR` (a container, a cron job) gets the state root rather than a
 // path under the shared temp directory. os.TempDir() is compared DIRECTLY — a prefix test would
-// confuse "the operator's home is under /tmp" with "the resolver chose /tmp".
+// confuse "the home of the user is under /tmp" with "the resolver chose /tmp".
 func TestRuntimeRootFallsBackToTheStateRoot(t *testing.T) {
 	home := t.TempDir()
 	pinRootsEnv(t, home)
@@ -229,7 +223,7 @@ func TestRuntimeRootFallsBackToTheStateRoot(t *testing.T) {
 	}
 }
 
-// TestStagingRoot_UnderTheCacheRoot proves transient staging resolves to the `staging` store
+// TestStagingRoot_UnderTheCacheRoot proves transient staging resolves to the `staging` directory
 // under the cache root, is created private, and never depends on $TMPDIR.
 func TestStagingRoot_UnderTheCacheRoot(t *testing.T) {
 	cache := t.TempDir()
@@ -239,7 +233,7 @@ func TestStagingRoot_UnderTheCacheRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StagingRoot: %v", err)
 	}
-	if want := filepath.Join(cache, StagingStoreName); dir != want {
+	if want := filepath.Join(cache, stagingDirName); dir != want {
 		t.Fatalf("StagingRoot() = %q, want %q", dir, want)
 	}
 	fi, err := os.Stat(dir)
