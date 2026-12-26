@@ -13,7 +13,7 @@ import (
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
-	"cuelang.org/go/encoding/yaml"
+	"go.yaml.in/yaml/v4"
 
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/schemacompose"
@@ -102,27 +102,51 @@ func words[V any](byRole map[string]map[string]V) map[string]map[string]bool {
 
 // sameAsDescribe holds the plugin's node of a manifest against its reply to `describe`.
 func sameAsDescribe(manifest, describe []byte) error {
-	file, err := yaml.Extract("charly.yml", manifest)
-	if err != nil {
+	var document map[string]any
+	if err := yaml.Unmarshal(manifest, &document); err != nil {
 		return err
 	}
-	fields, err := cuecontext.New().BuildFile(file).Fields()
-	if err != nil {
-		return err
-	}
-	var node struct {
-		Module  string                               `json:"module"`
-		Provide map[string]map[string]map[string]any `json:"provide"`
-	}
+	var want served
 	found := false
-	for fields.Next() {
-		if !strings.HasPrefix(fields.Selector().Unquoted(), "plugin-") {
+	for name, value := range document {
+		if !strings.HasPrefix(name, "plugin-") {
 			continue
 		}
-		if err := fields.Value().Decode(&node); err != nil {
-			return err
+		if found {
+			return fmt.Errorf("charly.yml has more than one node of the plugin")
 		}
 		found = true
+		node, ok := value.(map[string]any)
+		if !ok {
+			return fmt.Errorf("charly.yml %s is not a mapping", name)
+		}
+		if module := node["module"]; module != nil {
+			var ok bool
+			want.Module, ok = module.(string)
+			if !ok {
+				return fmt.Errorf("charly.yml %s.module is not a string", name)
+			}
+		}
+		want.Word = map[string]map[string]bool{}
+		if provide := node["provide"]; provide != nil {
+			roles, ok := provide.(map[string]any)
+			if !ok {
+				return fmt.Errorf("charly.yml %s.provide is not a mapping", name)
+			}
+			for role, value := range roles {
+				byWord, ok := value.(map[string]any)
+				if !ok && value != nil {
+					return fmt.Errorf("charly.yml %s.provide.%s is not a mapping", name, role)
+				}
+				want.Word[role] = map[string]bool{}
+				for word, config := range byWord {
+					if _, ok := config.(map[string]any); !ok && config != nil {
+						return fmt.Errorf("charly.yml %s.provide.%s.%s is not a mapping", name, role, word)
+					}
+					want.Word[role][word] = true
+				}
+			}
+		}
 	}
 	if !found {
 		return fmt.Errorf("charly.yml has no node of the plugin")
@@ -134,7 +158,7 @@ func sameAsDescribe(manifest, describe []byte) error {
 	if err := json.Unmarshal(describe, &reply); err != nil {
 		return err
 	}
-	says, want := served{reply.Module, words(reply.Method)}, served{node.Module, words(node.Provide)}
+	says := served{reply.Module, words(reply.Method)}
 	if !reflect.DeepEqual(says, want) {
 		return fmt.Errorf("the plugin describes %v, and charly.yml says %v", says, want)
 	}
