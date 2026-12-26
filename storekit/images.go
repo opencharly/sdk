@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -473,9 +472,8 @@ func readArchiveIndex(archivePath string) (*storeIndex, error) {
 	return nil, fmt.Errorf("the OCI archive %s carries no %s", archivePath, indexFile)
 }
 
-// copyArchiveBlobs copies every `blobs/` member of an archive into the layout, SKIPPING a blob the
-// store already holds (content-addressed bytes are the same bytes) and streaming each one that is
-// new.
+// copyArchiveBlobs copies every `blobs/` member of an archive into the layout. Each is what its name says, and one the
+// store has already stays, unless its file is damaged.
 func (s *ImageStore) copyArchiveBlobs(archivePath string) error {
 	f, err := os.Open(archivePath)
 	if err != nil {
@@ -499,39 +497,29 @@ func (s *ImageStore) copyArchiveBlobs(archivePath string) error {
 		if !strings.HasPrefix(name, blobDir+"/") {
 			continue
 		}
-		dest, perr := s.archiveBlobPath(name)
+		dgst, perr := archiveBlobDigest(name)
 		if perr != nil {
 			return fmt.Errorf("the OCI archive %s carries an unusable blob path: %w", archivePath, perr)
 		}
-		if _, serr := os.Stat(dest); serr == nil {
-			continue
-		} else if !errors.Is(serr, os.ErrNotExist) {
-			return serr
-		}
-		if merr := os.MkdirAll(filepath.Dir(dest), 0o755); merr != nil {
-			return merr
-		}
-		// STREAM the blob: a layer can be gigabytes, and the store must not hold one in memory.
 		// Durable, because these bytes are the store's only copy of a built image.
-		if werr := copyFileAtomic(dest, tr, blobMode, true); werr != nil {
+		blob, werr := s.store.stage(tr, dgst, true)
+		if werr == nil {
+			werr = blob.publish()
+		}
+		if werr != nil {
 			return fmt.Errorf("write blob %s: %w", name, werr)
 		}
 	}
 }
 
-// archiveBlobPath maps an archive member name (`blobs/<alg>/<hex>`) onto the store's own blob
-// path. It goes through the ONE digest path builder, so a crafted archive cannot name a path that
-// escapes `blobs/` — the member name is data, and the store never trusts it as a path.
-func (s *ImageStore) archiveBlobPath(name string) (string, error) {
-	rest, ok := strings.CutPrefix(name, blobDir+"/")
-	if !ok {
-		return "", fmt.Errorf("%q is not inside %s/", name, blobDir)
-	}
-	alg, hexPart, ok := strings.Cut(rest, "/")
+// archiveBlobDigest is the digest an archive member name (`blobs/<alg>/<hex>`) gives its content. The name is data:
+// the store builds each path from the digest alone, and refuses one that would leave `blobs/`.
+func archiveBlobDigest(name string) (string, error) {
+	alg, hexPart, ok := strings.Cut(strings.TrimPrefix(name, blobDir+"/"), "/")
 	if !ok || alg == "" || hexPart == "" {
 		return "", fmt.Errorf("%q is not a content-addressed blob path", name)
 	}
-	return s.store.blobPath(alg + ":" + hexPart)
+	return alg + ":" + hexPart, nil
 }
 
 // walkImageGraph calls visit for every blob the image at dgst reaches — the manifest or index

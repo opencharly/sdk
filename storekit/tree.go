@@ -78,11 +78,12 @@ func (s *Store) PutTree(dir, mediaType string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("store tree %s: %w", dir, err)
 	}
-	raw, err := json.Marshal(entry)
-	if err != nil {
-		return "", err
-	}
-	return s.PutBlob(raw)
+	return s.putTree(entry)
+}
+
+func (s *Store) putTree(entry TreeEntry) (string, error) {
+	desc, err := s.putJSON(entry.MediaType, entry)
+	return desc.Digest, err
 }
 
 // addToTree adds what stands at the path at, which the tree names rel. A symlink is kept as it is written
@@ -106,11 +107,7 @@ func (s *Store) addToTree(entry *TreeEntry, at, rel string, d fs.DirEntry) error
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(at)
-	if err != nil {
-		return err
-	}
-	dgst, err := s.PutBlob(data)
+	dgst, err := s.putFile(at)
 	if err != nil {
 		return err
 	}
@@ -212,7 +209,7 @@ func (s *Store) ViewTree(entryDigest, view string) error {
 		return err
 	}
 	above := filepath.Dir(view)
-	if err := os.MkdirAll(above, 0o755); err != nil {
+	if err := os.MkdirAll(above, privateDirMode); err != nil {
 		return err
 	}
 	work, err := os.MkdirTemp(above, ".next-")

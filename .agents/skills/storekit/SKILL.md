@@ -20,6 +20,10 @@ Before anything new is cached, and before changing entries, image ingestion, dig
 
 **When:** charly itself fetches a file over the network. **Do:** call `download.Get`, which returns the digest of the stored file, and `download.View` where a program needs a path. Pass `Refresh` only for a `--refresh` the user typed; a file pinned by a digest is not asked for again even then. **Done when:** a second call sends no request, and a refresh of an unchanged file is answered with `304` (D-STORE-5).
 
+### A built image or disk goes in with `PutArtifact`
+
+**When:** a plugin hands over an image or a disk as a directory. **Do:** call `PutArtifact` with the key of its inputs. It checks the whole layout before it stores any of it, and answers `ErrInvalidArtifact` for a directory that is not one whole artifact for one platform. The entry is a tree: read it with `ReadEntry`, and give an engine the directory `ViewTree` makes of it. **Done when:** a second engine starts the image from the view after the plugin's directory is gone (D-PROTO-22).
+
 ### Lock the layout, not the runtime path
 
 **When:** publication, index mutation, or blob cleanup touches an OCI layout. **Do:** coordinate the writers on the open layout directory descriptor. Keep graph verification and the index commit under that one lock; cleanup checks reachability and unlinks under it. Leave readers lock-free and do not write a lock file into the layout (D-STORE-3, D-STORE-7). **Done when:** independent processes sharing one cache and using different runtime roots still contend, and closing the holder lets cleanup proceed. A runtime-root path names a process environment, not the store both processes mutate.

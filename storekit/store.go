@@ -60,7 +60,7 @@ func (s *Store) indexPath() string { return filepath.Join(s.dir, indexFile) }
 // a store another PROCESS must discover as a layout — the image store, handed to a build daemon
 // as `--oci-layout <id>=<dir>` — does.
 func (s *Store) EnsureLayout() error {
-	if err := os.MkdirAll(filepath.Join(s.dir, blobDir), 0o755); err != nil {
+	if err := s.makeDirs(filepath.Join(s.dir, blobDir)); err != nil {
 		return fmt.Errorf("prepare the store %s: %w", s.dir, err)
 	}
 	marker := filepath.Join(s.dir, LayoutFile)
@@ -109,45 +109,8 @@ func (s *Store) blobPath(dgst string) (string, error) {
 // The proof is deterministic and cheap, not load-dependent: N concurrent writers of the same value
 // must all succeed, leave ONE item, and leave no temp file behind.
 func writeFileAtomic(dest string, data []byte) error {
-	return copyFileAtomic(dest, bytes.NewReader(data), 0o600, false)
-}
-
-// copyFileAtomic publishes a STREAM at dest through a unique temp file in dest's own directory, then
-// renames it into place. Concurrent writers never share a temp name, and a reader never sees a
-// partial file.
-//
-// THE STREAM SHAPE MATTERS: an image store copies a build's blobs out of an export archive, and a
-// layer is often gigabytes — buffering one in memory is not something a build can afford, so the
-// streaming form is the one implementation and the buffered form is a wrapper over it.
-//
-// `durable` asks for the bytes to be flushed to stable storage before the rename. An IMAGE store
-// pays for that: its blobs are the only copy of a built image, and the index that names them is
-// rewritten durable-or-not. A cache blob is re-derivable by contract, so the cache store does not.
-func copyFileAtomic(dest string, src io.Reader, mode os.FileMode, durable bool) error {
-	f, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".*.tmp")
+	tmp, err := writeTemp(filepath.Dir(dest), bytes.NewReader(data), 0o600, false)
 	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if err := f.Chmod(mode); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if _, err := io.Copy(f, src); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if durable {
-		if err := f.Sync(); err != nil {
-			_ = f.Close()
-			_ = os.Remove(tmp)
-			return err
-		}
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, dest); err != nil {
@@ -156,6 +119,30 @@ func copyFileAtomic(dest string, src io.Reader, mode os.FileMode, durable bool) 
 	}
 	return nil
 }
+
+// writeTemp writes a stream to a new file in dir and returns its path. Nothing stays of a file that is not whole. A
+// layer or a disk is often gigabytes, so nothing is held in memory. With durable, the file is on the disk before it
+// has its place.
+func writeTemp(dir string, src io.Reader, mode os.FileMode, durable bool) (string, error) {
+	f, err := os.CreateTemp(dir, "*"+tempSuffix)
+	if err != nil {
+		return "", err
+	}
+	_, err = io.Copy(f, src)
+	if err == nil {
+		err = f.Chmod(mode)
+	}
+	if err == nil && durable {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return "", errors.Join(err, os.Remove(f.Name()))
+	}
+	return f.Name(), nil
+}
+
+// tempSuffix ends the name of a file that has not its place yet.
+const tempSuffix = ".tmp"
 
 // BlobPath returns the store's path for a content-addressed blob, so a caller can ASSERT that a view
 // shares the store's bytes (`SameFile(store.BlobPath(d), viewPath)`) instead of trusting it.
@@ -200,8 +187,20 @@ func (s *Store) ReadBlob(dgst string) ([]byte, error) {
 // of its digest is never touched again: link(2) creates it, and the first of several writers wins. A rename over it would
 // let a concurrent link(2) or open(2) fail with ENOENT for a path that never stops existing (measured: btrfs ~47%, tmpfs
 // ~2.5% of the attempts). Only a damaged file is replaced so, because every read of it fails anyway.
-func (s *Store) PutBlob(data []byte) (string, error) {
-	dgst, err := DigestOf(data)
+func (s *Store) PutBlob(data []byte) (string, error) { return s.putStream(bytes.NewReader(data)) }
+
+// putFile is PutBlob for the content of a file of any size. The file stays where it is.
+func (s *Store) putFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	return s.putStream(f)
+}
+
+func (s *Store) putStream(src io.ReadSeeker) (string, error) {
+	dgst, err := digestOfStream(src)
 	if err != nil {
 		return "", err
 	}
@@ -214,38 +213,58 @@ func (s *Store) PutBlob(data []byte) (string, error) {
 			return dgst, err
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
-	if err := publishBlob(p, dgst, data); err != nil {
+	next, err := s.stage(src, dgst, false)
+	if err != nil {
 		return "", err
 	}
-	return dgst, nil
+	return dgst, next.publish()
 }
 
-// publishBlob writes data to a unique temp in p's directory and gives it the path p. The temp is removed on every path.
-func publishBlob(p, dgst string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".*.tmp")
+// stagedBlob is content that is whole and right, and has not its place in the store yet.
+type stagedBlob struct{ tmp, path, digest string }
+
+// errOtherDigest is the error of content that is not what its digest says.
+var errOtherDigest = errors.New("the content has another digest")
+
+// stage copies the content of a digest beside the blobs of the store. Every copy into the store is made here.
+func (s *Store) stage(src io.Reader, dgst string, durable bool) (stagedBlob, error) {
+	p, err := s.blobPath(dgst)
 	if err != nil {
-		return err
+		return stagedBlob{}, err
 	}
-	tmp := f.Name()
-	if err := f.Chmod(blobMode); err != nil {
-		_ = f.Close()
+	if err := s.makeDirs(filepath.Dir(p)); err != nil {
+		return stagedBlob{}, err
+	}
+	sum := sha256.New()
+	tmp, err := writeTemp(filepath.Dir(p), io.TeeReader(src, sum), blobMode, durable)
+	if err != nil {
+		return stagedBlob{}, err
+	}
+	if got := sha256Address(sum.Sum(nil)); got != dgst {
 		_ = os.Remove(tmp)
-		return err
+		return stagedBlob{}, fmt.Errorf("%w: %s, want %s", errOtherDigest, got, dgst)
 	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return linkIntoStore(tmp, p, dgst)
+	return stagedBlob{tmp: tmp, path: p, digest: dgst}, nil
 }
+
+func (b stagedBlob) publish() error { return linkIntoStore(b.tmp, b.path, b.digest) }
+
+func (b stagedBlob) discard() { _ = os.Remove(b.tmp) }
+
+// makeDirs makes the directory dir of the store. Only the user can open the store: an image may hold what is nobody
+// else's business.
+func (s *Store) makeDirs(dir string) error {
+	if err := os.MkdirAll(s.dir, privateDirMode); err != nil {
+		return err
+	}
+	return os.MkdirAll(dir, 0o755)
+}
+
+// privateDirMode is the mode of the store's directory, and of each directory that has views.
+const privateDirMode os.FileMode = 0o700
 
 // linkIntoStore gives the finished file tmp the path p of its blob, and removes the name tmp. A blob that stands there
 // with the content of its digest stays, a damaged one is replaced. A directory or a symlink there is an error.
@@ -298,7 +317,7 @@ func (s *Store) AddFile(path, want string) (string, error) {
 	if err := f.Chmod(blobMode); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(blob), 0o755); err != nil {
+	if err := s.makeDirs(filepath.Dir(blob)); err != nil {
 		return "", err
 	}
 	return dgst, linkIntoStore(path, blob, dgst)
@@ -323,7 +342,7 @@ func (s *Store) Blobs() ([]string, error) {
 			return nil, err
 		}
 		for _, e := range ents {
-			if e.IsDir() || strings.HasSuffix(e.Name(), ".tmp") {
+			if e.IsDir() || strings.HasSuffix(e.Name(), tempSuffix) {
 				continue
 			}
 			out = append(out, alg.Name()+":"+e.Name())

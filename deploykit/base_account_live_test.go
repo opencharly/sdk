@@ -36,7 +36,8 @@ func TestABoxRunsAsTheAccountOfItsBase(t *testing.T) {
 		if err := os.WriteFile(file, []byte(containerfile), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		out, exit, stderr := hostRun(t, ctx, "podman", "build", "-t", image, "-f", file, dir)
+		// Without cached steps: another run of this test on the host has the same ones, and takes them away with its image.
+		out, exit, stderr := hostRun(t, ctx, "podman", "build", "--layers=false", "-t", image, "-f", file, dir)
 		return out + stderr, exit == 0
 	}
 	const sourceFile = "FROM docker.io/library/alpine:3.22\nRUN apk add -q curl tar\nRUN sh <<'EOF'\ntrue\nEOF\n"

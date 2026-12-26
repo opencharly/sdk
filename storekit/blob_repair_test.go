@@ -13,6 +13,29 @@ import (
 func TestStoringContentAgainMendsItsFile(t *testing.T) {
 	ways := map[string]func(s *Store, beside string) (string, error){
 		"PutBlob": func(s *Store, _ string) (string, error) { return s.PutBlob([]byte("content")) },
+		"an archive": func(s *Store, beside string) (string, error) {
+			parts := newImageParts(t, "content")
+			archive := writeImageArchive(t, beside+".tar", "example.org/a:b", parts, true)
+			if _, err := s.Images().Add(archive, "example.org/a:b"); err != nil {
+				return "", err
+			}
+			return DigestOf(parts.layer)
+		},
+		"PutTree": func(s *Store, _ string) (string, error) {
+			from := t.TempDir()
+			if err := os.WriteFile(filepath.Join(from, "f"), []byte("content"), 0o600); err != nil {
+				return "", err
+			}
+			tree, err := s.PutTree(from, testTree)
+			if err != nil {
+				return "", err
+			}
+			e, err := s.ReadTree(tree)
+			if err != nil {
+				return "", err
+			}
+			return e.Files["f"].Digest, nil
+		},
 		"AddFile": func(s *Store, beside string) (string, error) {
 			if err := os.WriteFile(beside, []byte("content"), 0o600); err != nil {
 				return "", err
@@ -57,8 +80,8 @@ func TestStoringContentAgainMendsItsFile(t *testing.T) {
 				if is, err := os.Stat(blob); err != nil || is.Mode().Perm() != blobMode {
 					t.Errorf("the mended file: %v, %v", is.Mode(), err)
 				}
-				if left, err := filepath.Glob(filepath.Join(filepath.Dir(blob), "*")); err != nil || len(left) != 1 {
-					t.Errorf("in the store: %v, %v", left, err)
+				if left, err := filepath.Glob(filepath.Join(filepath.Dir(blob), "*"+tempSuffix)); err != nil || len(left) != 0 {
+					t.Errorf("left in the store: %v, %v", left, err)
 				}
 				if _, err := os.Stat(beside); !errors.Is(err, os.ErrNotExist) {
 					t.Errorf("beside the store: %v", err)
