@@ -718,21 +718,23 @@ func TestKey_SeesBehindALink(t *testing.T) {
 // TestKey_AFileBehindALinkIsNotBesideIt: a file in a directory that a link names is another source than that file beside
 // the link. The names make it the next one that is read in both.
 func TestKey_AFileBehindALinkIsNotBesideIt(t *testing.T) {
-	var keys [2]string
-	for i, at := range []string{"s/z.go", "z.go"} {
-		src := testModule(t, t.TempDir())
-		write(t, filepath.Join(src, "s", ".keep"), "")
-		write(t, filepath.Join(src, at), "package z\n")
-		if err := os.Symlink("s", filepath.Join(src, "r")); err != nil {
-			t.Fatal(err)
-		}
-		key, err := ComputeKey(t.Context(), src, "plugin-test")
-		if err != nil {
-			t.Fatal(err)
-		}
-		keys[i] = key.String()
+	src, shared := testModule(t, t.TempDir()), t.TempDir()
+	write(t, filepath.Join(shared, "z.go"), "package z\n")
+	if err := os.Symlink(shared, filepath.Join(src, "r")); err != nil {
+		t.Fatal(err)
 	}
-	if keys[0] == keys[1] {
+	behind, err := ComputeKey(t.Context(), src, "plugin-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(shared, "z.go"), filepath.Join(src, "z.go")); err != nil {
+		t.Fatal(err)
+	}
+	beside, err := ComputeKey(t.Context(), src, "plugin-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if behind.String() == beside.String() {
 		t.Error("both have one key")
 	}
 }
