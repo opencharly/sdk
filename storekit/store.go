@@ -170,6 +170,14 @@ func (s *Store) openBlob(dgst string) (*os.File, error) {
 	return os.Open(path)
 }
 
+// lost makes the error of a file that is not there an ErrDamaged too.
+func lost(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: %w", ErrDamaged, err)
+	}
+	return err
+}
+
 // ErrDamaged is the error of a blob whose file has not the content of its digest any more, or is not there. Storing the content again mends the file.
 var ErrDamaged = errors.New("the file in the store is damaged or lost")
 
@@ -177,11 +185,8 @@ var ErrDamaged = errors.New("the file in the store is damaged or lost")
 // addressing is the point: it is what makes a store entry immutable and a cache hit safe.
 func (s *Store) ReadBlob(dgst string) ([]byte, error) {
 	f, err := s.openBlob(dgst)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("read blob %s: %w: %w", dgst, ErrDamaged, err)
-	}
 	if err != nil {
-		return nil, fmt.Errorf("read blob %s: %w", dgst, err)
+		return nil, fmt.Errorf("read blob %s: %w", dgst, lost(err))
 	}
 	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(f)
@@ -297,19 +302,32 @@ func (s *Store) linkIntoStore(tmp, dgst string) error {
 	return os.Rename(tmp, p)
 }
 
-// Intact reports whether the store has a blob and the file of it has the content of its digest. It reads the whole
-// file.
-func (s *Store) Intact(dgst string) (bool, error) {
+// CheckBlob reads the file of a blob to its end. The error is ErrDamaged when the file has not the content of its digest,
+// and also fs.ErrNotExist when there is no file.
+func (s *Store) CheckBlob(dgst string) error {
 	f, err := s.openBlob(dgst)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
 	if err != nil {
-		return false, err
+		return fmt.Errorf("check blob %s: %w", dgst, lost(err))
 	}
 	defer func() { _ = f.Close() }()
 	got, err := digestOfStream(f)
-	return got == dgst, err
+	if err == nil && got != dgst {
+		err = fmt.Errorf("the content is %s: %w", got, ErrDamaged)
+	}
+	if err != nil {
+		return fmt.Errorf("check blob %s: %w", dgst, err)
+	}
+	return nil
+}
+
+// Intact reports whether the store has a blob and the file of it has the content of its digest. It reads the whole
+// file.
+func (s *Store) Intact(dgst string) (bool, error) {
+	err := s.CheckBlob(dgst)
+	if errors.Is(err, ErrDamaged) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // AddFile moves a finished file into the store as a blob and returns its digest. The file stands on the filesystem

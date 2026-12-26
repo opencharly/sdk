@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -429,6 +430,82 @@ func TestADamagedFileIsNoAnswer(t *testing.T) {
 	}
 }
 
+// TestARefreshedFileIsNotLost: a refresh replaces the entry and a sweep takes the file before, while others ask for it.
+// They get one of the two, and none asks the server.
+func TestARefreshedFileIsNotLost(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const address = "http://127.0.0.1/file"
+	put := func(n int) string {
+		dgst, err := store.PutBlob(fmt.Append(nil, "content ", n))
+		if err := errors.Join(err, record(store, address, dgst, "")); err != nil {
+			t.Fatal(err)
+		}
+		return dgst
+	}
+	before := put(0)
+	end := make(chan struct{})
+	var readers sync.WaitGroup
+	for range 8 {
+		readers.Go(func() {
+			for {
+				select {
+				case <-end:
+					return
+				default:
+				}
+				if dgst, there, err := stored(store, Request{URL: address}); err != nil || !there {
+					t.Errorf("%q, %t, %v", dgst, there, err)
+					return
+				}
+			}
+		})
+	}
+	for n := range 200 {
+		now := put(n + 1)
+		if err := store.RemoveBlob(before); err != nil {
+			t.Error(err)
+			break
+		}
+		before = now
+	}
+	close(end)
+	readers.Wait()
+}
+
+// TestAReaderTakesNoLock: a stored file is given out, and damage is told, while a sweep has the store for itself
+// (D-STORE-3).
+func TestAReaderTakesNoLock(t *testing.T) {
+	for name, pinned := range map[string]string{"no digest": "", "a digest": sha("content")} {
+		t.Run(name, func(t *testing.T) {
+			u := serve(t, "content")
+			u.want(t, Request{SHA256: pinned}, "content", "")
+			store, err := storekit.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			blobs, err := os.Open(filepath.Join(store.Dir(), "blobs"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = blobs.Close() }()
+			if err := syscall.Flock(int(blobs.Fd()), syscall.LOCK_EX); err != nil {
+				t.Fatal(err)
+			}
+			began := time.Now()
+			u.asks = nil
+			u.want(t, Request{SHA256: pinned}, "content")
+			damage(t, "content")
+			if _, err := u.get(t, Request{SHA256: pinned}); !errors.Is(err, ErrDamaged) || time.Since(began) > 10*time.Second {
+				t.Errorf("after %v: %v", time.Since(began), err)
+			}
+		})
+	}
+}
+
 // TestASweepTakesNoDownload: a sweep that runs all the time takes nothing that has not its entry yet.
 func TestASweepTakesNoDownload(t *testing.T) {
 	u := serve(t, "content")
@@ -436,7 +513,7 @@ func TestASweepTakesNoDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop := sweeptest.Start(t, store.UnreferencedBlobs, func(b storekit.UnreferencedBlob) error { return store.RemoveBlob(b.Digest) }, storekit.ErrInUse)
+	stop := sweeptest.Start(t, store.UnreferencedBlobs, func(b storekit.UnreferencedBlob) error { return store.RemoveBlob(b.Digest) }, storekit.ErrInUse, storekit.ErrBusy)
 	for n := range 60 {
 		// The second address has the content of the first one, which no entry holds any more.
 		for _, address := range []string{"/a", "/b"} {

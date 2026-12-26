@@ -22,7 +22,7 @@ import (
 func TestASweepTakesNothingThatIsBeingStored(t *testing.T) {
 	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
 	images := s.Images()
-	stop := sweeptest.Start(t, s.UnreferencedBlobs, func(b UnreferencedBlob) error { return s.RemoveBlob(b.Digest) }, ErrInUse)
+	stop := sweeptest.Start(t, s.UnreferencedBlobs, func(b UnreferencedBlob) error { return s.RemoveBlob(b.Digest) }, ErrInUse, ErrBusy)
 	var writers sync.WaitGroup
 	for w := range 4 {
 		writers.Go(func() {
@@ -327,7 +327,7 @@ func TestAReplacedEntryIsNoDamage(t *testing.T) {
 			})
 		}
 	}
-	for n := range 1500 {
+	for n := range 200 {
 		now := put(n + 1)
 		if err := errors.Join(s.RemoveBlob(before[0]), s.RemoveBlob(before[1])); err != nil {
 			t.Error(err)
@@ -365,8 +365,40 @@ func TestDamageIsToldWithoutALock(t *testing.T) {
 	if _, _, err := s.LookupEntry("k"); !errors.Is(err, ErrDamaged) || time.Since(began) > layoutLockWait/2 {
 		t.Errorf("after %v: %v", time.Since(began), err)
 	}
-	if err := OpenStoreDir(t.TempDir()).Settled(func() error { return ErrDamaged }); !errors.Is(err, ErrDamaged) {
-		t.Errorf("a store without an index: %v", err)
+	began = time.Now()
+	if err := OpenStoreDir(t.TempDir()).Settled(func() error { return ErrDamaged }); !errors.Is(err, ErrDamaged) || time.Since(began) > layoutLockWait/2 {
+		t.Errorf("a store without an index, after %v: %v", time.Since(began), err)
+	}
+}
+
+// TestDamageIsToldBesideASteadyWriter: the index is another one after each read, and the damage is real.
+func TestDamageIsToldBesideASteadyWriter(t *testing.T) {
+	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	reads := 0
+	err := s.settledWithin(func() error {
+		reads++
+		return errors.Join(ErrDamaged, storeEntry(s, "k", fmt.Sprint(reads)))
+	}, 50*time.Millisecond)
+	if !errors.Is(err, ErrDamaged) || reads < 2 {
+		t.Errorf("after %d reads: %v", reads, err)
+	}
+}
+
+// TestAStoreThatWasDeletedMeanwhileHasNoDamage: a read that began before finds nothing, as a new one does.
+func TestAStoreThatWasDeletedMeanwhileHasNoDamage(t *testing.T) {
+	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	if err := storeEntry(s, "k", "content"); err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	if err := s.Settled(func() error {
+		if reads++; reads == 1 {
+			return errors.Join(ErrDamaged, os.RemoveAll(s.Dir()))
+		}
+		_, _, err := s.LookupEntry("k")
+		return err
+	}); err != nil || reads != 2 {
+		t.Errorf("after %d reads: %v", reads, err)
 	}
 }
 

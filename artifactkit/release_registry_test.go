@@ -181,7 +181,7 @@ func TestASweepTakesNoRelease(t *testing.T) {
 	}
 	_, client, ref, _ := releaseRegistryFixture(t, source, index, "", "")
 	store := images.Store()
-	stop := sweeptest.Start(t, store.UnreferencedBlobs, func(b storekit.UnreferencedBlob) error { return store.RemoveBlob(b.Digest) }, storekit.ErrInUse)
+	stop := sweeptest.Start(t, store.UnreferencedBlobs, func(b storekit.UnreferencedBlob) error { return store.RemoveBlob(b.Digest) }, storekit.ErrInUse, storekit.ErrBusy)
 	for range 10 {
 		got, err := ReadRegistryRelease(t.Context(), client, images, ref, index.Digest, platform, fixtureTransferBudget)
 		if err != nil || !bytes.Equal(got.Executable, bin) {

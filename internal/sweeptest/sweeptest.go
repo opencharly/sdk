@@ -3,13 +3,15 @@ package sweeptest
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 )
 
 // Start sweeps over and over until stop, which returns how many blobs the sweep took. list names the blobs that no
-// entry has, and remove removes one of them, or answers inUse: storekit's own tests use this too, so it cannot import storekit.
-func Start[B any](t *testing.T, list func() ([]B, error), remove func(B) error, inUse error) (stop func() int) {
+// entry has, and remove removes one of them. An error of later says that a round after this one may take the blob:
+// another process needs it, or stores all the time. storekit's own tests use this too, so it cannot import storekit.
+func Start[B any](t *testing.T, list func() ([]B, error), remove func(B) error, later ...error) (stop func() int) {
 	t.Helper()
 	end := make(chan struct{})
 	taken := 0
@@ -30,7 +32,7 @@ func Start[B any](t *testing.T, list func() ([]B, error), remove func(B) error, 
 				switch err := remove(blob); {
 				case err == nil:
 					taken++
-				case !errors.Is(err, inUse):
+				case !slices.ContainsFunc(later, func(l error) bool { return errors.Is(err, l) }):
 					t.Error(err)
 				}
 			}

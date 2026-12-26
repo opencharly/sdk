@@ -30,7 +30,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/opencharly/sdk/storekit"
 )
@@ -55,7 +54,7 @@ const keyVersion = "charly-plugin-build-key-v2"
 // read.
 var buildEnvKeys = []string{
 	"GOOS", "GOARCH", "GO386", "GOAMD64", "GOARM", "GOARM64", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM",
-	"GOFLAGS", "GO111MODULE", "GOEXPERIMENT", "GOFIPS140", "CGO_ENABLED", "CC", "CXX", "FC", "AR", "PKG_CONFIG",
+	"GOFLAGS", "GO111MODULE", "GOEXPERIMENT", "GOFIPS140", "CGO_ENABLED", "CC", "CXX", "FC", "AR", "PKG_CONFIG", "GCCGO",
 	"CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_FFLAGS", "CGO_LDFLAGS",
 }
 
@@ -324,10 +323,11 @@ func askGo(ctx context.Context, dir string, into any, args ...string) error {
 	return nil
 }
 
-// hashDirContent feeds every regular file under root into h: its root-relative path and its bytes. Go compiles what is
+// hashDirContent feeds every regular file under root into h: its path below root and its bytes. Go compiles what is
 // behind a link, so a link to a file counts as that file, and a link to a directory as its text and what is in the
-// directory. A link to nothing, or to a file the user cannot read, counts as its text: the build says so if it needs the
-// file. The mode of a file stays out: `go build` does not read it, and a view from the store does not have it.
+// directory, wherever that stands. Each directory is read once. A link to nothing, or to a file the user cannot read,
+// counts as its text: the build says so if it needs the file. The mode of a file stays out: `go build` does not read it,
+// and a view from the store does not have it.
 //
 // .git is skipped, the directory and the file that a worktree or a submodule has in its place: it says nothing about the
 // bytes the compiler reads, and the file names a place on this host. A submodule bump still invalidates, because it
@@ -337,19 +337,20 @@ func hashDirContent(h io.Writer, root string) error {
 	if err != nil {
 		return err
 	}
-	return hashTree(h, top, map[string]bool{top: true})
+	return hashTree(h, top, map[string]bool{})
 }
 
-// hashTree is hashDirContent for a root that is no link. seen has the directories behind links, so each is read once.
+// hashTree is hashDirContent for a root without a link in its path. seen has the directories that were read.
 func hashTree(h io.Writer, root string, seen map[string]bool) error {
 	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.Name() == ".git" {
-			if d.IsDir() {
+		if d.IsDir() {
+			if d.Name() == ".git" || seen[path] {
 				return filepath.SkipDir
 			}
+			seen[path] = true
 			return nil
 		}
 		rel, err := filepath.Rel(root, path)
@@ -357,8 +358,9 @@ func hashTree(h io.Writer, root string, seen map[string]bool) error {
 			return err
 		}
 		switch {
+		case d.Name() == ".git":
 		case d.Type()&os.ModeSymlink != 0:
-			return hashLink(h, root, rel, seen)
+			return hashLink(h, path, rel, seen)
 		case d.Type().IsRegular():
 			sum, err := hashFile(path)
 			if err != nil {
@@ -370,8 +372,7 @@ func hashTree(h io.Writer, root string, seen map[string]bool) error {
 	})
 }
 
-func hashLink(h io.Writer, root, rel string, seen map[string]bool) error {
-	path := filepath.Join(root, rel)
+func hashLink(h io.Writer, path, rel string, seen map[string]bool) error {
 	text, err := os.Readlink(path)
 	if err != nil {
 		return err
@@ -393,17 +394,11 @@ func hashLink(h io.Writer, root, rel string, seen map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	// The walk reads what is below the root itself, and a directory above the root would bring it in again.
-	if seen[behind] || within(behind, root) || within(root, behind) {
-		return nil
+	if err := hashTree(h, behind, seen); err != nil {
+		return err
 	}
-	seen[behind] = true
-	return hashTree(h, behind, seen)
-}
-
-// within says whether a path is the directory dir or below it.
-func within(path, dir string) bool {
-	return strings.HasPrefix(path+string(filepath.Separator), strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator))
+	fmt.Fprintln(h, "end") // so a file there never counts as one beside the link
+	return nil
 }
 
 // hashFile digests one file's bytes; a missing file hashes as empty rather than erroring, so a
@@ -492,13 +487,14 @@ func goflagsIdentity(srcDir, value string) string {
 
 // goflagsFields splits GOFLAGS as go does: at spaces, but a flag that begins with a quote goes to the next such quote.
 func goflagsFields(v string) (fields []string) {
-	for v = strings.TrimSpace(v); v != ""; v = strings.TrimSpace(v) {
+	const space = " \t\r\n"
+	for v = strings.Trim(v, space); v != ""; v = strings.Trim(v, space) {
 		if quote := v[0]; quote == '\'' || quote == '"' {
 			field, rest, _ := strings.Cut(v[1:], string(quote))
 			fields, v = append(fields, field), rest
 			continue
 		}
-		end := strings.IndexFunc(v, unicode.IsSpace)
+		end := strings.IndexAny(v, space)
 		if end < 0 {
 			end = len(v)
 		}

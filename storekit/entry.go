@@ -299,23 +299,26 @@ func (s *Store) LookupEntry(key string) (e *Entry, ok bool, err error) {
 
 // Settled runs a read that begins at the index, such as a lookup and the reading of what it found, and takes no lock
 // (D-STORE-3). While it runs, another process may give the key a new entry, and a sweep may take what the old one had.
-// Then the index is another one, so what the read answered with ErrDamaged says nothing, and it runs again.
-func (s *Store) Settled(read func() error) error {
-	for {
+// Then the index is another one, so what the read answered with ErrDamaged says nothing, and it runs again. In a store
+// that others change all the time this ends after 30 seconds, with the last answer.
+func (s *Store) Settled(read func() error) error { return s.settledWithin(read, layoutLockWait) }
+
+func (s *Store) settledWithin(read func() error, wait time.Duration) error {
+	for began := time.Now(); ; {
 		before, err := s.readIndex()
 		if err != nil {
 			return err
 		}
 		damaged := read()
-		if !errors.Is(damaged, ErrDamaged) {
+		if !errors.Is(damaged, ErrDamaged) || time.Since(began) > wait {
 			return damaged
 		}
 		now, err := os.Stat(s.indexPath())
-		if errors.Is(err, fs.ErrNotExist) || err == nil && before.info != nil && before.is(now) {
-			return damaged
-		}
-		if err != nil {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
+		}
+		if same := err == nil && before.is(now); same || err != nil && before.info == nil {
+			return damaged
 		}
 	}
 }
@@ -366,9 +369,9 @@ type readIndexFile struct {
 }
 
 // is says whether a file is still the index that was read. The store replaces the file; another OCI tool may write
-// into it.
+// into it. It is false for a store that had no index.
 func (idx *readIndexFile) is(now fs.FileInfo) bool {
-	return os.SameFile(idx.info, now) && idx.info.Size() == now.Size() && idx.info.ModTime().Equal(now.ModTime())
+	return idx.info != nil && os.SameFile(idx.info, now) && idx.info.Size() == now.Size() && idx.info.ModTime().Equal(now.ModTime())
 }
 
 // indexes has the last index read of each store, by its path. A lookup reads the file only when it is another one.

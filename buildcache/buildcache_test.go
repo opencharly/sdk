@@ -309,7 +309,7 @@ func TestBuild_ASweepTakesNoBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop := sweeptest.Start(t, store.UnreferencedBlobs, func(b storekit.UnreferencedBlob) error { return store.RemoveBlob(b.Digest) }, storekit.ErrInUse)
+	stop := sweeptest.Start(t, store.UnreferencedBlobs, func(b storekit.UnreferencedBlob) error { return store.RemoveBlob(b.Digest) }, storekit.ErrInUse, storekit.ErrBusy)
 	for range 8 {
 		res, err := Build(context.Background(), req)
 		if err != nil {
@@ -700,11 +700,40 @@ func TestKey_SeesBehindALink(t *testing.T) {
 		{"links in a circle", func() error {
 			return errors.Join(os.Symlink(src, filepath.Join(shared, "back")), os.Symlink(".", filepath.Join(src, "self")), os.Symlink("..", filepath.Join(src, "up")))
 		}},
+		{"a file beside the source, which a link to the directory above leads to", func() error {
+			return os.WriteFile(filepath.Join(filepath.Dir(src), "beside.go"), nil, 0o600)
+		}},
+		{"a link behind a link", func() error { return os.Symlink("..", filepath.Join(shared, "up")) }},
+		{"a file that both lead to", func() error {
+			return os.WriteFile(filepath.Join(filepath.Dir(shared), "far.go"), nil, 0o600)
+		}},
 	} {
 		if err := step.do(); err != nil {
 			t.Fatal(err)
 		}
 		look(step.what)
+	}
+}
+
+// TestKey_AFileBehindALinkIsNotBesideIt: a file in a directory that a link names is another source than that file beside
+// the link. The names make it the next one that is read in both.
+func TestKey_AFileBehindALinkIsNotBesideIt(t *testing.T) {
+	var keys [2]string
+	for i, at := range []string{"s/z.go", "z.go"} {
+		src := testModule(t, t.TempDir())
+		write(t, filepath.Join(src, "s", ".keep"), "")
+		write(t, filepath.Join(src, at), "package z\n")
+		if err := os.Symlink("s", filepath.Join(src, "r")); err != nil {
+			t.Fatal(err)
+		}
+		key, err := ComputeKey(t.Context(), src, "plugin-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[i] = key.String()
+	}
+	if keys[0] == keys[1] {
+		t.Error("both have one key")
 	}
 }
 

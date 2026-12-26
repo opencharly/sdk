@@ -91,19 +91,15 @@ func Get(ctx context.Context, store *storekit.Store, req Request) (string, error
 
 // stored answers without the network.
 func stored(store *storekit.Store, req Request) (string, bool, error) {
+	pinned := pin(req)
+	if pinned == "" {
+		return first(store, req)
+	}
 	entry, ok, err := lookup(store, req)
 	if err != nil {
 		return "", false, err
 	}
-	pinned := pin(req)
-	if pinned == "" {
-		if !ok || req.Refresh {
-			return "", false, nil
-		}
-		there, err := has(store, req, entry.Payload)
-		return entry.Payload, there, err
-	}
-	if there, err := has(store, req, pinned); err != nil || !there {
+	if there, err := has(req, store.CheckBlob(pinned)); err != nil || !there {
 		return "", false, err
 	}
 	if ok && entry.Payload == pinned {
@@ -121,6 +117,27 @@ func stored(store *storekit.Store, req Request) (string, bool, error) {
 	return pinned, true, record(store, req.URL, pinned, "")
 }
 
+// first is the digest the first download of the URL gave. A refresh asks the server.
+func first(store *storekit.Store, req Request) (dgst string, there bool, err error) {
+	if req.Refresh {
+		return "", false, nil
+	}
+	err = store.Settled(func() error {
+		dgst = ""
+		entry, ok, err := lookup(store, req)
+		if err != nil || !ok {
+			return err
+		}
+		dgst = entry.Payload
+		return store.CheckBlob(dgst)
+	})
+	if dgst == "" {
+		return "", false, err
+	}
+	there, err = has(req, err)
+	return dgst, there, err
+}
+
 // lookup finds the entry of the URL. On a refresh, a damaged entry counts as none.
 func lookup(store *storekit.Store, req Request) (*storekit.Entry, bool, error) {
 	entry, ok, err := store.LookupEntry(Key(req.URL))
@@ -136,26 +153,16 @@ func lookup(store *storekit.Store, req Request) (*storekit.Entry, bool, error) {
 // ErrDamaged is the error of a stored file that has not the content of its digest any more, or whose entry is damaged.
 var ErrDamaged = errors.New("the stored file is damaged; --refresh downloads it again")
 
-// has reports whether the store has the file, and reads it to its end. On a refresh, a damaged file counts as none.
-func has(store *storekit.Store, req Request, dgst string) (bool, error) {
-	if ok, err := store.Intact(dgst); ok || err != nil || req.Refresh {
-		return ok, err
-	}
-	// The file is damaged or not there. While this process may store content, no sweep takes anything, so what the second
-	// look finds is so.
-	release, err := store.Writing()
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = release() }()
-	if !store.HasBlob(dgst) {
+// has reads the answer of Store.CheckBlob: whether the store has the file. A lost file is downloaded again, and a
+// damaged one only on a refresh.
+func has(req Request, checked error) (bool, error) {
+	switch damaged := errors.Is(checked, storekit.ErrDamaged); {
+	case errors.Is(checked, fs.ErrNotExist), damaged && req.Refresh:
 		return false, nil
+	case damaged:
+		return false, fmt.Errorf("%s: %w", req.URL, ErrDamaged)
 	}
-	ok, err := store.Intact(dgst)
-	if err == nil && !ok {
-		err = fmt.Errorf("%s: %w", req.URL, ErrDamaged)
-	}
-	return ok, err
+	return checked == nil, checked
 }
 
 func record(store *storekit.Store, address, dgst, validator string) error {
@@ -257,7 +264,7 @@ func recorded(store *storekit.Store, req Request) (dgst, validator string, err e
 	if err != nil || !ok || req.SHA256 != "" {
 		return "", "", err
 	}
-	if there, err := has(store, req, entry.Payload); err != nil || !there {
+	if there, err := has(req, store.CheckBlob(entry.Payload)); err != nil || !there {
 		return "", "", err
 	}
 	return entry.Payload, entry.Annotations[annotationValidator], nil
