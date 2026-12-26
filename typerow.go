@@ -13,11 +13,19 @@ import (
 // TypeBind answers what a binding of its type carries beside its name, such as `{"value": …}` for `env`.
 type TypeBind func(context.Context, spec.BindInput) (spec.Opaque, error)
 
+// BindName is the TypeBind of a type whose binding carries nothing beside its name, such as `secret`.
+func BindName(context.Context, spec.BindInput) (spec.Opaque, error) { return spec.Opaque{}, nil }
+
 // NewTypeServer is the whole CharlyServer of a plugin that serves only this capability type: the module and
-// the method of its reply to `describe`, and `bind` (D-CAP-4). A nil bind serves a type whose binding carries
-// nothing beyond its name. The type has no `unbind`, so core never calls it (D-ROLE-1).
+// the method of its reply to `describe`, and `bind` (D-CAP-4). A type with a nil bind has no binding of its
+// own, such as `device`, which the driver grants: its key stands in the reply without a method, so core never
+// calls one (D-ROLE-1). No type served here has an `unbind`.
 func NewTypeServer(module spec.Module, word string, bind TypeBind) pb.CharlyServer {
 	d := spec.DescribeOutput{Module: module}
+	if bind == nil {
+		d.Method.Type = map[string][]spec.Word{word: {}}
+		return NewMeta(d)
+	}
 	d.Method.Type = map[string][]spec.Word{word: {"bind"}}
 	return &typeServer{NewMeta(d), word, bind}
 }
@@ -42,13 +50,11 @@ func (s *typeServer) Bind(ctx context.Context, request *pb.BindInput) (*pb.BindO
 	if err != nil {
 		return nil, ofNode(err, in.Deployment)
 	}
-	carried := spec.Opaque{}
-	if s.bind != nil {
-		if carried, err = s.bind(ctx, in); err != nil {
-			return nil, ofNode(err, in.Deployment)
-		}
+	carried, err := s.bind(ctx, in)
+	if err != nil {
+		return nil, ofNode(err, in.Deployment)
 	}
-	out, err := json.Marshal(spec.BindOutput{Binding: spec.Opaque{s.word: carried, "name": in.Need.Name}})
+	out, err := json.Marshal(spec.BindOutput{Binding: spec.Binding{s.word: carried, "name": in.Need.Name}})
 	if err != nil {
 		return nil, ofNode(callerror.Errorf("internal", "%s", err), in.Deployment)
 	}
