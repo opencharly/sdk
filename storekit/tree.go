@@ -1,6 +1,7 @@
 package storekit
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -190,33 +191,67 @@ func chmodDirs(dir string, mode os.FileMode) error {
 }
 
 // ViewTree makes the view of a stored tree at the path view, unless it stands there. It appears whole, so several
-// charly may ask for one view at once. Anything at that path that is no directory is an error.
+// charly may ask for one view at once. A view with another file than the store has is made again: the store mended a
+// damaged file, and the view still has the old one. Who has a file of that view open reads the old one to its end.
+// Anything at that path that is no directory is an error.
 func (s *Store) ViewTree(entryDigest, view string) error {
-	switch there, err := os.Lstat(view); {
-	case err == nil && there.IsDir():
-		return nil
-	case err == nil:
-		return fmt.Errorf("the view %s is no directory", view)
-	case !errors.Is(err, fs.ErrNotExist):
+	entry, err := s.ReadTree(entryDigest)
+	if err != nil {
+		return err
+	}
+	if ok, err := s.shows(view, entry); err != nil || ok {
+		return err
+	}
+	// Under the lock, so that nobody takes a view away that another charly has just made.
+	release, err := s.lockLayout(context.Background())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
+	if ok, err := s.shows(view, entry); err != nil || ok {
 		return err
 	}
 	above := filepath.Dir(view)
 	if err := os.MkdirAll(above, 0o755); err != nil {
 		return err
 	}
-	next, err := os.MkdirTemp(above, ".next-")
+	work, err := os.MkdirTemp(above, ".next-")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = RemoveView(next) }()
-	if err := s.MaterializeTree(entryDigest, next); err != nil {
+	old := work + ".old"
+	defer func() { _ = errors.Join(RemoveView(work), RemoveView(old)) }()
+	if err := s.MaterializeTree(entryDigest, work); err != nil {
 		return err
 	}
-	// Another charly may have made the same view in the meantime.
-	if err := os.Rename(next, view); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.Rename(view, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return nil
+	return os.Rename(work, view)
+}
+
+// shows reports whether the directory view has the files the store has of the tree. It compares the files, not what
+// they contain: nobody can put another file into a view.
+func (s *Store) shows(view string, entry *TreeEntry) (bool, error) {
+	if there, err := os.Lstat(view); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	} else if !there.IsDir() {
+		return false, fmt.Errorf("the view %s is no directory", view)
+	}
+	for rel, file := range entry.Files {
+		blob, err := s.blobPath(file.Digest)
+		if err != nil {
+			return false, err
+		}
+		if same, err := SameFile(filepath.Join(view, filepath.FromSlash(rel)), blob); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		} else if !same {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // RemoveView deletes a view. The store keeps what it showed. A view that is not there is no error.
