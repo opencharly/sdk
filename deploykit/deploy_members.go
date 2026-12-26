@@ -12,8 +12,7 @@ package deploykit
 // venue-CLASSIFICATION predicate (isVmMember/isPodMember): a naive lift would have added a
 // FOURTH copy. It is resolved by deploy.IsVmVenue/deploy.IsContainerVenue (beside the equally
 // shared deploy.HostRooted) as the ONE shared predicate -- every node BringUpMembers/
-// TearDownMembers sees comes from an already-loaded, Descent-stamped project (foldMembers marks
-// only the folded top-level copy), so a registry-fallback branch would be dead weight here,
+// TearDownMembers sees comes from an already-loaded, Descent-stamped project, so a registry-fallback branch would be dead weight here,
 // exactly as it is for candy/plugin-check's own registry-free twin.
 //
 // BringUpMembers/TearDownMembers shell out via spec/proc.RunCharlySubcommand (a `charly <verb>`

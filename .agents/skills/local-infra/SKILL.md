@@ -14,7 +14,7 @@ The `InstallPlan` IR (see `/charly-internals:install-plan`) is the central data 
 
 | File | Purpose | Key exports |
 |---|---|---|
-| `candy/plugin-fleet/node_resolve.go` | `lookupLocalTemplate` — resolves a `kind: local` template by name PLUGIN-SIDE (the resolved-project envelope + a direct `InvokeProvider(kind,"local",OpResolve)` call, no LoadUnified). | `lookupLocalTemplate` |
+| `candy/plugin-fleet/node_resolve.go` | `lookupLocalTemplate` — resolves a `kind: local` template by name PLUGIN-SIDE (the resolved-project envelope + a direct `InvokeProvider(kind,"local",OpResolve)` call). | `lookupLocalTemplate` |
 | `sdk/deploykit/deploy_chain.go` | `rootExecutorForDeployNode` — picks the root `DeployExecutor` for a `local:` deploy node (`ShellExecutor` for `host:local`/absent, `SSHExecutor` for `host:<user@machine>`) | `rootExecutorForDeployNode` |
 | `charly/unified_targets.go` + `plugin-fleet/candy/plugin-fleet/deploy_target.go` | S3b: `pluginDeployTarget` (thin, data-only core proxy) + the plugin-side `runDeployDispatch` orchestration — Add/Test/Update/Del lifecycle for the externalized `local:` substrate (and kubernetes) over the executor reverse channel; records/replays teardown ops via the ledger (full detail in `/charly-internals:install-plan`). | `pluginDeployTarget`, `runDeployDispatch` |
 | `sdk/kit/sshconfig.go` | `ssh_config` fragment writer in the configuration root (managed-block protocol) | `kit.WriteVmSshStanza`, `kit.RemoveVmSshStanza`, `kit.ListVmSshAliases`, `kit.EnsureSshConfigInclude`, `kit.RemoveSshConfigInclude`, `kit.VmSshAlias`, `kit.SshFragmentPath`, `kit.SshConfigPath` |

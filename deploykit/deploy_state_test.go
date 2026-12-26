@@ -115,7 +115,7 @@ func TestSaveDeployConfig_RoundTrip(t *testing.T) {
 	t.Setenv(kit.DeployConfigEnv, dest)
 
 	// Stub the ONE host Mechanism SaveDeployConfig reaches through DeployStateHost (the
-	// LoadUnified hop for the fail-safe re-check). The marshal is the caller's callback.
+	// read for the fail-safe re-check). The marshal is the caller's callback.
 	stub := &StateHostMechanisms{
 		LoadUnifiedDeployConfig: func(configDir string) (*DeployConfig, error) {
 			return nil, nil // absent file → LoadDeployConfig returns (empty, nil) → fail-safe passes
@@ -419,7 +419,7 @@ func TestFindVmDeployNode_AmbiguousFallbackErrors(t *testing.T) {
 
 // vmDescent is the loader-STAMPED host-libvirt vm descent — the substrate
 // plugin's declared #DeployTraits (ssh venue + exclusive host-resource lease)
-// projected by spec.DescentFromTraits. Every node a LoadUnified'd project or a
+// projected by spec.DescentFromTraits. Every node a loaded project or a
 // per-host overlay read produces carries this shape,
 // so it is the realistic fixture for a persisted vm deploy node.
 func vmDescent() *spec.DescentDescriptor {
@@ -616,7 +616,7 @@ func TestApplyDeployState_EmptyEngineDoesNotClear(t *testing.T) {
 	}
 }
 
-// TestCleanDeployEntry_RemovesTheProvidesSection : a removal that empties
+// TestCleanDeployEntry_RemovesTheProvidesSection: a removal that empties
 // the provides lists must DELETE the section from the FILE (opencharly/sdk#634).
 // A second deploy keeps the file alive, so the assertion exercises the SAVE path rather than the
 // empty-config file-removal branch.

@@ -441,14 +441,11 @@ func ScopeVolumesToDeployKey(meta *spec.BoxMetadata, deployName, instance string
 func SaveDeployState(boxName, instance string, input SaveDeployStateInput, marshalNode func(name string, node *DeployNode) (*yaml.Node, error), read func() (*DeployConfig, error), ctx context.Context) {
 	// read is the current-state re-read this load-mutate-save performs. A nil read falls back to
 	// LoadDeployConfigForWrite — the DeployStateHost-backed host read — so an IN-PROCESS host
-	// caller passes nil and behaves exactly as before, INCLUDING the "can't read → don't write"
+	// caller passes nil and has the "can't read → don't write"
 	// data-safety guard (a nil-read caller with no DeployStateHost registered is not compiled to
 	// touch the ledger, so the write is skipped rather than clobbering an unreadable file). A
 	// plugin caller (out-of-process command:deploy) injects its OWN loader-backed reader, so
-	// SaveDeployState does not require the DeployStateHost package var. NAMED EXIT: the nil-read
-	// branch is DI serving the still-in-proc host callers
-	// (bed_session / CleanDeployEntry) — NOT a transitional shim; it dies when the last migrates
-	// plugin-side in its own deferred cone.
+	// SaveDeployState does not require the DeployStateHost package var.
 	loadBase := read
 	if loadBase == nil {
 		if DeployStateHost == nil {

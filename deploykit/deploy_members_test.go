@@ -1,14 +1,7 @@
 package deploykit
 
-// deploy_members_test.go — relocated + adapted from charly/deploy_members_test.go (#55 W3 A4).
-// TestIsPodMember/TestTearDownMembers_* covered isPodMember/tearDownMembers via bare
-// spec.DeployNode{Target: "pod"} fixtures, relying on core's OLD nodeTraits' registry-fallback
-// branch (Descent nil → resolve via the live provider registry). The relocated
-// deploy.IsVmVenue/deploy.IsContainerVenue predicates read ONLY the wire-stamped node.Descent (no
-// registry access, matching candy/plugin-check's own registry-free twin) — every node
-// BringUpMembers/TearDownMembers sees in practice comes from an already-loaded, Descent-stamped
-// project, so fixtures here stamp Descent directly instead of relying on a registry fallback that
-// does not exist at this layer.
+// The deploy.IsVmVenue/deploy.IsContainerVenue predicates read ONLY the wire-stamped node.Descent, and every node
+// BringUpMembers/TearDownMembers sees comes from a loaded, Descent-stamped project, so the fixtures here stamp Descent.
 
 import (
 	"context"
@@ -48,7 +41,7 @@ func localNode() *spec.DeployNode {
 }
 
 // TestIsVmVenue_IsContainerVenue covers the routing predicates BringUpMembers/TearDownMembers
-// dispatch on, over Descent-stamped fixtures (the shape every LoadUnified'd node carries).
+// dispatch on, over Descent-stamped fixtures (the shape every node of a loaded project carries).
 func TestIsVmVenue_IsContainerVenue(t *testing.T) {
 	if !deploy.IsContainerVenue(podNode()) {
 		t.Errorf("a container-venue node should be a pod member")
@@ -85,9 +78,7 @@ func TestTearDownMembers_RoutingAndOrder(t *testing.T) {
 		calls = append(calls, args)
 		return nil
 	}
-	// The ONE ordered member list (Cutover C task 0): authored order replaces the map-era
-	// sorted-key iteration — the fixture lists the members in the order the old sorted map
-	// produced (alpha before zeta).
+	// The members come up in the order the list has.
 	node := &spec.DeployNode{Member: []spec.Member{
 		{Name: "alpha-host", Position: spec.PositionDeployLevel, Node: localNode()},
 		{Name: "zeta-pod", Position: spec.PositionDeployLevel, Node: podNode()},

@@ -9,7 +9,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// preempt_resolve.go — portable (LoadUnified-free) resource-arbiter deploy-tree helpers,
+// preempt_resolve.go — portable resource-arbiter deploy-tree helpers,
 // servable off a plain map[string]spec.DeployNode: the shape both a freshly-loaded uf.Deploy
 // (host-side) and a resolved-project envelope's rp.Deploy (plugin-side, via
 // Executor.InvokeProvider("build","project", OpResolve) — there is no HostBuild("resolved-project")
