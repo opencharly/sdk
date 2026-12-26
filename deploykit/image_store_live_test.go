@@ -16,7 +16,9 @@ package deploykit
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -215,10 +217,15 @@ func buildLiveArchive(t *testing.T, ctx context.Context, dir, tag string) (ref, 
 	t.Helper()
 	ref = "localhost/w37-live:" + tag
 	base := dir + "/base.tar"
-	if err := os.WriteFile(dir+"/empty.tar", nil, 0o600); err != nil {
-		t.Fatalf("write empty rootfs tar: %v", err)
+	// Each run has content of its own: runs that import the same content at once
+	// get the same image id, and one would remove the image of another.
+	var rootfs bytes.Buffer
+	tw := tar.NewWriter(&rootfs)
+	header := tar.Header{Name: "run-" + rand.Text(), Typeflag: tar.TypeDir, Mode: 0o755}
+	if err := errors.Join(tw.WriteHeader(&header), tw.Close(), os.WriteFile(dir+"/rootfs.tar", rootfs.Bytes(), 0o600)); err != nil {
+		t.Fatalf("write rootfs tar: %v", err)
 	}
-	if _, code, stderr := hostRun(t, ctx, "podman", "import", dir+"/empty.tar", ref); code != 0 {
+	if _, code, stderr := hostRun(t, ctx, "podman", "import", dir+"/rootfs.tar", ref); code != 0 {
 		t.Fatalf("podman import: exit %d: %s", code, stderr)
 	}
 	t.Cleanup(func() {
