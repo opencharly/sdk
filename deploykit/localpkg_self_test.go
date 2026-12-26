@@ -17,7 +17,7 @@ import (
 func TestGenerateLocalPkg_UnregisteredDefaultExecutesNothing(t *testing.T) {
 	read := reexectest.Log(t)
 	s := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: testPacLocalPkgDef()}
-	for _, build := range []*spec.LocalPkgBuildContext{nil, {CalVer: "2026.339.0900", PluginsDir: t.TempDir()}} {
+	for _, build := range []*spec.LocalPkgBuildContext{nil, {CalVer: "2026.339.0900"}} {
 		if _, err := generateLocalPkg(context.Background(), s, build, false); err == nil || !strings.Contains(err.Error(), "not a registered charly CLI") {
 			t.Fatalf("build %+v: err = %v, want the not-registered refusal", build, err)
 		}
@@ -37,7 +37,7 @@ func TestGenerateLocalPkg_RegisteredDefaultIsTheRunningCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: testPacLocalPkgDef()}
-	_, _ = generateLocalPkg(context.Background(), s, &spec.LocalPkgBuildContext{PluginsDir: t.TempDir()}, false)
+	_, _ = generateLocalPkg(context.Background(), s, &spec.LocalPkgBuildContext{}, false)
 	got := read()
 	if strings.Count(got, "\n") != 0 || !strings.HasPrefix(got, "release-package ") ||
 		!strings.Contains(got, "--binary "+self+" ") || !strings.Contains(got, "--version 2026.339.0900 ") {

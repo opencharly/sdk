@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -65,7 +66,7 @@ func TestEmitBakedPluginsWritesOutsideThePackageOwnedDir(t *testing.T) {
 
 	// The registration the in-container charly needs, emitted exactly once however many
 	// plugins are baked.
-	env := "ENV " + bakedPluginEnv + "=" + bakedPluginImageDir + "\n"
+	env := "ENV " + specexec.PluginsEnvVar + "=" + bakedPluginImageDir + "\n"
 	if n := strings.Count(got, env); n != 1 {
 		t.Errorf("emitted %d copies of %q, want exactly 1:\n%s", n, env, got)
 	}

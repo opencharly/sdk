@@ -24,12 +24,9 @@ import (
 // (OpResolve/OpEmit), the registry image probe
 // (InspectImageUser), and the few Config/BoxConfig reads — is threaded
 // in as a function-value SEAM field (one per host dependency a render
-// method reaches). The charly-side resolve half
-// (NewGenerator: LoadConfig/ScanAllCandy/loadProjectPlugins/ResolveAllBox/
-// ComputeIntermediates/GlobalCandyOrder) constructs this value and wires the
-// seams from the existing core functions; the podman orchestration
-// (runBoxBuild/runBoxGenerate/push/retry/manifest) lives in candy/plugin-build
-// and drives the build through the plugin's rows for this host-side render.
+// method reaches). The caller builds this value and fills the seams; the
+// podman orchestration (runBoxBuild/runBoxGenerate/push/retry/manifest)
+// lives in plugin-build.
 type Generator struct {
 	Dir            string
 	Candies        map[string]CandyModel
@@ -51,19 +48,18 @@ type Generator struct {
 	// image. A generator with no renderer refuses such a step.
 	Render stepkit.RenderSeam
 
-	// LocalPkgBuild is the dev-local-pkg build context: the in-development binary
-	// + plugins + CalVer + arch + charly.yml the release-package plugin builds
-	// the in-development package from (the `--dev-local-pkg` build path). Set by
-	// the check-bed runner (charly core) for a check instance; nil → the
-	// executor discovers defaults (the registered charly CLI and its build,
-	// runtime.GOARCH, the welded plugins dir, `<CandyDir>/charly.yml`).
+	// LocalPkgBuild says what the release-package command builds the package
+	// under test from: the binary, its CalVer, the architecture and the
+	// charly.yml. A check run sets it for a check instance. When it is nil, the
+	// registered charly CLI and its build, runtime.GOARCH and
+	// `<CandyDir>/charly.yml` are used.
 	LocalPkgBuild *spec.LocalPkgBuildContext
 
 	// Config + InitConfig are the RESOLVE-side inputs the host render-prep pass
 	// (RenderPrepBox/RenderPrepAll in render_prep.go) reads to fill the
 	// per-box build-render caches (RenderCandyOrder/CandyCaps/ActiveInits/
 	// InitSystem/InitDef/BakedMetadata) before the resolved-project envelope is
-	// projected. The host (charly's toDeploykit) sets both from its resolved state;
+	// projected. The caller sets both from its resolved state;
 	// the plugin-build render path (NewRenderGeneratorFromProject) leaves them nil
 	// and reads the pre-computed caches from the envelope instead, so it never
 	// invokes render-prep.
@@ -84,7 +80,7 @@ type Generator struct {
 
 	// --- HOST-COUPLED SEAMS ---
 	// The render's host-side dependencies, threaded as function values by the core
-	// resolve half (charly's g.toDeploykit()). Each wraps a core mechanism the render
+	// resolve half (the caller). Each wraps a core mechanism the render
 	// reaches THROUGH the seam so no render-specific per-kind code stays in charly.
 
 	// CollectBoxEndpoints returns a box's endpoints by name. The host wires this seam to
@@ -172,7 +168,7 @@ type Generator struct {
 }
 
 // NewRenderGenerator constructs a render Generator with its unexported per-image
-// reply caches initialized. The caller (charly's g.toDeploykit()) sets the
+// reply caches initialized. The caller sets the
 // exported data fields + seam function values directly on the returned value —
 // the caches cannot be set cross-package, which is the whole reason this
 // constructor exists.

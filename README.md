@@ -24,9 +24,6 @@ NOT own or generate them). What this repo owns:
 - **`buildkit/`** — the pure Containerfile render/compute machinery.
 - **`enginekit/`** — the container-engine client mechanism (the single place
   that talks to podman/docker).
-- **`loaderkit/`** — the importable form of charly's unified-config PARSE (the
-  parse half of `LoadUnified`), kept kind-blind via the threaded
-  kind-recognition snapshot.
 - **`agentkit/`** — the agent control plane: transport-independent workflow
   invariants (`Workflow`) and the daemon-free durable record store (`Store`).
 - **`vmshared/`** — VM rendering + orchestration types shared by charly core
