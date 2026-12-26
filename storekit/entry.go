@@ -49,8 +49,7 @@ const (
 // record: what is to be recorded of an image is an entry beside it.
 type Entry struct {
 	// Key is what the entry is found by: a digest of the inputs, known before the content exists, or the digest of an
-	// image. KeyOf makes the key of what is found by a name. Two keys may have the same content, which is then stored
-	// once.
+	// image. KeyOf makes the first form. Two keys may have the same content, which is then stored once.
 	Key string
 	// MediaType says what the content is.
 	MediaType string
@@ -62,10 +61,10 @@ type Entry struct {
 	Annotations map[string]string
 }
 
-// KeyOf is the key of what is found by a name, such as the address of a download: a digest of the name, under its kind
-// (D-LAW-7). Who makes the entry records the name in its annotations.
-func KeyOf(kind, name string) string {
-	sum := sha256.Sum256([]byte(name))
+// KeyOf is the key of an entry of a kind: a digest of all its inputs (D-LAW-7), such as the address of a download. It
+// shows no name, so who makes the entry records one in its annotations.
+func KeyOf(kind string, inputs ...string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", inputs)) // quoted, so each input ends where it does
 	return kind + "/" + hex.EncodeToString(sum[:])
 }
 

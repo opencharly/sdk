@@ -368,7 +368,7 @@ func TestBuild_MissOnChangedInput(t *testing.T) {
 func TestBuild_TheViewIsTheStoredFile(t *testing.T) {
 	isolate(t)
 	src := testModule(t, t.TempDir())
-	req := Request{SrcDir: src, Name: "plugin-test"}
+	req := Request{SrcDir: src, Name: "@github.com/o/r/plugin-other"}
 
 	res, err := Build(context.Background(), req)
 	if err != nil {
@@ -392,6 +392,9 @@ func TestBuild_TheViewIsTheStoredFile(t *testing.T) {
 	}
 	if entry.MediaType != MediaTypePluginBinary {
 		t.Fatalf("entry media type = %q, want %q", entry.MediaType, MediaTypePluginBinary)
+	}
+	if name := entry.Annotations["ai.opencharly.plugin.name"]; name != "plugin-other" {
+		t.Errorf("the entry is of the plugin %q", name)
 	}
 	if entry.Payload != res.Digest {
 		t.Fatalf("entry payload = %q, want the built digest %q", entry.Payload, res.Digest)

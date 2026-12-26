@@ -484,14 +484,12 @@ func TestPutEntryRefusesAnUnstoredPayload(t *testing.T) {
 		t.Fatal("PutEntry accepted a payload the store does not hold")
 	}
 	// A key, a media type, and exactly one of payload and tree are required.
-	if _, err := st.PutEntry(Entry{MediaType: "application/vnd.opencharly.test.v1"}); err == nil {
-		t.Fatal("PutEntry accepted an entry with no key")
-	}
 	there, err := st.PutBlob([]byte("content"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, e := range map[string]Entry{
+		"no key":                   {MediaType: "application/vnd.opencharly.test.v1", Payload: there},
 		"no media type":            {Key: "k", Payload: there},
 		"neither payload nor tree": {Key: "k", MediaType: "application/vnd.opencharly.test.v1"},
 		"payload and tree":         {Key: "k", MediaType: "application/vnd.opencharly.test.v1", Payload: there, Tree: there},

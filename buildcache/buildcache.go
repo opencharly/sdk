@@ -1,6 +1,6 @@
 // Package buildcache builds the program of a plugin from its source, and builds it once.
 //
-// The key of a program has the plugin's name and a digest of what it is built from: the plugin's module and each
+// The key of a program is a digest of the plugin's name and of what it is built from: the plugin's module and each
 // directory its go.mod has in the place of a module, its go.sum, the toolchain and the platform (D-STORE-4). So an edit
 // in them is seen, and nothing is asked about dates. Two directories with the same name and content have the same key,
 // wherever they stand. What only a setting of the environment leads to is covered as buildEnvKeys and goflagsIdentity
@@ -103,11 +103,8 @@ func (k Key) Components() []string {
 	return comps
 }
 
-// String is the key of the store: the plugin's name and the digest of all components (D-LAW-7).
-func (k Key) String() string {
-	sum := sha256.Sum256([]byte(strings.Join(k.Components(), "\n")))
-	return "plugin/" + k.Plugin + "@sha256:" + hex.EncodeToString(sum[:])
-}
+// String is the key of the store.
+func (k Key) String() string { return storekit.KeyOf("plugin", k.Components()...) }
 
 // Request is one build-cache operation.
 type Request struct {
@@ -212,7 +209,7 @@ func Build(ctx context.Context, req Request) (Result, error) {
 		MediaType: MediaTypePluginBinary,
 		Payload:   payloadDigest,
 		Annotations: map[string]string{
-			"ai.opencharly.plugin.name":       filepath.Base(req.SrcDir),
+			"ai.opencharly.plugin.name":       key.Plugin,
 			"ai.opencharly.build.toolchain":   key.Toolchain,
 			"ai.opencharly.build.go_sum":      key.GoSum,
 			"ai.opencharly.build.key_version": keyVersion,

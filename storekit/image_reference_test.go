@@ -113,8 +113,8 @@ func TestANameIsInTheRecordAndNotInTheKey(t *testing.T) {
 	const ref = "example.invalid/some/image:tag"
 	addImage(t, images, ref, "layer")
 	digest := means(t, images, ref)
-	// Written out, so another way to make the key is seen: it would lose what the stores of today hold.
-	const key = "image/7a07e09eea7f63cfbd75fccd3ffd3235a48b62a3fd2bf79db001150643028a45"
+	// Written out, so another way to make the key is seen: it would lose every stored reference.
+	const key = "image/c03a2f55838fdb22cc42c4f700583cb2684a89ff833b4f20b56fe15d26789d6e"
 	entry, ok, err := images.store.LookupEntry(key)
 	if err != nil || !ok {
 		t.Fatalf("the entry of the reference is %+v, %t, %v", entry, ok, err)
@@ -135,8 +135,8 @@ func TestANameIsInTheRecordAndNotInTheKey(t *testing.T) {
 	if err != nil || strings.Contains(string(image), ref) || strings.Contains(string(image), entry.Annotations[AnnotationCreated]) {
 		t.Errorf("the image is %s, %v", image, err)
 	}
-	if KeyOf("a", "b") == KeyOf("b", "b") || KeyOf("a", "b") == KeyOf("a", "c") {
-		t.Error("two names have one key")
+	if KeyOf("a", "b") == KeyOf("b", "b") || KeyOf("a", "b") == KeyOf("a", "c") || KeyOf("a", "b", "c") == KeyOf("a", "b c") || KeyOf("a", "b", "c") == KeyOf("a", `b" "c`) {
+		t.Error("two entries have one key")
 	}
 }
 
