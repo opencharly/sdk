@@ -35,7 +35,7 @@ func TestABoxBuildsItsOwnStepLast(t *testing.T) {
 		if err := os.WriteFile(file, []byte(containerfile), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		out, err := exec.Command("podman", "build", "-t", image, "-f", file, dir).CombinedOutput()
+		out, err := exec.Command("podman", "build", "--layers=false", "-t", image, "-f", file, dir).CombinedOutput()
 		return string(out), err == nil
 	}
 	if out, ok := build(source, "FROM docker.io/library/alpine:3.22\nRUN apk add -q curl tar\nRUN sh <<'EOF'\ntrue\nEOF\n"); !ok {

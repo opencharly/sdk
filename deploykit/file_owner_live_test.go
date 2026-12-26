@@ -82,7 +82,7 @@ func TestFilesBelongToTheSameAccountBuiltAndLive(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "Containerfile"), []byte(containerfile), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		out, exit, stderr := hostRun(t, ctx, "podman", "build", "-t", tag, "-f", filepath.Join(dir, "Containerfile"), dir)
+		out, exit, stderr := hostRun(t, ctx, "podman", "build", "--layers=false", "-t", tag, "-f", filepath.Join(dir, "Containerfile"), dir)
 		return out + stderr, exit == 0
 	}
 	if out, ok := build(base, ownerBase); !ok {
