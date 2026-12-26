@@ -2,7 +2,6 @@ package storekit
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -22,7 +21,7 @@ func (r contextBlobReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-func verifyBlobStreaming(ctx context.Context, s *Store, d string, buf []byte) error {
+func verifyBlobStreaming(ctx context.Context, s *Store, d string) error {
 	path, err := s.blobPath(d)
 	if err != nil {
 		return err
@@ -32,11 +31,11 @@ func verifyBlobStreaming(ctx context.Context, s *Store, d string, buf []byte) er
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	if _, err = io.CopyBuffer(h, contextBlobReader{ctx, f}, buf); err != nil {
+	actual, err := digestOfStream(contextBlobReader{ctx, f})
+	if err != nil {
 		return err
 	}
-	if actual := sha256Address(h.Sum(nil)); actual != d {
+	if actual != d {
 		return fmt.Errorf("blob %s does not match its content address (got %s)", d, actual)
 	}
 	return nil
@@ -90,9 +89,8 @@ func (s *Store) checkImage(ctx context.Context, e Entry) error {
 	if idx.SchemaVersion != 2 || len(idx.Manifests) == 0 || (idx.MediaType != "" && idx.MediaType != e.MediaType) {
 		return fmt.Errorf("image index %s does not describe a nonempty %s image index", e.Payload, e.MediaType)
 	}
-	buf := make([]byte, 32<<10)
 	if err := s.walkImageGraph(e.Payload, e.MediaType, func(d string) error {
-		return verifyBlobStreaming(ctx, s, d, buf)
+		return verifyBlobStreaming(ctx, s, d)
 	}); err != nil {
 		return err
 	}

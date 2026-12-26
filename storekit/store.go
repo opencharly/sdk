@@ -196,12 +196,10 @@ func (s *Store) ReadBlob(dgst string) ([]byte, error) {
 	return data, nil
 }
 
-// PutBlob writes bytes into the store as a content-addressed blob and returns their digest. A blob
-// is IMMUTABLE once published: this creates it with link(2), never renames a new temp over an
-// existing blob, so a concurrent link(2)/open(2) of the path can never meet a rename-over window
-// (which returns ENOENT for a path that never stops existing — measured: btrfs ~47%, tmpfs ~2.5% of
-// link attempts under concurrent same-bytes puts). The first publisher wins; a same-digest put that
-// loses the create-only race is success — the bytes are identical by content addressing.
+// PutBlob writes bytes into the store as a content-addressed blob and returns their digest. A blob that has the content
+// of its digest is never touched again: link(2) creates it, and the first of several writers wins. A rename over it would
+// let a concurrent link(2) or open(2) fail with ENOENT for a path that never stops existing (measured: btrfs ~47%, tmpfs
+// ~2.5% of the attempts). Only a damaged file is replaced so, because every read of it fails anyway.
 func (s *Store) PutBlob(data []byte) (string, error) {
 	dgst, err := DigestOf(data)
 	if err != nil {
@@ -212,21 +210,21 @@ func (s *Store) PutBlob(data []byte) (string, error) {
 		return "", err
 	}
 	if s.HasBlob(dgst) {
-		return dgst, nil
+		if ok, err := intact(p, dgst); err != nil || ok {
+			return dgst, err
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return "", err
 	}
-	if err := publishBlobCreateOnly(p, data); err != nil {
+	if err := publishBlob(p, dgst, data); err != nil {
 		return "", err
 	}
 	return dgst, nil
 }
 
-// publishBlobCreateOnly writes data to a unique temp in p's directory and LINKS it into p. The
-// link is create-only: an existing destination (fs.ErrExist) means a concurrent publisher of the
-// same bytes won, and is success. The temp is removed on every path.
-func publishBlobCreateOnly(p string, data []byte) error {
+// publishBlob writes data to a unique temp in p's directory and gives it the path p. The temp is removed on every path.
+func publishBlob(p, dgst string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".*.tmp")
 	if err != nil {
 		return err
@@ -246,24 +244,35 @@ func publishBlobCreateOnly(p string, data []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return linkIntoStore(tmp, p)
+	return linkIntoStore(tmp, p, dgst)
 }
 
-// linkIntoStore gives the finished file tmp the path p of its blob, and removes the name tmp.
-func linkIntoStore(tmp, p string) error {
+// linkIntoStore gives the finished file tmp the path p of its blob, and removes the name tmp. A blob that stands there
+// with the content of its digest stays, a damaged one is replaced. A directory or a symlink there is an error.
+func linkIntoStore(tmp, p, dgst string) error {
+	defer func() { _ = os.Remove(tmp) }()
 	lerr := os.Link(tmp, p)
-	_ = os.Remove(tmp)
-	if lerr == nil {
-		return nil
+	if !errors.Is(lerr, fs.ErrExist) {
+		return lerr
 	}
-	// An existing REGULAR file is a concurrent publisher of the same bytes (content addressing):
-	// success. Any other collision (a directory, a symlink) is a store-shape error.
-	if errors.Is(lerr, fs.ErrExist) {
-		if fi, serr := os.Stat(p); serr == nil && fi.Mode().IsRegular() {
-			return nil
-		}
+	if there, err := os.Lstat(p); err != nil || !there.Mode().IsRegular() {
+		return errors.Join(lerr, err)
 	}
-	return lerr
+	if ok, err := intact(p, dgst); err != nil || ok {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// intact reports whether the file at the path p has the content of the digest.
+func intact(p, dgst string) (bool, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	got, err := digestOfStream(f)
+	return got == dgst, err
 }
 
 // AddFile moves a finished file into the store as a blob and returns its digest. The file stands on the filesystem
@@ -275,11 +284,10 @@ func (s *Store) AddFile(path, want string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
-	sum := sha256.New()
-	if _, err := io.Copy(sum, f); err != nil {
+	dgst, err := digestOfStream(f)
+	if err != nil {
 		return "", err
 	}
-	dgst := sha256Address(sum.Sum(nil))
 	if want != "" && dgst != want {
 		return "", fmt.Errorf("the file has the digest %s, want %s", dgst, want)
 	}
@@ -293,7 +301,7 @@ func (s *Store) AddFile(path, want string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(blob), 0o755); err != nil {
 		return "", err
 	}
-	return dgst, linkIntoStore(path, blob)
+	return dgst, linkIntoStore(path, blob, dgst)
 }
 
 // Blobs lists the digests the store holds, sorted.
@@ -370,6 +378,13 @@ func SameFile(a, b string) (bool, error) {
 func DigestOf(data []byte) (string, error) {
 	sum := sha256.Sum256(data)
 	return sha256Address(sum[:]), nil
+}
+
+// digestOfStream is DigestOf for content that does not have to fit into memory.
+func digestOfStream(r io.Reader) (string, error) {
+	sum := sha256.New()
+	_, err := io.Copy(sum, r)
+	return sha256Address(sum.Sum(nil)), err
 }
 
 func sha256Address(sum []byte) string {
