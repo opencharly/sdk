@@ -2,10 +2,12 @@ package stepkit
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -14,7 +16,7 @@ import (
 // post-expansion Input values).
 //
 // delay makes the verb take that long BEFORE it returns its canned result. It models the
-// in-process verb that runs PAST its attempt's ceiling: the context is cancelled while the
+// in-process verb that runs PAST its step's timeout: the context is cancelled while the
 // verb keeps working, and the verb returns whatever it computed.
 type fakeVerbResolver struct {
 	result   spec.CheckOutput
@@ -62,9 +64,6 @@ type fakePlanContext struct {
 	scenario   *ScenarioContext
 	// classify is the host's answer to ClassifyUnresolved; nil ⇒ UnresolvedConditional.
 	classify func(op *spec.Step, name string) UnresolvedClass
-	// neverHang is the per-attempt ceiling this context hands out; zero ⇒ the one-second
-	// default. A test that needs the ceiling to FIRE sets it short and lets its verb overrun.
-	neverHang time.Duration
 }
 
 func (c *fakePlanContext) ClassifyUnresolved(op *spec.Step, name string) UnresolvedClass {
@@ -74,17 +73,11 @@ func (c *fakePlanContext) ClassifyUnresolved(op *spec.Step, name string) Unresol
 	return c.classify(op, name)
 }
 
-func (c *fakePlanContext) Mode() spec.CheckRunMode         { return c.mode }
-func (c *fakePlanContext) VerifyOnly() bool                { return c.verifyOnly }
-func (c *fakePlanContext) BedActions() bool                { return c.bedActions }
-func (c *fakePlanContext) SkipDeterministicRun() bool      { return c.skipRun }
-func (c *fakePlanContext) EffectiveEnv() map[string]string { return c.env }
-func (c *fakePlanContext) ProbeNeverHang(*spec.Step) time.Duration {
-	if c.neverHang > 0 {
-		return c.neverHang
-	}
-	return time.Second
-}
+func (c *fakePlanContext) Mode() spec.CheckRunMode               { return c.mode }
+func (c *fakePlanContext) VerifyOnly() bool                      { return c.verifyOnly }
+func (c *fakePlanContext) BedActions() bool                      { return c.bedActions }
+func (c *fakePlanContext) SkipDeterministicRun() bool            { return c.skipRun }
+func (c *fakePlanContext) EffectiveEnv() map[string]string       { return c.env }
 func (c *fakePlanContext) SwapVenue(*spec.Step) (func(), string) { return nil, "" }
 func (c *fakePlanContext) Scenario() *ScenarioContext            { return c.scenario }
 func (c *fakePlanContext) SetScenario(sc *ScenarioContext)       { c.scenario = sc }
@@ -224,128 +217,74 @@ func TestRunOne_ActDispatch(t *testing.T) {
 	}
 }
 
-// TestRunOne_NeverHangKillFailsTheStep pins that a killed attempt never reports PASS: a
-// step whose attempt is KILLED by its own per-attempt ceiling must not report the verdict
-// the verb happened to return.
-//
-// The mechanism: the dispatch bounds each attempt with a never-hang deadline, and a verb
-// that overruns it has its context cancelled while it keeps working. An in-process verb
-// then returns whatever it computed — for the `task:` hop, a nested walk cut short with no
-// completed step, whose aggregate branch ("ran 1 task(s), 0 step(s) failed") reports PASS
-// for a nested run that never produced its evidence.
-//
-// So the deadline DECIDES the verdict: a killed attempt does not pass.
-func TestRunOne_NeverHangKillFailsTheStep(t *testing.T) {
-	pc := &fakePlanContext{
-		env:       map[string]string{},
-		neverHang: 30 * time.Millisecond,
-		verbs: &fakeVerbResolver{
-			known:  true,
-			result: spec.CheckOutput{Stdout: "ok"},
-			delay:  300 * time.Millisecond, // overruns the ceiling above
-		},
-	}
-	r := RunOne(context.Background(), pc, pluginOp())
-	if r.Status != spec.StatusFail {
-		t.Fatalf("a step killed by its own ceiling → %v %q, want spec.StatusFail", r.Status, r.Message)
-	}
-	if !r.DeadlineExceeded {
-		t.Errorf("the kill must be flagged as the attempt's own deadline (it is not a retryable infra interruption)")
-	}
-	// NAME the bound: "process terminated by signal (signal: killed)" describes the MECHANISM
-	// of death and not its cause, so the reader goes looking for a bug in their own command.
-	if !strings.Contains(r.Message, "never-hang bound of 30ms") {
-		t.Errorf("the failure must NAME the bound that fired; got %q", r.Message)
+// TestAStepEndsAtItsTimeout: the timeout decides the verdict (D-PROTO-8). An in-process verb whose context is cancelled
+// returns whatever it computed, which is no evidence, so a step past its timeout fails whatever its verb answered.
+func TestAStepEndsAtItsTimeout(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		timeout string
+		delay   time.Duration
+		pass    bool
+	}{
+		{"past its timeout", "30ms", 300 * time.Millisecond, false},
+		{"inside its timeout", "5s", 5 * time.Millisecond, true},
+		{"with no timeout written", "", 5 * time.Millisecond, true},
+	} {
+		for keyword, step := range map[string]*spec.Step{"check": pluginOp(), "run": runOp()} {
+			step.Timeout = c.timeout
+			pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: true, result: spec.CheckOutput{Stdout: "ok"}, delay: c.delay}}
+			r := RunOne(context.Background(), pc, step)
+			if (r.Status == spec.StatusPass) != c.pass || r.DeadlineExceeded == c.pass {
+				t.Errorf("a %s step %s: %v, deadline exceeded %v: %q", keyword, c.name, r.Status, r.DeadlineExceeded, r.Message)
+			}
+			if !c.pass && !strings.Contains(r.Message, "its timeout of 30ms") {
+				t.Errorf("a %s step %s says %q, and not which timeout ended it", keyword, c.name, r.Message)
+			}
+		}
 	}
 }
 
-// TestRunOne_InsideTheCeilingStillPasses is the control arm: the same machinery, a verb
-// that finishes INSIDE its ceiling, still reports pass, so the deadline check does not
-// fail every step.
-func TestRunOne_InsideTheCeilingStillPasses(t *testing.T) {
-	pc := &fakePlanContext{
-		env:       map[string]string{},
-		neverHang: 2 * time.Second,
-		verbs: &fakeVerbResolver{
-			known:  true,
-			result: spec.CheckOutput{Stdout: "ok"},
-			delay:  5 * time.Millisecond,
-		},
-	}
-	r := RunOne(context.Background(), pc, pluginOp())
-	if r.Status != spec.StatusPass {
-		t.Fatalf("a step that finished inside its ceiling → %v %q, want spec.StatusPass", r.Status, r.Message)
-	}
-	if r.DeadlineExceeded {
-		t.Errorf("a step that finished inside its ceiling must not carry the deadline flag")
+// TestAWrittenTimeoutIsTheOneInForce: a timeout is neither raised nor lowered, and one that is none runs nothing.
+func TestAWrittenTimeoutIsTheOneInForce(t *testing.T) {
+	for written, want := range map[string]time.Duration{"": 60 * time.Second, "2s": 2 * time.Second, "10m": 10 * time.Minute, "soon": 0, "0s": 0, "-1s": 0} {
+		step := &spec.Step{Run: "act", Command: "true", Timeout: written}
+		if got, err := timeoutOf(step); got != want || (err == nil) != (want > 0) {
+			t.Errorf("the timeout %q is %s, error %v, want %s", written, got, err, want)
+		}
+		if want == 0 {
+			if r := RunOne(context.Background(), &fakePlanContext{env: map[string]string{}}, step); r.Status != spec.StatusFail || !strings.Contains(r.Message, "invalid timeout") {
+				t.Errorf("a step with the timeout %q: %v %q", written, r.Status, r.Message)
+			}
+		}
 	}
 }
 
-// TestRunOne_ActNeverHangKillFailsTheStep covers the SIBLING surface of the same
-// mechanism: the act branch checks the deadline before it returns its result, so a provision
-// act killed by its own ceiling fails and carries the kill annotation. One mechanism, one
-// verdict.
-func TestRunOne_ActNeverHangKillFailsTheStep(t *testing.T) {
-	pc := &fakePlanContext{
-		env:       map[string]string{},
-		neverHang: 30 * time.Millisecond,
-		verbs: &fakeVerbResolver{
-			known:  true,
-			result: spec.CheckOutput{},
-			delay:  300 * time.Millisecond,
-		},
-	}
-	r := RunOne(context.Background(), pc, runOp())
-	if r.Status != spec.StatusFail {
-		t.Fatalf("a provision act killed by its own ceiling → %v %q, want spec.StatusFail", r.Status, r.Message)
-	}
-	if !r.DeadlineExceeded {
-		t.Errorf("the act's kill must be flagged as the attempt's own deadline")
-	}
-	if !strings.Contains(r.Message, "never-hang bound of 30ms") {
-		t.Errorf("the failure must NAME the bound that fired; got %q", r.Message)
-	}
-}
+// asVenue records the scripts it is asked to run.
+type asVenue struct{ scripts []string }
 
-// TestRunOne_ActInsideTheCeilingStillPasses is the act control arm.
-func TestRunOne_ActInsideTheCeilingStillPasses(t *testing.T) {
-	pc := &fakePlanContext{
-		env:       map[string]string{},
-		neverHang: 2 * time.Second,
-		verbs: &fakeVerbResolver{
-			known:  true,
-			result: spec.CheckOutput{},
-			delay:  5 * time.Millisecond,
-		},
-	}
-	r := RunOne(context.Background(), pc, runOp())
-	if r.Status != spec.StatusPass || r.Message != "acted" {
-		t.Fatalf("a provision act that finished inside its ceiling → %v %q, want the act's own pass", r.Status, r.Message)
-	}
+func (v *asVenue) RunCapture(_ context.Context, script string) (string, string, int, error) {
+	v.scripts = append(v.scripts, script)
+	return "", "", 0, nil
 }
+func (*asVenue) Kind() string { return "host" }
 
-// TestRunPlan_NeverHangKillFailsTheStep asserts at the boundary a reader sees: the plan
-// walk's per-step result reports FAIL when the step's attempt is killed by its ceiling.
-func TestRunPlan_NeverHangKillFailsTheStep(t *testing.T) {
-	pc := &fakePlanContext{
-		env:       map[string]string{},
-		neverHang: 30 * time.Millisecond,
-		verbs: &fakeVerbResolver{
-			known:  true,
-			result: spec.CheckOutput{Stdout: "ok"},
-			delay:  300 * time.Millisecond,
-		},
-	}
-	set := &spec.LabelDescriptionSet{Candy: []spec.LabeledDescription{{
-		Origin: "candy:x",
-		Step:   []spec.Step{{Check: "verify it", Verb: "http", Input: map[string]any{"http": "x"}}},
-	}}}
-	out := RunPlan(context.Background(), pc, set, false)
-	if len(out) != 1 {
-		t.Fatalf("RunPlan → %d results, want 1", len(out))
-	}
-	if out[0].Result.Status != spec.StatusFail {
-		t.Fatalf("a plan step killed by its own ceiling → %v %q, want spec.StatusFail", out[0].Result.Status, out[0].Result.Message)
+// TestARunStepActsAsItsUserLikeACheck: a run step changes to its run_as user the way a check does, by RunCaptureAs of
+// the contract, which ends that user's processes with the step and hands the venue's variables along.
+func TestARunStepActsAsItsUserLikeACheck(t *testing.T) {
+	for _, background := range []bool{false, true} {
+		step := &spec.Step{Run: "act", Command: "id -un", RunAs: "postgres", Background: background}
+		script := RenderRunCommand(step, "", nil)
+		if background {
+			script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
+		}
+		want, got := &asVenue{}, &asVenue{}
+		if _, _, _, err := specexec.RunCaptureAs(t.Context(), want, script, "postgres"); err != nil {
+			t.Fatal(err)
+		}
+		r := RunOne(t.Context(), NewRunner(RunnerConfig{Exec: got}), step)
+		if r.Status != spec.StatusPass || !reflect.DeepEqual(got.scripts, want.scripts) {
+			t.Errorf("background %v: %v %q ran %q, want %q", background, r.Status, r.Message, got.scripts, want.scripts)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package stepkit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -9,13 +10,14 @@ import (
 	"syscall"
 	"time"
 
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
 // planrun.go — the check-engine plan walk, which lives in stepkit so ANY
 // plugin candy that runs a plan drives the SAME loop the check engine uses. The walk
 // (RunOne / RunPlan / runUnit) reaches the host through three interfaces: PlanContext (the
-// driver surface — mode, verify-only, env, unresolved-classification, never-hang ceiling, venue swap, scenario), VerbResolver (the
+// driver surface — mode, verify-only, env, unresolved-classification, venue swap, scenario), VerbResolver (the
 // verb-dispatch seam, satisfied by the core provider registry), and StepGrader (the agent-step grader). The host-serving atoms
 // (endpoint/venue/container resolution, HTTP-do, the provider registry, the CUE loader) STAY
 // in core behind those seams; only the vocabulary-independent walk lives here.
@@ -75,8 +77,6 @@ type PlanContext interface {
 	// (UnresolvedUnknown). Only the host knows its own variable vocabulary, so only the host can
 	// answer this; the walk uses the answer to tell a legitimate skip from a dead assertion.
 	ClassifyUnresolved(op *spec.Step, name string) UnresolvedClass
-	// ProbeNeverHang is the per-probe-attempt never-hang ceiling for op.
-	ProbeNeverHang(op *spec.Step) time.Duration
 	// SwapVenue retargets the host executor/resolver to op's per-step venue for the duration
 	// of one dispatch, returning a restore func (nil when no swap) and a non-empty failReason
 	// when the venue could not be resolved (the op is reported FAIL). The core impl mutates
@@ -206,13 +206,15 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		return settle()
 	}
 
+	timeout, err := timeoutOf(&expanded)
+	if err != nil {
+		result.Status, result.Message = spec.StatusFail, err.Error()
+		return settle()
+	}
 	// Verb dispatch, wrapped in the `retry:` loop when requested.
 	dispatch := func() CheckResult {
-		// Per-probe never-hang: bound THIS attempt so a wedged probe is cancelled individually
-		// and the pass continues. RunWithRetry calls dispatch once per attempt, so each
-		// retry gets a FRESH bound; the author's timeout: and retry: operate inside it.
-		neverHang := pc.ProbeNeverHang(&expanded)
-		ctx, cancel := context.WithTimeout(ctx, neverHang)
+		// Each attempt has the step's timeout (D-PROTO-8), so a wedged one is cancelled and the pass continues.
+		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		var dr CheckResult
 		// A run step acts on its venue (D-VERB-5); a check's verb observes.
@@ -228,24 +230,13 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 				dr.CheckResult = Judge(&expanded, out)
 			}
 		}
-		// If THIS attempt's per-attempt deadline fired, the probe ran too long — an
-		// AUTHORITATIVE "too slow" failure, flagged so the killed-probe retry does not futilely
-		// re-run a probe that will only re-hang and re-hit the same deadline.
+		// The attempt did not finish, so its verdict is not evidence: an in-process verb whose context is cancelled
+		// returns whatever it computed. The retry of a killed probe leaves it alone, because it would run into the
+		// same deadline again.
 		if ctx.Err() == context.DeadlineExceeded {
 			dr.DeadlineExceeded = true
-			// The attempt did not finish, so its verdict is not evidence: the deadline decides
-			// the verdict, and an attempt that is killed has not passed. A `command:` step
-			// fails on its own, because the exec layer turns a killed process into an error. An
-			// IN-PROCESS verb returns whatever it computed when its context was cancelled; the
-			// `task:` hop's nested walk, for one, returns no completed step. The dispatch
-			// therefore fails the step whatever the verb returned.
 			dr.Status = spec.StatusFail
-			// NAME the deadline in the message: the exec layer reports only
-			// "process terminated by signal (signal: killed)", which describes the
-			// mechanism of death and not its cause, and the bound is known right here.
-			// A legitimately slow step raises it with `timeout:` (ProbeNeverHang honours
-			// a longer authored value), which is the mechanism's own parameter.
-			dr.Message = AnnotateNeverHangKill(dr.Message, neverHang)
+			dr.Message = strings.TrimSpace(fmt.Sprintf("%s\nthe step ran into its timeout of %s: it did not crash. One that needs longer declares a longer `timeout:`.", dr.Message, timeout))
 		}
 		return dr
 	}
@@ -385,6 +376,23 @@ type RenderSeam interface {
 	RenderStep(ctx context.Context, step *spec.Step) ([]byte, error)
 }
 
+// defaultTimeout is the `timeout` of a step that writes none (#StepFields, D-VERB-3).
+const defaultTimeout = 60 * time.Second
+
+func timeoutOf(step *spec.Step) (time.Duration, error) {
+	if step.Timeout == "" {
+		return defaultTimeout, nil
+	}
+	timeout, err := time.ParseDuration(step.Timeout)
+	if err == nil && timeout <= 0 {
+		err = errors.New("it is not above zero")
+	}
+	if err != nil {
+		return 0, fmt.Errorf("invalid timeout %q: %w", step.Timeout, err)
+	}
+	return timeout, nil
+}
+
 // runAct runs a run step's command on its venue, as its run_as user, under its guard. A
 // `background: true` step starts its command detached and returns at once; a `render:` step
 // writes the document the host's RenderSeam produced to its `out:` path.
@@ -399,7 +407,7 @@ func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResu
 		if err != nil {
 			return spec.CheckResult{Status: spec.StatusFail, Message: "render: " + err.Error()}
 		}
-		_, stderr, exit, rerr := exec.RunCapture(ctx, RenderWriteScript(step.Render.Out, body))
+		_, stderr, exit, rerr := specexec.RunCaptureAs(ctx, exec, RenderWriteScript(step.Render.Out, body), spec.Name(step.RunAs))
 		if rerr != nil {
 			return spec.CheckResult{Status: spec.StatusFail, Message: "render: " + rerr.Error()}
 		}
@@ -412,14 +420,10 @@ func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResu
 		return spec.CheckResult{Status: spec.StatusFail, Message: "run step carries neither a command nor a render block"}
 	}
 	script := RenderRunCommand(step, "", nil)
-	if step.RunAs != "" {
-		user, quoted := ShQuoteArg(step.RunAs), ShQuoteArg(script)
-		script = fmt.Sprintf("[ \"$(id -un)\" = %s ] && exec sh -c %s; exec sudo -n -u %s sh -c %s", user, quoted, user, quoted)
-	}
 	if step.Background {
 		script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
 	}
-	stdout, stderr, exit, err := exec.RunCapture(ctx, script)
+	stdout, stderr, exit, err := specexec.RunCaptureAs(ctx, exec, script, spec.Name(step.RunAs))
 	if err != nil {
 		return spec.CheckResult{Status: spec.StatusFail, Message: "run: " + err.Error()}
 	}
