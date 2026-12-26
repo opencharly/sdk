@@ -246,6 +246,11 @@ func publishBlobCreateOnly(p string, data []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	return linkIntoStore(tmp, p)
+}
+
+// linkIntoStore gives the finished file tmp the path p of its blob, and removes the name tmp.
+func linkIntoStore(tmp, p string) error {
 	lerr := os.Link(tmp, p)
 	_ = os.Remove(tmp)
 	if lerr == nil {
@@ -259,6 +264,36 @@ func publishBlobCreateOnly(p string, data []byte) error {
 		}
 	}
 	return lerr
+}
+
+// AddFile moves a finished file into the store as a blob and returns its digest. The file stands on the filesystem
+// of the store, below StagingRoot, and nobody writes it any more: it becomes the blob, so a file of many gigabytes is
+// read once and never copied. With want, a file of another digest is an error, and the store stays as it is.
+func (s *Store) AddFile(path, want string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return "", err
+	}
+	dgst := sha256Address(sum.Sum(nil))
+	if want != "" && dgst != want {
+		return "", fmt.Errorf("the file has the digest %s, want %s", dgst, want)
+	}
+	blob, err := s.blobPath(dgst)
+	if err != nil {
+		return "", err
+	}
+	if err := f.Chmod(blobMode); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(blob), 0o755); err != nil {
+		return "", err
+	}
+	return dgst, linkIntoStore(path, blob)
 }
 
 // Blobs lists the digests the store holds, sorted.

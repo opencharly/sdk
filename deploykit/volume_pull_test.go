@@ -317,6 +317,31 @@ func TestRunVolumePull_HTTPNoClobber(t *testing.T) {
 	}
 }
 
+// A second volume takes the file from the store, and the server is asked again only on a refresh (D-STORE-5).
+func TestRunVolumePull_ASecondVolumeDownloadsNothing(t *testing.T) {
+	var hits int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, "answer %d", atomic.AddInt32(&hits, 1))
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		volume  string
+		refresh bool
+		want    string
+	}{{"first", false, "answer 1"}, {"second", false, "answer 1"}, {"third", true, "answer 2"}} {
+		env := testPullEnv(t.TempDir(), t.TempDir(), "/models")
+		env.Refresh = tc.refresh
+		if _, err := RunVolumePull(context.Background(), VolumePullRequest{
+			VolumeName: tc.volume, Entries: []spec.Pull{urlPull(server.URL+"/base.bin", "", "")}, Env: env,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(env.VolumeRoot, "base.bin")); err != nil || string(got) != tc.want {
+			t.Errorf("volume %s has %q, %v, want %q", tc.volume, got, err, tc.want)
+		}
+	}
+}
+
 func TestRunVolumePull_DigestMismatchLeavesNoFile(t *testing.T) {
 	volumeRoot, lockRoot := t.TempDir(), t.TempDir()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -694,20 +719,24 @@ func TestRunVolumePull_SeamAndValidationErrors(t *testing.T) {
 	}
 }
 
-func TestPlaceReader_NoClobber(t *testing.T) {
+func TestCopyFileNoClobber(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "data.bin")
 	if err := os.WriteFile(dest, []byte("original"), 0o644); err != nil {
 		t.Fatalf("write destination: %v", err)
 	}
-	if err := placeReader(strings.NewReader("replacement"), dest, ""); err != nil {
-		t.Fatalf("placeReader over an existing file: %v", err)
+	src := filepath.Join(t.TempDir(), "replacement")
+	if err := os.WriteFile(src, []byte("replacement"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := copyFileNoClobber(src, dest, 0o644); err != nil || added {
+		t.Fatalf("copyFileNoClobber over an existing file = %v, %v", added, err)
 	}
 	got, err := os.ReadFile(dest)
 	if err != nil {
 		t.Fatalf("read destination: %v", err)
 	}
 	if string(got) != "original" {
-		t.Fatalf("placeReader overwrote an existing file: %q", got)
+		t.Fatalf("copyFileNoClobber overwrote an existing file: %q", got)
 	}
 }
 

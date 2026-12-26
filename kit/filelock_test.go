@@ -9,9 +9,7 @@ import (
 
 // filelock_test.go — ported from charly/filelock_test.go (#118, P15 host-seam classification): the
 // charly-side acquireFileLock/errLockBusy were pure pass-through aliases of AcquireFileLock/
-// ErrLockBusy with zero charly-specific behavior, so they (and their coverage) moved here — sdk/kit
-// had no dedicated test of AcquireFileLock's actual locking semantics before this move (only an
-// incidental use inside http_fetch_race_test.go's own unrelated race coverage).
+// ErrLockBusy with zero charly-specific behavior, so they (and their coverage) moved here.
 
 // A non-blocking acquire of an already-held lock must report ErrLockBusy, and
 // the lock must be re-acquirable once released — the duplicate-run guard.
@@ -67,6 +65,34 @@ func TestAcquireFileLock_BlockingWaitsForRelease(t *testing.T) {
 	released.Store(true)
 	if err := rel1(); err != nil {
 		t.Fatalf("release: %v", err)
+	}
+	if err := <-got; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The build lock of a package directory is keyed by that directory: a second taker waits for the first.
+func TestAcquireLocalPkgBuildLock_BlockingWaitsForRelease(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "pkg", "arch")
+	first, err := AcquireLocalPkgBuildLock(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var released atomic.Bool
+	got := make(chan error, 1)
+	go func() {
+		second, err := AcquireLocalPkgBuildLock(src)
+		if err == nil {
+			err = second()
+		}
+		if !released.Load() {
+			err = errors.New("the second taker did not wait")
+		}
+		got <- err
+	}()
+	released.Store(true)
+	if err := first(); err != nil {
+		t.Fatal(err)
 	}
 	if err := <-got; err != nil {
 		t.Fatal(err)

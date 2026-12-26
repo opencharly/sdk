@@ -1,0 +1,362 @@
+package download
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/opencharly/sdk/storekit"
+)
+
+// upstream serves one file as a mirror does, with ranges and conditional requests, and notes what it was asked.
+type upstream struct {
+	*httptest.Server
+	mu      sync.Mutex
+	content []byte
+	etag    string
+	changed time.Time
+	// cut ends the next answer after that many bytes, as a lost connection does.
+	cut  int
+	asks []string
+	sent int
+}
+
+func serve(t *testing.T, content string) *upstream {
+	u := &upstream{content: []byte(content), etag: `"one"`}
+	u.Server = httptest.NewServer(http.HandlerFunc(u.answer))
+	t.Cleanup(u.Close)
+	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_RUNTIME_DIR", t.TempDir())
+	return u
+}
+
+func (u *upstream) answer(w http.ResponseWriter, r *http.Request) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.asks = append(u.asks, strings.TrimSpace(r.Header.Get("Range")+" "+r.Header.Get("If-None-Match")+r.Header.Get("If-Modified-Since")))
+	if u.etag != "" {
+		w.Header().Set("ETag", u.etag)
+	}
+	if u.cut > 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(len(u.content)))
+		_, _ = w.Write(u.content[:u.cut])
+		u.cut = 0
+		return
+	}
+	counted := &counter{ResponseWriter: w}
+	http.ServeContent(counted, r, "", u.changed, strings.NewReader(string(u.content)))
+	u.sent += counted.n
+}
+
+type counter struct {
+	http.ResponseWriter
+	n int
+}
+
+func (c *counter) Write(p []byte) (int, error) {
+	n, err := c.ResponseWriter.Write(p)
+	c.n += n
+	return n, err
+}
+
+func (u *upstream) get(t *testing.T, req Request) (string, error) {
+	t.Helper()
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.URL == "" {
+		req.URL = u.URL + "/disk.qcow2"
+	}
+	dgst, err := Get(context.Background(), store, req)
+	if err != nil {
+		return "", err
+	}
+	data, err := store.ReadBlob(dgst)
+	return string(data), err
+}
+
+func (u *upstream) want(t *testing.T, req Request, content string, asks ...string) {
+	t.Helper()
+	got, err := u.get(t, req)
+	if err != nil || got != content {
+		t.Errorf("got %q, %v, want %q", got, err, content)
+	}
+	if !slices.Equal(u.asks, asks) {
+		t.Errorf("the server was asked %q, want %q", u.asks, asks)
+	}
+	u.asks = nil
+}
+
+func sha(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func staged(t *testing.T) []string {
+	t.Helper()
+	dir, err := storekit.StagingRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, err := filepath.Glob(filepath.Join(dir, "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return left
+}
+
+func TestAFileWithoutADigestIsAskedForAgainOnlyOnARefresh(t *testing.T) {
+	u := serve(t, "one")
+	u.want(t, Request{}, "one", "")
+	u.content, u.etag = []byte("two"), `"two"`
+	u.want(t, Request{}, "one")
+	u.want(t, Request{Refresh: true}, "two", `"one"`)
+	u.want(t, Request{}, "two")
+	if left := staged(t); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestARefreshOfAnUnchangedFileTransfersNothing(t *testing.T) {
+	for name, set := range map[string]func(*upstream) string{
+		"by its tag": func(u *upstream) string { return u.etag },
+		"by its time": func(u *upstream) string {
+			u.etag, u.changed = "", time.Unix(1e9, 0)
+			return u.changed.UTC().Format(http.TimeFormat)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := serve(t, "one")
+			known := set(u)
+			u.want(t, Request{}, "one", "")
+			before := u.sent
+			u.want(t, Request{Refresh: true}, "one", known)
+			// And the validator is still known after it.
+			u.want(t, Request{Refresh: true}, "one", known)
+			if u.sent != before {
+				t.Errorf("%d bytes were sent again", u.sent-before)
+			}
+		})
+	}
+}
+
+func TestAPinnedFileIsNeverAskedForAgain(t *testing.T) {
+	u := serve(t, "one")
+	u.want(t, Request{SHA256: sha("one")}, "one", "")
+	u.want(t, Request{SHA256: strings.ToUpper(sha("one")), Refresh: true}, "one")
+	// Another address with the same content has it as well, and an entry of its own keeps it.
+	other := u.URL + "/mirror"
+	u.want(t, Request{URL: other, SHA256: sha("one")}, "one")
+	u.want(t, Request{URL: other}, "one")
+	// Another digest at the same address is another file.
+	u.content, u.etag = []byte("two"), `"two"`
+	u.want(t, Request{SHA256: sha("two")}, "two", "")
+}
+
+func TestAFileWithAnotherDigestIsRefusedAndLeavesNothing(t *testing.T) {
+	u := serve(t, "one")
+	if _, err := u.get(t, Request{SHA256: sha("two")}); err == nil || !strings.Contains(err.Error(), sha("two")) {
+		t.Errorf("error %v", err)
+	}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobs, err := store.Blobs()
+	if err != nil || len(blobs) != 0 {
+		t.Errorf("the store has %v, %v", blobs, err)
+	}
+	if left := staged(t); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestALostConnectionIsContinued(t *testing.T) {
+	u := serve(t, "0123456789")
+	u.cut = 4
+	if _, err := u.get(t, Request{}); err == nil {
+		t.Fatal("half a file was taken for the whole")
+	}
+	u.asks, u.sent = nil, 0
+	u.want(t, Request{}, "0123456789", "bytes=4-")
+	if u.sent != 6 {
+		t.Errorf("%d bytes were sent, want the 6 missing", u.sent)
+	}
+}
+
+func TestAFileThatChangedMeanwhileIsNotContinued(t *testing.T) {
+	u := serve(t, "0123456789")
+	u.cut = 4
+	if _, err := u.get(t, Request{}); err == nil {
+		t.Fatal("half a file was taken for the whole")
+	}
+	u.content, u.etag, u.asks = []byte("abcdefghij"), `"two"`, nil
+	u.want(t, Request{}, "abcdefghij", "bytes=4-")
+	if left := staged(t); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestAFileTheServerDoesNotNameIsNotContinued(t *testing.T) {
+	for _, etag := range []string{"", `W/"weak"`, `"` + strings.Repeat("x", 200) + `"`} {
+		u := serve(t, "0123456789")
+		u.etag, u.cut = etag, 4
+		if _, err := u.get(t, Request{}); err == nil {
+			t.Fatal("half a file was taken for the whole")
+		}
+		u.asks = nil
+		u.want(t, Request{}, "0123456789", "")
+		if left := staged(t); len(left) != 0 {
+			t.Errorf("left behind: %v", left)
+		}
+	}
+}
+
+func TestAFileThatWasCompleteIsOnlyStored(t *testing.T) {
+	u := serve(t, "0123456789")
+	part, err := findPartial(u.URL + "/disk.qcow2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := part.restart(u.etag); err != nil {
+		t.Fatal(err)
+	}
+	if err := part.append(strings.NewReader("0123456789")); err != nil {
+		t.Fatal(err)
+	}
+	u.want(t, Request{}, "0123456789", "bytes=10-")
+}
+
+func TestAnErrorOfTheServerIsNoFile(t *testing.T) {
+	u := serve(t, "one")
+	u.Config.Handler = http.NotFoundHandler()
+	if _, err := u.get(t, Request{}); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Errorf("error %v", err)
+	}
+}
+
+func TestAnAnswerFromAnotherPlaceIsRefused(t *testing.T) {
+	u := serve(t, "0123456789")
+	u.cut = 4
+	if _, err := u.get(t, Request{}); err == nil {
+		t.Fatal("half a file was taken for the whole")
+	}
+	right := u.Config.Handler
+	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Range", "bytes 5-9/10")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("56789"))
+	})
+	if got, err := u.get(t, Request{}); err == nil {
+		t.Errorf("a file with a hole was taken: %q", got)
+	}
+	u.Config.Handler, u.asks = right, nil
+	u.want(t, Request{}, "0123456789", "")
+}
+
+func TestALostBlobIsDownloadedAgain(t *testing.T) {
+	u := serve(t, "one")
+	u.want(t, Request{}, "one", "")
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := store.BlobPath("sha256:" + sha("one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(blob); err != nil {
+		t.Fatal(err)
+	}
+	u.want(t, Request{}, "one", "")
+}
+
+func TestTheSecretIsSent(t *testing.T) {
+	u := serve(t, "one")
+	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(r.Header.Get("Authorization")))
+	})
+	u.want(t, Request{Secret: "s"}, "Bearer s")
+}
+
+func TestTwoAtOnceDownloadOnce(t *testing.T) {
+	u := serve(t, "one")
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			if got, err := u.get(t, Request{}); err != nil || got != "one" {
+				t.Errorf("got %q, %v", got, err)
+			}
+		})
+	}
+	all.Wait()
+	if len(u.asks) != 1 {
+		t.Errorf("the server was asked %d times", len(u.asks))
+	}
+}
+
+func TestAFileOfThisHost(t *testing.T) {
+	u := serve(t, "")
+	path := filepath.Join(t.TempDir(), "a b")
+	if err := os.WriteFile(path, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	address := "file://" + strings.ReplaceAll(path, " ", "%20")
+	u.want(t, Request{URL: address}, "one")
+	if err := os.WriteFile(path, []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u.want(t, Request{URL: address}, "one")
+	u.want(t, Request{URL: address, Refresh: true}, "two")
+	if _, err := u.get(t, Request{URL: "file://" + t.TempDir()}); err == nil {
+		t.Error("a directory was taken for a file")
+	}
+}
+
+func TestAViewIsTheStoredFile(t *testing.T) {
+	u := serve(t, "one")
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dgst, err := Get(context.Background(), store, Request{URL: u.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := View(store, dgst, ".qcow2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := store.BlobPath(dgst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same, err := storekit.SameFile(blob, path); err != nil || !same || filepath.Base(path) != sha("one")+".qcow2" {
+		t.Errorf("the view %s: %v, %v", path, same, err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o555 {
+		t.Errorf("the view is %v, %v", info, err)
+	}
+	// A program may have the path open, so a second call does not touch it.
+	long := time.Unix(1e9, 0)
+	if err := os.Chtimes(filepath.Dir(path), long, long); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := View(store, dgst, ".qcow2"); err != nil || again != path {
+		t.Errorf("again %s, %v", again, err)
+	}
+	if info, err := os.Stat(filepath.Dir(path)); err != nil || !info.ModTime().Equal(long) {
+		t.Errorf("the view was made anew: %v, %v", info, err)
+	}
+}

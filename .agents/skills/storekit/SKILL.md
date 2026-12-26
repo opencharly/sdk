@@ -16,6 +16,10 @@ Before anything new is cached, and before changing entries, image ingestion, dig
 
 **When:** anything is to be cached. **Do:** open the store with `storekit.Open()` and put an entry with a key made from all its inputs, `<kind>/<name>@<digest>`. `PutEntry` writes the manifest: the files are its layers, and the time and what else you record go into its config blob. Never make a second directory for entries. A program that needs real files gets a view from `LinkBlob` or `MaterializeTree`, in a directory `CacheSubdir` gives, beside the store. **Done when:** `skopeo copy oci:<cache root>/store:<key> oci:<somewhere>:x` copies the entry (D-STORE-3, D-STORE-6).
 
+### A file from a URL comes through `download`
+
+**When:** charly itself fetches a file over the network. **Do:** call `download.Get`, which returns the digest of the stored file, and `download.View` where a program needs a path. Pass `Refresh` only for a `--refresh` the user typed; a file pinned by a digest is not asked for again even then. **Done when:** a second call sends no request, and a refresh of an unchanged file is answered with `304` (D-STORE-5).
+
 ### Lock the layout, not the runtime path
 
 **When:** publication, index mutation, or blob cleanup touches an OCI layout. **Do:** coordinate the writers on the open layout directory descriptor. Keep graph verification and the index commit under that one lock; cleanup checks reachability and unlinks under it. Leave readers lock-free and do not write a lock file into the layout (D-STORE-3, D-STORE-7). **Done when:** independent processes sharing one cache and using different runtime roots still contend, and closing the holder lets cleanup proceed. A runtime-root path names a process environment, not the store both processes mutate.
