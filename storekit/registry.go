@@ -43,7 +43,7 @@ func (v *registryView) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// `<store>/<tail>`: the store name is the FIRST segment, so it is stripped before the verb is
-	// read. Cutting the verb first turned `<store>` into the verb and every route into a 404.
+	// read.
 	name, tail, ok := strings.Cut(rest, "/")
 	if !ok || name == "" {
 		http.NotFound(w, r)
@@ -85,8 +85,8 @@ func (v *registryView) tags(w http.ResponseWriter, storeName string) {
 	writeJSON(w, http.StatusOK, map[string]any{"name": storeName, "tags": tags})
 }
 
-// manifest answers `manifests/<tag|digest>`. A tag resolves through ManifestDigest — the entry's
-// manifest address — and a digest is served directly if the store holds it.
+// manifest answers `manifests/<tag|digest>`. A tag resolves to the digest of the
+// entry's manifest, and a digest is served directly if the store holds it.
 func (v *registryView) manifest(w http.ResponseWriter, ref string) {
 	idx, err := v.store.readIndex()
 	if err != nil {

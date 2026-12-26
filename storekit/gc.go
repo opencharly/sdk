@@ -86,15 +86,15 @@ var ErrInUse = errors.New("an entry still reaches it")
 // RemoveBlob deletes ONE blob by digest. It is the caller's destructive half, never implicit.
 //
 // It REFUSES, with ErrInUse, a digest an entry still reaches: a sweep that has not re-read the store since it
-// listed candidates must not be able to free live bytes on a second call. That check is one
-// Entries() walk, and it is the difference between a GC and a delete primitive.
+// listed candidates must not be able to free live bytes on a second call. It refuses with ErrBusy when another process
+// stores content for long.
 func (s *Store) RemoveBlob(dgst string) error {
 	written, err := s.sweeping()
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("another process stores content: %w", err)
+		return fmt.Errorf("sweep the store: %w", err)
 	}
 	defer func() { _ = written() }()
 	release, err := s.lockLayout(context.Background())

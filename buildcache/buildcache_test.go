@@ -18,6 +18,7 @@ package buildcache
 //      the bespoke format unnoticed.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -252,6 +253,43 @@ func TestBuild_DamagedBinaryIsBuiltAgain(t *testing.T) {
 	}
 }
 
+// TestBuild_AHitHasTheMendedProgram: a hit has the program the store has now, also when the view is an earlier file or gone.
+func TestBuild_AHitHasTheMendedProgram(t *testing.T) {
+	isolate(t)
+	req := Request{SrcDir: testModule(t, t.TempDir()), Name: "plugin-test"}
+	built, err := Build(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := store.ReadBlob(built.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The view is the same file as the blob, so both are damaged. Storing the content again mends the blob alone.
+	if err := errors.Join(os.Chmod(built.ViewPath, 0o700), os.WriteFile(built.ViewPath, []byte("damaged"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PutBlob(program); err != nil {
+		t.Fatal(err)
+	}
+	for _, spoil := range []func() error{func() error { return nil }, func() error { return os.Remove(built.ViewPath) }} {
+		if err := spoil(); err != nil {
+			t.Fatal(err)
+		}
+		again, err := Build(context.Background(), req)
+		if err != nil || !again.Hit {
+			t.Fatalf("hit %v, %v", again.Hit, err)
+		}
+		if got, err := os.ReadFile(again.ViewPath); err != nil || !bytes.Equal(got, program) {
+			t.Errorf("the program has %d bytes, %v, want the %d of the store", len(got), err, len(program))
+		}
+	}
+}
+
 // TestBuild_ASweepTakesNoBuild: a sweep that runs all the time takes no binary that has not its entry yet.
 func TestBuild_ASweepTakesNoBuild(t *testing.T) {
 	isolate(t)
@@ -303,7 +341,7 @@ func TestBuild_MissOnChangedInput(t *testing.T) {
 
 // TestBuild_EntryShapeAndSharedView is claim 4: the store holds a keyed entry naming the payload,
 // the payload is content-addressed, and the view SHARES the payload's inode — so the bytes exist
-// once (the operator's "cached only once" mandate, asserted rather than assumed).
+// once.
 func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 	isolate(t)
 	src := testModule(t, t.TempDir())
@@ -348,9 +386,13 @@ func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 	}
 
 	// The view IS the payload blob's bytes — the same inode, not a copy.
-	shared, err := SharedView(store, res.Digest, res.ViewPath)
+	blob, err := store.BlobPath(res.Digest)
 	if err != nil {
-		t.Fatalf("SharedView: %v", err)
+		t.Fatal(err)
+	}
+	shared, err := storekit.SameFile(blob, res.ViewPath)
+	if err != nil {
+		t.Fatalf("SameFile: %v", err)
 	}
 	if !shared {
 		t.Fatal("the view does not share the payload blob's inode — the bytes were copied, so they do not exist once")
@@ -380,9 +422,13 @@ func TestBuild_NoBespokeSidecars(t *testing.T) {
 	if _, err := os.Stat(res.ViewPath + ".stamp"); err == nil {
 		t.Fatalf("a `.stamp` sidecar exists at %s.stamp — the deleted format has been reintroduced", res.ViewPath)
 	}
-	// No stale build temp left behind either.
-	if _, err := os.Stat(res.ViewPath + ".build"); err == nil {
-		t.Fatalf("a build temp file was left behind at %s.build", res.ViewPath)
+	// Nothing of the build is left either.
+	staging, err := storekit.StagingRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(staging); err != nil || len(left) != 0 {
+		t.Fatalf("the build left %v, %v", left, err)
 	}
 
 	// The store is an OCI layout and nothing else: no lock and no view stands in it (D-STORE-3).

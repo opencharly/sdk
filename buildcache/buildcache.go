@@ -8,7 +8,7 @@
 // lets one process build while others wait is in the runtime directory.
 //
 // keyVersion is part of each key. Whoever changes what the key is made of has to raise it, or programs stored
-// under the old meaning are found under the new one.
+// under another meaning are found.
 package buildcache
 
 import (
@@ -58,10 +58,7 @@ type Key struct {
 	// It is in the key because D-STORE-4's inputs identify the BYTES, not the BUILT UNIT: two
 	// DIFFERENT plugins with byte-identical source (the same candy content installed under two
 	// names, a shared module built per-plugin, a test fixture reused across names) key identically
-	// without it, so one would OVERWRITE the other's entry. Measured: eight concurrent
-	// distinct-NAME builds sharing one module source produced ONE key and the store kept a single
-	// entry — the collision is real, and a same-source test cannot see it because in production two
-	// plugins usually differ in source too.
+	// without it, so one would OVERWRITE the other's entry.
 	//
 	// The leaf name is used rather than the full candy key (which may be an @github ref with
 	// slashes) and rather than the source PATH (which would put a location in the identity): the
@@ -125,7 +122,7 @@ type Result struct {
 	// Digest is the payload blob's content address.
 	Digest string
 	// Hit reports that the key was already present, so NO `go build` ran. This is the observable
-	// a caller — and the R10 bed — keys on: a hit is the ABSENCE of work, never a success exit,
+	// a caller keys on: a hit is the ABSENCE of work, never a success exit,
 	// because a success exit is also produced by a cache that does nothing at all.
 	Hit bool
 	// Key is the store key this build was published under ("" only when the key could not be
@@ -138,8 +135,7 @@ type Result struct {
 // content-addressed payload blob, records the keyed entry, and returns a hardlink view.
 //
 // A key-computation error is NEVER fatal to the caller's build: it degrades to an unconditional
-// rebuild published under no key — correct, just not reusable — mirroring the old stamp's failure
-// contract (a stamping error was never fatal either). A cache must never fail a build.
+// rebuild published under no key — correct, just not reusable. A cache must never fail a build.
 func Build(ctx context.Context, req Request) (Result, error) {
 	store, err := storekit.Open()
 	if err != nil {
@@ -171,46 +167,38 @@ func Build(ctx context.Context, req Request) (Result, error) {
 	defer func() { _ = release() }()
 
 	// HIT — under the lock, so a concurrent builder of the same key cannot observe a
-	// half-published view. No `go build` on this path, and the entry lookup is ONE index read
-	// (LookupEntry), not a directory walk.
-	if verifyView(viewPath) == nil {
-		if entry, ok, lerr := store.LookupEntry(keyStr); lerr == nil && ok && entry.Payload != "" {
-			if whole, err := store.Intact(entry.Payload); err == nil && whole {
-				return Result{ViewPath: viewPath, Digest: entry.Payload, Hit: true, Key: keyStr}, nil
-			}
-		}
-		// The view exists but its entry is missing or unreadable, or its payload is absent or damaged: fall
-		// through and rebuild, which republishes both. Never silently serve a view the cache
-		// surface cannot see or evict — that would hide a store state from `charly cache status`
-		// and `charly clean`.
+	// half-published view. No `go build` on this path.
+	if digest, ok := cached(store, keyStr, viewPath); ok {
+		return Result{ViewPath: viewPath, Digest: digest, Hit: true, Key: keyStr}, nil
 	}
 
 	target, buildDir := buildTarget(req.SrcDir)
 	if err := os.MkdirAll(buildDir, 0o755); err != nil {
 		return Result{}, fmt.Errorf("plugin %q: build dir %s: %w", req.Name, buildDir, err)
 	}
-	tmp := viewPath + ".build"
-	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", tmp, target)
+	staging, serr := storekit.StagingRoot()
+	if serr != nil {
+		return Result{}, fmt.Errorf("plugin %q: %w", req.Name, serr)
+	}
+	work, serr := os.MkdirTemp(staging, "build-*")
+	if serr != nil {
+		return Result{}, fmt.Errorf("plugin %q: %w", req.Name, serr)
+	}
+	defer func() { _ = os.RemoveAll(work) }()
+	built := filepath.Join(work, "plugin")
+	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", built, target)
 	cmd.Dir = req.SrcDir
 	cmd.Env = buildEnvFor(os.Environ())
 	if out, berr := cmd.CombinedOutput(); berr != nil {
-		_ = os.Remove(tmp) // never leave a half-written temp binary behind
 		return Result{}, fmt.Errorf("plugin %q: go build in %s: %w\n%s", req.Name, req.SrcDir, berr, out)
 	}
-
-	binary, rerr := os.ReadFile(tmp)
-	if rerr != nil {
-		_ = os.Remove(tmp)
-		return Result{}, fmt.Errorf("plugin %q: read built binary %s: %w", req.Name, tmp, rerr)
-	}
-	_ = os.Remove(tmp) // the blob is the cache's content; the temp file was only a build product
 
 	written, werr := store.Writing()
 	if werr != nil {
 		return Result{}, fmt.Errorf("plugin %q: %w", req.Name, werr)
 	}
 	defer func() { _ = written() }()
-	payloadDigest, perr := store.PutBlob(binary)
+	payloadDigest, perr := store.AddFile(built, "")
 	if perr != nil {
 		return Result{}, fmt.Errorf("plugin %q: publish payload blob: %w", req.Name, perr)
 	}
@@ -243,13 +231,25 @@ func Build(ctx context.Context, req Request) (Result, error) {
 	return Result{ViewPath: viewPath, Digest: payloadDigest, Hit: false, Key: keyStr}, nil
 }
 
+// cached returns the program the store has under a key, with its view in place. A program that is damaged, or has no
+// view and can get none, counts as none and is built again.
+func cached(store *storekit.Store, key, viewPath string) (string, bool) {
+	entry, ok, err := store.LookupEntry(key)
+	if err != nil || !ok || entry.Payload == "" {
+		return "", false
+	}
+	if whole, err := store.Intact(entry.Payload); err != nil || !whole {
+		return "", false
+	}
+	return entry.Payload, linkView(store, entry.Payload, viewPath) == nil
+}
+
 // ComputeKey derives D-STORE-4's key from a plugin candy's resolved source directory AND the
 // plugin's identity.
 //
 // The name is REQUIRED, not optional, because D-STORE-4's inputs alone identify the BYTES rather than
 // the BUILT UNIT: two different plugins whose source is byte-identical would key alike and one would
-// overwrite the other's entry. Measured — eight distinct-NAME builds sharing one module source and one
-// key, with the store keeping a single entry.
+// overwrite the other's entry.
 func ComputeKey(srcDir, name string) (Key, error) {
 	roots, err := sourceRoots(srcDir)
 	if err != nil {
@@ -613,19 +613,6 @@ func viewPathFor(name, key string) (string, error) {
 		suffix = hex.EncodeToString(sum[:8])
 	}
 	return filepath.Join(dir, leaf+"-"+suffix), nil
-}
-
-// verifyView reports whether an existing view is usable. Any doubt answers with an error, so the
-// caller rebuilds — the safe direction, since a rebuild is correct and merely slower.
-func verifyView(viewPath string) error {
-	st, err := os.Stat(viewPath)
-	if err != nil {
-		return err
-	}
-	if st.IsDir() || st.Size() == 0 {
-		return fmt.Errorf("view %s is not a usable binary (%d bytes, dir=%t)", viewPath, st.Size(), st.IsDir())
-	}
-	return nil
 }
 
 // envValue reads key out of an exec-style environment slice ("K=V"), last-wins like exec does.

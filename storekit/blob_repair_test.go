@@ -80,9 +80,7 @@ func TestStoringContentAgainMendsItsFile(t *testing.T) {
 				if is, err := os.Stat(blob); err != nil || is.Mode().Perm() != blobMode {
 					t.Errorf("the mended file: %v, %v", is.Mode(), err)
 				}
-				if left, err := filepath.Glob(filepath.Join(filepath.Dir(blob), "*"+tempSuffix)); err != nil || len(left) != 0 {
-					t.Errorf("left in the store: %v, %v", left, err)
-				}
+				nothingUnfinished(t, s)
 				if _, err := os.Stat(beside); !errors.Is(err, os.ErrNotExist) {
 					t.Errorf("beside the store: %v", err)
 				}

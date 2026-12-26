@@ -69,7 +69,7 @@ func (s *Store) EnsureLayout() error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect the store marker %s: %w", marker, err)
 	}
-	return writeFileAtomic(marker, []byte(layoutMarker))
+	return s.replaceFile(marker, []byte(layoutMarker))
 }
 
 // blobMode is the mode of every blob, and so of every view of one, which is the same inode. Nobody can write
@@ -95,36 +95,35 @@ func (s *Store) blobPath(dgst string) (string, error) {
 	return filepath.Join(s.dir, blobDir, alg, hexPart), nil
 }
 
-// writeFileAtomic publishes data at dest through a UNIQUE temp file in dest's own directory, then
-// renames. It is THE single atomic-write definition in this package — every buffered writer
-// (PutBlob, upsertEntry, DeleteEntry, the layout marker, the image store's index) calls it, and
-// every streaming writer calls it through copyFileAtomic — because the atomic write was previously
-// duplicated and the fix for a real race landed in only one copy.
-//
-// A FIXED temp path is shared by construction: two writers of the same value (two puts of identical
-// bytes, two PutEntry calls for the same key) write one temp file, the first rename consumes it, and
-// the second rename fails with ENOENT — a spurious failure that looks like a filesystem fault and is
-// really a naming collision. os.CreateTemp gives each writer its own name.
-//
-// The proof is deterministic and cheap, not load-dependent: N concurrent writers of the same value
-// must all succeed, leave ONE item, and leave no temp file behind.
-func writeFileAtomic(dest string, data []byte) error {
-	tmp, err := writeTemp(filepath.Dir(dest), bytes.NewReader(data), 0o600, false)
+// staging returns the directory beside the store for what has not its place yet, and creates it. For the store of this
+// host it is StagingRoot. What a killed process leaves there is no part of the store, and `charly clean` may evict it.
+func (s *Store) staging() (string, error) {
+	dir := filepath.Join(filepath.Dir(s.dir), stagingDirName)
+	return dir, os.MkdirAll(dir, privateDirMode)
+}
+
+// replaceFile gives the file dest of the store its content. A reader finds the content from before or the new one,
+// never a part, and several writers at once do not meet, because each has a temporary file of its own.
+func (s *Store) replaceFile(dest string, data []byte) error {
+	tmp, err := s.writeTemp(bytes.NewReader(data), 0o600, false)
 	if err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, dest); err != nil {
-		_ = os.Remove(tmp)
-		return err
+		return errors.Join(err, os.Remove(tmp))
 	}
 	return nil
 }
 
-// writeTemp writes a stream to a new file in dir and returns its path. Nothing stays of a file that is not whole. A
+// writeTemp writes a stream to a new file beside the store and returns its path. Nothing stays of a file that is not whole. A
 // layer or a disk is often gigabytes, so nothing is held in memory. With durable, the file is on the disk before it
 // has its place.
-func writeTemp(dir string, src io.Reader, mode os.FileMode, durable bool) (string, error) {
-	f, err := os.CreateTemp(dir, "*"+tempSuffix)
+func (s *Store) writeTemp(src io.Reader, mode os.FileMode, durable bool) (string, error) {
+	dir, err := s.staging()
+	if err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, "blob-*")
 	if err != nil {
 		return "", err
 	}
@@ -140,9 +139,6 @@ func writeTemp(dir string, src io.Reader, mode os.FileMode, durable bool) (strin
 	}
 	return f.Name(), nil
 }
-
-// tempSuffix ends the name of a file that has not its place yet.
-const tempSuffix = ".tmp"
 
 // BlobPath returns the store's path for a content-addressed blob, so a caller can ASSERT that a view
 // shares the store's bytes (`SameFile(store.BlobPath(d), viewPath)`) instead of trusting it.
@@ -251,7 +247,7 @@ func (s *Store) stage(src io.Reader, dgst string, durable bool) (stagedBlob, err
 		return stagedBlob{}, err
 	}
 	sum := sha256.New()
-	tmp, err := writeTemp(filepath.Dir(p), io.TeeReader(src, sum), blobMode, durable)
+	tmp, err := s.writeTemp(io.TeeReader(src, sum), blobMode, durable)
 	if err != nil {
 		return stagedBlob{}, err
 	}
@@ -323,8 +319,14 @@ func intact(p, dgst string) (bool, error) {
 
 // AddFile moves a finished file into the store as a blob and returns its digest. The file stands on the filesystem
 // of the store, below StagingRoot, and nobody writes it any more: it becomes the blob, so a file of many gigabytes is
-// read once and never copied. With want, a file of another digest is an error, and the store stays as it is.
+// read once and never copied. A link to a file is refused. With want, a file of another digest is an error, and the
+// store stays as it is.
 func (s *Store) AddFile(path, want string) (string, error) {
+	if is, err := os.Lstat(path); err != nil {
+		return "", err
+	} else if !is.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is no file", path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -369,22 +371,18 @@ func (s *Store) Blobs() ([]string, error) {
 			return nil, err
 		}
 		for _, e := range ents {
-			if !e.Type().IsRegular() || strings.HasSuffix(e.Name(), tempSuffix) {
-				continue
+			if e.Type().IsRegular() {
+				out = append(out, alg.Name()+":"+e.Name())
 			}
-			out = append(out, alg.Name()+":"+e.Name())
 		}
 	}
 	sort.Strings(out)
 	return out, nil
 }
 
-// LinkBlob materializes a VIEW of a stored blob at dest: a HARDLINK, never a copy.
-//
-// There is deliberately NO fallback. A copy would be a second set of bytes (the operator's
-// mandate is "cached once"), and a cross-device fallback would hide a store that is not one
-// filesystem — the single way the property could silently stop being true. A link failure is
-// therefore a hard error that names the reason.
+// LinkBlob makes the view of one file at the path dest: a hard link to the blob, never a copy, so its bytes are on the
+// disk once. Where no hard link is possible, as on another filesystem, that is an error. What stands at dest is replaced
+// in one step, so many may ask for one view at once, and a program always finds a whole file there.
 func (s *Store) LinkBlob(dgst, dest string) error {
 	src, err := s.blobPath(dgst)
 	if err != nil {
@@ -393,20 +391,30 @@ func (s *Store) LinkBlob(dgst, dest string) error {
 	if !s.HasBlob(dgst) {
 		return fmt.Errorf("blob %s is not in the store %s", dgst, s.dir)
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	if same, err := SameFile(src, dest); err == nil && same {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), privateDirMode); err != nil {
 		return err
 	}
-	if err := os.Remove(dest); err != nil && !os.IsNotExist(err) {
+	staging, err := s.staging()
+	if err != nil {
 		return err
 	}
-	if err := os.Link(src, dest); err != nil {
-		return fmt.Errorf("hardlink %s -> %s: %w (a view must share the store's bytes; a copy is not an option and there is no cross-device fallback)", src, dest, err)
+	work, err := os.MkdirTemp(staging, "view-*")
+	if err != nil {
+		return err
 	}
-	return nil
+	defer func() { _ = os.RemoveAll(work) }()
+	next := filepath.Join(work, "file")
+	if err := os.Link(src, next); err != nil {
+		return err
+	}
+	return os.Rename(next, dest)
 }
 
 // SameFile reports whether two paths are the same file — the measurable form of "the view and
-// the blob are one set of bytes". A link is not the file it leads to. Callers ASSERT this rather than assuming it.
+// the blob are one set of bytes". A link is not the file it leads to.
 func SameFile(a, b string) (bool, error) {
 	fa, err := os.Lstat(a)
 	if err != nil {

@@ -6,8 +6,8 @@
 // named by its digest, so content that two entries have is there once. Writers replace the index in one step and take
 // turns; readers take no lock.
 //
-// Two things below the cache root are neither in the store nor views of it: the state of the BuildKit daemon that
-// `buildkitdrive` starts, and the lock files of running builds.
+// Three things below the cache root are neither in the store nor views of it: what is still being written, below
+// StagingRoot, the state of the BuildKit daemon that `buildkitdrive` starts, and the lock files of running builds.
 //
 // A program that needs real files gets a view: hard links to the blobs, in a directory beside the store. A view
 // takes no space of its own, and deleting it loses nothing.

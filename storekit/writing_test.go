@@ -1,12 +1,18 @@
 package storekit
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/opencharly/sdk/internal/sweeptest"
 )
@@ -99,5 +105,163 @@ func TestABlobIsAFile(t *testing.T) {
 				t.Error("storing the content again reports success")
 			}
 		})
+	}
+}
+
+// nothingUnfinished checks that nothing is left of what was being written, in the store and beside it.
+func nothingUnfinished(t *testing.T, s *Store) {
+	t.Helper()
+	staging, err := s.staging()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(staging); err != nil || len(left) != 0 {
+		t.Errorf("left behind: %v, %v", left, err)
+	}
+}
+
+// TestNothingUnfinishedStandsInTheStore: a process that is killed while it stores something leaves the store as it was.
+func TestNothingUnfinishedStandsInTheStore(t *testing.T) {
+	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	if err := storeEntry(s, "test/a", "content"); err != nil {
+		t.Fatal(err)
+	}
+	was := contents(t, s.Dir())
+	content := []byte("the next content")
+	dgst, err := DigestOf(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := s.stage(bytes.NewReader(content), dgst, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if is := contents(t, s.Dir()); !maps.Equal(was, is) {
+		t.Errorf("the store has %v, had %v", is, was)
+	}
+	blob.discard()
+	nothingUnfinished(t, s)
+}
+
+// TestALinkIsNoFileToAdd: neither the link nor the file it leads to becomes a blob.
+func TestALinkIsNoFileToAdd(t *testing.T) {
+	s, dir := OpenStoreDir(filepath.Join(t.TempDir(), "store")), t.TempDir()
+	file, link := filepath.Join(dir, "file"), filepath.Join(dir, "link")
+	if err := errors.Join(os.WriteFile(file, []byte("content"), 0o600), os.Symlink(file, link)); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{link, dir} {
+		if dgst, err := s.AddFile(path, ""); err == nil {
+			t.Errorf("%s is the blob %s", path, dgst)
+		}
+	}
+	if is, err := os.Stat(file); err != nil || is.Mode().Perm() != 0o600 {
+		t.Errorf("the file the link leads to: %v, %v", is.Mode(), err)
+	}
+	if _, err := s.PutBlob([]byte("content")); err != nil {
+		t.Errorf("the content cannot be stored any more: %v", err)
+	}
+}
+
+// TestALongWriterMakesTheStoreBusy: who waits for too long learns that another process has the store, and one that is
+// told to end learns that.
+func TestALongWriterMakesTheStoreBusy(t *testing.T) {
+	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	written, err := s.Writing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobs := filepath.Join(s.Dir(), blobDir)
+	if _, err := lockDirWithin(t.Context(), blobs, syscall.LOCK_EX, 20*time.Millisecond); !errors.Is(err, ErrBusy) {
+		t.Errorf("a sweep: %v, want ErrBusy", err)
+	}
+	ended, end := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer end()
+	if _, err := lockDirWithin(ended, blobs, syscall.LOCK_EX, time.Minute); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a sweep that has to end: %v, want its own deadline", err)
+	}
+	if err := written(); err != nil {
+		t.Fatal(err)
+	}
+	release, err := s.sweeping()
+	if err != nil {
+		t.Fatalf("after the writer: %v", err)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// slowly is a context whose first look at it takes until the test goes on: it stops the check of an image midway.
+type slowly struct {
+	context.Context
+	once         sync.Once
+	stopped, on  chan struct{}
+	after, looks atomic.Int32
+}
+
+func (c *slowly) Err() error {
+	if c.looks.Add(1) > c.after.Load() {
+		c.once.Do(func() { close(c.stopped); <-c.on })
+	}
+	return c.Context.Err()
+}
+
+// TestTheIndexIsFreeWhileAnImageIsChecked: an image can have many gigabytes, and everybody needs the index.
+func TestTheIndexIsFreeWhileAnImageIsChecked(t *testing.T) {
+	root := t.TempDir()
+	s := OpenStoreDir(filepath.Join(root, "store"))
+	layout, _ := layoutOf(t, "content")
+	if err := s.PutArtifact("artifact/a", layout); err != nil {
+		t.Fatal(err)
+	}
+	index, err := os.ReadFile(filepath.Join(layout, indexFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dgst, err := s.PutBlob(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := &slowly{Context: t.Context(), stopped: make(chan struct{}), on: make(chan struct{})}
+	ctx.after.Store(3) // by then it reads the image: only two looks can come before that
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Images().PublishIndex(ctx, dgst, "example.invalid/a:latest")
+		done <- err
+	}()
+	<-ctx.stopped
+	release, err := lockDirWithin(t.Context(), s.Dir(), syscall.LOCK_EX, 20*time.Millisecond)
+	if err != nil {
+		t.Errorf("the index while an image is checked: %v", err)
+	} else if err := release(); err != nil {
+		t.Error(err)
+	}
+	close(ctx.on)
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}
+
+// TestAViewNobodyFinishedGoes: a process that was killed while it made a view left a part of it.
+func TestAViewNobodyFinishedGoes(t *testing.T) {
+	s, dir, above := OpenStoreDir(filepath.Join(t.TempDir(), "store")), t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := s.PutTree(dir, testTree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MaterializeTree(tree, filepath.Join(above, unfinishedView+"1")); err != nil {
+		t.Fatal(err)
+	}
+	view := filepath.Join(above, "view")
+	t.Cleanup(func() { _ = RemoveView(view) })
+	if err := s.ViewTree(tree, view); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(above); err != nil || len(left) != 1 || left[0].Name() != "view" {
+		t.Errorf("beside the view: %v, %v", left, err)
 	}
 }

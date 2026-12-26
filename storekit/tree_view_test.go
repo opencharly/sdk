@@ -171,6 +171,7 @@ func TestATreeCannotLeadOutOfItsView(t *testing.T) {
 		"a deeper one":         {Files: map[string]TreeFile{"l/a/out": file}, Links: map[string]string{"l": ".."}},
 		"a directory below it": {Dirs: []string{"l/out"}, Links: map[string]string{"l": ".."}},
 		"a link below it":      {Links: map[string]string{"l": "..", "l/out": "x"}},
+		"a link with a detour": {Links: map[string]string{"a/../l": "..", "l/out": "x"}},
 	} {
 		entry.MediaType = testTree
 		raw, err := json.Marshal(entry)

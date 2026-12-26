@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/opencharly/sdk/storekit"
@@ -157,6 +158,7 @@ func fetch(ctx context.Context, store *storekit.Store, req Request) (string, err
 	if err != nil {
 		return "", err
 	}
+	defer part.release()
 	if path, ok := strings.CutPrefix(req.URL, "file://"); ok {
 		return copyFile(store, req, part, path)
 	}
@@ -282,57 +284,124 @@ func finish(store *storekit.Store, req Request, part *partial) (string, error) {
 
 // partial is a file that is still being written, below the staging directory. Its name holds the validator of the
 // version it is a part of, so a file that changed on the server is never continued.
+//
+// One process at a time has a partial file, by a lock on the file. LockKey does not say enough: its lock is below the
+// runtime root, and a process with another runtime root downloads the same URL beside this one, into a file of its own.
 type partial struct {
-	stem, path, validator string
-	size                  int64
+	staging, stem, path, validator string
+	size                           int64
+	held                           *os.File
 }
 
 const partialSuffix = ".part"
 
+// findPartial returns what a download that ended early left of the file, if nobody else continues it.
 func findPartial(address string) (*partial, error) {
 	staging, err := storekit.StagingRoot()
 	if err != nil {
 		return nil, err
 	}
-	p := &partial{stem: filepath.Join(staging, "download-"+hash(address)[:32]+"-")}
+	p := &partial{staging: staging, stem: filepath.Join(staging, "download-"+hash(address)[:32]+"-")}
 	found, err := filepath.Glob(p.stem + "*" + partialSuffix)
 	if err != nil {
 		return nil, err
 	}
 	for _, path := range found {
-		validator, err := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(path, p.stem), partialSuffix))
+		named, _, _ := strings.Cut(strings.TrimPrefix(path, p.stem), "-")
+		validator, err := hex.DecodeString(named)
 		if err != nil || len(validator) == 0 {
 			continue
 		}
-		info, err := os.Stat(path)
+		held, size, err := hold(path)
 		if err != nil {
 			return nil, err
 		}
-		p.path, p.validator, p.size = path, string(validator), info.Size()
+		if held != nil {
+			p.path, p.validator, p.size, p.held = path, string(validator), size, held
+			return p, nil
+		}
 	}
 	return p, nil
+}
+
+// hold takes the lock of a partial file. It returns no file when another process has it, or has just finished it.
+func hold(path string) (*os.File, int64, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	drop := func(err error) (*os.File, int64, error) { return nil, 0, errors.Join(err, f.Close()) }
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); errors.Is(err, syscall.EWOULDBLOCK) {
+		return drop(nil)
+	} else if err != nil {
+		return drop(fmt.Errorf("lock %s: %w", path, err))
+	}
+	is, err := f.Stat()
+	if err != nil {
+		return drop(err)
+	}
+	there, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(is, there) {
+		return drop(nil)
+	}
+	if err != nil {
+		return drop(err)
+	}
+	return f, is.Size(), nil
+}
+
+// release lets another process continue the file.
+func (p *partial) release() {
+	if p.held != nil {
+		_ = p.held.Close()
+		p.held = nil
+	}
 }
 
 // maxValidator is the longest validator a file name can hold beside the rest.
 const maxValidator = 90
 
-// restart begins the file anew, as the version the validator names.
+// restart begins the file anew, as the version the validator names. It removes what earlier downloads left of the URL.
 func (p *partial) restart(validator string) error {
+	p.release()
 	left, err := filepath.Glob(p.stem + "*" + partialSuffix)
 	if err != nil {
 		return err
 	}
 	for _, path := range left {
-		if err := os.Remove(path); err != nil {
+		held, _, err := hold(path)
+		if err != nil {
 			return err
 		}
+		if held != nil {
+			if err := errors.Join(os.Remove(path), held.Close()); err != nil {
+				return err
+			}
+		}
 	}
-	p.validator, p.size = validator, 0
+	// The file gets the name that others look for only when it is locked.
+	f, err := os.CreateTemp(p.staging, "new-*")
+	if err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if p.held, p.size, err = hold(f.Name()); err != nil {
+		return err
+	}
 	name := validator
 	if len(name) > maxValidator {
 		name = ""
 	}
-	p.path = p.stem + hex.EncodeToString([]byte(name)) + partialSuffix
+	p.validator = validator
+	p.path = p.stem + hex.EncodeToString([]byte(name)) + "-" + filepath.Base(f.Name()) + partialSuffix
+	if err := os.Rename(f.Name(), p.path); err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
+	}
 	return nil
 }
 
@@ -344,7 +413,7 @@ func (p *partial) remove() error {
 }
 
 func (p *partial) append(body io.Reader) error {
-	f, err := os.OpenFile(p.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(p.path, os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
 		return err
 	}
@@ -359,13 +428,6 @@ func View(store *storekit.Store, dgst, ext string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	blob, err := store.BlobPath(dgst)
-	if err != nil {
-		return "", err
-	}
 	path := filepath.Join(dir, strings.TrimPrefix(dgst, "sha256:")+ext)
-	if same, err := storekit.SameFile(blob, path); err == nil && same {
-		return path, nil
-	}
 	return path, store.LinkBlob(dgst, path)
 }

@@ -144,8 +144,8 @@ func (a *specCandyAdapter) HasInstallFiles() bool {
 	return a.m.HasInstallFiles
 }
 
-// HasInit reports whether this candy triggers the NAMED init system — the per-init-system lookup
-// (W9 finding): CandyView.InitSystems is the cross-candy map that the host fills once, after every
+// HasInit reports whether this candy triggers the NAMED init system — the per-init-system lookup:
+// CandyView.InitSystems is the cross-candy map that the host fills once, after every
 // candy in the project is scanned.
 func (a *specCandyAdapter) HasInit(initName string) bool {
 	return a.v.InitSystems[initName]

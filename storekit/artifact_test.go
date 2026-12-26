@@ -190,9 +190,7 @@ func TestADirectoryThatHoldsNoWholeArtifactLeavesNothing(t *testing.T) {
 				if has, err := s.Blobs(); err != nil || len(has) != len(had) {
 					t.Errorf("the store has %d blobs, had %d, %v", len(has), len(had), err)
 				}
-				if left, err := filepath.Glob(filepath.Join(s.Dir(), blobDir, "*", "*"+tempSuffix)); err != nil || len(left) != 0 {
-					t.Errorf("left behind: %v, %v", left, err)
-				}
+				nothingUnfinished(t, s)
 			})
 		}
 	}

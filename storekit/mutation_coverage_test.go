@@ -31,8 +31,7 @@ func newMutationRoot(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
 }
 
-// TestPutEntryReportsAnIndexItCannotPublish kills entry.go:200:53 — upsertEntry's
-// `writeFileAtomic(indexPath(), out)` failure. The store remains READABLE (index and marker
+// TestPutEntryReportsAnIndexItCannotPublish: the store remains READABLE (index and marker
 // exist) while the directory refuses a new file, so the ONLY write that fails is the index's own
 // atomic publish.
 func TestPutEntryReportsAnIndexItCannotPublish(t *testing.T) {
@@ -48,8 +47,7 @@ func TestPutEntryReportsAnIndexItCannotPublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A readable index and an existing layout marker mean the earlier stages of upsertEntry
-	// (readIndex, PutBlob, EnsureLayout) all succeed.
+	// A readable index and an existing layout marker mean the stages before it all succeed.
 	if err := os.WriteFile(st.indexPath(), []byte(`{"schemaVersion":2}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -69,8 +67,7 @@ func TestPutEntryReportsAnIndexItCannotPublish(t *testing.T) {
 	}
 }
 
-// TestEntriesSortsByKey kills entry.go:283:58's CONDITIONALS_NEGATION: keys written in reverse
-// order must come back ascending. The flipped comparator (`>=`) sorts them descending.
+// TestEntriesSortsByKey: keys written in reverse order come back ascending.
 func TestEntriesSortsByKey(t *testing.T) {
 	newMutationRoot(t)
 	st, err := Open()
@@ -99,7 +96,7 @@ func TestEntriesSortsByKey(t *testing.T) {
 	}
 }
 
-// TestImageStoreHasReportsAnUnreadableIndex kills images.go:162:9: Has must surface the resolver's
+// TestImageStoreHasReportsAnUnreadableIndex: Has must surface the resolver's
 // error rather than answering a clean "not held" from an index it could not parse.
 func TestImageStoreHasReportsAnUnreadableIndex(t *testing.T) {
 	newMutationRoot(t)
@@ -154,9 +151,8 @@ func writeImageArchiveWithIndex(t *testing.T, path string, idx *storeIndex, blob
 	return path
 }
 
-// TestImageStorePreservesTheArchiveMediaType kills images.go:354:19 (indexMediaType returns a
-// DECLARED media type) and images.go:485:19 (archiveIndex defaults only an ABSENT one). A
-// docker-list archive is a real non-default type, so the mutant's substitution with the OCI index
+// TestImageStorePreservesTheArchiveMediaType: indexMediaType returns a DECLARED media type, and archiveIndex defaults
+// only an ABSENT one. A docker-list archive is a real non-default type, so the mutant's substitution with the OCI index
 // default is observable both in the entry and in the archive it serves.
 func TestImageStorePreservesTheArchiveMediaType(t *testing.T) {
 	newMutationRoot(t)
@@ -198,7 +194,7 @@ func TestImageStorePreservesTheArchiveMediaType(t *testing.T) {
 	}
 }
 
-// TestImageStoreStripsOnlyTheNamingAnnotations kills images.go:374:23: the empty-map collapse
+// TestImageStoreStripsOnlyTheNamingAnnotations: the empty-map collapse
 // must fire only when NOTHING ELSE is left. A descriptor carrying one custom annotation keeps it;
 // the flipped condition would nil the whole map and drop it.
 func TestImageStoreStripsOnlyTheNamingAnnotations(t *testing.T) {
@@ -250,7 +246,7 @@ func TestImageStoreStripsOnlyTheNamingAnnotations(t *testing.T) {
 	}
 }
 
-// TestImageStoreArchiveReportsABrokenEmbeddedIndex kills images.go:516:11: an error from the
+// TestImageStoreArchiveReportsABrokenEmbeddedIndex: an error from the
 // image-graph walk inside blobsOf must abort the archive. The entry's embedded index carries a
 // descriptor with no digest, which walkImageGraph refuses; a swallowed error would let the
 // archive be written without the blobs it claims to carry.
@@ -281,7 +277,7 @@ func TestImageStoreArchiveReportsABrokenEmbeddedIndex(t *testing.T) {
 	}
 }
 
-// TestReachableBlobsReportsABrokenImageGraph kills gc.go:107:13 and images.go:686:75 / 706:75:
+// TestReachableBlobsReportsABrokenImageGraph:
 // every level of walkImage's error propagation must abort reachability. Swallowing any one of
 // them makes a sweep believe the broken graph is live and safe to keep.
 func TestReachableBlobsReportsABrokenImageGraph(t *testing.T) {
@@ -326,8 +322,7 @@ func TestReachableBlobsReportsABrokenImageGraph(t *testing.T) {
 	}
 }
 
-// TestRegistryReportsStoreReadFailures covers the four registry.go error branches (97:44,
-// 114:44, 126:46, 142:37) that no test reached. Each is forced with corrupt on-disk state, so
+// TestRegistryReportsStoreReadFailures: each error branch of the registry is forced with corrupt on-disk state, so
 // the handler answers 500 rather than a silent empty success.
 func TestRegistryReportsStoreReadFailures(t *testing.T) {
 	newMutationRoot(t)
@@ -401,9 +396,8 @@ func TestRegistryReportsStoreReadFailures(t *testing.T) {
 	})
 }
 
-// TestPutBlobReportsAFailedRename kills store.go:156:38: a rename that cannot replace its
-// destination must be an error, never a silent success. The destination is an existing directory,
-// which os.Rename refuses.
+// TestPutBlobReportsAFailedRename: a rename that cannot replace its
+// destination must be an error, never a silent success. The destination is an existing directory.
 func TestPutBlobReportsAFailedRename(t *testing.T) {
 	newMutationRoot(t)
 	st, err := Open()
@@ -427,9 +421,7 @@ func TestPutBlobReportsAFailedRename(t *testing.T) {
 	}
 }
 
-// TestLinkBlobReplacesAnExistingView kills store.go:274:33: a successful removal of the stale
-// destination must be FOLLOWED by the link, not mistaken for a reason to return early. The
-// destination is an existing regular file, so os.Remove succeeds.
+// TestLinkBlobReplacesAnExistingView: the file that stands at the destination gives way to the view.
 func TestLinkBlobReplacesAnExistingView(t *testing.T) {
 	newMutationRoot(t)
 	st, err := Open()

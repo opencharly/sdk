@@ -53,17 +53,23 @@ func (s *ImageStore) PublishIndex(ctx context.Context, digest, ref string) (stri
 }
 
 // finalizeImage checks everything an image consists of, makes it an entry, and gives the reference to it. Both are
-// in the index at once.
+// in the index at once. The check reads the whole image, so it comes before the lock of the index, which everybody
+// needs: Writing keeps a sweep from what is checked.
 func (s *ImageStore) finalizeImage(ctx context.Context, digest, mediaType, ref string) error {
 	image := Entry{Key: digest, MediaType: mediaType, Payload: digest}
+	release, err := s.store.Writing()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
+	if err := s.store.checkImage(ctx, image); err != nil {
+		return err
+	}
 	named, err := s.store.PutBlob([]byte(digest))
 	if err != nil {
 		return err
 	}
 	return s.store.changeIndex(ctx, func(idx *storeIndex) error {
-		if err := s.store.checkImage(ctx, image); err != nil {
-			return err
-		}
 		for _, e := range []Entry{image, {
 			Key: referencePrefix + ref, MediaType: mediaTypeReference, Payload: named,
 			Annotations: map[string]string{AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},

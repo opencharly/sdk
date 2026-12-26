@@ -172,7 +172,7 @@ func (s *Store) MaterializeTree(entryDigest, dest string) error {
 		}
 	}
 	for _, rel := range slices.Sorted(maps.Keys(entry.Files)) {
-		if err := s.LinkBlob(entry.Files[rel].Digest, filepath.Join(dest, filepath.FromSlash(rel))); err != nil {
+		if err := s.linkTreeFile(entry.Files[rel].Digest, filepath.Join(dest, filepath.FromSlash(rel))); err != nil {
 			return fmt.Errorf("materialize %s: %w", rel, err)
 		}
 	}
@@ -191,6 +191,21 @@ func (s *Store) MaterializeTree(entryDigest, dest string) error {
 	return chmodDirs(dest, viewDirMode)
 }
 
+// linkTreeFile makes one file of a view that nobody has yet.
+func (s *Store) linkTreeFile(dgst, at string) error {
+	if !s.HasBlob(dgst) {
+		return fmt.Errorf("blob %s is not in the store %s", dgst, s.dir)
+	}
+	blob, err := s.blobPath(dgst)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+		return err
+	}
+	return os.Link(blob, at)
+}
+
 // viewDirMode is the mode of every directory of a view.
 const viewDirMode os.FileMode = 0o555
 
@@ -203,6 +218,10 @@ func chmodDirs(dir string, mode os.FileMode) error {
 		return os.Chmod(at, mode)
 	})
 }
+
+// unfinishedView begins the name of a view that is not whole. It stands beside its place, because a directory nobody
+// can write into cannot move to another one.
+const unfinishedView = ".next-"
 
 // ViewTree makes the view of a stored tree at the path view, unless it stands there. It appears whole, so several
 // charly may ask for one view at once. A view with another file than the store has is made again: the store mended a
@@ -229,7 +248,17 @@ func (s *Store) ViewTree(entryDigest, view string) error {
 	if err := os.MkdirAll(above, privateDirMode); err != nil {
 		return err
 	}
-	work, err := os.MkdirTemp(above, ".next-")
+	// Under the lock nobody else makes a view, so this is what a killed process left. It keeps space in use.
+	left, err := filepath.Glob(filepath.Join(above, unfinishedView+"*"))
+	if err != nil {
+		return err
+	}
+	for _, view := range left {
+		if err := RemoveView(view); err != nil {
+			return err
+		}
+	}
+	work, err := os.MkdirTemp(above, unfinishedView)
 	if err != nil {
 		return err
 	}
@@ -286,10 +315,10 @@ func RemoveView(view string) error {
 // of the tree.
 func (e *TreeEntry) contained() error {
 	for rel := range e.paths() {
-		if !filepath.IsLocal(filepath.FromSlash(rel)) {
+		if rel != path.Clean(rel) || !filepath.IsLocal(filepath.FromSlash(rel)) {
 			return fmt.Errorf("an unsafe path %q", rel)
 		}
-		for above := path.Dir(path.Clean(rel)); above != "."; above = path.Dir(above) {
+		for above := path.Dir(rel); above != "."; above = path.Dir(above) {
 			if _, link := e.Links[above]; link {
 				return fmt.Errorf("an unsafe path %q, below the link %q", rel, above)
 			}

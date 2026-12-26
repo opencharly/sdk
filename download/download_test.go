@@ -237,6 +237,7 @@ func TestAFileThatWasCompleteIsOnlyStored(t *testing.T) {
 	if err := part.append(strings.NewReader("0123456789")); err != nil {
 		t.Fatal(err)
 	}
+	part.release()
 	u.want(t, Request{}, "0123456789", "bytes=10-")
 }
 
@@ -430,5 +431,103 @@ func TestAViewIsTheStoredFile(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Dir(path)); err != nil || !info.ModTime().Equal(long) {
 		t.Errorf("the view was made anew: %v, %v", info, err)
+	}
+}
+
+// TestTwoRuntimeRootsDoNotMeet: a second process with another runtime root does not wait for the first one, and
+// downloads the same URL beside it. The first one has half of the file when the second one starts.
+func TestTwoRuntimeRootsDoNotMeet(t *testing.T) {
+	for name, etag := range map[string]string{"the server names the file": `"one"`, "it does not": ""} {
+		t.Run(name, func(t *testing.T) {
+			u := serve(t, "0123456789")
+			half, goOn := make(chan struct{}), make(chan struct{})
+			asked := 0
+			u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				u.mu.Lock()
+				asked++
+				first := asked == 1
+				u.mu.Unlock()
+				if etag != "" {
+					w.Header().Set("ETag", etag)
+				}
+				w.Header().Set("Content-Length", "10")
+				if !first {
+					if r.Header.Get("Range") != "" {
+						t.Error("the second one continues the file of the first one")
+					}
+					_, _ = w.Write([]byte("0123456789"))
+					return
+				}
+				_, _ = w.Write([]byte("01234"))
+				w.(http.Flusher).Flush()
+				close(half)
+				<-goOn
+				_, _ = w.Write([]byte("56789"))
+			})
+			store, err := storekit.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			get := func() error {
+				dgst, err := Get(context.Background(), store, Request{URL: u.URL + "/disk.qcow2"})
+				if err != nil {
+					return err
+				}
+				if data, err := store.ReadBlob(dgst); err != nil || string(data) != "0123456789" {
+					return fmt.Errorf("got %q, %w", data, err)
+				}
+				return nil
+			}
+			first := make(chan error, 1)
+			go func() { first <- get() }()
+			<-half
+			t.Setenv("CHARLY_RUNTIME_DIR", t.TempDir())
+			second := get()
+			close(goOn)
+			if err := errors.Join(second, <-first, get()); err != nil {
+				t.Error(err)
+			}
+			if left := staged(t); len(left) != 0 {
+				t.Errorf("left behind: %v", left)
+			}
+		})
+	}
+}
+
+// TestManyAskForOneView: each of them finds the whole file, at every moment.
+func TestManyAskForOneView(t *testing.T) {
+	u := serve(t, "content")
+	if _, err := u.get(t, Request{}); err != nil {
+		t.Fatal(err)
+	}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		dir, err := storekit.CacheSubdir("download")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		var all sync.WaitGroup
+		for range 8 {
+			all.Go(func() {
+				path, err := View(store, "sha256:"+sha("content"), ".txt")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if got, err := os.ReadFile(path); err != nil || string(got) != "content" {
+					t.Errorf("the view has %q, %v", got, err)
+				}
+			})
+		}
+		all.Wait()
+		if is, err := os.Stat(dir); err != nil || is.Mode().Perm() != 0o700 {
+			t.Fatalf("the directory of the views: %v, %v, want one that only the user can open", is, err)
+		}
 	}
 }

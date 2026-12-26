@@ -15,15 +15,3 @@ func linkView(store *storekit.Store, payloadDigest, viewPath string) error {
 	}
 	return nil
 }
-
-// SharedView reports whether viewPath and the store's payload blob are the SAME file (the same
-// inode), i.e. that the bytes exist once. Callers and tests ASSERT the sharing with this rather
-// than assume it — the operator's "cached once" property is proven by measuring the inode, never
-// by the absence of an error.
-func SharedView(store *storekit.Store, payloadDigest, viewPath string) (bool, error) {
-	blobPath, err := store.BlobPath(payloadDigest)
-	if err != nil {
-		return false, fmt.Errorf("resolve blob path for %s: %w", payloadDigest, err)
-	}
-	return storekit.SameFile(viewPath, blobPath)
-}

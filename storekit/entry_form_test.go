@@ -177,7 +177,7 @@ func TestTheIndexIsReadAgainWhenItIsAnotherOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, write := range map[string]func([]byte) error{
-		"replaced": func(b []byte) error { return writeFileAtomic(s.indexPath(), b) },
+		"replaced": func(b []byte) error { return s.replaceFile(s.indexPath(), b) },
 		"written":  func(b []byte) error { return os.WriteFile(s.indexPath(), b, 0o644) },
 	} {
 		if err := write([]byte("{damaged")); err != nil {

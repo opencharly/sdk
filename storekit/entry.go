@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-// indexLockWait bounds the wait for the store's index lock. A wait that long means a writer died
-// holding it; failing loudly beats hanging a loader or a cache command forever.
-const indexLockWait = 30 * time.Second
+// layoutLockWait bounds the wait for a lock of the store. The index is held for an instant, and who stores something
+// large may have the store for longer: a sweep then answers with ErrBusy.
+const layoutLockWait = 30 * time.Second
 
 // AnnotationRefName is the annotation of the image spec that names what a descriptor of an index points at. The
 // store writes the key of an entry into it, so an OCI tool finds an entry by its key.
@@ -156,7 +156,7 @@ func (s *Store) changeIndex(ctx context.Context, change func(idx *storeIndex) er
 	if err := s.EnsureLayout(); err != nil {
 		return err
 	}
-	return writeFileAtomic(s.indexPath(), raw)
+	return s.replaceFile(s.indexPath(), raw)
 }
 
 func (idx *storeIndex) find(key string) int {
