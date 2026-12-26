@@ -2,7 +2,6 @@ package sdk
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -106,7 +105,7 @@ func readCommand[A any](raw json.RawMessage) (c Command, arguments A, err error)
 	if err := dec.Decode(&arguments); err != nil {
 		return c, arguments, fmt.Errorf("#RunInput.config: %w", err)
 	}
-	return Command{Format: cmp.Or(in.Format, "text"), Directory: string(in.Directory), RepoRoot: string(in.Repo_root)}, arguments, nil
+	return Command{Format: in.Format, Directory: string(in.Directory), RepoRoot: string(in.Repo_root)}, arguments, nil
 }
 
 // chunkWriter sends what is written to it as the chunks of one stream word.
