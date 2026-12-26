@@ -22,7 +22,7 @@ func TestBuildActivityDir_HonoursTheCacheRootOverride(t *testing.T) {
 	}
 	want := filepath.Join(root, "locks", "builds")
 	if dir != want {
-		t.Fatalf("BuildActivityDir() = %q, want %q (CHARLY_CACHE_DIR is the one cache root)", dir, want)
+		t.Fatalf("BuildActivityDir() = %q, want %q (CHARLY_CACHE_DIR names the cache root)", dir, want)
 	}
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		t.Fatalf("BuildActivityDir did not create %q: %v", dir, err)

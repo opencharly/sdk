@@ -5,8 +5,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -17,41 +15,16 @@ import (
 	"strings"
 )
 
-// volume_pull_archive.go — the `extract` arm of a url pull (D-PULL-1). The archive is fetched
-// to one temp file outside the volume, its pinned digest verified, then unpacked with
-// no-clobber per regular file: extraction only ever adds, never replaces. Links and special
+// volume_pull_archive.go — the `extract` arm of a url pull (D-PULL-1). The archive is read
+// from the store and unpacked with no-clobber per regular file: extraction only ever adds, never replaces. Links and special
 // files are refused, because a pull adds regular files only and a link could escape the volume.
 
-// extractURL fetches an archive to a temp file under LockRoot, verifies the pinned digest, and
-// unpacks it into dir.
-func (e *pullExecutor) extractURL(body io.Reader, rawURL, dir, wantSHA string) error {
+// extractURL unpacks a downloaded archive into dir.
+func (e *pullExecutor) extractURL(file, rawURL, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
-	if err := os.MkdirAll(e.env.LockRoot, 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", e.env.LockRoot, err)
-	}
-	tmp, err := os.CreateTemp(e.env.LockRoot, "pull-*.archive")
-	if err != nil {
-		return fmt.Errorf("create the archive temp file: %w", err)
-	}
-	name := tmp.Name()
-	defer func() { _ = os.Remove(name) }()
-	h := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(tmp, h), body); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("pull url %q: write the archive: %w", rawURL, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("pull url %q: close the archive: %w", rawURL, err)
-	}
-	if wantSHA != "" {
-		got := hex.EncodeToString(h.Sum(nil))
-		if !strings.EqualFold(got, wantSHA) {
-			return fmt.Errorf("pull url %q: sha256 %s does not match the pinned %s", rawURL, got, wantSHA)
-		}
-	}
-	added, err := extractArchive(name, dir)
+	added, err := extractArchive(file, dir)
 	if err != nil {
 		return fmt.Errorf("pull url %q: %w", rawURL, err)
 	}
