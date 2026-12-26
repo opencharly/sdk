@@ -30,10 +30,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// HostContext (the deploy-compile host-context value carrier) now lives in spec
-// (spec.HostContext, #55 K4 import-purity) — a hand-written spec value type reached here via the
-// `type HostContext = spec.HostContext` forwarder in compiler_deps.go, so this compile mechanism
-// (BuildDeployPlan + the compile helpers) is unchanged. See spec/spec/host_context.go for the
+// HostContext (the deploy-compile host-context value carrier) is spec.HostContext, a hand-written
+// spec value type reached here via the `type HostContext = spec.HostContext` forwarder in
+// compiler_deps.go. See spec/spec/host_context.go for the
 // shape rationale (4 wire scalars + json:"-" in-process fields; opaque RawBody crossing).
 
 // BuildDeployPlan compiles one Candy into an InstallPlan.
@@ -297,9 +296,9 @@ const StablePluginsPath = "/tmp/charly-plugins"
 // resolves the token at emit time against the home of the actual deploy
 // destination — img.Home for the OCI/pod-overlay build, the host home for
 // the local deploy target, and the GUEST home (via the SSH executor's ResolveHome)
-// for the vm deploy. Baking img.Home here was wrong for VM deploys: the
-// synthetic plan's Home was the host operator's home, so env.d on the guest
-// pointed at /home/<operator> instead of /home/<guest-user>. See
+// for the vm deploy. With img.Home baked in here, the env.d of a
+// VM guest would point at /home/<operator> instead of /home/<guest-user>, because
+// the synthetic plan's Home is the host operator's. See
 // InstallPlan.ResolveHome.
 func CompileShellHookStep(layer CandyModel, img *ResolvedBox) *ShellHookStep {
 	envCfg := ResolveEnvConfig(layer, img)

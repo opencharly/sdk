@@ -135,7 +135,7 @@ func TestUnreferencedBlobsKeepsEveryTreeBlob(t *testing.T) {
 	}
 }
 
-// TestRemoveBlobRefusesWhatAnEntryStillReaches : RemoveBlob refuses a blob that an entry has, and its file
+// TestRemoveBlobRefusesWhatAnEntryStillReaches: RemoveBlob refuses a blob that an entry has, and its file
 // stays.
 func TestRemoveBlobRefusesWhatAnEntryStillReaches(t *testing.T) {
 	s := newTestStore(t)
@@ -191,7 +191,7 @@ func TestRemoveBlobFreesASupersededPayloadAndOnlyThat(t *testing.T) {
 	}
 }
 
-// TestDeleteEntryDropsThePointerAndNothingElse : the payload of a deleted entry is free for a
+// TestDeleteEntryDropsThePointerAndNothingElse: the payload of a deleted entry is free for a
 // sweep, and no other entry loses anything.
 func TestDeleteEntryDropsThePointerAndNothingElse(t *testing.T) {
 	newTestStore(t)

@@ -124,8 +124,8 @@ func InstallOptsApplyTo(o *InstallOptsConfig, opts EmitOpts) EmitOpts {
 // `charly update`, `charly status`, `charly remove`) — before any downstream code reads
 // c.Image or c.Instance. Without this, Pattern A instance deploys leak
 // past the canonicalization boundary and downstream code conflates the
-// deploy key with the image short-name (see Bug 2/3 RCA notes —
-// MergeDeployOntoMetadata composes wrong key, port/env overlays drop).
+// deploy key with the image short-name: MergeDeployOntoMetadata composes the wrong key, and
+// port/env overlays drop.
 func CanonicalizeDeployArg(arg, instance string) (box, inst string) {
 	if instance != "" || arg == "" {
 		return arg, instance
@@ -231,14 +231,6 @@ func FindVmDeployNode(deploys map[string]DeployNode, name, vmName string) (Deplo
 // FindVmDeployNode (which searches only the top level) — this one searches
 // for an unqualified NAME anywhere, needed when the caller only has the
 // node's bare key, not its path from a root.
-//
-// Moved from charly/k3s_post.go (Cutover B unit 5, P13-KERNEL-B): a pure
-// DeployNode-tree search with zero loader/registry dependency — the
-// scoping-map re-audit found this was the ONLY genuinely movable piece of
-// its family; the LoadUnified-coupled orchestration around it (resolving
-// which deploy owns a VM entity, reading the persisted port-forward
-// allocation) stays host-side, since LoadUnified/materialize is
-// K1-permanent core (R-E2).
 func FindDeployNode(deploy map[string]DeployNode, name string) *DeployNode {
 	for k := range deploy {
 		n := deploy[k]
@@ -284,7 +276,7 @@ func IsAutoVmDeployEntry(entry DeployNode) bool {
 	probe.VmState = nil
 	probe.Target = ""
 	probe.From = ""
-	probe.Descent = nil // loader-DERIVED (Cutover H), never operator-authored
+	probe.Descent = nil // loader-DERIVED, never operator-authored
 	return reflect.DeepEqual(probe, DeployNode{})
 }
 
@@ -369,11 +361,9 @@ func MergeDeployConfigs(configs ...*DeployConfig) *DeployConfig {
 	return result
 }
 
-// --- deploy state-model helpers relocated from charly/deploy.go (K5-Unit-1) ---
-// These pure helpers moved out of core alongside the load/save/merge/clean/saveDeployState
-// bodies: they carry NO core Mechanism dep (only spec types + deploykit's own primitives),
-// so they live here unconditionally. The ONE core-coupled op (LoadUnified) reaches deploykit
-// through the seam var in deploy_file.go (DeployStateHost), filled by charly at init.
+// --- deploy state-model helpers ---
+// They need only spec types and deploykit's own primitives. The one op of the host reaches deploykit
+// through the seam var in deploy_file.go (DeployStateHost).
 
 // Named is the interface for provides entries (shared pipeline logic). spec.EnvProvideEntry and
 // MCPProvideEntry both satisfy it via their GetName/GetSource methods. It lives in the same

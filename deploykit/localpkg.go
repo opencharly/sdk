@@ -51,8 +51,7 @@ import (
 // hostBuilderContext is the template context for a builder's phase.install.host cell. The
 // HOME/PIXI_CACHE_DIR/NPM_CONFIG_PREFIX/CARGO_HOME values are injected by BuilderRunOpts.Env
 // (the cells read them as $HOME/$CARGO_HOME), so the only template-visible datum is the
-// package list (consumed by the aur cell). Relocated from charly/deploy_host_helpers.go (W3) —
-// pure, no *Config/registry dependency, needed by BuildDepPkgsOnHost below.
+// package list (consumed by the aur cell).
 type hostBuilderContext struct {
 	HostHome string
 	Packages []string

@@ -61,10 +61,8 @@ func RegisterDeployStateHost(h *StateHostMechanisms) {
 // DeployStateHost.LoadUnifiedDeployConfig. Returns nil, nil if the file doesn't exist.
 //
 // ctx is REQUIRED: it carries the invocation's RunEnv (spec.WithRunEnv) so a concurrent
-// in-process bed roster reads its OWN overlay rather than the operator's process env. There is no
-// trailing-variadic form that falls back to the process env when omitted -- that was the fail-open
-// default -- so every caller (in-tree and any out-of-tree plugin consumer) that omits ctx fails
-// to compile.
+// in-process bed roster reads its OWN overlay rather than the operator's process env. Nothing
+// falls back to the process env: a caller without a ctx does not compile.
 func LoadDeployConfig(ctx context.Context) (*DeployConfig, error) {
 	path, err := kit.DefaultDeployConfigPath(ctx)
 	if err != nil {
@@ -186,8 +184,7 @@ func SaveDeployConfig(dc *DeployConfig, marshalNode func(name string, node *Depl
 	// local system info (`system:`). A deploy write must PRESERVE the other sections — the
 	// GitClient, the ledger, and the system populator write their own sections to the same file
 	// — so it updates only the provides/deploy keys of the CURRENT document, never clobbering
-	// cache/ledger/system. The schema-version stamp is GONE (the schema-versioning removal
-	// cutover): the file carries no schema stamp, only the authored/provides/deploy keys.
+	// cache/ledger/system. The file carries no schema stamp, only the authored/provides/deploy keys.
 	return perhost.Apply(path, func(root *yaml.Node) (bool, error) {
 		// The fail-safe re-read runs INSIDE the locked section, so the check and the write see
 		// the same bytes: a config that passes here cannot have been replaced before the rename.
@@ -238,8 +235,7 @@ func SaveDeployConfig(dc *DeployConfig, marshalNode func(name string, node *Depl
 
 // reservedDeployKeys are the top-level keys that are NOT deploy entries: the reserved #NodeDoc
 // directives — read from the contract's ONE list (spec.DocDirectives), so a directive the schema
-// adds or retires (`default:`, `section:`, the retired `defaults:`) can never disagree with this
-// writer — plus `sidecar` and the legacy `version` stamp, which a per-host file may still carry.
+// adds or drops can never disagree with this writer — plus `sidecar` and the legacy `version` stamp, which a per-host file may still carry.
 var reservedDeployKeys = func() map[string]bool {
 	m := map[string]bool{"version": true, "sidecar": true}
 	for _, d := range spec.DocDirectives {
@@ -486,8 +482,7 @@ func ExportAllBox(rp *spec.ResolvedProject) *DeployConfig {
 	for _, name := range names {
 		view := rp.Boxes[name]
 		// Schema v4: Tunnel / DNS / Engine are not sourced from BoxConfig (they are
-		// deploy-only). `acme_email` was retired from the contract entirely
-		// (opencharly/spec#379) — it is neither a box nor a deploy field any more.
+		// deploy-only).
 		entry := DeployNode{
 			Description: view.Description,
 			Env:         view.Env,

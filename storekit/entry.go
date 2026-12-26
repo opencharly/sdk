@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-// layoutLockWait bounds the wait for a lock of the store. The one of the index is held for a change of the
-// index and for the sweep of one blob. Who stores something large may hold the one of the blobs
-// for longer: a sweep then answers with ErrBusy.
+// layoutLockWait bounds the wait for each lock on a directory. The one of the index is held for a change of the
+// index and for the sweep of one blob, the one of the directory of a view while ViewTree makes a view. Who stores
+// something large may hold the one of the blobs for longer: a sweep then answers with ErrBusy.
 const layoutLockWait = 30 * time.Second
 
 // AnnotationRefName is the annotation of the image spec that names what a descriptor of an index points at. The
@@ -282,17 +282,36 @@ func (s *Store) readJSON(dgst string, into any) error {
 
 // LookupEntry finds the entry of a key. It reads the index, the entry's manifest and its record, and none of its
 // files. ErrDamaged says that the manifest or the record is damaged or lost: PutEntry makes them again.
-func (s *Store) LookupEntry(key string) (*Entry, bool, error) {
-	idx, err := s.readIndex()
+func (s *Store) LookupEntry(key string) (e *Entry, ok bool, err error) {
+	err = s.settled(func() error {
+		e, ok = nil, false
+		idx, err := s.readIndex()
+		if err != nil {
+			return err
+		}
+		if at, there := idx.at[key]; there {
+			e, err = s.entry(idx.Manifests[at])
+			ok = err == nil
+		}
+		return err
+	})
+	return e, ok, err
+}
+
+// settled reads without a lock, and once more when a file was damaged or lost: the entry may have been replaced since
+// the index was read, and a sweep may have taken what it had. While this process may store content, no sweep runs, so
+// what the second look finds is so.
+func (s *Store) settled(read func() error) error {
+	err := read()
+	if !errors.Is(err, ErrDamaged) {
+		return err
+	}
+	release, err := s.Writing()
 	if err != nil {
-		return nil, false, err
+		return err
 	}
-	at, ok := idx.at[key]
-	if !ok {
-		return nil, false, nil
-	}
-	e, err := s.entry(idx.Manifests[at])
-	return e, err == nil, err
+	defer func() { _ = release() }()
+	return read()
 }
 
 // ReadEntry is LookupEntry for a key that has to exist.
@@ -308,18 +327,24 @@ func (s *Store) ReadEntry(key string) (*Entry, error) {
 }
 
 // Entries returns every entry, sorted by key.
-func (s *Store) Entries() ([]Entry, error) {
-	idx, err := s.readIndex()
+func (s *Store) Entries() (out []Entry, err error) {
+	err = s.settled(func() error {
+		idx, err := s.readIndex()
+		if err != nil {
+			return err
+		}
+		out = make([]Entry, 0, len(idx.Manifests))
+		for _, d := range idx.Manifests {
+			e, err := s.entry(d)
+			if err != nil {
+				return err
+			}
+			out = append(out, *e)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	out := make([]Entry, 0, len(idx.Manifests))
-	for _, d := range idx.Manifests {
-		e, err := s.entry(d)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *e)
 	}
 	slices.SortFunc(out, func(a, b Entry) int { return cmp.Compare(a.Key, b.Key) })
 	return out, nil

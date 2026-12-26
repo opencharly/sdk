@@ -40,10 +40,8 @@ import (
 //
 // R3: this is the SINGLE cycle shell. SaveDeployState, CleanDeployEntry, SaveVmDeployState,
 // RemoveVmDeployEntry, candy/plugin-deploy-pod's config-setup writes and candy/plugin-fleet's
-// import/reset/ephemeral writes all route through it; the two private per-candy lock helpers
-// (plugin-fleet's and plugin-vm's — plugin-deploy-pod had none, which is how it shipped with no
-// lock at all) are deleted. A new overlay writer adds a mutation closure here, never a fourth
-// lock copy.
+// import/reset/ephemeral writes all route through it. A new overlay writer adds a mutation closure here, never a
+// lock of its own.
 
 // DeployConfigMutator mutates a FRESH DeployConfig read under the deploy-config lock. It reports
 // whether it changed anything: false skips the write entirely (so a no-op decision costs a read,

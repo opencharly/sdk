@@ -1,6 +1,6 @@
 package deploykit
 
-// spec_candy_adapter.go — the SERIALIZED-model adapter (task #60, Unit A). A resolving PLUGIN
+// spec_candy_adapter.go — the SERIALIZED-model adapter. A resolving PLUGIN
 // (validate route-i, the deploy-add walk) holds the resolved-project envelope — spec.CandyModel
 // (build model) + spec.CandyView (identity/graph) per candy — but BuildDeployPlan / ResolveCandyOrder
 // consume the deploykit.CandyModel INTERFACE (implemented in charly by the runtime *Candy). This
@@ -8,9 +8,8 @@ package deploykit
 // re-runs the deploy-plan compile + the resolution-graph checks WITHOUT the runtime *Candy graph
 // (no materialize seam — it reads RESOLVED data). The filesystem-probe methods (HasFile / PixiManifest
 // / GetHasPixiLock) resolve via live os.Stat against SourceDir (candy sources are on the same host;
-// stdlib only — import-pure). Spike-proven (scratchpad/k3d-scoping-map.md §1(c)): 38/40 methods are
-// direct field reads over the spec views, CandyRef is a bare-string conversion, and the DEPLOY walk
-// touches only the snapshot-safe subset + HasFile + HasContent.
+// stdlib only — import-pure). The other methods are
+// direct field reads over the spec views, and CandyRef is a bare-string conversion.
 
 import (
 	"os"
@@ -132,13 +131,13 @@ func (a *specCandyAdapter) HasFormatPackages() bool {
 	return len(a.m.TagSections) > 0 || len(a.m.TopPackages) > 0
 }
 func (a *specCandyAdapter) HasContent() bool {
-	// Host-precomputed (#67): the live *Candy.HasContent() verdict (env/ports/route/volumes/
+	// Host-precomputed: the live *Candy.HasContent() verdict (env/ports/route/volumes/
 	// aliases/libvirt/init + fs-probe caches the envelope cannot recompute faithfully), carried
-	// on the CandyModel so the candy-graph composition matches the pre-move core render.
+	// on the CandyModel.
 	return a.m.HasContent
 }
 func (a *specCandyAdapter) HasInstallFiles() bool {
-	// Host-precomputed (#67): the live *Candy.HasInstallFiles() verdict (packages + fs-probe
+	// Host-precomputed: the live *Candy.HasInstallFiles() verdict (packages + fs-probe
 	// detection + tasks), carried on the CandyModel — distinct from HasContent (the pixi-
 	// bound intermediate detection gates on this narrower predicate).
 	return a.m.HasInstallFiles
@@ -153,7 +152,7 @@ func (a *specCandyAdapter) HasInit(initName string) bool {
 
 func (a *specCandyAdapter) GetExternalBuilder() string { return a.m.ExternalBuilder }
 
-// Identity-view scalars (W9): widely-needed enough for a real interface method — see the
+// Identity-view scalars: widely-needed enough for a real interface method — see the
 // CandyReader interface doc.
 func (a *specCandyAdapter) GetStatus() string      { return a.v.Status }
 func (a *specCandyAdapter) GetDescription() string { return a.v.Description }
@@ -224,7 +223,7 @@ func (a *specCandyAdapter) HasMCPRequires() bool               { return len(a.m.
 func (a *specCandyAdapter) HasSecretAccepts() bool             { return len(a.m.SecretAccept) > 0 }
 func (a *specCandyAdapter) HasSecretRequires() bool            { return len(a.m.SecretRequire) > 0 }
 
-// Plugin declaration (W9): the candy's OWN `plugin:` block, read off the identity/graph view.
+// Plugin declaration: the candy's OWN `plugin:` block, read off the identity/graph view.
 func (a *specCandyAdapter) IsPluginCandy() bool          { return a.v.IsPlugin }
 func (a *specCandyAdapter) GetPluginSource() string      { return a.v.PluginSource }
 func (a *specCandyAdapter) GetPluginProviders() []string { return a.v.PluginProviders }
@@ -232,7 +231,7 @@ func (a *specCandyAdapter) GetPluginRequires() []spec.PluginRequirement {
 	return a.v.PluginRequires
 }
 
-// Federated-control-plane declarations (W9): the candy's `agent_provide:`/`terminal_profile:`
+// Federated-control-plane declarations: the candy's `agent_provide:`/`terminal_profile:`
 // surfaces, read off the identity/graph view.
 func (a *specCandyAdapter) AgentProvide() []spec.AgentRuntimeCapability { return a.v.AgentProvide }
 func (a *specCandyAdapter) HasAgentProvides() bool                      { return len(a.v.AgentProvide) > 0 }

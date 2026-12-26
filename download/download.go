@@ -222,8 +222,10 @@ func fetch(ctx context.Context, store *storekit.Store, req Request) (string, err
 	}
 	if is, err := os.Stat(part.path); err != nil {
 		return "", err
-	} else if whole >= 0 && is.Size() != whole {
-		return "", fmt.Errorf("the server sent %d of %d bytes; the next download continues there", is.Size(), whole)
+	} else if whole >= 0 && is.Size() > whole {
+		return "", errors.Join(fmt.Errorf("the server sent more than the %d bytes of the file", whole), part.remove())
+	} else if whole >= 0 && is.Size() < whole {
+		return "", fmt.Errorf("%d of %d bytes are there; the next download continues", is.Size(), whole)
 	}
 	return finish(store, req, part)
 }
@@ -304,7 +306,8 @@ func finish(store *storekit.Store, req Request, part *partial) (string, error) {
 }
 
 // partial is a file that is still being written, below the staging directory. Its name holds the validator of the
-// version it is a part of, so a file that changed on the server is never continued.
+// version it is a part of, so a file that changed on the server is never continued. One without a validator, or with
+// one too long for a name, is not continued at all.
 //
 // One process at a time has a partial file, by a lock on the file. LockKey does not say enough: its lock is below the
 // runtime root, and a process with another runtime root downloads the same URL beside this one, into a file of its own.

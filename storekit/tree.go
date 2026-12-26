@@ -245,7 +245,7 @@ func (s *Store) ViewTree(entryDigest, view string) error {
 	// made. The store is free meanwhile: a tree can have many files.
 	release, err := lockDir(context.Background(), above, syscall.LOCK_EX)
 	if err != nil {
-		return err
+		return fmt.Errorf("make a view: %w", err)
 	}
 	defer func() { _ = release() }()
 	if ok, err := s.shows(view, entry); err != nil || ok {

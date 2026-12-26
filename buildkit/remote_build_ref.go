@@ -19,7 +19,7 @@ import (
 // and returns that ref. An explicit remote ref among the requested boxes wins first; otherwise a
 // thin workspace whose SOLE import is one flat remote ref auto-pivots a locally-undeclared image to
 // that upstream source (so `cd ~/projects/ecovoyage && charly box build versa` rebuilds from
-// upstream without any flags). Byte-equivalent to the former core BuildCmd.checkRemoteRefsAndPivot.
+// upstream without any flags).
 // Callers pass boxes already run through NormalizeBoxArgs.
 func DetectRemoteBuildRef(dir string, boxes []string) (string, bool) {
 	for _, img := range boxes {

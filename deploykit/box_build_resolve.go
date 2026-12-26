@@ -6,16 +6,14 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// box_build_resolve.go — pure build-side box resolvers relocated from charly core (K3 build-engine,
-// Unit 2 leaf movers). Both are PURE over (cfg, layers, boxName): they read cfg.BoxConfig + the
+// box_build_resolve.go — pure build-side box resolvers. Both are PURE over (cfg, layers, boxName): they read cfg.BoxConfig + the
 // candy-order/direct-candy walks + per-layer accessors — no registry, loader, filesystem, or
 // package-main type. They belong beside the other deploykit box collectors (CollectBoxEndpoints/
-// Volume/Descriptions/Security/Hooks/Shell) so both charly core AND candy/plugin-build (running the
-// build-engine RESOLVE plugin-side) call the ONE copy (R3).
+// Volume/Descriptions/Security/Hooks/Shell).
 
 // CollectBoxAlias gathers aliases from the box's own candies + box-level config. No base-chain
 // traversal — aliases are leaf-box specific. Candy aliases come first; box-level entries override
-// by name. Relocated from charly/alias_collect.go.
+// by name.
 func CollectBoxAlias(cfg *spec.Config, layers map[string]spec.CandyReader, boxName string) ([]spec.CollectedAlias, error) {
 	_, _, img, ok := BoxOwner(cfg, boxName)
 	if !ok {

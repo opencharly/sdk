@@ -9,8 +9,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// config_resolve.go — the buildkit-typed half of Config's box-resolution logic (FLOOR-SLIM Unit
-// 5, relocated from charly/config.go + charly/namespace.go). Every function here is a FREE
+// config_resolve.go — the buildkit-typed half of Config's box-resolution logic. Every function here is a FREE
 // FUNCTION taking *spec.Config as its first parameter — Go forbids a package outside a type's own
 // package from adding methods to it, and ResolveBox/ResolveAllBox's signatures unavoidably touch
 // buildkit's own *ResolvedBox (the embedding wrapper — BuilderMap/*DistroConfig/*BuilderConfig are
@@ -73,8 +72,7 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	resolved := &ResolvedBox{
 		ResolvedBox: spec.ResolvedBox{
 			Name: name,
-			// The authored box `version:` and the derived ResolvedBox.version are GONE
-			// (the schema-versioning removal cutover); the image's identity is its
+			// The image's identity is its
 			// effective_version (source candy git tags) + the build CalVer tag.
 			// Box-authored OCI packaging (entrypoint/cmd baked into the image's OCI
 			// config — opt-in, empty by default). Box-authored, NOT inherited from
@@ -126,7 +124,7 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	}
 
 	// Ports are NOT resolved here — they are inherited from the candy chain at OCI-label emission
-	// + inspect time, since ResolveBox has no candy map. Boxes no longer declare ports.
+	// + inspect time, since ResolveBox has no candy map. Boxes declare no ports.
 
 	// The os of the source at the end of the from: chain decides the box's user (DESIGN D-SCH-7):
 	// its base_user, which the image ships, or an account `user`, which the build creates.
@@ -151,9 +149,8 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	// builder map.
 	resolved.BuilderCapabilities = builderCapabilities(resolved.Builder)
 
-	// Schema v4: DNS / Tunnel / Engine no longer resolve from image config — they are
+	// DNS / Tunnel / Engine do not resolve from image config — they are
 	// deployment choices and flow through MergeDeployOntoMetadata → BoxMetadata directly.
-	// (`acme_email` is gone from the contract entirely — opencharly/spec#379.)
 
 	// VM configuration lives on `kind: vm` entities in vm.yml, NOT on box: entries.
 

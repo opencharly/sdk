@@ -245,7 +245,7 @@ func TestCollectBoxEndpoints_OneAddressUnderTwoNames(t *testing.T) {
 // A candy-chain walk error (here an unknown candy) is NOT an endpoint conflict: the
 // EXPOSE emission leaves the aggregate empty like every other chain collector, so plugin-box's
 // validation reports the unknown candy with its own wording (did-you-mean) instead of this early,
-// terser error preempting it — the regression sdk#682 introduced and this fixes.
+// terser error preempting it.
 func TestCollectBoxEndpoints_ChainErrorIsNotFatal(t *testing.T) {
 	cfg := boxCfg(map[string][]string{"app": {"nonexistent"}})
 	layers := map[string]CandyModel{}

@@ -234,10 +234,8 @@ func collectEntitiesWithRemote(roots []Root, resolve RemoteResolver, scope RefSc
 			fetched, err := resolve(pr.RepoPath, pr.Version)
 			if err != nil {
 				// SKIP-AND-WARN, never abort the walk (opencharly/marketplace#613). One dead
-				// ref anywhere in a ~2000-ref transitive closure used to abort the ENTIRE
-				// corpus: a deleted tag in one repo (pod-crabbox:v2026.274.0652, whose commit
-				// no longer exists) kept `charly marketplace generate` red for five days, so
-				// no skill could be republished. A missing ref costs the entities of THAT ref
+				// ref anywhere in a ~2000-ref transitive closure would otherwise abort the ENTIRE
+				// corpus, and no skill could be published. A missing ref costs the entities of THAT ref
 				// only; the rest of the closure is still worth publishing, and the warning
 				// makes the gap visible instead of silently shrinking the corpus.
 				skipped++
@@ -253,9 +251,7 @@ func collectEntitiesWithRemote(roots []Root, resolve RemoteResolver, scope RefSc
 			// manifest inside the repo — a box FILE (`.../box/fedora/charly.yml`, the `import:`
 			// form) or a candy/box DIR (`.../candy/cachyos-base-check`). Walking the whole
 			// fetched tree instead drags every OTHER manifest of that tree, and every ref those
-			// declare, into the closure: measured, a stale box-file import at an old tag pulled
-			// an ENTIRE old distro tree in, whose retired `box/immich-ml` composed
-			// pod-immich-ml and republished its skill. The subpath is what the ref asked for, so
+			// declare, into the closure. The subpath is what the ref asked for, so
 			// it is what is read; the tree's root manifest is not (a subpath ref is not a claim
 			// on the repo).
 			if pr.SubPath != "" {
@@ -378,8 +374,7 @@ func subpathManifest(fetched, subpath string) (manifest, dir string) {
 // remoteRefRe matches a remote candy ref in a require:/candy: list — ANY ref form, not CalVer
 // alone. The path class stops at the first `:` so the version stays unambiguous even when the ref
 // itself contains `/`, `.` and `-` (a branch such as `feat/kubevirt-marketplace-family-2` is
-// indistinguishable from the path by character class alone — which is exactly why the former
-// `:v[0-9]+\.[0-9]+\.[0-9]+` anchor was used, and exactly why branches and SHAs were dropped).
+// indistinguishable from the path by character class alone).
 // The ref class stops at the delimiters that end a YAML scalar, so a quoted (`'…'`) or
 // flow-sequence (`[…, …]`) entry yields the bare token.
 //
@@ -411,7 +406,7 @@ var remoteRefRe = regexp.MustCompile(`@github\.com/opencharly/[^\s'"\],}#:<>` + 
 // A version that CLAIMS the tag namespace (`v` followed by a digit) must be tag-shaped, and that one
 // rule kills the whole `v2026.xxx.yyyy` family: it claims `v<digit>` and is not CalVer, so it is
 // prose. Anything else is accepted only as a branch or a commit — which keeps opencharly/sdk#322
-// fixed, because a branch or a SHA is exactly what a fail-closed pattern used to drop.
+// fixed, because a branch or a SHA is exactly what a fail-closed pattern drops.
 func acceptableVersion(v string) bool {
 	if len(v) > 1 && v[0] == 'v' && v[1] >= '0' && v[1] <= '9' {
 		if calVerRe.MatchString(v) {
@@ -467,22 +462,17 @@ var (
 // refs only — package names and bare candy names are never remote refs).
 //
 // ONE charly ref form is skipped: the SUBPATH form that points INTO the charly repo
-// (@github.com/opencharly/charly/candy/<name> — the pre-cutover in-repo ref, still carried by box
-// submodule repos until their own cutover). It is not a standalone candy repo: it resolves to the
-// LOCAL charly checkout's candy dir, which the local FS walk already surfaces (or, after Phase 4, it
-// is a stale ref swept by the box repos' own cutover). The BARE repo-root form
+// (@github.com/opencharly/charly/candy/<name>). It is not a standalone candy repo: it resolves to the
+// LOCAL charly checkout's candy dir, which the local FS walk already surfaces. The BARE repo-root form
 // (@github.com/opencharly/charly:<ref>) is NOT that form and IS collected: it is an input of the corpus,
 // the shape `opencharly/opencharly`, `spec` and `sdk` are already pinned as, and `charly` authors
 // its skills' files in its own repository, beside the code they describe. Keying the skip on
 // `RepoPath` alone could not tell the two apart — `SubPath` can, and that distinction is the whole
-// predicate in acceptedRef below (opencharly/sdk#468; opencharly/opencharly#600 for the cutover that
-// needed it).
+// predicate in acceptedRef below (opencharly/sdk#468).
 //
-// WHY THE PATTERN ACCEPTS EVERY REF FORM AND NOTHING FAILS CLOSED. The former CalVer-only pattern
-// dropped a branch (`:feat/…`) or a commit SHA with no error and no warning, so a fail-closed
-// generator (`charly marketplace generate`) validated a STALE entity and reported a failure the
-// author had no way to fix — the ref that would have corrected it was never collected
-// (opencharly/sdk#322). So every form is collected, and the generator sees the branch under test.
+// WHY THE PATTERN ACCEPTS EVERY REF FORM AND NOTHING FAILS CLOSED. A CalVer-only pattern
+// would drop a branch (`:feat/…`) or a commit SHA with no error and no warning, and a fail-closed
+// generator (`charly marketplace generate`) would validate a STALE entity (opencharly/sdk#322). So every form is collected, and the generator sees the branch under test.
 //
 // The issue's second, "minimum" arm — hard-error on a declared ref the collector cannot name — was
 // MEASURED and REJECTED as a text-level check: a sweep of the org's tracked charly.yml files finds
@@ -505,8 +495,8 @@ var (
 // scalar — the same exclusion whether the body is shell, a template, or prose.
 //
 // Two consequences of parsing, both deliberate and both measured against the org's 596 in-repo
-// manifests: a versioned ref written in a COMMENT is no longer collected (a comment declares
-// nothing; the raw scan used to fetch one such ref), and a file that does not parse as a manifest —
+// manifests: a versioned ref written in a COMMENT is not collected (a comment declares
+// nothing), and a file that does not parse as a manifest —
 // prose, a README — still falls back to the text scan, because there the text IS the declaration
 // surface. The four refs that live ONLY inside block scalars org-wide are repaid by DIRECT pins in
 // the marketplace refs list, which is where an input of the corpus belongs.
@@ -528,7 +518,7 @@ func collectRefs(path string) []string {
 	return out
 }
 
-// acceptedRef applies the ONE ref policy to a candidate token — the pre-cutover in-repo charly
+// acceptedRef applies the ONE ref policy to a candidate token — the in-repo charly
 // SUBPATH form is skipped, and a version that is not a real ref shape is dropped as prose notation —
 // returning "" when the token is not a declared ref. Both readers below share it, so the policy has
 // one home. `RepoPath` names the repo; `SubPath` says whether the ref points INTO it, which is what
@@ -539,8 +529,8 @@ func acceptedRef(ref string) string {
 	if pr.RepoPath == "" {
 		return ""
 	}
-	// The pre-cutover IN-REPO charly form is still refused: it names a candy INSIDE charly at an old
-	// tag, resolves to the LOCAL checkout's candy dir, and is swept by the box repos' own cutover. The
+	// The IN-REPO charly form is refused: it names a candy INSIDE charly and resolves to the LOCAL
+	// checkout's candy dir. The
 	// BARE repo-root form is an input of the corpus — charly authors its skills' files in its own
 	// repository, beside the code they describe, and the files-only fetch reads its root manifest and
 	// those files, and nothing else.
@@ -591,8 +581,8 @@ func collectRefsNode(n *yaml.Node, out *[]string) {
 	}
 }
 
-// parseRemoteRef is the canonical spec.ParseRemoteRef (F4.3 parser consolidation). The ref POLICY —
-// including the one charly form it skips, the pre-cutover in-repo SUBPATH ref — lives in acceptedRef,
+// parseRemoteRef is the canonical spec.ParseRemoteRef. The ref POLICY —
+// including the one charly form it skips, the in-repo SUBPATH ref — lives in acceptedRef,
 // the single home both readers share; the BARE repo-root charly ref is admitted there
 // (opencharly/sdk#468).
 func parseRemoteRef(ref string) *spec.ParsedRef {
@@ -621,9 +611,8 @@ func ReadEntityFile(path string, r Root, relDir string) ([]Entity, error) {
 	for name, node := range doc {
 		// The node's value is a mapping of KIND discriminators (`candy:`, `skill:`, …) to their
 		// value bodies. A SCALAR top-level key (the prepended `version: <calver>` header, or a
-		// directive-style key) is not an entity — skip it. This is the shape the pre-cutover
-		// in-repo manifests (name-first with no header) and the standalone repos (header +
-		// name-first) both share, so the same reader walks both.
+		// directive-style key) is not an entity — skip it. A manifest with that header and one
+		// without it are both name-first, so the same reader walks both.
 		if node.Kind != yaml.MappingNode {
 			continue
 		}

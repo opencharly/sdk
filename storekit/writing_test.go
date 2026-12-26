@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -172,8 +173,8 @@ func TestALongWriterMakesTheStoreBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	blobs := filepath.Join(s.Dir(), blobDir)
-	if _, err := lockDirWithin(t.Context(), blobs, syscall.LOCK_EX, 20*time.Millisecond); !errors.Is(err, ErrBusy) {
-		t.Errorf("a sweep: %v, want ErrBusy", err)
+	if _, err := lockDirWithin(t.Context(), blobs, syscall.LOCK_EX, 20*time.Millisecond); !errors.Is(err, ErrBusy) || !strings.Contains(err.Error(), blobs) {
+		t.Errorf("a sweep: %v, want ErrBusy and the directory", err)
 	}
 	ended, end := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer end()
@@ -279,6 +280,58 @@ func TestAViewIsMadeWithoutTheLockOfTheIndex(t *testing.T) {
 	}
 	if err := release(); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestAReplacedEntryIsNoDamage: an entry is replaced and a sweep takes its old manifest, while a reader still has the
+// index from before. The reader looks again when the sweep is over.
+func TestAReplacedEntryIsNoDamage(t *testing.T) {
+	for name, read := range map[string]func(*Store) error{
+		"LookupEntry": func(s *Store) error { _, _, err := s.LookupEntry("k"); return err },
+		"Entries":     func(s *Store) error { _, err := s.Entries(); return err },
+		"References":  func(s *Store) error { _, err := s.Images().References(); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+			put := func(content string) string {
+				payload, err := s.PutBlob([]byte(content))
+				if err != nil {
+					t.Fatal(err)
+				}
+				manifest, err := s.PutEntry(Entry{Key: "k", MediaType: mediaTypeReference, Payload: payload,
+					Annotations: map[string]string{AnnotationCreated: "2026-01-02T03:04:05Z"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return manifest
+			}
+			old := put("old")
+			swept, err := s.sweeping()
+			if err != nil {
+				t.Fatal(err)
+			}
+			path, err := s.blobPath(old)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			got := make(chan error, 1)
+			go func() { got <- read(s) }()
+			select {
+			case err := <-got:
+				t.Fatalf("the reader did not wait for the sweep: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			put("new")
+			if err := swept(); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-got; err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }
 

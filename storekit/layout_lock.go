@@ -33,9 +33,9 @@ func (s *Store) Writing() (release func() error, err error) {
 	return lockDir(context.Background(), blobs, syscall.LOCK_SH)
 }
 
-// ErrBusy is the error of a wait for the store that took too long. The other process is alive, because its locks end
-// with it.
-var ErrBusy = errors.New("another process uses the store")
+// ErrBusy is the error of a wait for a lock on a directory, of the store or of its views, that took too long. The
+// other process is alive, because its locks end with it.
+var ErrBusy = errors.New("another process has the lock for too long")
 
 // sweeping waits until nobody stores content, and keeps writers away.
 func (s *Store) sweeping() (func() error, error) {
@@ -65,14 +65,14 @@ func lockDirWithin(ctx context.Context, dir string, how int, wait time.Duration)
 			return f.Close, nil
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
-			return ce(fmt.Errorf("lock OCI layout: %w", err))
+			return ce(fmt.Errorf("lock %s: %w", dir, err))
 		}
 		select {
 		case <-window.Done():
 			if err := ctx.Err(); err != nil {
 				return ce(err)
 			}
-			return ce(ErrBusy)
+			return ce(fmt.Errorf("lock %s: %w", dir, ErrBusy))
 		case <-timer.C:
 		}
 	}

@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -113,7 +112,7 @@ func TestKey_CoversItsInputs(t *testing.T) {
 	dir := t.TempDir()
 	src := testModule(t, dir)
 
-	base, err := ComputeKey(src, "plugin-test")
+	base, err := ComputeKey(t.Context(), src, "plugin-test")
 	if err != nil {
 		t.Fatalf("ComputeKey: %v", err)
 	}
@@ -121,13 +120,10 @@ func TestKey_CoversItsInputs(t *testing.T) {
 	if baseStr == "" {
 		t.Fatal("the key rendered as the empty string")
 	}
-	if base.Toolchain != runtime.Version() {
-		t.Fatalf("key toolchain = %q, want the building toolchain %q", base.Toolchain, runtime.Version())
-	}
 
 	// An edit of the source changes the key.
 	write(t, filepath.Join(src, "main.go"), "package main\n\nfunc main() { println(\"v2\") }\n")
-	edited, err := ComputeKey(src, "plugin-test")
+	edited, err := ComputeKey(t.Context(), src, "plugin-test")
 	if err != nil {
 		t.Fatalf("ComputeKey after edit: %v", err)
 	}
@@ -139,11 +135,11 @@ func TestKey_CoversItsInputs(t *testing.T) {
 	dir2 := t.TempDir()
 	src2 := testModule(t, dir2)
 	write(t, filepath.Join(src2, "go.sum"), "example.com/dep v1.0.0 h1:deadbeef\n")
-	summed, err := ComputeKey(src2, "plugin-test")
+	summed, err := ComputeKey(t.Context(), src2, "plugin-test")
 	if err != nil {
 		t.Fatalf("ComputeKey with go.sum: %v", err)
 	}
-	plain, err := ComputeKey(testModule(t, t.TempDir()), "plugin-test")
+	plain, err := ComputeKey(t.Context(), testModule(t, t.TempDir()), "plugin-test")
 	if err != nil {
 		t.Fatalf("ComputeKey plain: %v", err)
 	}
@@ -173,6 +169,25 @@ func TestKey_CoversItsInputs(t *testing.T) {
 	// everything by construction. Asserted by observing the version string in the composition.
 	if !slices.Contains(base.Components(), "key_version="+keyVersion) {
 		t.Fatalf("the key does not carry key_version=%s, so bumping it would NOT invalidate the cache", keyVersion)
+	}
+}
+
+// TestKey_ToolchainIsTheOneThatBuilds: the key has the version of the go that a build in the source directory runs, not
+// that of the go the test was built with. A workspace of the caller is no input, because no build uses it.
+func TestKey_ToolchainIsTheOneThatBuilds(t *testing.T) {
+	src, bin := testModule(t, t.TempDir()), t.TempDir()
+	write(t, filepath.Join(bin, "go"), "#!/bin/sh\n[ \"$1 $2\" = \"env GOVERSION\" ] && [ \"$PWD\" = \""+src+"\" ] && echo go9.9 $GOWORK\n")
+	if err := os.Chmod(filepath.Join(bin, "go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	key, err := ComputeKey(t.Context(), src, "plugin-test")
+	if err != nil || key.Toolchain != "go9.9 off" {
+		t.Fatalf("the toolchain of the key is %q, %v", key.Toolchain, err)
+	}
+	t.Setenv("GOWORK", filepath.Join(src, "go.work"))
+	if in, err := ComputeKey(t.Context(), src, "plugin-test"); err != nil || in.String() != key.String() {
+		t.Errorf("a workspace of the caller changes the key: %v", err)
 	}
 }
 
@@ -619,7 +634,7 @@ func TestKey_IsTheSameForAViewOfTheSource(t *testing.T) {
 	}
 	of := map[string]string{}
 	for _, dir := range []string{src, view} {
-		key, err := ComputeKey(dir, "plugin-test")
+		key, err := ComputeKey(t.Context(), dir, "plugin-test")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -630,51 +645,16 @@ func TestKey_IsTheSameForAViewOfTheSource(t *testing.T) {
 	}
 }
 
-// TestKey_GOWORKIsContentNotPath: the same workspace at two paths gives the same key, and another workspace another one.
-func TestKey_GOWORKIsContentNotPath(t *testing.T) {
-	// The test goes through envComponents, because the claim is about what the key records.
-	wsA, wsB := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(wsA, "go.work"), "go 1.26.4\n\nuse ./a\n")
-	write(t, filepath.Join(wsB, "go.work"), "go 1.26.4\n\nuse ./a\n")
-	composed := func(gowork string) string {
-		return envComponents([]string{"GOWORK=" + gowork})["GOWORK"]
-	}
-	if a, b := composed(wsA), composed(wsB); a != b {
-		t.Fatalf("the SAME workspace content at two paths composed differently (%q vs %q) — the key embeds a path", a, b)
-	}
-	if strings.Contains(composed(wsA), wsA) {
-		t.Fatalf("the composed GOWORK component contains its path (%q) — a machine-specific key", composed(wsA))
-	}
-	write(t, filepath.Join(wsB, "go.work"), "go 1.26.4\n\nuse ./a\n./different\n")
-	if composed(wsA) == composed(wsB) {
-		t.Fatal("DIFFERENT workspace content composed identically — a workspace change would serve a stale binary")
-	}
-	// A directory-valued GOWORK resolves to the go.work inside it.
-	if composed(wsA) != composed(filepath.Join(wsA, "go.work")) {
-		t.Fatal("a directory-valued GOWORK and its go.work file composed differently — the same workspace keyed twice")
-	}
-	// "off" and an unset value are the same input, and both must differ from a real workspace.
-	if composed("") != "off" || composed("off") != "off" {
-		t.Fatal(`an unset/off workspace must compose to the literal "off"`)
-	}
-	if composed(wsA) == "off" {
-		t.Fatal(`a real workspace composed to "off" — its input would be silently dropped`)
-	}
-	if !strings.HasPrefix(composed(filepath.Join(wsA, "missing-go.work")), "unreadable:") {
-		t.Fatal("an unreadable workspace was silently dropped rather than named")
-	}
-}
-
 // TestKey_GOFLAGSIsMechanical — the GOFLAGS axis: the rule must be a RULE, not a list.
 func TestKey_GOFLAGSIsMechanical(t *testing.T) {
-	// GOFLAGS is the SAME problem and gets the SAME rule: a path-valued input contributes its CONTENT,
+	// A path-valued input contributes its CONTENT,
 	// never its location — applied mechanically to ANY `-flag=<existing path>`, not to a list of the
-	// flags we happen to know. Proved by composition with an EXPLICIT environment, like GOWORK.
+	// flags we happen to know. Proved by composition with an EXPLICIT environment.
 	flagA, flagB := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(flagA, "modfile"), "module m\n")
 	write(t, filepath.Join(flagB, "modfile"), "module m\n")
 	composedFlags := func(goflags string) string {
-		return envComponents([]string{"GOFLAGS=" + goflags})["GOFLAGS"]
+		return envComponents(flagA, []string{"GOFLAGS=" + goflags})["GOFLAGS"]
 	}
 	fa := composedFlags("-modfile=" + filepath.Join(flagA, "modfile") + " -trimpath")
 	fb := composedFlags("-modfile=" + filepath.Join(flagB, "modfile") + " -trimpath")
@@ -686,6 +666,10 @@ func TestKey_GOFLAGSIsMechanical(t *testing.T) {
 	}
 	if !strings.Contains(fa, "-trimpath") {
 		t.Fatalf("a non-path flag was dropped from the identity (%q) — GOFLAGS is an input and must be kept", fa)
+	}
+	// go build runs in the source directory, so a relative path is one from there.
+	if rel := composedFlags("-modfile=modfile -trimpath"); rel != fa {
+		t.Fatalf("a relative path composed to %q, the same file by its whole path to %q", rel, fa)
 	}
 	// The rule is mechanical, so a flag nobody listed behaves the same way.
 	write(t, filepath.Join(flagA, "overlay.json"), "{}\n")
@@ -722,8 +706,7 @@ func TestKey_GOFLAGSIsMechanical(t *testing.T) {
 	}
 	// The THIRD axis, and the one the identity's shape can silently leave open: the NAME must not
 	// participate. Identical trees under DIFFERENT basenames must compose identically — otherwise a
-	// name, which is location and not content, is in the key, and `goworkIdentity` (content-only) and
-	// this rule would disagree on whether a non-content name may enter the identity.
+	// name, which is location and not content, is in the key.
 	nameX, nameY := filepath.Join(t.TempDir(), "foo"), filepath.Join(t.TempDir(), "bar")
 	write(t, filepath.Join(nameX, "example.com", "dep", "dep.a"), "same")
 	write(t, filepath.Join(nameY, "example.com", "dep", "dep.a"), "same")

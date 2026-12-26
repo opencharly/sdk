@@ -5,15 +5,14 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// spec_box_resolve.go — the buildkit→spec box-resolve BRIDGE for charly core (#55 Cluster-B,
-// charly-0-buildkit). Core consumers of a resolved box read ONLY wire-clean spec.ResolvedBox
+// spec_box_resolve.go — the buildkit→spec box-resolve BRIDGE. Consumers of a resolved box read ONLY wire-clean spec.ResolvedBox
 // fields (Name/Tags/Registry/Distro/…), never the buildkit host-render cache pointers, so they
 // hold *spec.ResolvedBox. buildkit.ResolveBox / ResolveAllBox are PURE in-memory resolves —
 // calling them HERE (deploykit imports buildkit, kit→kit) returns the full *buildkit.ResolvedBox,
-// and we hand core the embedded wire-clean *spec.ResolvedBox. Deliberately NOT the
+// and the consumer gets the embedded wire-clean *spec.ResolvedBox. Deliberately NOT the
 // resolved-project envelope InvokeProvider path: these are direct in-process calls, so there is NO
 // process boundary and NO re-entrancy risk (an InvokeProvider("build",…) back into an in-flight
-// plugin-build resolve callback would recurse — see #71 RE-ENTRANCY CAVEAT). deploykit is the ONE
+// plugin-build resolve callback would recurse). deploykit is the ONE
 // place that bridges buildkit's ResolvedBox to a spec consumer (it already owns NewSpecResolvedBox
 // / ProjectResolvedBox); these siblings complete that bridge for the resolve direction.
 //
@@ -38,15 +37,14 @@ func specToBuildkit(o spec.ResolveOpts) buildkit.ResolveOpts {
 
 // This file carries the box-resolve bridge the PLUGIN drives: specToBuildkit and
 // FillNamespaceBoxViews, both called from candy/plugin-build. The box resolve runs plugin-side and
-// pushes its result to the host over #ResolvedProjectRequest.boxes -- there is no host-side
-// ResolveSpecBox / ResolveAllSpecBoxes / WrapSpecBoxes / SpecBoxes and no render-seam floor to feed.
+// pushes its result to the host over #ResolvedProjectRequest.boxes.
 
 // FillNamespaceBoxViews resolves + render-preps every box in a namespace's own config and merges
 // the resulting namespace-QUALIFIED spec.ResolvedBoxView into rp.Boxes (keyed child+"."+name),
 // SKIPPING a box already present (a demand-pulled entry with correctly-requalified cross-refs —
-// never overwrite it, per the RCA'd K1-alpha regression #2). It is the genuine build-engine
+// never overwrite it). It is the genuine build-engine
 // render-prep DRIVE (buildkit.ResolveBox + RenderPrepBox + ProjectResolvedBox) the namespaced-box
-// fill needs — relocated out of charly core (#55 Cluster-B) because it writes buildkit host-render
+// fill needs, and it writes buildkit host-render
 // caches. opts must already carry the project build vocabulary (the caller fills it).
 func FillNamespaceBoxViews(sub *spec.Config, nsLayers map[string]spec.CandyReader, initCfg *spec.InitConfig, child, calver, dir string, opts spec.ResolveOpts, content OwnedContentSource, rp *spec.ResolvedProject) {
 	bkopts := specToBuildkit(opts)

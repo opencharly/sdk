@@ -105,7 +105,15 @@ func (s *ImageStore) Has(ref string) (bool, error) {
 }
 
 // References returns every reference to an image the store has, by name.
-func (s *ImageStore) References() ([]ImageReference, error) {
+func (s *ImageStore) References() (refs []ImageReference, err error) {
+	err = s.store.settled(func() (err error) {
+		refs, err = s.references()
+		return err
+	})
+	return refs, err
+}
+
+func (s *ImageStore) references() ([]ImageReference, error) {
 	idx, err := s.store.readIndex()
 	if err != nil {
 		return nil, err

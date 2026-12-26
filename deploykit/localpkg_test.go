@@ -13,23 +13,19 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// Tests for the localpkg subsystem relocated from charly core (W3): the two
+// Tests for the localpkg subsystem: the
 // package build (generateLocalPkg), the shared
 // transfer+install leg (TransferAndInstallPkgs), the venue gate
 // (VenueHasPkgManager), the deploy-time executor (ExecLocalPkgInstall), the
 // image-build render (RenderLocalPkgImageInstall), and the dep-builder
 // (BuildDepPkgsOnHost). Every test here is PURE — no *Config, no live *Candy
 // graph, no provider registry — matching the source file's own design
-// (sdk/deploykit/localpkg.go). The old SOURCE-BUILD machinery tests
-// (ResolveLocalPkgDir / BuildLocalPkgOnHost / stageLocalPkgSource) are GONE
-// with the machinery they proved — the nFPM cutover replaced source builds
-// with the two package-FILE legs below.
+// (sdk/deploykit/localpkg.go).
 
 // testPacLocalPkgDef returns a LocalPkgDef mirroring charly.yml's `pac.local_pkg`
 // block — the config that drives the localpkg mechanism. Tests use it so they
 // exercise the SAME config-driven path the loader produces, without parsing YAML.
-// PkgGlob/SourceSentinel/BuildTemplate/DepBuilder are GONE from the schema (the
-// release-package plugin builds packages now); the package-file glob is DERIVED
+// The package-file glob is DERIVED
 // from the download_template URL (localPkgGlobFromDownload).
 func testPacLocalPkgDef() *LocalPkgDef {
 	return &LocalPkgDef{
@@ -373,8 +369,7 @@ func TestExecLocalPkgInstall_DevBuildsAndInstalls(t *testing.T) {
 
 // TestExecLocalPkgInstall_DevFailureIsFatal proves a bed whose in-development
 // package build fails is a HARD error — a bed must never silently skip the
-// localpkg install and claim success (the regression the DevLocalPkg flag
-// exists to close).
+// localpkg install and claim success.
 func TestExecLocalPkgInstall_DevFailureIsFatal(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)
 	exec := &localPkgRecExec{}
@@ -626,14 +621,13 @@ exec "` + plain + `" "$@"
 	return path
 }
 
-// TestGenerateLocalPkg_ChildRunsInCandysProject is the regression guard for the packaging child's
+// TestGenerateLocalPkg_ChildRunsInCandysProject covers the packaging child's
 // project scope. Each case reproduces a parent state that a real bed run leaves behind, and proves
 // the child is nonetheless run under the project that OWNS the candy it is packaging, with the
 // inherited scope stripped and every path argument absolute.
 //
-// Before the fix the child inherited CHARLY_PROJECT_DIR (and cwd) from the parent, so on every bed
-// whose image composes candy/charly from a box submodule the word `release-package` was never in
-// the child's grammar and --dev-local-pkg died at image-build time with
+// A child that inherits CHARLY_PROJECT_DIR (and cwd) from the parent does not have the word
+// `release-package` when the image composes candy/charly from a box submodule, and ends with
 // `charly: error: unexpected argument release-package`.
 func TestGenerateLocalPkg_ChildRunsInCandysProject(t *testing.T) {
 	cases := []struct {
@@ -878,13 +872,9 @@ func TestDevPackagingNode_IsTheRunningReleasesNode(t *testing.T) {
 	}
 }
 
-// TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion is sdk#315's regression guard. The
-// step's Version field lost its only writer when sdk#313 removed
-// deploykit.ComputeEffectiveVersions, and nothing READS it either: the step's package is built
-// from the running binary (generateLocalPkg), whose version is that binary's. The dead assignment is deleted, so a box
-// still carrying an EffectiveVersion must not leak it onto the step. This test FAILS before
-// that deletion (the fixture box's version lands on the step) and passes after it — the
-// removal is pinned so the vestige cannot be silently reinstated.
+// TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion: the step's package is built from the running binary
+// (generateLocalPkg) and has the version of that binary, so the step has no Version, and the EffectiveVersion of the
+// box does not reach it.
 func TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion(t *testing.T) {
 	img := &ResolvedBox{ResolvedBox: spec.ResolvedBox{
 		Name: "test-img", Pkg: "pac", Distro: []string{"arch"},
@@ -910,16 +900,9 @@ func TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion(t *testing.T) {
 	if !ok {
 		t.Fatalf("step = %#v, want *LocalPkgInstallStep", step)
 	}
-	// The dead version field is GONE, not merely empty: opencharly/spec#208 removed
-	// spec.LocalPkgInstallStep.Version (and its view round-trip) as the spec half of the
-	// retirement tracked by ISSUE opencharly/sdk#315 — and the field's only writer was
-	// already lost before that, in sdk#313 (which removed config/schema versioning), so
-	// nothing had populated it since. Asserted STRUCTURALLY so this guard survives
-	// the removal it pins — a reinstated `Version:` assignment is now a compile error,
-	// which is the strongest form of the same guarantee, and this reflection check keeps
-	// the vestige from creeping back as a field without a writer.
+	// Checked by reflection, because code that names the field would not compile without it.
 	if f, present := reflect.TypeOf(*lps).FieldByName("Version"); present {
-		t.Errorf("LocalPkgInstallStep regained a %s field (off=%d, type=%s) — ISSUE sdk#315 / spec#208 retired it: its writer was already lost in sdk#313 and the step's package is built from the running binary", f.Name, f.Offset, f.Type)
+		t.Errorf("LocalPkgInstallStep has a %s field (off=%d, type=%s), but the step's package is built from the running binary", f.Name, f.Offset, f.Type)
 	}
 }
 

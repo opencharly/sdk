@@ -74,16 +74,13 @@ func saveVmStateInto(dc *DeployConfig, deployName, vmEntity string, state *spec.
 	// (entry.From), so teardown resolves the entity from the entry, never from a
 	// lossy key transform.
 	entry := VmDeployEntry(dc, deployName, vmEntity)
-	// Ephemeral-registration ordering contract (RCA #7, FINAL/K5 unit 6a, live-probe-caught):
+	// Ephemeral-registration ordering contract:
 	// registerEphemeralIfMarked persists .VmState.Ephemeral under THIS SAME canonical key BEFORE
-	// `charly vm create`'s own state writes run (e.g. a publication persist) — RCA #6's key
-	// unification made this THE common case (the two writers never collided before, since
-	// Writer B's now-eliminated dual key hid the interaction). A caller's `state` here is NEVER
+	// `charly vm create`'s own state writes run (e.g. a publication persist). A caller's `state` here is NEVER
 	// told about ephemeral registration (a SEPARATE concern candy/plugin-fleet's ephemeral family
 	// owns), so a wholesale `entry.VmState = state` would silently ERASE a just-registered
 	// ephemeral block whenever the incoming state carries none. PRESERVE it explicitly — this is
-	// NOT a general deep-merge; every OTHER VmState field is still a full overwrite, exactly as
-	// before.
+	// NOT a general deep-merge; every OTHER VmState field is a full overwrite.
 	var priorEphemeral *spec.EphemeralRuntime
 	if entry.VmState != nil {
 		priorEphemeral = entry.VmState.Ephemeral
@@ -94,15 +91,9 @@ func saveVmStateInto(dc *DeployConfig, deployName, vmEntity string, state *spec.
 	}
 	dc.Deploy[deployName] = entry
 
-	// Legacy overylay-data cutover (one-touch, the pattern the retired
-	// PruneStaleVmDottedTwin used): a pre-cutover overlay keyed THIS deploy's
-	// per-host state under the dashed "vm:"+VmDomainIdentity(identity) canonical key.
-	// Nothing writes that key, and a lookup by identity
-	// does not read it, so it would sit
-	// orphaned — a stale duplicate carrying an old instance-id. Drop it on
-	// the next write for this identity: the identity entry above is now canonical. The
-	// old WRITE was also the one that left raw dotted twins; those already share the
-	// NEW identity key's shape, so re-writing at the identity key overwrites them.
+	// An overlay file can hold this deploy's state under the dashed key
+	// "vm:"+VmDomainIdentity(identity) too. Nothing writes or reads that key, so the entry
+	// would stay as a stale duplicate with an old instance-id: this write drops it.
 	if legacy := "vm:" + spec.VmDomainIdentity(deployName); legacy != deployName {
 		delete(dc.Deploy, legacy)
 	}

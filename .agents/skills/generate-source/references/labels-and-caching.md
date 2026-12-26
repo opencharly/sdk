@@ -3,8 +3,7 @@
 **All OCI LABEL directives are emitted at the end of the final stage**,
 after the last `USER` directive. This is an intentional cache-efficiency
 choice driven by `sdk/deploykit`'s `WriteLabels` call being placed
-after `WriteCandySteps` + the final `USER` emission (relocated from
-`charly/generate.go` in #67).
+after `WriteCandySteps` + the final `USER` emission.
 
 Why it matters: the `ai.opencharly.description` LABEL is the most-volatile
 piece of image metadata — it changes every time a scenario is added, edited,
@@ -27,7 +26,7 @@ runtime consumers (`charly config`, `charly start`, `charly status`, `charly che
 
 ### LABEL JSON escaping (`writeJSONLabel`)
 
-`writeJSONLabel` in `sdk/deploykit/write_labels.go` (relocated from `charly/generate.go` in #67) routes every LABEL value through
+`writeJSONLabel` in `sdk/deploykit/write_labels.go` routes every LABEL value through
 `spec.ShellQuote` before emitting `LABEL key=<quoted>`. This is
 required because test/task commands often contain literal `'` characters
 (e.g. `awk '{print $1}'`, `sed 's/foo/bar/'`) which JSON preserves
@@ -106,7 +105,7 @@ Tunnel configuration is NOT an OCI label — it is a deploy-time concern carried
 
 Volumes use short names in labels (prefix `charly-<image>-` added at runtime). Empty arrays are omitted. JSON built from sorted slices for cache stability. Runtime commands read OCI labels exclusively (via `ExtractMetadata` in `spec/container/box_metadata_coneb.go`, re-exported as `kit.ExtractMetadata`/`deploykit.ExtractMetadata`) plus `charly.yml` overlay — they never touch `charly.yml` at runtime. That's why `charly shell myimage` works from any directory as long as the image is in local storage (if not, `ExtractMetadata` returns `spec.ErrImageNotLocal` and the CLI suggests `charly box pull`). See `/charly-image:image` for the build/deploy boundary and `/charly-build:pull` for the sentinel pattern. Labels also include `ai.opencharly.init` for init system identification and `ai.opencharly.service.<init>` for per-init service lists.
 
-Source: `sdk/deploykit/write_labels.go` (`WriteLabels`, emission), `spec/container/box_metadata_coneb.go` (`ExtractMetadata`, read-back), `spec/spec/label_consts.go` (label names). `charly/labels.go` (the original home this behavior shipped in, and this doc's former source citation) no longer exists — relocated out of core; see `/charly-internals:capabilities`.
+Source: `sdk/deploykit/write_labels.go` (`WriteLabels`, emission), `spec/container/box_metadata_coneb.go` (`ExtractMetadata`, read-back), `spec/spec/label_consts.go` (label names). See `/charly-internals:capabilities`.
 
 ## Runtime-Only Features
 

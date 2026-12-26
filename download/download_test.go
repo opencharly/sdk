@@ -288,6 +288,25 @@ func TestAShortPartIsNotTheWholeFile(t *testing.T) {
 	u.want(t, Request{}, "0123456789", "bytes=6-")
 }
 
+func TestAPartThatIsTooLongIsRefused(t *testing.T) {
+	u := serve(t, "0123456789")
+	u.cut = 4
+	if _, err := u.get(t, Request{}); err == nil {
+		t.Fatal("half a file was taken for the whole")
+	}
+	right := u.Config.Handler
+	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Range", "bytes 4-9/10")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("456789ab"))
+	})
+	if _, err := u.get(t, Request{}); err == nil {
+		t.Fatal("more than the file was taken for the file")
+	}
+	u.Config.Handler, u.asks = right, nil
+	u.want(t, Request{}, "0123456789", "")
+}
+
 func TestAPartOfAFileOfUnknownSizeIsRefused(t *testing.T) {
 	u := serve(t, "0123456789")
 	u.cut = 4

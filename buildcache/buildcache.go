@@ -21,7 +21,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -41,14 +40,13 @@ const viewDirName = "plugin"
 
 // keyVersion is the deliberate CACHE-WIDE INVALIDATION LEVER — see the package doc. Bump it when
 // the key's composition changes, and only then.
-const keyVersion = "charly-plugin-build-key-v1"
+const keyVersion = "charly-plugin-build-key-v2"
 
 // buildEnvKeys are the environment variables that change the produced binary, folded into the key
 // so a build under a different platform/libc/CGO setting can never reuse another's output. GOWORK
-// is the caller's setting: the build itself always runs with GOWORK=off (buildEnvFor), so its value costs
-// a needless build at most.
+// is none of them: every build runs with GOWORK=off (buildEnvFor).
 var buildEnvKeys = []string{
-	"GOOS", "GOARCH", "GOARM", "GOAMD64", "CGO_ENABLED", "GOFLAGS", "GOEXPERIMENT", "GOWORK",
+	"GOOS", "GOARCH", "GOARM", "GOAMD64", "CGO_ENABLED", "GOFLAGS", "GOEXPERIMENT",
 }
 
 // Key is D-STORE-4's input set for one plugin binary. Its String() IS the store key.
@@ -75,7 +73,8 @@ type Key struct {
 	// names it explicitly, so it is carried as its own labelled component: a reader auditing the
 	// key against the design should not have to infer it from a directory hash.
 	GoSum string
-	// Toolchain is runtime.Version() of the building toolchain.
+	// Toolchain is the version of the Go that builds in the source directory, as `go env GOVERSION` names it there: a
+	// go.mod may choose another than the one on the PATH.
 	Toolchain string
 	// BuildEnv is the platform/build-env axis, one "KEY=VALUE" per buildEnvKeys entry.
 	BuildEnv map[string]string
@@ -138,7 +137,7 @@ func Build(ctx context.Context, req Request) (Result, error) {
 		return Result{}, fmt.Errorf("plugin %q: opening the build store: %w", req.Name, err)
 	}
 
-	key, err := ComputeKey(req.SrcDir, req.Name)
+	key, err := ComputeKey(ctx, req.SrcDir, req.Name)
 	if err != nil {
 		return Result{}, fmt.Errorf("plugin %q: the key of the build: %w", req.Name, err)
 	}
@@ -210,7 +209,7 @@ func Build(ctx context.Context, req Request) (Result, error) {
 		Payload:   payloadDigest,
 		Annotations: map[string]string{
 			"ai.opencharly.plugin.name":       filepath.Base(req.SrcDir),
-			"ai.opencharly.build.toolchain":   runtime.Version(),
+			"ai.opencharly.build.toolchain":   key.Toolchain,
 			"ai.opencharly.build.go_sum":      key.GoSum,
 			"ai.opencharly.build.key_version": keyVersion,
 		},
@@ -240,7 +239,7 @@ func cached(store *storekit.Store, key, viewPath string) (string, bool) {
 // The name is REQUIRED, not optional, because D-STORE-4's inputs alone identify the BYTES rather than
 // the BUILT UNIT: two different plugins whose source is byte-identical would key alike and one would
 // overwrite the other's entry.
-func ComputeKey(srcDir, name string) (Key, error) {
+func ComputeKey(ctx context.Context, srcDir, name string) (Key, error) {
 	roots, err := sourceRoots(srcDir)
 	if err != nil {
 		return Key{}, err
@@ -259,12 +258,18 @@ func ComputeKey(srcDir, name string) (Key, error) {
 	if err != nil {
 		return Key{}, err
 	}
+	version := exec.CommandContext(ctx, "go", "env", "GOVERSION")
+	version.Dir, version.Env = srcDir, buildEnvFor(os.Environ())
+	toolchain, err := version.Output()
+	if err != nil {
+		return Key{}, fmt.Errorf("the version of go in %s: %w", srcDir, err)
+	}
 	return Key{
 		Plugin:       SafePluginBinName(filepath.Base(name)),
 		ModuleSource: hex.EncodeToString(h.Sum(nil)),
 		GoSum:        goSum,
-		Toolchain:    runtime.Version(),
-		BuildEnv:     envComponents(os.Environ()),
+		Toolchain:    strings.TrimSpace(string(toolchain)),
+		BuildEnv:     envComponents(srcDir, os.Environ()),
 	}, nil
 }
 
@@ -418,19 +423,14 @@ func hashFile(path string) (string, error) {
 
 // envComponents reads the build-relevant environment into the key's platform axis.
 //
-// TWO settings are special-cased, for ONE rule: GOWORK and GOFLAGS both routinely carry PATHS, and
-// a key embedding a machine-specific path makes the same input at two locations key differently, so
-// "cached once" degrades to "cached once per path". Neither is normalized to a path.
-func envComponents(env []string) map[string]string {
+// GOFLAGS may carry PATHS, and a key with a machine-specific path makes the same input at two
+// locations key differently, so it goes through goflagsIdentity.
+func envComponents(srcDir string, env []string) map[string]string {
 	out := make(map[string]string, len(buildEnvKeys))
 	for _, key := range buildEnvKeys {
-		switch key {
-		case "GOWORK":
-			out[key] = goworkIdentity(envValue(env, key))
-		case "GOFLAGS":
-			out[key] = goflagsIdentity(envValue(env, key))
-		default:
-			out[key] = envValue(env, key)
+		out[key] = envValue(env, key)
+		if key == "GOFLAGS" {
+			out[key] = goflagsIdentity(srcDir, out[key])
 		}
 	}
 	return out
@@ -456,7 +456,7 @@ func envComponents(env []string) map[string]string {
 // rewriting it would invent a distinction the cache does not need; the failure direction there is a
 // false MISS (a needless rebuild), never a wrong hit, which is the conservative side. A value that
 // exists but cannot be read is named (`unreadable:<digest>`), never silently dropped.
-func goflagsIdentity(value string) string {
+func goflagsIdentity(srcDir, value string) string {
 	v := strings.TrimSpace(value)
 	if v == "" {
 		return ""
@@ -468,6 +468,9 @@ func goflagsIdentity(value string) string {
 		if !ok || !strings.HasPrefix(name, "-") || val == "" {
 			out = append(out, f)
 			continue
+		}
+		if !filepath.IsAbs(val) {
+			val = filepath.Join(srcDir, val) // go build runs there
 		}
 		st, err := os.Stat(val)
 		if err != nil {
@@ -491,10 +494,7 @@ func goflagsIdentity(value string) string {
 //
 // NO NAME PARTICIPATES, not even the basename. A directory's name is location, not content: including
 // it would make `-pkgdir=/a/foo` and `-pkgdir=/b/bar` with byte-identical trees key differently — a
-// false miss — and it would put this normalization out of step with goworkIdentity, which is
-// content-only. So the rule has no exception: content, never
-// location. A caller wanting the name for diagnostics can take it from the path it
-// already holds; it must never enter the composed key.
+// false miss. A caller wanting the name for diagnostics can take it from the path it already holds.
 //
 // It does NOT go through the store to reuse its tree idiom, deliberately: computing a cache KEY must
 // have NO SIDE EFFECT, and the store's tree primitive PUBLISHES into the store. A key computation that
@@ -516,37 +516,10 @@ func pathContentIdentity(path string, isDir bool) (string, error) {
 	return "tree:" + hex.EncodeToString(h.Sum(nil)[:16]), nil
 }
 
-// goworkIdentity renders a workspace setting as a CONTENT identity, never a path.
-//
-// Its value is normally a PATH ("/path/to/go.work"), and a key embedding a machine-specific path is the same class of defect as a path-keyed cache one
-// layer up: the same workspace CONTENT at two paths would key differently, so the entry would never
-// be shared across venues or hosts. So the component records "off", or a digest of the resolved go.work's content: a
-// different workspace still yields a different key, and no path enters the identity.
-func goworkIdentity(value string) string {
-	v := strings.TrimSpace(value)
-	if v == "" || v == "off" {
-		return "off"
-	}
-	path := v
-	if st, err := os.Stat(v); err == nil && st.IsDir() {
-		path = filepath.Join(v, "go.work")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		// Named, not silently dropped: the setting is still an input even when it cannot be read,
-		// so an unreadable workspace must key differently from "off".
-		sum := sha256.Sum256([]byte(v))
-		return "unreadable:" + hex.EncodeToString(sum[:8])
-	}
-	sum := sha256.Sum256(data)
-	return "content:" + hex.EncodeToString(sum[:16])
-}
-
 // buildEnvFor is the environment a plugin build runs under. It forces GOWORK=off: an
 // out-of-process plugin binary builds STANDALONE in the candy's own module, never in a repo
 // workspace, so a repo-root go.work listing only the COMPILED-IN plugin candies cannot reject a
-// non-member candy directory. The key is read from the caller's environment, not from this one: a
-// caller with a workspace gets another key for the same program.
+// non-member candy directory.
 func buildEnvFor(env []string) []string {
 	out := make([]string, 0, len(env)+1)
 	for _, e := range env {
@@ -570,9 +543,8 @@ func buildTarget(srcDir string) (target, buildDir string) {
 }
 
 // SafePluginBinName flattens a candy key (which may be an @github ref with slashes/colons) to a
-// single filesystem-safe component. Exported because the deferred render closure
-// (sdk/deploykit/bake_plugins.go) needs the same flattening for the baked binary's filename, and
-// one implementation is the point of this package.
+// single filesystem-safe component. Exported because
+// sdk/deploykit/bake_plugins.go needs the same flattening for the baked binary's filename.
 func SafePluginBinName(name string) string {
 	return strings.Map(func(r rune) rune {
 		switch {

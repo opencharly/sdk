@@ -16,19 +16,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// enc_probe.go — the encrypted-volume STATE-PROBE + plan-building functions relocated from
-// charly/enc.go (Cutover B unit 2). These are genuinely portable (no provider-registry or
-// credential-store coupling — pure FS probes, exec.Command wrappers, and charly.yml reads
-// via the SAME deploykit.LoadDeployConfig every deploy-config consumer already uses), so they
-// move here rather than staying behind a HostBuild seam. The verb:enc OpExecute dispatch is now
-// fully plugin-owned (candy/plugin-deploy-pod + candy/plugin-pod each drive verb:enc via their own
-// InvokeProvider; there is no core encExecViaPlugin shim and no pod-config-enc-mounts seam).
-// coreCredentialAccess is plugin-side in candy/plugin-deploy-pod's buildOverlay
-// (deploykit.CredentialAccessViaExecutor, mirroring candy/plugin-fleet/secrets_artifacts.go).
-// candy/plugin-deploy-pod
-// had ALREADY hand-duplicated 3 of these (isEncryptedMountedLocal/cipherPopulatedPlainEmptyLocal/
-// verifyBindMountsLocal in config_setup_helpers.go) because the originals weren't movable as a
-// whole — those duplicates are deleted in the same cutover, now calling this package instead (R3).
+// enc_probe.go — the state probe of encrypted volumes and the building of their plans. It needs no provider registry and
+// no credential store: file-system probes, exec.Command wrappers, and charly.yml read by deploykit.LoadDeployConfig.
 
 // ResolveEncVolumeDir returns the volume directory for an encrypted volume.
 // If the volume has an explicit Host path, use it directly.
