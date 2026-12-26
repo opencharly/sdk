@@ -535,8 +535,7 @@ func pathContentIdentity(path string, isDir bool) (string, error) {
 // incorrect cache, which is the worse error. But its value is normally a PATH ("/path/to/go.work"),
 // and a key embedding a machine-specific path is the same class of defect as a path-keyed cache one
 // layer up: the same workspace CONTENT at two paths would key differently, so the entry would never
-// be shared across venues or hosts and the operator's "cached once" would degrade into "cached once
-// per path". So the component records "off", or a digest of the resolved go.work's content: a
+// be shared across venues or hosts. So the component records "off", or a digest of the resolved go.work's content: a
 // different workspace still yields a different key, and no path enters the identity.
 func goworkIdentity(value string) string {
 	v := strings.TrimSpace(value)

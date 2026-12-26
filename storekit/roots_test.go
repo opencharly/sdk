@@ -2,19 +2,12 @@ package storekit
 
 // roots_test.go — the RE-EXPORT's per-root coverage.
 //
-// `Dir` and `CacheDir` no longer compute anything: they delegate to the contract module's ONE
+// `Dir` and `CacheDir` compute nothing: they delegate to the contract module's ONE
 // resolver (`github.com/opencharly/spec/storeroot`), so that the plugin HOST — which may import
 // only `spec/*` — and every plugin reach the same roots from the same code.
 //
-// The package's pre-existing tests pin the cache root's default and its override, the root
-// NAMES, the runtime→state fallback and that an unknown root errors — so a `Dir` that stopped
-// distinguishing roots AT ALL is caught there (measured: `Dir` returning `CacheDir()` for every
-// root fails `TestExportedConstantsAndRootsAreContract` on "Dir accepted an unknown root name").
-// What none of them pins is each root's RESOLVED VALUE: they accept any error-free path for
-// config and state and only compare runtime against state. Measured, with these arms removed: a
-// `Dir` that maps `RootConfig` onto `RootState` leaves the whole package GREEN. After the
-// delegation, `Dir`'s per-root answer IS the contract, so these arms pin it: each root's exact
-// path, and — root by root — that the re-export agrees with the contract resolver.
+// The other tests of the package accept any path for config and state. These pin the answer for
+// each root: its exact path, and that the re-export agrees with the contract resolver.
 
 import (
 	"os"
@@ -205,7 +198,7 @@ func mustDirs(t *testing.T, root Root) []string {
 // TestRuntimeRootFallsBackToTheStateRoot pins the ONE inherited fallback through the re-export: a
 // process with no `XDG_RUNTIME_DIR` (a container, a cron job) gets the state root rather than a
 // path under the shared temp directory. os.TempDir() is compared DIRECTLY — a prefix test would
-// confuse "the operator's home is under /tmp" with "the resolver chose /tmp".
+// confuse "the home of the user is under /tmp" with "the resolver chose /tmp".
 func TestRuntimeRootFallsBackToTheStateRoot(t *testing.T) {
 	home := t.TempDir()
 	pinRootsEnv(t, home)

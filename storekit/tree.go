@@ -23,8 +23,8 @@ import (
 // The ENTRY MODEL is the OCI model and needs no exception: a payload is blobs, and a blob may
 // carry any RFC 6838 media type. What a single-file entry cannot do is MATERIALIZE a directory
 // — so a tree is stored as per-file blobs plus ONE manifest blob that names the tree's own
-// media type, and its view is reconstructed as a tree of HARDLINKS. That keeps the operator's
-// "bytes once" property true for directories too:
+// media type, and its view is reconstructed as a tree of HARDLINKS. So the bytes
+// of a directory are there once too:
 //
 //   - a TAR of the directory would be one blob, and extracting it would double the bytes on
 //     disk (the tar plus the extracted tree) — right for a genuinely opaque payload, wrong for

@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// storekit_test.go — the roots and the store. Every assertion here is about a PROPERTY the
-// operator's one-store mandate names: one root, the cache root's overrides, content-addressed
+// storekit_test.go — the roots and the store. Every assertion here is about a property of
+// the one store: one root, the cache root's overrides, content-addressed
 // bytes, and a view that shares the store's bytes rather than copying them.
 
 // TestCacheRootHonoursTheCacheOverrides pins D-STORE-1's cache overrides through the re-export:
@@ -141,7 +141,7 @@ func TestStoreIsContentAddressedAndSingleInstance(t *testing.T) {
 		t.Fatalf("view content = %q, want %q", got, payload)
 	}
 
-	// The "cached once" property, measured: naive file sizes exceed UNIQUE-inode sizes by
+	// Each content is there once: naive file sizes exceed UNIQUE-inode sizes by
 	// exactly the linked payload.
 	naive, unique := treeBytes(t, st.Dir())
 	if naive-unique != int64(len(payload)) {

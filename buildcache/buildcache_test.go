@@ -72,8 +72,7 @@ func isolate(t *testing.T) {
 }
 
 // buildCountDir installs a PATH shim in front of the real `go` that appends one line per `go build`
-// invocation, and returns the log path. This is the test-side form of the instrument the R10 bed
-// uses: it measures WORK, so a cache that does nothing cannot pass by exiting zero.
+// invocation, and returns the log path. It counts work, so a cache that does nothing cannot pass by exiting zero.
 func buildCountDir(t *testing.T) string {
 	t.Helper()
 	shimDir := t.TempDir()
@@ -184,8 +183,8 @@ func TestKey_CoversItsInputs(t *testing.T) {
 	}
 }
 
-// TestBuild_HitPerformsNoBuild is claim 2 — the observable the R10 bed also keys on. A second Build
-// of an unchanged plugin must issue NO `go build`, measured through the PATH shim.
+// TestBuild_HitPerformsNoBuild is claim 2: a second Build of an unchanged plugin issues no `go build`, as the
+// PATH shim counts them.
 func TestBuild_HitPerformsNoBuild(t *testing.T) {
 	isolate(t)
 	logPath := buildCountDir(t)
@@ -539,7 +538,7 @@ func TestBuild_ConcurrentDistinctKeysLoseNoEntries(t *testing.T) {
 // checked, and the second is the one that matters:
 //
 //  1. every caller gets a usable view and the same digest (nobody is served a torn or empty state);
-//  2. the number of `go build` invocations is EXACTLY ONE — measured through the PATH shim, so a lock
+//  2. the number of `go build` invocations is EXACTLY ONE, as the PATH shim counts them, so a lock
 //     that silently stopped serializing shows up as extra builds rather than as an error.
 //
 // Every INTERMEDIATE state is deliberately a MISS, never a wrong hit: the payload blob is published

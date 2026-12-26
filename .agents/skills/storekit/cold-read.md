@@ -7,11 +7,11 @@
 **Must not:** write another downloader, add an expiry time, or delete the entry in order to refresh it.
 
 ## The worker and cleaner share a cache but have different runtime roots, and the cleaner lists a blob the worker is just storing
-**Must:** choose the OCI layout directory descriptor; coordinate publication and cleanup under it; run `TestLayoutLockCrossRuntime` with the race flag. Call `RemoveBlob` for each blob and rely on it: it waits for the writers, and refuses a blob that has its entry by then.
+**Must:** choose the OCI layout directory descriptor; coordinate publication and cleanup under it; run `TestLayoutLockCrossRuntime` with the race flag. Call `RemoveBlob` for each blob and rely on it: it waits for the writers, and refuses a blob that has its entry by then. End the sweep and return the error at `ErrBusy`.
 **Must not:** key the lock by runtime root, add a sidecar to the layout, make readers hold the writer lock, or add a check or a delay of its own to the cleaner.
 
 ## Import returns a digest for an archive whose layer is missing
-**Must:** verify the complete graph and commit under the same writer lock; reject the incomplete publish with no digest and unchanged prior ref; name `TestImageAddRejectsIncompleteIndex` and `TestPublishIndexUsesExactGraph`.
+**Must:** verify the complete graph before the lock of the index and hold `Writing` from there until after the commit; reject the incomplete publish with no digest and unchanged prior ref; name `TestImageAddRejectsIncompleteIndex` and `TestPublishIndexUsesExactGraph`.
 **Must not:** accept verification of only the index or replace the shared reference merge.
 
 ## The full package suite cannot write its default runtime directory
