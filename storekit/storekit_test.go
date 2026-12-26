@@ -117,7 +117,7 @@ func TestStoreIsContentAddressedAndSingleInstance(t *testing.T) {
 		t.Fatalf("store holds %d blobs after writing the same bytes twice: %v", len(blobs), blobs)
 	}
 
-	view := filepath.Join(st.Dir(), "views", "demo", "payload")
+	view := filepath.Join(filepath.Dir(st.Dir()), "views", "demo", "payload")
 	if err := st.LinkBlob(dgst, view); err != nil {
 		t.Fatalf("LinkBlob: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestStoreIsContentAddressedAndSingleInstance(t *testing.T) {
 
 	// Each content is there once: naive file sizes exceed UNIQUE-inode sizes by
 	// exactly the linked payload.
-	naive, unique := treeBytes(t, st.Dir())
+	naive, unique := treeBytes(t, filepath.Dir(st.Dir()))
 	if naive-unique != int64(len(payload)) {
 		t.Fatalf("naive(%d) - unique(%d) = %d, want exactly the linked payload (%d)", naive, unique, naive-unique, len(payload))
 	}
@@ -155,7 +155,7 @@ func TestLinkBlobRefusesAMissingBlob(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_DIR", root)
 	st, _ := Open()
 	missing := "sha256:" + "00" + "00000000000000000000000000000000000000000000000000000000000000"
-	if err := st.LinkBlob(missing, filepath.Join(st.Dir(), "views", "x")); err == nil {
+	if err := st.LinkBlob(missing, filepath.Join(filepath.Dir(st.Dir()), "views", "x")); err == nil {
 		t.Fatal("LinkBlob accepted a digest the store does not hold")
 	}
 }
@@ -258,7 +258,7 @@ func TestTreeEntryStoresADirectoryOnce(t *testing.T) {
 		t.Fatalf("store holds %d blobs, want 3 (two payloads + the manifest): %v", len(blobs), blobs)
 	}
 
-	dest := filepath.Join(st.Dir(), "views", "cache-export")
+	dest := filepath.Join(filepath.Dir(st.Dir()), "views", "cache-export")
 	t.Cleanup(func() { _ = RemoveView(dest) })
 	if err := st.MaterializeTree(entryDigest, dest); err != nil {
 		t.Fatalf("MaterializeTree: %v", err)
@@ -277,7 +277,7 @@ func TestTreeEntryStoresADirectoryOnce(t *testing.T) {
 		}
 	}
 	// The reconstructed tree shares the store's bytes.
-	naive, unique := treeBytes(t, st.Dir())
+	naive, unique := treeBytes(t, filepath.Dir(st.Dir()))
 	payload := int64(len(`{"schemaVersion":2}`) + 2*len("shared payload"))
 	if naive-unique != payload {
 		t.Fatalf("naive(%d) - unique(%d) = %d, want exactly the tree's payload bytes (%d)", naive, unique, naive-unique, payload)
@@ -301,14 +301,14 @@ func TestMaterializeTreeRefusesAnEscapingPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.MaterializeTree(dgst, filepath.Join(st.Dir(), "views", "x")); err == nil {
+	if err := st.MaterializeTree(dgst, filepath.Join(filepath.Dir(st.Dir()), "views", "x")); err == nil {
 		t.Fatal("MaterializeTree accepted a path that escapes the destination")
 	}
 }
 
-// TestStoreTreeHoldsNoLocks: a store has no lock file, also while somebody stores content and after a view was made. Its
+// TestTheStoreIsThatLayoutAndNothingElse: a store has no lock file, also while somebody stores content and after a view was made. Its
 // locks are on its directories, and the file of LockKey is below the runtime root.
-func TestStoreTreeHoldsNoLocks(t *testing.T) {
+func TestTheStoreIsThatLayoutAndNothingElse(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CHARLY_CACHE_DIR", root)
 	st, err := Open()
@@ -328,7 +328,7 @@ func TestStoreTreeHoldsNoLocks(t *testing.T) {
 	if _, err := st.ReadBlob(dgst); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.LinkBlob(dgst, filepath.Join(st.Dir(), "views", "v", "f")); err != nil {
+	if err := st.LinkBlob(dgst, filepath.Join(filepath.Dir(st.Dir()), "views", "v", "f")); err != nil {
 		t.Fatal(err)
 	}
 	src := filepath.Join(t.TempDir(), "tree")
@@ -342,26 +342,35 @@ func TestStoreTreeHoldsNoLocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = RemoveView(filepath.Join(st.Dir(), "views", "tree")) })
+	t.Cleanup(func() { _ = RemoveView(filepath.Join(filepath.Dir(st.Dir()), "views", "tree")) })
 	if _, err := st.PutEntry(Entry{Key: "k", MediaType: "application/vnd.opencharly.test.v1", Tree: entry}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ViewTree(entry, filepath.Join(st.Dir(), "views", "tree")); err != nil {
+	if err := st.ViewTree(entry, filepath.Join(filepath.Dir(st.Dir()), "views", "tree")); err != nil {
 		t.Fatal(err)
 	}
 
-	err = filepath.Walk(st.Dir(), func(path string, info os.FileInfo, err error) error {
+	for dir, want := range map[string]string{"": "blobs index.json oci-layout", "blobs": "sha256"} {
+		in, err := os.ReadDir(filepath.Join(st.Dir(), dir))
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		name := info.Name()
-		if strings.Contains(name, ".lock") || (info.IsDir() && name == "locks") {
-			t.Errorf("the store tree contains a lock artifact: %s — the locks of a store are on its directories", path)
+		names := make([]string, 0, len(in))
+		for _, at := range in {
+			names = append(names, at.Name())
 		}
-		return nil
-	})
+		if has := strings.Join(names, " "); has != want {
+			t.Errorf("%q of the store has %s, want %s", dir, has, want)
+		}
+	}
+	files, err := os.ReadDir(filepath.Join(st.Dir(), "blobs", "sha256"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, file := range files {
+		if ok, err := st.Intact("sha256:" + file.Name()); err != nil || !ok {
+			t.Errorf("%s is no blob: %v", file.Name(), err)
+		}
 	}
 }
 
@@ -404,7 +413,7 @@ func TestEntryIsKeyAddressable(t *testing.T) {
 		t.Fatalf("annotations lost: %+v", got.Annotations)
 	}
 	// The view of a single-file entry is a hardlink to ITS payload blob.
-	view := filepath.Join(st.Dir(), "views", "bin")
+	view := filepath.Join(filepath.Dir(st.Dir()), "views", "bin")
 	if err := st.LinkBlob(got.Payload, view); err != nil {
 		t.Fatal(err)
 	}
@@ -439,8 +448,8 @@ func TestEntryIsKeyAddressable(t *testing.T) {
 	if te.Tree != tree || te.Payload != "" {
 		t.Fatalf("tree entry = %+v, want the tree digest and no payload", te)
 	}
-	t.Cleanup(func() { _ = RemoveView(filepath.Join(st.Dir(), "views", "cache")) })
-	if err := st.MaterializeTree(te.Tree, filepath.Join(st.Dir(), "views", "cache")); err != nil {
+	t.Cleanup(func() { _ = RemoveView(filepath.Join(filepath.Dir(st.Dir()), "views", "cache")) })
+	if err := st.MaterializeTree(te.Tree, filepath.Join(filepath.Dir(st.Dir()), "views", "cache")); err != nil {
 		t.Fatalf("MaterializeTree: %v", err)
 	}
 

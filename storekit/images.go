@@ -1,9 +1,9 @@
 package storekit
 
 // A built image is an entry of the store (D-STORE-3). Its key is its own digest, so a rebuild is a new entry and
-// the previous one stays until Delete or DeleteEntry takes it out of the index. What a reference means is an entry of its own: its payload is the
-// digest of the image, and its record has the time (D-STORE-5, D-STORE-6). So a reference that moves changes no
-// image and no other reference.
+// the previous one stays until Delete or DeleteEntry takes it out of the index. What a reference means is an entry of
+// its own: its file holds the digest of the image as text, and its record has the time (D-STORE-5, D-STORE-6). So a
+// reference that moves changes no image and no other reference.
 //
 // In an archive an image is named by `io.containerd.image.name`. An export of BuildKit writes the full reference
 // there and only the tag into the ref.name annotation, and podman, docker and nerdctl read the reference from it.
@@ -203,7 +203,7 @@ func (s *ImageStore) Add(archivePath, ref string) (string, error) {
 
 	// The PAYLOAD is the layout's entry point: the archive's `index.json`, stripped of the naming
 	// and creation annotations the export carries for the engine. Its digest is the artifact's
-	// content address, which is what the entry records as the resolution of ref.
+	// content address, which the file of the entry of ref holds.
 	payload, err := json.Marshal(&storeIndex{
 		SchemaVersion: 2,
 		MediaType:     indexMediaType(exported),

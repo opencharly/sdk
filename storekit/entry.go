@@ -166,7 +166,8 @@ func (idx *storeIndex) find(key string) int {
 
 func (d indexDescriptor) key() string { return d.Annotations[AnnotationRefName] }
 
-// describe writes the manifest and the record of an entry, and returns the descriptor that names them.
+// describe returns the descriptor that names an entry. It writes the entry's manifest and record first, except for an
+// image, which is its own manifest and has no record.
 func (s *Store) describe(e Entry) (indexDescriptor, error) {
 	named := map[string]string{AnnotationRefName: e.Key}
 	if isImageMediaType(e.MediaType) {
@@ -278,7 +279,8 @@ func (s *Store) readJSON(dgst string, into any) error {
 }
 
 // LookupEntry finds the entry of a key. It reads the index, the entry's manifest and its record, and none of its
-// files. ErrDamaged says that the manifest or the record is damaged or lost: PutEntry makes them again.
+// files; of an image it reads the index only. ErrDamaged says that the manifest or the record is damaged or lost:
+// PutEntry makes them again.
 func (s *Store) LookupEntry(key string) (e *Entry, ok bool, err error) {
 	err = s.settled(func() error {
 		e, ok = nil, false

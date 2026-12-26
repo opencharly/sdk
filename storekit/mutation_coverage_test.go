@@ -421,7 +421,7 @@ func TestLinkBlobReplacesAnExistingView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dest := filepath.Join(st.Dir(), "views", "bin")
+	dest := filepath.Join(filepath.Dir(st.Dir()), "views", "bin")
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		t.Fatal(err)
 	}

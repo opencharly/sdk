@@ -5,7 +5,7 @@
 // has its own manifest and config, so it has no record: the name it was built as and the time are in an entry
 // beside it. A blob is a file
 // named by its digest, so content that two entries have is there once. Writers replace the index in one step and take
-// turns; readers take no lock.
+// turns; readers take no lock, except for a second look at a damaged or lost file.
 //
 // Three things below the cache root are neither in the store nor views of it: what is still being written, below
 // StagingRoot, the state of the BuildKit daemon that `buildkitdrive` starts, and the lock files of running builds.
