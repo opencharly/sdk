@@ -120,33 +120,33 @@ func sameAsDescribe(manifest, describe []byte) error {
 		if !ok {
 			return fmt.Errorf("charly.yml %s is not a mapping", name)
 		}
-		if module := node["module"]; module != nil {
+		if module, present := node["module"]; present {
 			var ok bool
 			want.Module, ok = module.(string)
 			if !ok {
 				return fmt.Errorf("charly.yml %s.module is not a string", name)
 			}
 		}
-		want.Word = map[string]map[string]bool{}
-		if provide := node["provide"]; provide != nil {
+		provided := map[string]map[string]any{}
+		if provide, present := node["provide"]; present {
 			roles, ok := provide.(map[string]any)
 			if !ok {
 				return fmt.Errorf("charly.yml %s.provide is not a mapping", name)
 			}
 			for role, value := range roles {
 				byWord, ok := value.(map[string]any)
-				if !ok && value != nil {
+				if !ok {
 					return fmt.Errorf("charly.yml %s.provide.%s is not a mapping", name, role)
 				}
-				want.Word[role] = map[string]bool{}
 				for word, config := range byWord {
-					if _, ok := config.(map[string]any); !ok && config != nil {
+					if _, ok := config.(map[string]any); !ok {
 						return fmt.Errorf("charly.yml %s.provide.%s.%s is not a mapping", name, role, word)
 					}
-					want.Word[role][word] = true
 				}
+				provided[role] = byWord
 			}
 		}
+		want.Word = words(provided)
 	}
 	if !found {
 		return fmt.Errorf("charly.yml has no node of the plugin")

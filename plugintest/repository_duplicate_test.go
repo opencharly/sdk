@@ -50,3 +50,20 @@ func TestRepositoryProjectionRejectsMalformedPluginNode(t *testing.T) {
 		})
 	}
 }
+
+func TestRepositoryRefusesNullProjection(t *testing.T) {
+	const module = "example.com/probe"
+	for _, c := range []struct{ name, doc, reply, want string }{
+		{"null_module", "plugin-probe: {module: null, provide: {verb: {probe: {}}}}", `{"module":"","method":{"verb":{"probe":[]}}}`, "module is not a string"},
+		{"null_provide", "plugin-probe: {module: " + module + ", provide: null}", `{"module":"example.com/probe","method":{}}`, "provide is not a mapping"},
+		{"null_role", "plugin-probe: {module: " + module + ", provide: {verb: null}}", `{"module":"example.com/probe","method":{"verb":{}}}`, "provide.verb is not a mapping"},
+		{"null_word", "plugin-probe: {module: " + module + ", provide: {verb: {probe: null}}}", `{"module":"example.com/probe","method":{"verb":{"probe":[]}}}`, "provide.verb.probe is not a mapping"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := sameAsDescribe([]byte(c.doc), []byte(c.reply))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("want %q, got %v", c.want, err)
+			}
+		})
+	}
+}
