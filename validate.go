@@ -10,6 +10,7 @@ package sdk
 import (
 	"fmt"
 	"io/fs"
+	"sync"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
@@ -35,6 +36,11 @@ func NewSchemaValidator(schemaFS fs.FS, dir string) (*SchemaValidator, error) {
 	return &SchemaValidator{ctx: ctx, value: value}, nil
 }
 
+// composedOnce is the schema a server holds its calls to, composed with the first call.
+func composedOnce(schemaFS fs.FS, dir string) func() (*SchemaValidator, error) {
+	return sync.OnceValues(func() (*SchemaValidator, error) { return NewSchemaValidator(schemaFS, dir) })
+}
+
 // defines reports whether the schema has a definition of that name, such as `#VolumeKind`.
 func (v *SchemaValidator) defines(definition string) bool {
 	return v.value.LookupPath(cue.ParsePath(definition)).Exists()
@@ -45,14 +51,15 @@ func (v *SchemaValidator) Validate(definition string, value any) error {
 	return climodel.ValidateCUEValue(v.ctx, v.value, definition, value)
 }
 
-// ValidateJSON validates the original JSON bytes without first decoding JSON
-// numbers through float64-backed map[string]any values.
+// ValidateJSON holds received JSON to a named definition of the schema.
 func (v *SchemaValidator) ValidateJSON(definition string, payload []byte) error {
-	input := v.ctx.CompileBytes(payload)
-	if err := input.Err(); err != nil {
-		return fmt.Errorf("decode JSON for %s: %w", definition, err)
-	}
-	return climodel.ValidateCUEInput(v.value, definition, input)
+	var held any
+	return v.receive(definition, payload, &held)
+}
+
+// receive is climodel.ReceiveJSON for the schema: it holds one received value to its definition and decodes it.
+func (v *SchemaValidator) receive(definition string, payload []byte, into any) error {
+	return climodel.ReceiveJSON(v.ctx, v.value, definition, payload, into)
 }
 
 // ValidateGenerated validates a generated SDK value against its authoritative

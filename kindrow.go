@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
-	"sync"
 
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
@@ -33,8 +32,7 @@ type KindRow struct {
 // NewKindRow serves each word of rules. A word without rules has no `validate`: core holds its body to
 // the schema already. dir is where schema, the CUE module the plugin embeds, has its package.
 func NewKindRow(schema fs.FS, dir string, rules map[string]KindRules) *KindRow {
-	// Calls that run at once share the composed schema: a CUE value never changes.
-	return &KindRow{rules, sync.OnceValues(func() (*SchemaValidator, error) { return NewSchemaValidator(schema, dir) })}
+	return &KindRow{rules, composedOnce(schema, dir)}
 }
 
 // NewKindServer is the whole CharlyServer of a plugin that serves only kinds: the module and the methods

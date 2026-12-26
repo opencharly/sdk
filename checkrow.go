@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"sync"
@@ -25,30 +26,32 @@ import (
 // #CheckInput envelope, builds the CheckContext from the input's resolved context (D-VERB-9) and
 // venue accesses (D-VENUE-5), and runs the same RunVerb the compiled-in placement calls.
 type CheckRow struct {
-	verb spec.CheckVerbProvider
+	verb   spec.CheckVerbProvider
+	schema func() (*SchemaValidator, error)
 }
 
-// NewCheckRow returns the check-row server half for one verb.
-func NewCheckRow(verb spec.CheckVerbProvider) *CheckRow {
-	return &CheckRow{verb: verb}
+// NewCheckRow returns the check-row server half for one verb. dir is where schema, the CUE module the plugin
+// embeds, has its package, whose definition for the word each input is held to (D-SCH-10).
+func NewCheckRow(verb spec.CheckVerbProvider, schema fs.FS, dir string) *CheckRow {
+	return &CheckRow{verb, composedOnce(schema, dir)}
 }
 
 // NewVerbRow is the check-row server half for the verb word whose input is a T, the type its plugin
 // generates from its schema (D-SCH-10). observe makes the one observation. Its error means that nothing
 // was observed: the call then ends with it, and the check never has a result.
-func NewVerbRow[T any](word string, observe func(context.Context, *VerbCheck, T) (spec.CheckOutput, error)) *CheckRow {
-	return NewCheckRow(typedVerb[T]{word, observe})
+func NewVerbRow[T any](schema fs.FS, dir, word string, observe func(context.Context, *VerbCheck, T) (spec.CheckOutput, error)) *CheckRow {
+	return NewCheckRow(typedVerb[T]{word, observe}, schema, dir)
 }
 
 // NewVerbServer is the whole CharlyServer of a plugin that serves only this verb: the module and the method
 // of its reply to `describe`, and the check row of NewVerbRow.
-func NewVerbServer[T any](module spec.Module, word string, observe func(context.Context, *VerbCheck, T) (spec.CheckOutput, error)) pb.CharlyServer {
+func NewVerbServer[T any](module spec.Module, schema fs.FS, dir, word string, observe func(context.Context, *VerbCheck, T) (spec.CheckOutput, error)) pb.CharlyServer {
 	d := spec.DescribeOutput{Module: module}
 	d.Method.Verb = map[string][]spec.Word{word: {"check"}}
 	return struct {
 		*Meta
 		*CheckRow
-	}{NewMeta(d), NewVerbRow(word, observe)}
+	}{NewMeta(d), NewVerbRow(schema, dir, word, observe)}
 }
 
 type typedVerb[T any] struct {
@@ -113,8 +116,9 @@ func (v *VerbCheck) DialTimeout() time.Duration { return v.c.DialTimeout() }
 
 // Check answers the `check` row: it validates the call header and the #CheckInput envelope, builds
 // the context from the input, runs the verb's one observation (D-ROLE-5) and returns its
-// #CheckOutput JSON. The step's input is what `config` holds under the verb's word (D-VERB-9). A decode
-// or key error, any other key in `config` among them, ends the call with the code `invalid`.
+// #CheckOutput JSON. The step's input is what `config` holds under the verb's word (D-VERB-9), held to the
+// verb's own definition (D-PROTO-6). A decode or key error, any other key in `config` among them, ends the
+// call with the code `invalid`.
 func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutput, error) {
 	var header spec.CallHeader
 	if err := climodel.DecodeReceivedJSON("#CallHeader", in.GetHeaderJson(), &header); err != nil {
@@ -129,9 +133,23 @@ func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutpu
 	if err != nil {
 		return nil, callerror.Errorf("invalid", "check input: %s", err)
 	}
-	input, ok := check.Config[r.verb.Reserved()]
+	var written struct {
+		Config map[string]json.RawMessage `json:"config"`
+	}
+	if err := json.Unmarshal(in.GetCheck(), &written); err != nil {
+		return nil, callerror.Errorf("invalid", "check input: %s", err)
+	}
+	raw, ok := written.Config[r.verb.Reserved()]
 	if !ok || len(check.Config) != 1 {
 		return nil, callerror.Errorf("invalid", "check input: config holds %q, want the word of the verb %q alone (D-VERB-9)", slices.Sorted(maps.Keys(check.Config)), r.verb.Reserved())
+	}
+	schema, err := r.schema()
+	if err != nil {
+		return nil, callerror.Errorf("internal", "%s", err)
+	}
+	var input any
+	if err := schema.receive(definitionOf(r.verb.Reserved())+"Check", raw, &input); err != nil {
+		return nil, callerror.Errorf("invalid", "check input: %s", err)
 	}
 	step := &spec.Step{
 		Verb:  r.verb.Reserved(),
@@ -144,11 +162,11 @@ func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutpu
 	if err := cmp.Or(ctx.Err(), cc.unserved()); err != nil {
 		return nil, callerror.Answer(err)
 	}
-	raw, err := json.Marshal(out)
+	answer, err := json.Marshal(out)
 	if err != nil {
 		return nil, callerror.Errorf("internal", "encode check output: %s", err)
 	}
-	return &pb.CheckOutput{Check: raw, CallId: callID}, nil
+	return &pb.CheckOutput{Check: answer, CallId: callID}, nil
 }
 
 // checkContext is the CheckContext a verb gets, built from a validated #CheckInput: the resolved

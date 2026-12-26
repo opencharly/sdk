@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"embed"
 	"fmt"
 
 	"github.com/opencharly/sdk"
@@ -11,6 +12,9 @@ import (
 	"github.com/opencharly/spec/transport"
 )
 
+//go:embed schema
+var schema embed.FS
+
 type input struct {
 	Script   string
 	Endpoint spec.Name
@@ -18,7 +22,7 @@ type input struct {
 }
 
 func main() {
-	transport.Main(sdk.NewVerbServer("example.com/verb", "script", observe), func([]string) int { return 2 })
+	transport.Main(sdk.NewVerbServer("example.com/verb", schema, "schema", "script", observe), func([]string) int { return 2 })
 }
 
 func observe(ctx context.Context, check *sdk.VerbCheck, in input) (spec.CheckOutput, error) {
