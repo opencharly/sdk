@@ -24,9 +24,13 @@ import (
 // from two goroutines at once, and asks the header for its call.
 type echoServer struct {
 	pb.UnimplementedCharlyServer
+	defined func(pb.Charly_RunServer) error // another command in its place
 }
 
-func (echoServer) Run(stream pb.Charly_RunServer) error {
+func (s echoServer) Run(stream pb.Charly_RunServer) error {
+	if s.defined != nil {
+		return s.defined(stream)
+	}
 	return ServeCommand(stream, "echo", func(ctx context.Context, c Command) error {
 		if len(c.Args) > 0 && c.Args[0] == "fail" {
 			return errors.New("it went wrong")
@@ -39,6 +43,10 @@ func (echoServer) Run(stream pb.Charly_RunServer) error {
 		}
 		if len(c.Args) > 0 && c.Args[0] == "where" {
 			_, err := fmt.Fprintf(c.Stdout, "%s|%s", c.Directory, c.RepoRoot)
+			return err
+		}
+		if len(c.Args) > 0 && c.Args[0] == "form" {
+			_, err := io.WriteString(c.Stdout, c.Format)
 			return err
 		}
 		if _, ok := CallHeaderFromContext(ctx); !ok {
@@ -69,10 +77,14 @@ type runResult struct {
 
 // commandClient serves echoServer over gRPC and returns a function that calls its row.
 func commandClient(t *testing.T) func(key, input string) runResult {
+	return clientOf(t, echoServer{})
+}
+
+func clientOf(t *testing.T, server echoServer) func(key, input string) runResult {
 	t.Helper()
 	l := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	pb.RegisterCharlyServer(srv, echoServer{})
+	pb.RegisterCharlyServer(srv, server)
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("passthrough:///echo", grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -187,6 +199,61 @@ func TestServeCommandSaysWhereTheCommandRuns(t *testing.T) {
 				t.Fatalf("got %+v, want stdout %q", r, c[1])
 			}
 		})
+	}
+}
+
+// TestServeCommandSaysWhichFormWasAskedFor (D-CLI-4): a call that names none asks for text.
+func TestServeCommandSaysWhichFormWasAskedFor(t *testing.T) {
+	call := commandClient(t)
+	for asked, want := range map[string]string{``: "text", `,"format":"text"`: "text", `,"format":"json"`: "json"} {
+		if r := call("subcommand:echo", `{"config":{"args":["form"]},"directory":"/srv"`+asked+`}`); r.err != nil || r.stdout != want {
+			t.Errorf("%q: got %+v, want %q", asked, r, want)
+		}
+	}
+	if r := call("subcommand:echo", `{"config":{"args":["form"]},"directory":"/srv","format":"xml"}`); status.Code(r.err) != codes.InvalidArgument {
+		t.Errorf("a form there is none of: %+v", r)
+	}
+}
+
+// TestServeCommandOfHandsOverTheArguments (D-CLI-8): directly for one command, and under the path for one of several.
+func TestServeCommandOfHandsOverTheArguments(t *testing.T) {
+	type build struct {
+		Box string   `json:"box"`
+		Tag []string `json:"tag,omitempty"`
+		Dry bool     `json:"dry_run"`
+	}
+	one := clientOf(t, echoServer{defined: func(stream pb.Charly_RunServer) error {
+		return ServeCommandOf(stream, "build", func(_ context.Context, c Command, a build) error {
+			_, err := fmt.Fprintf(c.Stdout, "%s %v %t %s %s %d", a.Box, a.Tag, a.Dry, c.Format, c.Directory, len(c.Args))
+			return err
+		})
+	}})
+	several := clientOf(t, echoServer{defined: func(stream pb.Charly_RunServer) error {
+		return ServeCommandOf(stream, "box", func(_ context.Context, c Command, a struct {
+			Build *build    `json:"build"`
+			Prune *struct{} `json:"cache prune"`
+		}) error {
+			_, err := fmt.Fprintf(c.Stdout, "%t %t", a.Build != nil && a.Build.Box == "web", a.Prune != nil)
+			return err
+		})
+	}})
+	for name, c := range map[string]struct {
+		call        func(key, input string) runResult
+		key, config string
+		want        string // empty: the call is refused
+	}{
+		"one command":               {one, "build", `{"box":"web","tag":["a","b"],"dry_run":true}`, "web [a b] true json /srv 0"},
+		"an argument there is none": {one, "build", `{"box":"web","args":["a"]}`, ""},
+		"a value of another type":   {one, "build", `{"box":"web","dry_run":"yes"}`, ""},
+		"a path":                    {several, "box", `{"build":{"box":"web"}}`, "true false"},
+		"a path of two words":       {several, "box", `{"cache prune":{}}`, "false true"},
+		"a path there is none":      {several, "box", `{"load":{}}`, ""},
+		"an argument beside a path": {several, "box", `{"build":{"box":"web","all":true}}`, ""},
+	} {
+		r := c.call("subcommand:"+c.key, `{"config":`+c.config+`,"directory":"/srv","format":"json"}`)
+		if c.want == "" && (status.Code(r.err) != codes.InvalidArgument || len(r.exits) != 0) || c.want != "" && (r.err != nil || r.stdout != c.want) {
+			t.Errorf("%s: got %+v, want %q", name, r, c.want)
+		}
 	}
 }
 
