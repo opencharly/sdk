@@ -53,7 +53,7 @@ func PersistBedDeployOverrides(ctx context.Context, name string, node DeployNode
 	// — seeding port/volume/env overrides BEFORE config — does not apply. Worse, a local bed's
 	// only persistable cross-ref is its `local:` template, which lives in the bed's OWN
 	// project; writing it into the GLOBAL per-host overlay makes that overlay un-loadable from
-	// every OTHER project (validateCheckBeds: "references local template … which is not
+	// every OTHER project (it "references local template … which is not
 	// defined"), poisoning concurrent/cross-project bed runs. Local deploys persist via the
 	// install ledger, not this deploy-map path, so skipping is also lossless.
 	if deploy.HostRooted(&node) || externalInPlace {

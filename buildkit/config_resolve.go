@@ -352,7 +352,7 @@ func builderCapabilities(b BuilderMap) []string {
 // ResolveAllBox resolves all enabled images in the config. opts.IncludeDisabled extends the
 // working set to images marked enabled: false (the build verb's `--include-disabled` flag flips
 // this for one-off operational rebuilds without modifying authored config). REQUIRES
-// opts.DistroCfg/BuilderCfg to be pre-populated (charly's ResolveAllBox wrapper fills them).
+// opts.DistroCfg/BuilderCfg to be pre-populated (the caller fills them).
 func ResolveAllBox(cfg *spec.Config, calverTag string, dir string, opts ResolveOpts) (map[string]*ResolvedBox, error) {
 	resolved := make(map[string]*ResolvedBox)
 	for _, name := range cfg.AllBoxNames() {

@@ -59,7 +59,7 @@ type Generator struct {
 	// (RenderPrepBox/RenderPrepAll in render_prep.go) reads to fill the
 	// per-box build-render caches (RenderCandyOrder/CandyCaps/ActiveInits/
 	// InitSystem/InitDef/BakedMetadata) before the resolved-project envelope is
-	// projected. The host (charly's toDeploykit) sets both from its resolved state;
+	// projected. The caller sets both from its resolved state;
 	// the plugin-build render path (NewRenderGeneratorFromProject) leaves them nil
 	// and reads the pre-computed caches from the envelope instead, so it never
 	// invokes render-prep.
@@ -80,7 +80,7 @@ type Generator struct {
 
 	// --- HOST-COUPLED SEAMS ---
 	// The render's host-side dependencies, threaded as function values by the core
-	// resolve half (charly's g.toDeploykit()). Each wraps a core mechanism the render
+	// resolve half (the caller). Each wraps a core mechanism the render
 	// reaches THROUGH the seam so no render-specific per-kind code stays in charly.
 
 	// CollectBoxEndpoints returns a box's endpoints by name. The host wires this seam to
@@ -168,7 +168,7 @@ type Generator struct {
 }
 
 // NewRenderGenerator constructs a render Generator with its unexported per-image
-// reply caches initialized. The caller (charly's g.toDeploykit()) sets the
+// reply caches initialized. The caller sets the
 // exported data fields + seam function values directly on the returned value —
 // the caches cannot be set cross-package, which is the whole reason this
 // constructor exists.
