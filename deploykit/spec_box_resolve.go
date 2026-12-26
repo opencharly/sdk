@@ -35,8 +35,8 @@ func specToBuildkit(o spec.ResolveOpts) buildkit.ResolveOpts {
 	}
 }
 
-// This file carries the box-resolve bridge the PLUGIN drives: specToBuildkit and
-// FillNamespaceBoxViews, both called from candy/plugin-build. The box resolve runs plugin-side and
+// This file carries the box-resolve bridge the PLUGIN drives: FillNamespaceBoxViews,
+// called from candy/plugin-build. The box resolve runs plugin-side and
 // pushes its result to the host over #ResolvedProjectRequest.boxes.
 
 // FillNamespaceBoxViews resolves + render-preps every box in a namespace's own config and merges

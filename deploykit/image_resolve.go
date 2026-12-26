@@ -73,8 +73,8 @@ type RegistryProbe interface {
 	Has(ctx context.Context, ref string) (bool, error)
 }
 
-// BuildEnsure builds one reference into the charly image store (W3.6's
-// `build:ensure`). It is a hook so the resolver stays free of the build drive.
+// BuildEnsure builds one reference into the charly image store
+// (`build:ensure`). It is a hook so the resolver stays free of the build drive.
 type BuildEnsure func(ctx context.Context, ref string) error
 
 // ImageResolver owns the resolution order for one caller. Every dependency is
@@ -90,7 +90,7 @@ type ImageResolver struct {
 	Build BuildEnsure
 }
 
-// ResolveImage resolves ref against target in the W3.7 order. A bare
+// ResolveImage resolves ref against target in the order above. A bare
 // repository (no tag) first resolves its tag to the newest CalVer in the target
 // and charly stores.
 func (r *ImageResolver) ResolveImage(ctx context.Context, ref string, target ImageStore) (ResolvedImage, error) {
@@ -256,7 +256,7 @@ func splitImageRef(ref string) (repo, tag string) {
 
 // CalVer tag shape: YYYY.DDD.HHMM, every component fixed-width and zero-padded,
 // so a plain string comparison orders them chronologically. The image tag is the
-// git tag WITHOUT the leading `v` (W5.4); a `v`-prefixed tag is still accepted
+// git tag WITHOUT the leading `v`; a `v`-prefixed tag is still accepted
 // and normalised, because that is the same instant in the other spelling.
 const (
 	calverTagLen   = 13 // 4 + 1 + 3 + 1 + 4

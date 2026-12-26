@@ -27,6 +27,7 @@ import (
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/sdk/buildkit"
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -117,10 +118,7 @@ func BuildDeployPlan(ctx context.Context, ex *sdk.Executor, layer CandyModel, im
 	}
 	plan.Steps = append(plan.Steps, runSteps...)
 
-	// 4. Services: both legacy `service:` (supervisord INI fragments) and
-	// `system_services:` (systemd unit names). After the Task 6 migration
-	// lands these both flow through a unified `services:` schema; for now
-	// we read the two fields independently.
+	// 4. Services.
 	svcSteps, err := CompileServiceSteps(ctx, ex, layer, img, hostCtx)
 	if err != nil {
 		return nil, fmt.Errorf("BuildDeployPlan: compiling service steps for %q: %w", layer.GetName(), err)
@@ -250,12 +248,8 @@ func ComputeDeployID(box string, layers, addCandies []string) string {
 // syntheticVmBoxFromEnvelope), and ResolveBox the image's — so a vm deploy resolves
 // the guest distro, a host deploy the operator's, a pod/image deploy the image's. For a host deploy
 // img.Distro[0] == hostCtx.Distro (both from DetectHostDistro; PrimaryTag() ==
-// Tags[0]), so this is byte-identical to the old host path while fixing vm
-// deploys (whose hostCtx.Distro is the OPERATOR's distro, NOT the guest's — the
-// detectHostContext default). hostCtx.Distro is only a fallback when img carries
-// no distro. (Package resolution already uses img via CompileSystemPackageSteps,
-// so making the plan's distro img-authoritative also removes a latent
-// inconsistency, never introduces one.)
+// Tags[0]), and for a vm deploy hostCtx.Distro is the OPERATOR's distro, NOT the guest's.
+// hostCtx.Distro is only for an img that carries no distro.
 func PrimaryDistroTag(img *ResolvedBox, hostCtx HostContext) string {
 	if len(img.Distro) > 0 {
 		return img.Distro[0]
@@ -269,24 +263,6 @@ func PrimaryDistroTag(img *ResolvedBox, hostCtx HostContext) string {
 // ---------------------------------------------------------------------------
 // Shell hook compilation
 // ---------------------------------------------------------------------------
-
-// PluginsEnvVar is the variable charly's loader reads first: `CHARLY_PLUGIN_DIR` PREPENDS a
-// directory ahead of the FHS packaged dir, so a venue whose charly is a delivered binary can be
-// pointed at a delivered plugin tree (charly/plugin_loader.go).
-const PluginsEnvVar = "CHARLY_PLUGIN_DIR"
-
-// StablePluginsPath is the name a deploy's plugin tree is reachable at. The CANONICAL constant
-// lives in spec/exec (spec/exec/charly_plugins.go). This literal is therefore a SECOND spelling
-// of one value - R2 debt, filed as opencharly/sdk#399 and swept in the same change that advances
-// this module's spec pin.
-//
-// Do NOT conflate the two imports this package uses, which an earlier version of this comment
-// did: `spec/spec` (the root package) is imported for spec.CandyModel and spec.CandyView, which
-// this compiler needs TODAY; `spec/exec` is where the canonical constant lives TOMORROW, once
-// the pin advances. The constant is not in the pinned spec release at all - this module pins
-// spec v0.2026287.1529 - so the literal is not a choice but the only possible spelling today.
-// The debt is the PIN, not the constant.
-const StablePluginsPath = "/tmp/charly-plugins"
 
 // CompileShellHookStep returns a ShellHookStep for the candy's env: and
 // path_append: fields, or nil if the candy contributes neither.
@@ -330,7 +306,7 @@ func CompileShellHookStep(layer CandyModel, img *ResolvedBox) *ShellHookStep {
 	// only with it: pointing the loader at a path no deploy filled would claim a capability the
 	// deployment does not have.
 	if len(providers) > 0 {
-		vars[PluginsEnvVar] = StablePluginsPath
+		vars[specexec.PluginsEnvVar] = specexec.StablePluginsPath
 	}
 
 	var paths []string

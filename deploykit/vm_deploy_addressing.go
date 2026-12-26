@@ -11,7 +11,7 @@ import (
 // (rather than vmshared) because they operate on deploykit's OWN DeployConfig type — vmshared
 // cannot import deploykit (deploykit already imports vmshared; the reverse is a cycle). The WRITE
 // path (SaveVmDeployState/RemoveVmDeployEntry, vm_deploy_state.go) calls these directly; the caller
-// gives it the marshal callback.
+// gives it the function that saves.
 
 // VmCrossRef returns the VM entity a deployment's `from:` names, or "" when the loader stamped the
 // node with another venue: the `from:` of a pod or of any other kind names what that kind starts

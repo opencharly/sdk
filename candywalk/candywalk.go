@@ -20,7 +20,7 @@
 // nothing itself.
 //
 // The package carries only the CONTRACT module + the pure kit (github.com/opencharly/spec for
-// ParseRemoteRef (F4.3), github.com/opencharly/sdk/kit for RepoLayoutDirs (F4.4)) — never charly,
+// ParseRemoteRef, github.com/opencharly/sdk/kit for RepoLayoutDirs) — never charly,
 // never a mechanism kit with registry/host coupling. It returns the raw per-node kind
 // discriminator + value node; the caller owns the projection into its own types (the docs plugin
 // decodes `candy:` into its candyView/boxView; the marketplace plugin decodes `skill:`/`hook:`/
@@ -185,7 +185,7 @@ func collectEntitiesWithRemote(roots []Root, resolve RemoteResolver, scope RefSc
 		return newRefs, nil
 	}
 
-	// Pass 1: walk every local root (the pre-Phase-4 in-repo state is the default; the remote
+	// Pass 1: walk every local root (the default; the remote
 	// mode STARTS here too, collecting the local refs as the seed).
 	var queue []string
 	for _, r := range roots {
@@ -561,7 +561,7 @@ func manifestRoot(raw []byte) *yaml.Node {
 }
 
 // collectRefsNode appends every DECLARED ref in a parsed manifest, in document order (mapping keys
-// and values, sequence entries) — the same order the old byte scan produced, so a walk's ref queue
+// and values, sequence entries), so a walk's ref queue
 // stays deterministic. A literal or folded scalar is DATA and is not read at all.
 func collectRefsNode(n *yaml.Node, out *[]string) {
 	switch n.Kind {

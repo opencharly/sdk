@@ -271,9 +271,6 @@ func (s *Store) entry(d indexDescriptor) (*Entry, error) {
 
 func (s *Store) readJSON(dgst string, into any) error {
 	raw, err := s.ReadBlob(dgst)
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w: %w", ErrDamaged, err)
-	}
 	if err != nil {
 		return err
 	}

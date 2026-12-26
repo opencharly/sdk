@@ -29,8 +29,7 @@ func TestSpecCandyAdapter_HasInit_PerInitLookup(t *testing.T) {
 	adapter := NewSpecCandyModel(m, v)
 
 	if got := adapter.HasInit("supervisord"); got {
-		t.Errorf("HasInit(supervisord) = %v, want false (packaged-only entry; supervisord does not support packaged services) — "+
-			"the OLD fake (len(ServiceFiles)>0 || len(Service)>0) would have wrongly answered true here", got)
+		t.Errorf("HasInit(supervisord) = %v, want false (packaged-only entry; supervisord does not support packaged services)", got)
 	}
 	if got := adapter.HasInit("systemd"); got {
 		t.Errorf("HasInit(systemd) = %v, want false (this candy's InitSystems carries neither entry, matching supervisord not systemd either)", got)
@@ -83,9 +82,8 @@ func TestSpecCandyAdapter_GetPluginRequires(t *testing.T) {
 
 // TestSpecCandyAdapter_AgentProvideAndTerminalProfiles proves the federated-control-plane
 // accessors (AgentProvide/HasAgentProvides/TerminalProfiles) read the identity/graph view's
-// AgentProvide/TerminalProfiles fields — the W9 gap surfaced merging origin/main's control-plane
-// commit into the CandyReader retype: render_baked_metadata.go needs this data through
-// spec.CandyReader with no live *Candy left to read a private field from.
+// AgentProvide/TerminalProfiles fields: render_baked_metadata.go needs this data through
+// spec.CandyReader.
 func TestSpecCandyAdapter_AgentProvideAndTerminalProfiles(t *testing.T) {
 	empty := NewSpecCandyModel(spec.CandyModel{Name: "plain"}, spec.CandyView{Name: "plain"})
 	if empty.HasAgentProvides() {

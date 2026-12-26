@@ -3,7 +3,7 @@ package deploykit
 // deploy_state_test.go — sdk-level coverage for the deploy STATE-MODEL.
 //
 // Coverage:
-//   - ExportAllBox against a constructed *spec.ResolvedProject .
+//   - ExportAllBox against a constructed *spec.ResolvedProject.
 //   - SaveDeployConfig round-trip through a stub DeployStateHost (the 1-op
 //     LoadUnifiedDeployConfig seam) + CHARLY_DEPLOY_CONFIG tempdir redirect + a stub
 //     marshalNode callback (exercises LoadDeployConfig's fail-safe, and the atomic

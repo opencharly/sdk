@@ -287,25 +287,31 @@ func TestAViewIsMadeWithoutTheLockOfTheIndex(t *testing.T) {
 // index from before. The reader looks again when the sweep is over.
 func TestAReplacedEntryIsNoDamage(t *testing.T) {
 	for name, read := range map[string]func(*Store) error{
-		"LookupEntry": func(s *Store) error { _, _, err := s.LookupEntry("k"); return err },
-		"Entries":     func(s *Store) error { _, err := s.Entries(); return err },
-		"References":  func(s *Store) error { _, err := s.Images().References(); return err },
+		"LookupEntry of its manifest":       func(s *Store) error { _, _, err := s.LookupEntry(referencePrefix + "k"); return err },
+		"Entries of its manifest":           func(s *Store) error { _, err := s.Entries(); return err },
+		"References of its manifest":        func(s *Store) error { _, err := s.Images().References(); return err },
+		"References of its digest":          func(s *Store) error { _, err := s.Images().References(); return err },
+		"Lookup of its digest":              func(s *Store) error { _, _, err := s.Images().Lookup("k"); return err },
+		"UnreferencedBlobs of its manifest": func(s *Store) error { _, err := s.UnreferencedBlobs(); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
-			put := func(content string) string {
+			put := func(content string) (payload, manifest string) {
 				payload, err := s.PutBlob([]byte(content))
 				if err != nil {
 					t.Fatal(err)
 				}
-				manifest, err := s.PutEntry(Entry{Key: "k", MediaType: mediaTypeReference, Payload: payload,
+				manifest, err = s.PutEntry(Entry{Key: referencePrefix + "k", MediaType: mediaTypeReference, Payload: payload,
 					Annotations: map[string]string{AnnotationCreated: "2026-01-02T03:04:05Z"}})
 				if err != nil {
 					t.Fatal(err)
 				}
-				return manifest
+				return payload, manifest
 			}
-			old := put("old")
+			oldPayload, old := put("old")
+			if strings.HasSuffix(name, "digest") {
+				old = oldPayload
+			}
 			swept, err := s.sweeping()
 			if err != nil {
 				t.Fatal(err)

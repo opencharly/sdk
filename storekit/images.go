@@ -84,18 +84,22 @@ type ImageReference struct {
 
 // Lookup returns the digest of the image a reference means, if the store has that image.
 func (s *ImageStore) Lookup(ref string) (digest string, ok bool, err error) {
-	entry, found, err := s.store.LookupEntry(referencePrefix + ref)
-	if err != nil || !found {
-		return "", false, err
-	}
-	at, err := s.reference(*entry)
-	if err != nil {
-		return "", false, err
-	}
-	if _, ok, err = s.store.LookupEntry(at.Digest); err != nil || !ok {
-		return "", false, err
-	}
-	return at.Digest, true, nil
+	err = s.store.settled(func() error {
+		digest, ok = "", false
+		entry, found, err := s.store.LookupEntry(referencePrefix + ref)
+		if err != nil || !found {
+			return err
+		}
+		at, err := s.reference(*entry)
+		if err != nil {
+			return err
+		}
+		if _, ok, err = s.store.LookupEntry(at.Digest); ok {
+			digest = at.Digest
+		}
+		return err
+	})
+	return digest, ok, err
 }
 
 // Has reports whether the store has the image a reference means.

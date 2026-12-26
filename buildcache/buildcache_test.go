@@ -189,6 +189,10 @@ func TestKey_ToolchainIsTheOneThatBuilds(t *testing.T) {
 	if in, err := ComputeKey(t.Context(), src, "plugin-test"); err != nil || in.String() != key.String() {
 		t.Errorf("a workspace of the caller changes the key: %v", err)
 	}
+	write(t, filepath.Join(bin, "go"), "#!/bin/sh\necho no such go >&2; exit 1\n")
+	if _, err := ComputeKey(t.Context(), src, "plugin-test"); err == nil || !strings.Contains(err.Error(), "no such go") {
+		t.Errorf("a go that fails: %v", err)
+	}
 }
 
 // TestBuild_HitPerformsNoBuild: a second Build of an unchanged plugin issues no `go build`, as the
@@ -668,8 +672,17 @@ func TestKey_GOFLAGSIsMechanical(t *testing.T) {
 		t.Fatalf("a non-path flag was dropped from the identity (%q) — GOFLAGS is an input and must be kept", fa)
 	}
 	// go build runs in the source directory, so a relative path is one from there.
-	if rel := composedFlags("-modfile=modfile -trimpath"); rel != fa {
-		t.Fatalf("a relative path composed to %q, the same file by its whole path to %q", rel, fa)
+	rel := composedFlags("-modfile=modfile")
+	write(t, filepath.Join(flagA, "modfile"), "module other\n")
+	if composedFlags("-modfile=modfile") == rel {
+		t.Fatal("a relative path composed the same for another content")
+	}
+	write(t, filepath.Join(flagA, "modfile"), "module m\n")
+	// A word stays that word, also when directories there have such names.
+	write(t, filepath.Join(flagA, "alpha", "a.go"), "package p\n")
+	write(t, filepath.Join(flagA, "beta", "a.go"), "package p\n")
+	if composedFlags("-tags=alpha") == composedFlags("-tags=beta") {
+		t.Fatal("two build tags composed the same")
 	}
 	// The rule is mechanical, so a flag nobody listed behaves the same way.
 	write(t, filepath.Join(flagA, "overlay.json"), "{}\n")

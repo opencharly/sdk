@@ -89,8 +89,7 @@ func LoadDeployConfig(ctx context.Context) (*DeployConfig, error) {
 	if dc != nil {
 		return dc, nil
 	}
-	// A present-but-empty config still returns a non-nil DeployConfig (matching the old
-	// bespoke parser), so callers that range/index dc.Deploy without a nil guard keep working
+	// A present-but-empty config still returns a non-nil DeployConfig, so callers that range/index dc.Deploy without a nil guard keep working
 	// after an overlay's last entry is removed.
 	return &DeployConfig{}, nil
 }

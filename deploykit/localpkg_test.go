@@ -733,9 +733,7 @@ func TestCandyProjectDir(t *testing.T) {
 	// filesystem root, and `t.TempDir()` lives in the host's temp root — so the answer is ""
 	// only when NOTHING in that ancestry is a project. A stray `charly.yml` anywhere above the
 	// temp dir (a leftover /tmp/charly.yml, say) makes the walk correctly return its directory,
-	// and the old absolute assertion then failed on a host the code was behaving correctly on:
-	//
-	//	candyProjectDir orphan = "/tmp", want ""
+	// and to want "" then would fail although the code is right.
 	//
 	// Assert the property the function actually guarantees in either environment, and keep the
 	// exact "" form when the ancestry really is project-free. The nearest-ancestor behaviour is

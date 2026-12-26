@@ -47,7 +47,11 @@ func (s *Store) ReachableBlobs() (map[string]bool, error) {
 // READ-ONLY. It removes nothing — see the header. The caller decides what to do with the list,
 // and RemoveBlob is how it does it.
 func (s *Store) UnreferencedBlobs() ([]UnreferencedBlob, error) {
-	live, err := s.ReachableBlobs()
+	var live map[string]bool
+	err := s.settled(func() (err error) {
+		live, err = s.ReachableBlobs()
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -16,11 +16,11 @@ import (
 // which is how EVERY box the superproject builds is reached after the box inversion (boxes live
 // in the box/<distro> submodules, mounted as import namespaces).
 //
-// Before BoxOwner these collectors read the qualified name through the flat, root-internal
-// cfg.BoxConfig / cfg.WalkBaseChain lookups, found nothing, and returned an EMPTY result — so an
-// imported box baked no ai.opencharly.description (ADE's plan: label, leaving `charly check box`
+// A collector that read the qualified name through the flat, root-internal cfg.BoxConfig /
+// cfg.WalkBaseChain lookups would find nothing and return an EMPTY result — so an
+// imported box would bake no ai.opencharly.description (ADE's plan: label, leaving `charly check box`
 // answering "No plan steps defined for this image" and exiting GREEN), no port (hence no EXPOSE),
-// no volume, security, shell or alias. Each test below fails on the pre-fix code.
+// no volume, security, shell or alias.
 
 // nsFixture builds a root Config importing one namespace `distro` that owns a two-level base
 // chain (`app` on `base`), plus the flat candy map shared across namespaces (its keys are bare
@@ -131,8 +131,7 @@ func TestBoxDirectCandies_ImportedBoxResolvesOwnCandies(t *testing.T) {
 
 // TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel is the discriminating guard for the
 // defect: an imported box MUST bake a non-empty ai.opencharly.description, carrying both its
-// candy-chain plans and its own box-level plan. Pre-fix the set was nil and the label was omitted
-// entirely, so `charly check box` found no plan and passed vacuously.
+// candy-chain plans and its own box-level plan. Without the label `charly check box` finds no plan and passes vacuously.
 func TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel(t *testing.T) {
 	root, layers := nsFixture()
 	readers := make(map[string]spec.CandyReader, len(layers))
@@ -323,10 +322,8 @@ func TestCollectBoxAlias_ImportedBoxCollectsCandyAndBoxAliases(t *testing.T) {
 	}
 }
 
-// TestCollectChainDataEntries_ImportedBoxCollectsChainData covers the ELEVENTH site — the one a
-// token-keyed grep for `BoxConfig(boxName)` missed, because it spelled the same lookup
-// `BoxConfig(current)` inside a hand-rolled copy of the base-chain walk. Pre-fix an imported box
-// emitted NO ai.opencharly.data entries at all.
+// TestCollectChainDataEntries_ImportedBoxCollectsChainData: an imported box has its
+// ai.opencharly.data entries.
 //
 // The assertions are on the entry's CONTENT (volume / staging / candy / dest), not on mere
 // non-emptiness: a length check alone would pass on a wrongly-derived staging path, and the whole

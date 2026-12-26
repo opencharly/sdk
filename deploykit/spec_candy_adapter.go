@@ -34,7 +34,7 @@ func NewSpecCandyModel(m spec.CandyModel, v spec.CandyView) CandyModel {
 
 // RawCandy returns the underlying (CandyModel, CandyView) pair this adapter wraps — the escape
 // hatch a caller that needs the RAW wire structs (not the narrower CandyReader method set) can
-// reach via a type assertion (W9: charly core's ResolvedProject.CandyModels/.Candies are typed as
+// reach via a type assertion (charly core's ResolvedProject.CandyModels/.Candies are typed as
 // raw struct maps, populated directly from the scan pipeline's own (m, v) — since ScanAllCandy's
 // FINAL return is the wrapped spec.CandyReader, this is how the ONE caller that still needs the
 // pre-wrap shape gets it back, without a parallel "raw scan" entry point or widening CandyReader
@@ -158,9 +158,8 @@ func (a *specCandyAdapter) GetStatus() string      { return a.v.Status }
 func (a *specCandyAdapter) GetDescription() string { return a.v.Description }
 
 // GetSubPathPrefix — the parent dir within the repo for a remote candy's COPY-source
-// (RepoPath + SubPathPrefix + ref). Filled on the CandyView by the resolve projector (#67
-// build-render move); the build-mode render (candyCopySource) reads it to reproduce remote
-// COPY sources WITHOUT the live *Candy. (Was stubbed "" while build-mode was host-only.)
+// (RepoPath + SubPathPrefix + ref). Filled on the CandyView by the resolve projector; the build-mode render (candyCopySource) reads it to reproduce remote
+// COPY sources WITHOUT the live *Candy.
 func (a *specCandyAdapter) GetSubPathPrefix() string { return a.v.SubPathPrefix }
 
 // OCI-label-collector surface (CollectSecurity/CollectHooks/layer_secrets): direct
@@ -179,11 +178,9 @@ func (a *specCandyAdapter) SecretAccept() []EnvDependency  { return a.m.SecretAc
 func (a *specCandyAdapter) MCPRequire() []EnvDependency    { return a.m.MCPRequire }
 func (a *specCandyAdapter) MCPAccept() []EnvDependency     { return a.m.MCPAccept }
 
-// W9 mass-edit interface-completeness fill: the 42-file repoint's remaining accessors.
 // Alias/Volume/EnvProvides/MCPProvide read off CandyView (the identity/graph half — these
 // carry the LIST-subcommand detail, not the build model); Artifact/Capabilities/
-// RequiresCapabilities/Engine/Libvirt/Secret/PortSpecs read off CandyModel (the build half,
-// widened with the same 5 fields added to #CandyModel alongside this fill).
+// RequiresCapabilities/Engine/Libvirt/Secret/PortSpecs read off CandyModel (the build half).
 // Alias decodes the box model's opaque alias list through the shared crossing.
 func (a *specCandyAdapter) Alias() []AliasYAML {
 	return decodeOpaque[AliasYAML](a.v.Aliases, "aliases")

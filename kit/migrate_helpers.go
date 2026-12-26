@@ -105,8 +105,8 @@ func MigrateCandidateYAMLFiles(dir string, treeSubdirs []string) []string {
 
 // RepoLayoutDirs is the repo layout subdirectory vocabulary — the candy/ + box/ dirs
 // that hold authorable entities in every OpenCharly repo (superproject and box submodules).
-// The ONE shared sdk constant (F4.4 parser consolidation): candywalk's root walk and the
-// migrators' candidate-file scan both read it, replacing the byte-identical hand literals.
+// The ONE shared sdk constant: candywalk's root walk and the
+// migrators' candidate-file scan both read it.
 var RepoLayoutDirs = []string{"candy", "box"}
 
 // OpUnifyCandidateFiles is the candidate-file set the op/plan-unify migrators AND

@@ -11,7 +11,7 @@ import (
 // as VmDeployEntryKeys/IsAutoVmDeployEntry, which
 // already live here operating on deploykit's own *DeployConfig.
 //
-// The caller supplies the function that marshals the entries, as SaveDeployConfig takes one. Both bodies below run inside
+// The caller supplies the function that saves the config. Both bodies below run inside
 // MutateDeployConfig (deploy_config_cycle.go), so the whole read, decide and write is under ONE lock hold.
 
 // SaveVmDeployState writes the updated VmDeployState into ~/.config/charly/charly.yml for the given
@@ -28,8 +28,8 @@ import (
 // drop each other's entry.
 //
 // read is the current-state re-read that cycle performs. A nil read falls back to
-// LoadDeployConfig — the DeployStateHost-backed host read — so an IN-PROCESS host caller passes nil
-// and behaves exactly as before. A plugin caller (out-of-process command:vm) injects its OWN
+// LoadDeployConfig — the DeployStateHost-backed host read — so an IN-PROCESS host caller passes nil.
+// A plugin caller (out-of-process command:vm) injects its OWN
 // loader-backed reader so SaveVmDeployState does not
 // require the DeployStateHost package var -- the same reader-callback shape SaveDeployConfig and
 // SaveDeployState use.

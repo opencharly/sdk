@@ -63,13 +63,12 @@ func TestIsVmVenue_IsContainerVenue(t *testing.T) {
 	}
 }
 
-// TestTearDownMembers_RoutingAndOrder: TearDownMembers iterates members in sorted order and
+// TestTearDownMembers_RoutingAndOrder: TearDownMembers iterates members in the order of the list and
 // routes a pod member to `charly remove --purge`, a non-pod member to `charly deploy del
 // --assume-yes` — the same iteration/routing logic BringUpMembers uses, verified here with the
 // stubbable proc.RunCharlySubcommand package var (no side effects). The flag itself is proven
 // valid against real Kong parsing by TestDeployDelArgv_KongAccepts (this stub-based test cannot —
-// it never invokes flag parsing, which is exactly how a `--yes`/`--force` drift once slipped
-// through).
+// it never invokes flag parsing).
 func TestTearDownMembers_RoutingAndOrder(t *testing.T) {
 	orig := proc.RunCharlySubcommandCtx
 	defer func() { proc.RunCharlySubcommandCtx = orig }()
@@ -78,7 +77,6 @@ func TestTearDownMembers_RoutingAndOrder(t *testing.T) {
 		calls = append(calls, args)
 		return nil
 	}
-	// The members come up in the order the list has.
 	node := &spec.DeployNode{Member: []spec.Member{
 		{Name: "alpha-host", Position: spec.PositionDeployLevel, Node: localNode()},
 		{Name: "zeta-pod", Position: spec.PositionDeployLevel, Node: podNode()},
@@ -87,7 +85,7 @@ func TestTearDownMembers_RoutingAndOrder(t *testing.T) {
 		t.Fatalf("TearDownMembers: %v", err)
 	}
 	want := [][]string{
-		spec.DeployDelArgv("alpha-host"),  // sorted first; non-pod → deploy del --assume-yes (unattended)
+		spec.DeployDelArgv("alpha-host"),  // first in the list; non-pod → deploy del --assume-yes (unattended)
 		{"remove", "zeta-pod", "--purge"}, // pod → remove --purge
 	}
 	if !reflect.DeepEqual(calls, want) {

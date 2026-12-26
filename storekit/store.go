@@ -170,14 +170,16 @@ func (s *Store) openBlob(dgst string) (*os.File, error) {
 	return os.Open(path)
 }
 
-// ErrDamaged is the error of a blob whose file has not the content of its digest any more, and of a manifest, a record
-// or an image index whose file is not there. Storing the content again mends the file.
+// ErrDamaged is the error of a blob whose file has not the content of its digest any more, or is not there. Storing the content again mends the file.
 var ErrDamaged = errors.New("the file in the store is damaged or lost")
 
-// ReadBlob returns a blob's bytes, VERIFIED against the digest they are addressed by: ErrDamaged when they differ. Content
+// ReadBlob returns a blob's bytes, VERIFIED against the digest they are addressed by: ErrDamaged when they differ, or when it is not there. Content
 // addressing is the point: it is what makes a store entry immutable and a cache hit safe.
 func (s *Store) ReadBlob(dgst string) ([]byte, error) {
 	f, err := s.openBlob(dgst)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read blob %s: %w: %w", dgst, ErrDamaged, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read blob %s: %w", dgst, err)
 	}

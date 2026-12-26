@@ -6,9 +6,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// box_build_resolve.go — pure build-side box resolvers. Both are PURE over (cfg, layers, boxName): they read cfg.BoxConfig + the
+// box_build_resolve.go — pure build-side box resolver. It is PURE over (cfg, layers, boxName): it reads cfg.BoxConfig + the
 // candy-order/direct-candy walks + per-layer accessors — no registry, loader, filesystem, or
-// package-main type. They belong beside the other deploykit box collectors (CollectBoxEndpoints/
+// package-main type. It belongs beside the other deploykit box collectors (CollectBoxEndpoints/
 // Volume/Descriptions/Security/Hooks/Shell).
 
 // CollectBoxAlias gathers aliases from the box's own candies + box-level config. No base-chain

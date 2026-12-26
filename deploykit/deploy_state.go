@@ -339,11 +339,7 @@ type DeployConfig = spec.DeployConfig
 // every yaml-tagged field of DeployNode via reflect: a field copies
 // from src → dst when src's value is non-zero (string != "", slice/map/ptr
 // not nil, bool != false, numeric != 0). This makes adding a new field to
-// DeployNode automatically merge-correct — the pre-2026-05 hand-rolled
-// per-field merge silently dropped 19+ fields (the port record, Description,
-// Secret, Sidecar, Shell, Kubernetes, ForwardGpgAgent, ForwardSSHAgent,
-// Kind, Replica, Restart, Schedule, Resources, Expose, Storage, Probes,
-// Cpus, Ram, DiskSize) whenever any merge → save cycle ran.
+// DeployNode automatically merge-correct.
 //
 // The yaml tag `-` (currently only DeployNode.Inside, a derived
 // runtime field) skips the merge. Untagged fields are also skipped.

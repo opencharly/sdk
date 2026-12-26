@@ -13,9 +13,11 @@
 package buildcache
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -262,6 +264,9 @@ func ComputeKey(ctx context.Context, srcDir, name string) (Key, error) {
 	version.Dir, version.Env = srcDir, buildEnvFor(os.Environ())
 	toolchain, err := version.Output()
 	if err != nil {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			err = fmt.Errorf("%w: %s", err, bytes.TrimSpace(exit.Stderr))
+		}
 		return Key{}, fmt.Errorf("the version of go in %s: %w", srcDir, err)
 	}
 	return Key{
@@ -469,8 +474,10 @@ func goflagsIdentity(srcDir, value string) string {
 			out = append(out, f)
 			continue
 		}
+		// go build runs in srcDir. A relative value holds no place of its own, so it stays beside its content: it may be
+		// a word, such as a build tag, that a directory there has for a name.
 		if !filepath.IsAbs(val) {
-			val = filepath.Join(srcDir, val) // go build runs there
+			name, val = f+"@", filepath.Join(srcDir, val)
 		}
 		st, err := os.Stat(val)
 		if err != nil {
