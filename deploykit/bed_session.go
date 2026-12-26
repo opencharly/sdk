@@ -7,23 +7,14 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// bed_session.go -- the check-bed helpers. candy/plugin-check/bed_persist.go is the sole caller of
-// PersistBedDeployOverrides; core holds no direct caller of this file. This is the SAME "portable
-// orchestration in sdk, thin core call sites" pattern the credential family uses: no
-// provider-registry coupling is load-bearing here except ONE classification --
+// bed_session.go -- the check-bed helpers. candy/plugin-check/bed_persist.go calls
+// PersistBedDeployOverrides. Nothing here needs a provider registry except ONE classification --
 // isExternalDeploySubstrate (a live provider-registry query) -- which the caller computes ONCE and
-// threads in as a plain `externalInPlace bool` parameter (a plain Go parameter, not a new wire
-// surface: there is no cross-process consumer for this data, so adding one would be exactly the
-// "seam a later wave deletes" anti-pattern). The HostRooted trait check reads node.Descent
-// directly -- every node these functions see comes from a LoadUnified'd project, whose loader
-// always stamps Descent (stampFleetDescents), so this is a pure wire-field read, never a registry
+// threads in as a plain `externalInPlace bool` parameter. The HostRooted trait check reads node.Descent
+// directly -- every node these functions see comes from a loaded project, whose nodes
+// always have Descent, so this is a pure wire-field read, never a registry
 // query.
 //
-// There is no ResolveBedCheckLevel here: its sole caller, core's check_bed_run.go's
-// bedCheckLevel, calls the spec.* helpers directly and imports zero deploykit; the
-// plugin-side bedCheckLevel (candy/plugin-check/bed_session.go) follows the SAME already-inlined
-// pattern, never calling back into this wrapper. Zero remaining callers, confirmed by grep.
-
 // The host-rooted descent predicate is deploy.HostRooted -- a pure #Deploy-tree read over the
 // wire-stamped node.Descent, so DeployNestedLocalChildren and this file's bed-session apply path
 // share ONE predicate over the spec value type. Callers below reference deploy.HostRooted
@@ -49,14 +40,13 @@ import (
 // read is the current-state re-read this load-mutate-save performs. A nil read falls back to
 // SaveDeployState's own DeployStateHost-backed read (the in-proc host path). A plugin caller
 // (out-of-process command:check / command:deploy) injects its OWN loader-backed reader
-// (loaderkit.LoadHostDeployConfigViaExecutor), so PersistBedDeployOverrides does not require the
+// so PersistBedDeployOverrides does not require the
 // DeployStateHost package var -- the same reader-callback shape SaveDeployConfig and
 // SaveDeployState use.
 //
 // ctx carries the invocation's RunEnv (a bed's CHARLY_DEPLOY_CONFIG): SaveDeployState resolves the
 // overlay path from it, so a bed's persist writes the BED's temp overlay, never the operator's real
-// ~/.config/charly/charly.yml. Without it a roster bed's member persist landed in the real overlay
-// (measured live after os.Setenv isolation was retired).
+// ~/.config/charly/charly.yml.
 func PersistBedDeployOverrides(ctx context.Context, name string, node DeployNode, externalInPlace bool, marshalNode func(name string, node *DeployNode) (*yaml.Node, error), read func() (*DeployConfig, error)) {
 	// A LOCAL or EXTERNAL in-place bed never runs `charly config` (it applies candies in
 	// place during `charly deploy add`), so the whole reason PersistBedDeployOverrides exists
@@ -101,7 +91,7 @@ func PersistBedDeployOverrides(ctx context.Context, name string, node DeployNode
 // over the spec value types, beside HostRooted. deploykit keeps a re-export
 // forwarder (deploy_ops_aliases.go) so its charly callers compile unchanged.
 
-// WaitForVmSshReady + WaitForContainerReady (the deploy-venue readiness GATES) moved to
+// WaitForVmSshReady + WaitForContainerReady (the deploy-venue readiness GATES) are in
 // spec/exec (spec/exec/venue_wait.go) -- pure process-driving pollers over spec/exec executors
 // and spec readiness primitives, with no bed-session coupling. candy/plugin-check's bed runner
 // calls specexec.WaitFor* directly.

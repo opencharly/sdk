@@ -1,12 +1,12 @@
 package deploykit
 
-// image_resolve.go — W3.7's ONE resolution order for a reference, whatever the
+// image_resolve.go — the ONE resolution order for a reference, whatever the
 // engine:
 //
 //  1. present in the target store                     → use it
 //  2. present in the charly image store               → import into the target
 //  3. present in the registry                         → pull into the target
-//  4. otherwise `build:ensure` (W3.6)                 → then step 2
+//  4. otherwise `build:ensure`                        → then step 2
 //
 // An empty tag resolves to the newest CalVer across the target store and the
 // charly store.
@@ -15,10 +15,8 @@ package deploykit
 // its OCI layout. That layout — the `oci-layout` marker, one `index.json`,
 // `blobs/<alg>/<digest>`, the atomic index rewrite under a cross-process lock, and
 // the `io.containerd.image.name` export annotation — lives in `sdk/storekit` as the
-// named `registry` store under the ONE cache root. A layout reader/writer written
-// here would be the R2 duplication the store move (opencharly/sdk#460) existed to
-// remove, so the production CharlyImageSource below is the store's own answer with
-// no layout knowledge of its own.
+// images of the one store. This file
+// knows nothing of that layout: CharlyImageSource below asks the store.
 
 import (
 	"context"
@@ -75,8 +73,8 @@ type RegistryProbe interface {
 	Has(ctx context.Context, ref string) (bool, error)
 }
 
-// BuildEnsure builds one reference into the charly image store (W3.6's
-// `build:ensure`). It is a hook so the resolver stays free of the build drive.
+// BuildEnsure builds one reference into the charly image store
+// (`build:ensure`). It is a hook so the resolver stays free of the build drive.
 type BuildEnsure func(ctx context.Context, ref string) error
 
 // ImageResolver owns the resolution order for one caller. Every dependency is
@@ -92,7 +90,7 @@ type ImageResolver struct {
 	Build BuildEnsure
 }
 
-// ResolveImage resolves ref against target in the W3.7 order. A bare
+// ResolveImage resolves ref against target in the order above. A bare
 // repository (no tag) first resolves its tag to the newest CalVer in the target
 // and charly stores.
 func (r *ImageResolver) ResolveImage(ctx context.Context, ref string, target ImageStore) (ResolvedImage, error) {
@@ -258,7 +256,7 @@ func splitImageRef(ref string) (repo, tag string) {
 
 // CalVer tag shape: YYYY.DDD.HHMM, every component fixed-width and zero-padded,
 // so a plain string comparison orders them chronologically. The image tag is the
-// git tag WITHOUT the leading `v` (W5.4); a `v`-prefixed tag is still accepted
+// git tag WITHOUT the leading `v`; a `v`-prefixed tag is still accepted
 // and normalised, because that is the same instant in the other spelling.
 const (
 	calverTagLen   = 13 // 4 + 1 + 3 + 1 + 4
@@ -271,7 +269,7 @@ const (
 // charlyImageSource is the PRODUCTION CharlyImageSource: the charly image store as
 // `sdk/storekit` owns it. Every method is the store's own answer — the adapter adds
 // nothing but the context discipline — because a second reading of `index.json`
-// here would be exactly the duplication this move removed.
+// here would be a second implementation of the layout.
 type charlyImageSource struct {
 	store *storekit.ImageStore
 }
@@ -279,8 +277,7 @@ type charlyImageSource struct {
 var _ CharlyImageSource = (*charlyImageSource)(nil)
 
 // NewCharlyImageSource opens the charly image store as the resolver's source: the
-// named `registry` store under the cache root, so `CHARLY_CACHE_DIR` is the ONE
-// override that relocates it (D-STORE-1). A caller with no charly store passes nil
+// images of the one store. A caller with no charly store passes nil
 // to ImageResolver instead of a source that would answer for a store nothing wrote.
 func NewCharlyImageSource() (CharlyImageSource, error) {
 	store, err := storekit.OpenImageStore()
@@ -312,12 +309,20 @@ func (s *charlyImageSource) Archive(ctx context.Context, ref string) (string, er
 	return s.store.Archive(ref)
 }
 
-// List returns every reference the store holds, sorted, one per image.
+// List returns every reference to an image of the store, sorted.
 func (s *charlyImageSource) List(ctx context.Context) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s.store.List()
+	refs, err := s.store.References()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		names = append(names, ref.Name)
+	}
+	return names, nil
 }
 
 // calverKey returns the comparison key for a CalVer tag. Anything else (a

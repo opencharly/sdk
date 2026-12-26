@@ -7,17 +7,14 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// capabilities.go — the image's runtime contract (moved from charly/capabilities.go,
-// FLOOR-SLIM Unit 4: zero registry/LoadUnified coupling, pure over spec.BoxMetadata +
-// ExtractMetadata, both already sdk-portable). Every field listed here MUST have an OCI
+// capabilities.go — the image's runtime contract, pure over spec.BoxMetadata +
+// ExtractMetadata. Every field listed here MUST have an OCI
 // label home (CapabilityLabelMap below). This is the "what can this image do, what does
 // it need, what does it provide" view baked into OCI labels at build time and read back
 // at deploy time, with no dependence on the source repo's charly.yml. The self-deploy
 // invariant (`charly deploy from-box`) depends on this list being complete.
 //
-// There is no separate `Capabilities` type: a bare alias is ZERO-ALIASES residue per the
-// kernel/plugin boundary law — an alias is always an R-item regardless of what it aliases —
-// so every consumer references spec.BoxMetadata directly.
+// Every consumer references spec.BoxMetadata directly.
 
 // CapabilityLabelMap names every OCI label that participates in the capabilities
 // contract. Maintained alongside spec.BoxMetadata — adding a field to spec.BoxMetadata
@@ -50,10 +47,9 @@ var CapabilityLabelMap = map[string]string{
 	// Security
 	"Security": spec.LabelSecurity,
 
-	// Networking — image-declared network mode. Tunnel / DNS moved to
-	// DeployNode in schema v4 (deployment choices, no image-declaration
-	// meaning); `acme_email` has since been retired from the contract
-	// (opencharly/spec#379).
+	// Networking — image-declared network mode. Tunnel / DNS are
+	// fields of DeployNode (deployment choices, no image-declaration
+	// meaning).
 	"Network": spec.LabelNetwork,
 
 	// Env / vars
@@ -62,7 +58,7 @@ var CapabilityLabelMap = map[string]string{
 	"PathAppend": spec.LabelPathAppend,
 
 	// Init — auto-detected from candies (see init_config.go ResolveInitSystem).
-	// Engine moved to DeployNode in schema v4 (deploy-host choice).
+	// Engine is a field of DeployNode (deploy-host choice).
 	"Init":         spec.LabelInit,
 	"InitDef":      spec.LabelInitDef,
 	"Service":      spec.LabelService,
@@ -105,11 +101,9 @@ var CapabilityLabelMap = map[string]string{
 	"Description": spec.LabelDescription,
 
 	// Shell-init manifest — three-section (candy/box/deploy) per-shell
-	// rc-snippet contributions. 2026-05 cutover. Read by `charly box
+	// rc-snippet contributions. Read by `charly box
 	// inspect` and `charly deploy from-box`; the Deploy section is
-	// permanently empty today — the deploy-scope `shell:` overlay
-	// authoring field was retired (validation-correctness batch): its
-	// would-be merge, MergeDeployShell, never had a production caller.
+	// always empty, because a deployment has no `shell:` field.
 	"Shell": spec.LabelShell,
 
 	// Acceptance-depth rung (none|build|noagent|agent) gating how deep
@@ -122,11 +116,8 @@ var CapabilityLabelMap = map[string]string{
 // no image-declaration meaning. The completeness check exempts them from
 // CapabilityLabelMap mapping.
 //
-// This list codifies the schema v4 migration note on labels.go: "Tunnel / DNS /
-// Engine moved to DeployNode". The fields stay on spec.BoxMetadata because
-// deploy-mode commands still consume them after MergeDeployOntoMetadata runs — but they
-// never round-trip through OCI labels. (`AcmeEmail` was on this list until
-// opencharly/spec#379 retired the field from the contract altogether.)
+// The fields are on spec.BoxMetadata because deploy-mode commands consume them after
+// MergeDeployOntoMetadata runs — but they never round-trip through OCI labels.
 var DeployOnlyCapabilityFields = map[string]bool{
 	"Tunnel": true,
 	"DNS":    true,

@@ -14,22 +14,11 @@ import (
 // initUnitFiles returns the files in a candy that THIS init claims, globbed from the
 // init's own `candy_file:` patterns.
 //
-// This is what makes `candy_file:` live. The candy scan cannot do it:
-// `loaderkit.ScanCandyManifest` is init-agnostic by construction — it has no init
-// definition in scope — so it collected a hardcoded `*.service` glob into
-// `CandyModel.ServiceFiles`, and `def.CandyFiles` was consulted for init DETECTION
-// only. Two consequences, both silent:
+// This is what makes `candy_file:` live. The scan of the candies cannot do it, because it has
+// no init definition in scope: only here are the candy directory and the resolved init in scope
+// together. So OpenRC's `candy_file: ['*.initd']` finds its files, and an init can add `*.socket`.
 //
-//   - OpenRC's declared `candy_file: ['*.initd']` had never matched a file, because
-//     no `.initd` was ever collected for it to claim.
-//   - An init could not widen its file set at all: adding `*.socket` to the
-//     vocabulary would have been a no-op, since the scan still only found `*.service`.
-//
-// Globbing at the point of USE fixes both, because that is the only place where the
-// candy directory and the resolved init are in scope together.
-//
-// An init that declares no `candy_file:` keeps the historical `*.service` glob, so
-// every existing init definition renders exactly as before.
+// An init that declares no `candy_file:` has the glob `*.service`.
 func initUnitFiles(def *spec.ResolvedInit, layer CandyModel) []string {
 	if def == nil || layer == nil {
 		return nil
@@ -150,9 +139,8 @@ func SetUnsatisfiedInitDependsReporter(f func(boxName, initName, dependsCandy st
 // orderSatisfiesInitDepends reports whether a box's RESOLVED candy order already
 // supplies the init's depends_candy.
 //
-// It has to tolerate a name divergence the de-submodule cutover introduced. A candy
-// repo is named after its REPO, not its entity: ScanRemoteCandy derives a root-level
-// candy's name from path.Base(repoPath), so `@github.com/opencharly/layer-supervisord`
+// A candy at the root of a repository has the name of the repository, not of its
+// entity, so `@github.com/opencharly/layer-supervisord`
 // scans as "layer-supervisord" while the entity it defines — and the one the init's
 // `depends_candy: supervisord` names — is "supervisord". The org wraps entities in
 // `<kind>-<entity>` repos (layer-, pod-, plugin-), so the wrapper prefix is the

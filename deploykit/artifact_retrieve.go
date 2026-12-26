@@ -1,16 +1,14 @@
 package deploykit
 
 // artifact_retrieve.go — retrieves files declared in a candy's `artifacts:` block after the
-// candy's setup has completed on the deploy target (P13-KERNEL fold-in, relocated from
-// charly/layer_artifacts.go). Retrieval uses the DeployExecutor's GetFile back-channel
+// candy's setup has completed on the deploy target. Retrieval uses the DeployExecutor's GetFile back-channel
 // (os.ReadFile on host, `ssh vm sudo cat` on VM, `podman exec cat` via the nested executor on
 // container-in-container cases). Rewrite rules apply literal find/replace against the retrieved
 // content before writing to the operator-side destination. Missing-file handling depends on the
 // artifact's `optional:` flag.
 //
 // waitForArtifactPath's readiness bounds (WaitCapped) are threaded in as a pre-resolved
-// vmshared.ResolvedReadiness PARAMETER rather than resolved here (the ORIGINAL charly-core
-// loadedReadiness() call is LoadUnified-coupled, a core Mechanism this package cannot import) —
+// vmshared.ResolvedReadiness PARAMETER rather than resolved here, because that needs a loaded project:
 // the caller resolves it ONCE per deploy and passes it through, keeping this file pure.
 //
 // Called from the deploy-add path after target.Emit succeeds and any deploy-scope tests pass —

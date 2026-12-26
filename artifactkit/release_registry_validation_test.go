@@ -40,7 +40,7 @@ func TestReadRegistryReleaseValidatesRequestBeforeNetwork(t *testing.T) {
 		{name: "invalid expected digest", budget: fixtureTransferBudget, ref: ref, pin: "sha256:not-a-digest", wantError: "invalid checksum digest length"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+			t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 			var images *storekit.ImageStore
 			if !tc.noStore {
@@ -69,7 +69,7 @@ func TestReadRegistryReleasePublishedPinWithMissingData(t *testing.T) {
 		blob digest.Digest
 	}{{"missing index", index.Digest}, {"missing child manifest", descs[1].Digest}} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+			t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 			images, err := storekit.OpenImageStore()
 			if err != nil {
@@ -80,7 +80,7 @@ func TestReadRegistryReleasePublishedPinWithMissingData(t *testing.T) {
 			if err != nil || got == nil || got.Index != index.Digest {
 				t.Fatalf("could not publish release: %v, %v", got, err)
 			}
-			st := storekit.OpenStoreDir(images.Dir())
+			st := images.Store()
 			path, err := st.BlobPath(tc.blob.String())
 			if err != nil {
 				t.Fatal(err)

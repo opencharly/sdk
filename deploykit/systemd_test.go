@@ -1,6 +1,7 @@
 package deploykit
 
 import (
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -17,7 +18,17 @@ var updateGoldens = false
 
 func TestMain(m *testing.M) {
 	flag.BoolVar(&updateGoldens, "update", false, "regenerate testdata/*.golden")
-	os.Exit(reexectest.Main(m))
+	reexectest.Record()
+	own, err := os.MkdirTemp("", "charly-deploykit-test-") // no test writes into the cache or the runtime directory of the user
+	if err == nil {
+		err = errors.Join(os.Setenv("CHARLY_CACHE_HOME", filepath.Join(own, "cache")), os.Setenv("CHARLY_RUNTIME_DIR", filepath.Join(own, "run")))
+	}
+	if err != nil {
+		panic(err)
+	}
+	code := reexectest.Main(m)
+	_ = os.RemoveAll(own)
+	os.Exit(code)
 }
 
 func checkGolden(t *testing.T, name, got string) {

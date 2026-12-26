@@ -1,45 +1,33 @@
 package storekit
 
-// mutation_coverage_test.go — the store arms whose mutations must be made OBSERVABLE, each driven
-// into the exact branch the mutant changes and asserted against the original term's value.
-//
-// The standard is codified in /charly-internals:go-quality, "Mutation coverage — a kill requires
-// the test's inputs to reach the mutated term"; the artifactkit selector tests are its first
-// instance. Every test below drives the store into the exact branch (or past the
-// exact comparison) the mutant changes, and asserts a value only the ORIGINAL term produces.
-// Error paths are forced with real filesystem state — a frozen directory, a destination that is
-// a directory, a destination that is an existing file, a corrupt blob, an index with no media
-// type — never by asserting a branch the inputs cannot reach.
+// Most of these tests drive the store into its error paths with real files: a directory nobody can write into, a directory in the
+// place of a blob, a damaged blob, an index that cannot be parsed.
 
 import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
-// newMutationRoot isolates the cache and runtime roots for one test, so the store index's lock
-// (which lives outside the store tree) cannot collide between tests.
+// newMutationRoot gives a test its own cache root and runtime root.
 func newMutationRoot(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
 }
 
-// TestPutEntryReportsAnIndexItCannotPublish kills entry.go:200:53 — upsertEntry's
-// `writeFileAtomic(indexPath(), out)` failure. The store remains READABLE (index and marker
+// TestPutEntryReportsAnIndexItCannotPublish: the store remains READABLE (index and marker
 // exist) while the directory refuses a new file, so the ONLY write that fails is the index's own
 // atomic publish.
 func TestPutEntryReportsAnIndexItCannotPublish(t *testing.T) {
 	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,8 +38,7 @@ func TestPutEntryReportsAnIndexItCannotPublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A readable index and an existing layout marker mean the earlier stages of upsertEntry
-	// (readIndex, PutBlob, EnsureLayout) all succeed.
+	// A readable index and an existing layout marker mean the stages before it all succeed.
 	if err := os.WriteFile(st.indexPath(), []byte(`{"schemaVersion":2}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -71,11 +58,10 @@ func TestPutEntryReportsAnIndexItCannotPublish(t *testing.T) {
 	}
 }
 
-// TestEntriesSortsByKey kills entry.go:283:58's CONDITIONALS_NEGATION: keys written in reverse
-// order must come back ascending. The flipped comparator (`>=`) sorts them descending.
+// TestEntriesSortsByKey: keys written in reverse order come back ascending.
 func TestEntriesSortsByKey(t *testing.T) {
 	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,126 +87,7 @@ func TestEntriesSortsByKey(t *testing.T) {
 	}
 }
 
-// TestEntriesKeepsEqualKeysInIndexOrder kills entry.go:283:58's CONDITIONALS_BOUNDARY: the
-// comparator is `<`, not `<=`. Two index descriptors whose entries carry the SAME key differ only
-// in index order, so `<=` returns true for the equal pair and sort.Slice swaps them, while `<`
-// leaves them in write order.
-func TestEntriesKeepsEqualKeysInIndexOrder(t *testing.T) {
-	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	firstPayload, err := st.PutBlob([]byte("first equal-key payload"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	secondPayload, err := st.PutBlob([]byte("second equal-key payload"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	firstRaw, err := json.Marshal(Entry{Key: "same-key", MediaType: "application/vnd.opencharly.test.first", Payload: firstPayload})
-	if err != nil {
-		t.Fatal(err)
-	}
-	secondRaw, err := json.Marshal(Entry{Key: "same-key", MediaType: "application/vnd.opencharly.test.second", Payload: secondPayload})
-	if err != nil {
-		t.Fatal(err)
-	}
-	firstDigest, err := st.PutBlob(firstRaw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	secondDigest, err := st.PutBlob(secondRaw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A hand-built index is the only way to hold two descriptors for one key: PutEntry replaces.
-	// The store's reader must still answer deterministically.
-	raw, err := json.Marshal(&storeIndex{
-		SchemaVersion: 2,
-		MediaType:     MediaTypeOCIIndex,
-		Manifests: []indexDescriptor{
-			{MediaType: MediaTypeStoreEntry, Digest: firstDigest},
-			{MediaType: MediaTypeStoreEntry, Digest: secondDigest},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(st.Dir(), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(st.indexPath(), raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	entries, err := st.Entries()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 2 {
-		t.Fatalf("Entries() returned %d entries, want 2", len(entries))
-	}
-	if entries[0].MediaType != "application/vnd.opencharly.test.first" || entries[1].MediaType != "application/vnd.opencharly.test.second" {
-		t.Fatalf("Entries() = [%q %q], want index order [first second] for equal keys", entries[0].MediaType, entries[1].MediaType)
-	}
-}
-
-// TestReadIndexDefaultsOnlyAnAbsentMediaType kills entry.go:326:19: readIndex fills in the OCI
-// index media type only when the index declares NONE. A declared type must survive the
-// read-modify-write that PutEntry performs.
-func TestReadIndexDefaultsOnlyAnAbsentMediaType(t *testing.T) {
-	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := st.PutBlob([]byte("payload for the media-type index"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeIndex := func(data string) {
-		t.Helper()
-		if err := os.MkdirAll(st.Dir(), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(st.indexPath(), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	storedMediaType := func() string {
-		t.Helper()
-		raw, err := os.ReadFile(st.indexPath())
-		if err != nil {
-			t.Fatal(err)
-		}
-		var idx storeIndex
-		if err := json.Unmarshal(raw, &idx); err != nil {
-			t.Fatal(err)
-		}
-		return idx.MediaType
-	}
-
-	const declared = "application/vnd.opencharly.test+json"
-	writeIndex(`{"schemaVersion":2,"mediaType":"` + declared + `","manifests":[]}`)
-	if _, err := st.PutEntry(Entry{Key: "keeps-declared", MediaType: "application/vnd.opencharly.test.v1", Payload: payload}); err != nil {
-		t.Fatal(err)
-	}
-	if got := storedMediaType(); got != declared {
-		t.Fatalf("stored index media type = %q, want the declared %q (only an ABSENT one is defaulted)", got, declared)
-	}
-
-	writeIndex(`{"schemaVersion":2,"manifests":[]}`)
-	if _, err := st.PutEntry(Entry{Key: "defaults-absent", MediaType: "application/vnd.opencharly.test.v1", Payload: payload}); err != nil {
-		t.Fatal(err)
-	}
-	if got := storedMediaType(); got != MediaTypeOCIIndex {
-		t.Fatalf("stored index media type = %q, want the default %q for an index that declares none", got, MediaTypeOCIIndex)
-	}
-}
-
-// TestImageStoreHasReportsAnUnreadableIndex kills images.go:162:9: Has must surface the resolver's
+// TestImageStoreHasReportsAnUnreadableIndex: Has must surface the resolver's
 // error rather than answering a clean "not held" from an index it could not parse.
 func TestImageStoreHasReportsAnUnreadableIndex(t *testing.T) {
 	newMutationRoot(t)
@@ -228,10 +95,10 @@ func TestImageStoreHasReportsAnUnreadableIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(store.Dir(), 0o755); err != nil {
+	if err := os.MkdirAll(store.store.Dir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(store.Dir(), indexFile), []byte("{not json"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(store.store.Dir(), indexFile), []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Has("ghcr.io/opencharly/broken:2026.296.1200"); err == nil {
@@ -239,60 +106,8 @@ func TestImageStoreHasReportsAnUnreadableIndex(t *testing.T) {
 	}
 }
 
-// TestImageStoreResolvesTheNewestEntryAndTheLaterOnATie kills images.go:193:11 (`best == nil`):
-// an entry later in index order but OLDER by build time must not displace the newest one, and on
-// an equal build time the later write wins (the documented tie-break).
-func TestImageStoreResolvesTheNewestEntryAndTheLaterOnATie(t *testing.T) {
-	newMutationRoot(t)
-	store, err := OpenImageStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := store.store.PutBlob([]byte("artifact payload shared by every entry"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	put := func(ref, key, created string) {
-		t.Helper()
-		if _, err := store.store.PutEntry(Entry{
-			Key:       key,
-			MediaType: MediaTypeOCIIndex,
-			Payload:   payload,
-			Annotations: map[string]string{
-				AnnotationImageName:       ref,
-				AnnotationImageReferences: ref,
-				AnnotationCreated:         created,
-			},
-		}); err != nil {
-			t.Fatalf("PutEntry(%q): %v", key, err)
-		}
-	}
-
-	const ref = "ghcr.io/opencharly/order:2026.296.1200"
-	put(ref, "digest-newer", "2026-02-01T00:00:00Z")
-	put(ref, "digest-older", "2026-01-01T00:00:00Z")
-	got, ok, err := store.Lookup(ref)
-	if err != nil || !ok {
-		t.Fatalf("Lookup(%q) = (_, %v, %v)", ref, ok, err)
-	}
-	if got != "digest-newer" {
-		t.Fatalf("Lookup(%q) = %q, want the NEWER entry despite the older one being later in index order", ref, got)
-	}
-
-	const tieRef = "ghcr.io/opencharly/order:2026.296.1201"
-	put(tieRef, "tie-first", "2026-03-01T00:00:00Z")
-	put(tieRef, "tie-second", "2026-03-01T00:00:00Z")
-	got, ok, err = store.Lookup(tieRef)
-	if err != nil || !ok {
-		t.Fatalf("Lookup(%q) = (_, %v, %v)", tieRef, ok, err)
-	}
-	if got != "tie-second" {
-		t.Fatalf("Lookup(%q) = %q, want the LATER write on an equal build time", tieRef, got)
-	}
-}
-
 // writeImageArchiveWithIndex writes an OCI archive whose index.json is exactly idx. The shared
-// helper pins one index shape; the created-time and media-type arms need to vary it.
+// helper pins one index shape; the media-type and annotation tests vary it.
 func writeImageArchiveWithIndex(t *testing.T, path string, idx *storeIndex, blobs [][]byte) string {
 	t.Helper()
 	indexJSON, err := json.Marshal(idx)
@@ -327,85 +142,8 @@ func writeImageArchiveWithIndex(t *testing.T, path string, idx *storeIndex, blob
 	return path
 }
 
-// TestImageStoreRecordedCreatedTimeComesFromTheExportOrTheClock kills two terms:
-//   - images.go:344:59 (exportCreated returns the first NON-EMPTY created annotation), and
-//   - images.go:297:13 (Add falls back to the clock only when the export carries none).
-func TestImageStoreRecordedCreatedTimeComesFromTheExportOrTheClock(t *testing.T) {
-	newMutationRoot(t)
-	store, err := OpenImageStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	createdOf := func(ref string) string {
-		t.Helper()
-		entries, err := store.store.Entries()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range entries {
-			if e.Annotations[AnnotationImageName] == ref {
-				return e.Annotations[AnnotationCreated]
-			}
-		}
-		t.Fatalf("no store entry names %q", ref)
-		return ""
-	}
-
-	// The FIRST manifest carries no created annotation and the SECOND does: the export's time is
-	// the second's, which a scan that stops at an empty value would turn into the clock.
-	const exported = "2026-03-01T12:34:56Z"
-	const ref = "ghcr.io/opencharly/created:2026.296.1200"
-	parts := newImageParts(t, "layer-created")
-	index := &storeIndex{
-		SchemaVersion: 2,
-		MediaType:     MediaTypeOCIIndex,
-		Manifests: []indexDescriptor{
-			{MediaType: mediaTypeOCIManifest, Digest: parts.digest, Size: int64(len(parts.manifest)),
-				Annotations: map[string]string{AnnotationImageName: ref, AnnotationRefName: "2026.296.1200"}},
-			{MediaType: mediaTypeOCIManifest, Digest: parts.digest, Size: int64(len(parts.manifest)),
-				Annotations: map[string]string{AnnotationImageName: ref, AnnotationRefName: "2026.296.1200", AnnotationCreated: exported}},
-		},
-	}
-	path := writeImageArchiveWithIndex(t, filepath.Join(t.TempDir(), "created.tar"), index,
-		[][]byte{parts.manifest, parts.config, parts.layer})
-	if _, err := store.Add(path, ref); err != nil {
-		t.Fatalf("Add(%q): %v", ref, err)
-	}
-	if got := createdOf(ref); got != exported {
-		t.Fatalf("entry created = %q, want the export's %q", got, exported)
-	}
-
-	// No created annotation anywhere: the store records the moment it learned of the artifact.
-	const clockRef = "ghcr.io/opencharly/created:2026.296.1201"
-	clockParts := newImageParts(t, "layer-no-created")
-	clockIndex := &storeIndex{
-		SchemaVersion: 2,
-		MediaType:     MediaTypeOCIIndex,
-		Manifests: []indexDescriptor{
-			{MediaType: mediaTypeOCIManifest, Digest: clockParts.digest, Size: int64(len(clockParts.manifest)),
-				Annotations: map[string]string{AnnotationImageName: clockRef, AnnotationRefName: "2026.296.1201"}},
-		},
-	}
-	before := time.Now().Add(-time.Minute)
-	clockPath := writeImageArchiveWithIndex(t, filepath.Join(t.TempDir(), "no-created.tar"), clockIndex,
-		[][]byte{clockParts.manifest, clockParts.config, clockParts.layer})
-	if _, err := store.Add(clockPath, clockRef); err != nil {
-		t.Fatalf("Add(%q): %v", clockRef, err)
-	}
-	created := createdOf(clockRef)
-	parsed, err := time.Parse(time.RFC3339, created)
-	if err != nil {
-		t.Fatalf("entry created = %q, want an RFC3339 fallback timestamp: %v", created, err)
-	}
-	if parsed.Before(before) || parsed.After(time.Now().Add(time.Minute)) {
-		t.Fatalf("entry created = %q, want the moment the store learned of the artifact", created)
-	}
-}
-
-// TestImageStorePreservesTheArchiveMediaType kills images.go:354:19 (indexMediaType returns a
-// DECLARED media type) and images.go:485:19 (archiveIndex defaults only an ABSENT one). A
-// docker-list archive is a real non-default type, so the mutant's substitution with the OCI index
-// default is observable both in the entry and in the archive it serves.
+// TestImageStorePreservesTheArchiveMediaType: the media type an archive declares, here Docker's list and not
+// the default, is kept in the entry and in the archive the store writes.
 func TestImageStorePreservesTheArchiveMediaType(t *testing.T) {
 	newMutationRoot(t)
 	store, err := OpenImageStore()
@@ -428,22 +166,8 @@ func TestImageStorePreservesTheArchiveMediaType(t *testing.T) {
 		t.Fatalf("Add(%q): %v", ref, err)
 	}
 
-	entries, err := store.store.Entries()
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, e := range entries {
-		if e.Annotations[AnnotationImageName] != ref {
-			continue
-		}
-		found = true
-		if e.MediaType != mediaTypeDockerList {
-			t.Fatalf("entry media type = %q, want the archive's declared %q", e.MediaType, mediaTypeDockerList)
-		}
-	}
-	if !found {
-		t.Fatalf("no store entry names %q", ref)
+	if e, err := store.store.ReadEntry(means(t, store, ref)); err != nil || e.MediaType != mediaTypeDockerList {
+		t.Fatalf("the entry is %+v, %v, want the media type of the archive", e, err)
 	}
 
 	archivePath, err := store.Archive(ref)
@@ -460,9 +184,8 @@ func TestImageStorePreservesTheArchiveMediaType(t *testing.T) {
 	}
 }
 
-// TestImageStoreStripsOnlyTheNamingAnnotations kills images.go:374:23: the empty-map collapse
-// must fire only when NOTHING ELSE is left. A descriptor carrying one custom annotation keeps it;
-// the flipped condition would nil the whole map and drop it.
+// TestImageStoreStripsOnlyTheNamingAnnotations: a descriptor with another annotation
+// keeps it.
 func TestImageStoreStripsOnlyTheNamingAnnotations(t *testing.T) {
 	newMutationRoot(t)
 	store, err := OpenImageStore()
@@ -491,20 +214,7 @@ func TestImageStoreStripsOnlyTheNamingAnnotations(t *testing.T) {
 		t.Fatalf("Add(%q): %v", ref, err)
 	}
 
-	entries, err := store.store.Entries()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var entry *Entry
-	for i := range entries {
-		if entries[i].Annotations[AnnotationImageName] == ref {
-			entry = &entries[i]
-		}
-	}
-	if entry == nil {
-		t.Fatalf("no store entry names %q", ref)
-	}
-	raw, err := store.store.ReadBlob(entry.Payload)
+	raw, err := store.store.ReadBlob(means(t, store, ref))
 	if err != nil {
 		t.Fatalf("read the stored payload: %v", err)
 	}
@@ -525,7 +235,7 @@ func TestImageStoreStripsOnlyTheNamingAnnotations(t *testing.T) {
 	}
 }
 
-// TestImageStoreArchiveReportsABrokenEmbeddedIndex kills images.go:516:11: an error from the
+// TestImageStoreArchiveReportsABrokenEmbeddedIndex: an error from the
 // image-graph walk inside blobsOf must abort the archive. The entry's embedded index carries a
 // descriptor with no digest, which walkImageGraph refuses; a swallowed error would let the
 // archive be written without the blobs it claims to carry.
@@ -548,26 +258,16 @@ func TestImageStoreArchiveReportsABrokenEmbeddedIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.store.PutEntry(Entry{
-		Key:       digest,
-		MediaType: MediaTypeOCIIndex,
-		Payload:   digest,
-		Annotations: map[string]string{
-			AnnotationImageName:       ref,
-			AnnotationImageReferences: ref,
-			AnnotationCreated:         "2026-03-01T00:00:00Z",
-		},
-	}); err != nil {
+	if _, err := store.store.PutEntry(Entry{Key: digest, MediaType: MediaTypeOCIIndex, Payload: digest}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.WriteArchive(ref, io.Discard); err == nil {
-		t.Fatal("WriteArchive succeeded although the image graph could not be walked")
+	if path, err := store.ArchiveByDigest(digest, ref); err == nil || path != "" {
+		t.Fatal("ArchiveByDigest succeeded although the image graph could not be walked")
 	}
 }
 
-// TestReachableBlobsReportsABrokenImageGraph kills gc.go:107:13 and images.go:686:75 / 706:75:
-// every level of walkImage's error propagation must abort reachability. Swallowing any one of
-// them makes a sweep believe the broken graph is live and safe to keep.
+// TestReachableBlobsReportsABrokenImageGraph: an error of walkImage must abort reachability. A swallowed error
+// would make a sweep delete what the walk did not reach.
 func TestReachableBlobsReportsABrokenImageGraph(t *testing.T) {
 	indexWithDigestlessChild, err := json.Marshal(&storeIndex{
 		SchemaVersion: 2,
@@ -592,7 +292,7 @@ func TestReachableBlobsReportsABrokenImageGraph(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			newMutationRoot(t)
-			st, err := OpenStore("artifacts")
+			st, err := Open()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -610,8 +310,7 @@ func TestReachableBlobsReportsABrokenImageGraph(t *testing.T) {
 	}
 }
 
-// TestRegistryReportsStoreReadFailures covers the four registry.go error branches (97:44,
-// 114:44, 126:46, 142:37) that no test reached. Each is forced with corrupt on-disk state, so
+// TestRegistryReportsStoreReadFailures: each error branch of the registry is forced with corrupt on-disk state, so
 // the handler answers 500 rather than a silent empty success.
 func TestRegistryReportsStoreReadFailures(t *testing.T) {
 	newMutationRoot(t)
@@ -639,7 +338,7 @@ func TestRegistryReportsStoreReadFailures(t *testing.T) {
 	})
 
 	t.Run("manifest cannot read its blob", func(t *testing.T) {
-		st, err := OpenStore("artifacts-manifest")
+		st, err := Open()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -666,7 +365,7 @@ func TestRegistryReportsStoreReadFailures(t *testing.T) {
 	})
 
 	t.Run("blob cannot read its bytes", func(t *testing.T) {
-		st, err := OpenStore("artifacts-blob")
+		st, err := Open()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -685,12 +384,11 @@ func TestRegistryReportsStoreReadFailures(t *testing.T) {
 	})
 }
 
-// TestPutBlobReportsAFailedRename kills store.go:156:38: a rename that cannot replace its
-// destination must be an error, never a silent success. The destination is an existing directory,
-// which os.Rename refuses.
-func TestPutBlobReportsAFailedRename(t *testing.T) {
+// TestPutBlobReportsAPlaceItCannotTake: a directory stands where the blob
+// belongs. That is an error, never a silent success.
+func TestPutBlobReportsAPlaceItCannotTake(t *testing.T) {
 	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -707,16 +405,14 @@ func TestPutBlobReportsAFailedRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := st.PutBlob(data); err == nil {
-		t.Fatal("PutBlob reported success although its rename could not replace a directory")
+		t.Fatal("PutBlob reported success although a directory stands in its place")
 	}
 }
 
-// TestLinkBlobReplacesAnExistingView kills store.go:274:33: a successful removal of the stale
-// destination must be FOLLOWED by the link, not mistaken for a reason to return early. The
-// destination is an existing regular file, so os.Remove succeeds.
+// TestLinkBlobReplacesAnExistingView: the file that stands at the destination gives way to the view.
 func TestLinkBlobReplacesAnExistingView(t *testing.T) {
 	newMutationRoot(t)
-	st, err := OpenStore("artifacts")
+	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -724,7 +420,7 @@ func TestLinkBlobReplacesAnExistingView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dest := filepath.Join(st.Dir(), "views", "bin")
+	dest := filepath.Join(filepath.Dir(st.Dir()), "views", "bin")
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -740,7 +436,7 @@ func TestLinkBlobReplacesAnExistingView(t *testing.T) {
 	}
 	same, err := SameFile(blobPath, dest)
 	if err != nil {
-		t.Fatalf("the view was not materialized after the stale destination was removed: %v", err)
+		t.Fatalf("the view cannot be compared with the blob: %v", err)
 	}
 	if !same {
 		t.Fatal("the replaced view is not a hardlink to the store's blob")

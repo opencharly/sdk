@@ -21,10 +21,8 @@ import (
 // (deploy_state.go) and the pure helpers (ScopeVolumesToDeployKey / DescriptionInfo /
 // IsSameBaseBox / RemoveBySource / RemoveByExactSource / Named).
 //
-// ONE of these bodies reaches a core Mechanism the SDK cannot import — the unified LOADER
-// (LoadUnified → uf.ProjectDeployConfig), reached through the DeployStateHost seam below
-// (filled by charly at init). The process-shared deploy-config FLOCK is a kind-blind kit
-// primitive (kit.AcquireFileLock) called directly; the deploy-kind-specific marshal (the
+// The loader of a per-host charly.yml is not in this module: DeployStateHost below is the seam for it. The lock of
+// the per-host config is perhost.Lock, which MutateDeployConfig holds. The deploy-kind-specific marshal (the
 // struct-body → compact node-form transform)
 // is the caller's responsibility, supplied as a callback to the kind-blind SaveDeployConfig
 // shell. ExportAllBox takes the spec.ResolvedProject envelope the
@@ -34,56 +32,37 @@ import (
 // seams (the plugin-vm precedent); these bodies are the shared library those seams and the
 // charly command family both call.
 
-// StateHostMechanisms carries the ONE host-side Mechanism the state-file load/save bodies need
-// but the SDK cannot import: the unified LOADER (LoadUnified → uf.ProjectDeployConfig), reached
-// through LoadUnifiedDeployConfig. charly/ fills it at init (RegisterDeployStateHost); a plugin
-// or SDK consumer that does not register it gets nil-safe no-ops from the write paths (the read
-// paths fall back to the kit-only file path when the seam is absent).
+// StateHostMechanisms holds the one function the load and save bodies need and this module does not have: the loader of
+// a per-host charly.yml. A program that has the loader registers it with RegisterDeployStateHost. Without it
+// SaveDeployState and CleanDeployEntry do nothing unless the caller gives a reader, and LoadDeployConfig finds no file.
 //
-// E/M justification (the kernel/plugin boundary law): LoadUnifiedDeployConfig is a kind-blind
-// MECHANISM (M) — it loads ANY per-host charly.yml through the unified loader and returns its
-// ProjectDeployConfig, never branching on a deploy kind. It lives in the seam (not in deploykit
-// directly) ONLY because the LoadUnified orchestration has not yet relocated to sdk/loaderkit:
-// once that lands, plugin-fleet calls loaderkit.LoadUnified directly and this seam goes entirely.
-// The deploy-kind-specific marshal is NOT here -- it is the caller's responsibility, supplied as
-// a callback to SaveDeployConfig (a kind-blind file shell). This seam field is removed when the
-// LoadUnified orchestration lands.
+// The loader never branches on a deploy kind, and the deploy-kind-specific marshal is NOT here: it is the caller's
+// responsibility, supplied as a callback to SaveDeployConfig.
 type StateHostMechanisms struct {
-	// LoadUnifiedDeployConfig loads a per-host charly.yml configDir through the unified
-	// loader and returns its ProjectDeployConfig (or nil, nil when absent / empty).
+	// LoadUnifiedDeployConfig loads the per-host charly.yml of configDir and returns its
+	// deployments (or nil, nil when absent / empty).
 	LoadUnifiedDeployConfig func(configDir string) (*DeployConfig, error)
 }
 
-// DeployStateHost is the seam charly fills at init. Nil-safe: the write paths (SaveDeployState /
-// CleanDeployEntry) no-op when it is nil; LoadDeployConfig returns (nil, nil) (absent file) so
+// DeployStateHost is what RegisterDeployStateHost was given. Nil-safe: the write paths (SaveDeployState /
+// CleanDeployEntry) no-op when it is nil and the caller gives no reader; LoadDeployConfig returns (nil, nil) (absent file) so
 // the read-only validate/inspect paths work without a registration. A plugin/SDK consumer that
 // never writes the per-host ledger leaves it nil.
 var DeployStateHost *StateHostMechanisms
 
-// RegisterDeployStateHost is the charly init hook (called once from package main at startup).
+// RegisterDeployStateHost gives this module the loader of a per-host charly.yml.
 func RegisterDeployStateHost(h *StateHostMechanisms) {
 	if h != nil {
 		DeployStateHost = h
 	}
 }
 
-// LoadDeployConfig reads the per-host deploy overlay (~/.config/charly/charly.yml) through the
-// unified loader — the SAME LoadUnified path as every project charly.yml. Returns nil, nil if
-// the file doesn't exist. The LoadUnified hop reaches core through
-// DeployStateHost.LoadUnifiedDeployConfig.
+// LoadDeployConfig reads the per-host deploy overlay (~/.config/charly/charly.yml) through
+// DeployStateHost.LoadUnifiedDeployConfig. Returns nil, nil if the file doesn't exist.
 //
 // ctx is REQUIRED: it carries the invocation's RunEnv (spec.WithRunEnv) so a concurrent
-// in-process bed roster reads its OWN overlay rather than the operator's process env. There is no
-// trailing-variadic form that falls back to the process env when omitted -- that was the fail-open
-// default -- so every caller (in-tree and any out-of-tree plugin consumer) that omits ctx fails
-// to compile.
-//
-// Every transform the old bespoke parser did — the `images:` legacy-key reject, the
-// deployment-tree / required-box: / preemptible / ephemeral-naming validation, and the
-// ephemeral→disposable auto-promotion — runs INSIDE LoadUnified (its version gate + the
-// deploy-validation block subsume the legacy check; the ephemeral/naming validators +
-// promotion were consolidated there so a PROJECT charly.yml's inline deploy: entries get them
-// too — R3, one path).
+// in-process bed roster reads its OWN overlay rather than the operator's process env. Nothing
+// falls back to the process env: a caller without a ctx does not compile.
 func LoadDeployConfig(ctx context.Context) (*DeployConfig, error) {
 	path, err := kit.DefaultDeployConfigPath(ctx)
 	if err != nil {
@@ -91,10 +70,8 @@ func LoadDeployConfig(ctx context.Context) (*DeployConfig, error) {
 	}
 	configDir := filepath.Dir(path)
 
-	// Host-file-existence guard: a host still on the legacy `deploy.yml` filename would
-	// otherwise silently lose its overlay (LoadUnified reads charly.yml only when the project
-	// is already at HEAD). Fail loud with the migration hint — mirrors the old
-	// hasLegacyImagesKey safety.
+	// A host whose file has the name `deploy.yml` would lose its overlay without a word, so that is an error that says
+	// what to do.
 	if legacy := filepath.Join(configDir, "deploy.yml"); kit.FileExists(legacy) && !kit.FileExists(path) {
 		return nil, fmt.Errorf(
 			"per-host deploy overlay at %s uses the legacy `deploy.yml` filename — rename it to charly.yml (the unified per-host config)",
@@ -112,8 +89,7 @@ func LoadDeployConfig(ctx context.Context) (*DeployConfig, error) {
 	if dc != nil {
 		return dc, nil
 	}
-	// A present-but-empty config still returns a non-nil DeployConfig (matching the old
-	// bespoke parser), so callers that range/index dc.Deploy without a nil guard keep working
+	// A present-but-empty config still returns a non-nil DeployConfig, so callers that range/index dc.Deploy without a nil guard keep working
 	// after an overlay's last entry is removed.
 	return &DeployConfig{}, nil
 }
@@ -144,19 +120,14 @@ func PruneEmptyProvides() DeployConfigSaveOption {
 //
 // failsafeRead is the config re-read the write path performs for its data-safety guard (below).
 // A nil failsafeRead falls back to LoadDeployConfig — the DeployStateHost-backed host read, so
-// an IN-PROCESS host caller passes nil and behaves exactly as before. A plugin caller that is
-// NOT guaranteed to hold the charly-init DeployStateHost registration (an out-of-process
-// command:deploy) passes its OWN loader-backed reader (loaderkit.LoadHostDeployConfigViaExecutor),
+// a caller in a program that registered one passes nil. A plugin caller that is
+// NOT guaranteed to hold the DeployStateHost registration (an out-of-process
+// command:deploy) passes its OWN loader-backed reader,
 // so SaveDeployConfig does not depend on the DeployStateHost package var to re-check the on-disk
 // file. Follows the marshalNode-param precedent: the host-coupled leg is injected, not hard-wired.
 //
-// NAMED EXIT for the nil-failsafeRead branch: it is DI serving the still-in-proc host callers
-// (enc_probe / status_flat / vm state, RemoveVmDeployEntry), NOT a transitional shim — the
-// migrated caller (command:deploy) already never passes nil. The nil path dies when the LAST of
-// those host callers migrates plugin-side in its own deferred cone (enc floor / check-cone).
-//
 // THE LOCK: this is the lock-held writer of the per-host config, not a bare one. Its runtime caller
-// is MutateDeployConfig (below), which holds deploykit's cycle lock — perhost.Lock, the SAME
+// is MutateDeployConfig (deploy_config_cycle.go), which holds deploykit's cycle lock — perhost.Lock, the SAME
 // `<path>.lock` every other per-host writer takes (the git-ref cache, the install ledger, the system
 // populator). It therefore writes through perhost.Apply, the shared atomic mechanics, and does NOT
 // acquire the lock again: flock is per-open-file-description, so a second acquire in the same
@@ -212,8 +183,7 @@ func SaveDeployConfig(dc *DeployConfig, marshalNode func(name string, node *Depl
 	// local system info (`system:`). A deploy write must PRESERVE the other sections — the
 	// GitClient, the ledger, and the system populator write their own sections to the same file
 	// — so it updates only the provides/deploy keys of the CURRENT document, never clobbering
-	// cache/ledger/system. The schema-version stamp is GONE (the schema-versioning removal
-	// cutover): the file carries no schema stamp, only the authored/provides/deploy keys.
+	// cache/ledger/system. The file carries no schema stamp, only the authored/provides/deploy keys.
 	return perhost.Apply(path, func(root *yaml.Node) (bool, error) {
 		// The fail-safe re-read runs INSIDE the locked section, so the check and the write see
 		// the same bytes: a config that passes here cannot have been replaced before the rename.
@@ -264,8 +234,7 @@ func SaveDeployConfig(dc *DeployConfig, marshalNode func(name string, node *Depl
 
 // reservedDeployKeys are the top-level keys that are NOT deploy entries: the reserved #NodeDoc
 // directives — read from the contract's ONE list (spec.DocDirectives), so a directive the schema
-// adds or retires (`default:`, `section:`, the retired `defaults:`) can never disagree with this
-// writer — plus `sidecar` and the legacy `version` stamp, which a per-host file may still carry.
+// adds or drops can never disagree with this writer — plus `sidecar` and the legacy `version` stamp, which a per-host file may still carry.
 var reservedDeployKeys = func() map[string]bool {
 	m := map[string]bool{"version": true, "sidecar": true}
 	for _, d := range spec.DocDirectives {
@@ -511,9 +480,8 @@ func ExportAllBox(rp *spec.ResolvedProject) *DeployConfig {
 	sort.Strings(names)
 	for _, name := range names {
 		view := rp.Boxes[name]
-		// Schema v4: Tunnel / DNS / Engine are not sourced from BoxConfig (they are
-		// deploy-only). `acme_email` was retired from the contract entirely
-		// (opencharly/spec#379) — it is neither a box nor a deploy field any more.
+		// Tunnel / DNS / Engine are not sourced from BoxConfig (they are
+		// deploy-only).
 		entry := DeployNode{
 			Description: view.Description,
 			Env:         view.Env,

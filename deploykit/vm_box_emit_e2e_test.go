@@ -114,7 +114,7 @@ func TestEmitVmBox_RemovesTheExportWhenTheBridgeFails(t *testing.T) {
 }
 
 // TestEmitVmBoxAt_StagesUnderTheCacheRootNotTMPDIR proves the build context is staged in the
-// cache root's staging store, not in $TMPDIR: the store exists after the emit (only the staging
+// cache root's staging directory, not in $TMPDIR: it exists after the emit (only the staging
 // path creates it), it is empty (the emit removed its tree), and $TMPDIR holds no emit tree.
 func TestEmitVmBoxAt_StagesUnderTheCacheRootNotTMPDIR(t *testing.T) {
 	isolateDaemonRoots(t)
@@ -140,10 +140,10 @@ func TestEmitVmBoxAt_StagesUnderTheCacheRootNotTMPDIR(t *testing.T) {
 	}
 	left, err := os.ReadDir(filepath.Join(cache, "staging"))
 	if err != nil {
-		t.Fatalf("the staging store was not used: %v", err)
+		t.Fatalf("the staging directory was not used: %v", err)
 	}
 	if len(left) != 0 {
-		t.Fatalf("staging store holds %d leftover entries after the emit", len(left))
+		t.Fatalf("the staging directory holds %d leftover entries after the emit", len(left))
 	}
 	if m, _ := filepath.Glob(filepath.Join(tmp, "vm-box-emit-*")); len(m) != 0 {
 		t.Fatalf("the emit staged in TMPDIR: %v", m)

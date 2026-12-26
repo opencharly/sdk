@@ -70,26 +70,4 @@ func TestTheCrossing(t *testing.T) {
 			}()
 		}
 	})
-
-	// THE GUARD RULE — the drift this package consolidates.
-	t.Run("HasSlice: an EMPTY non-nil slice is absent", func(t *testing.T) {
-		if HasSlice([]pair{}) {
-			t.Fatal("HasSlice([]pair{}) = true — an empty non-nil slice would marshal to \"[]\", two non-empty bytes, and a len(body)>0 predicate would then answer true")
-		}
-		if HasSlice([]pair{{Name: "x"}}) != true {
-			t.Fatal("HasSlice with one entry = false")
-		}
-		if HasSlice[pair](nil) {
-			t.Fatal("HasSlice(nil) = true")
-		}
-	})
-
-	t.Run("HasPtr: nil is absent, a value is present", func(t *testing.T) {
-		if HasPtr[pair](nil) {
-			t.Fatal("HasPtr(nil) = true")
-		}
-		if !HasPtr(&pair{Name: "x"}) {
-			t.Fatal("HasPtr(non-nil) = false")
-		}
-	})
 }

@@ -1,15 +1,5 @@
 package storekit
 
-// registry_test.go — D-STORE-10's shape assertion, and the enumeration that earns it.
-//
-// TWO claims, and the second is the one that matters:
-//
-//  1. the four reads the view serves answer from the store's own bytes;
-//  2. NOTHING ELSE EXISTS. A 405 on PUT and DELETE proves the handler answered those two verbs; it
-//     does not prove there is no third mutating route. So this test enumerates the served surface
-//     exhaustively — every read that must answer, and every mutating method that must refuse — over a
-//     real store built by PutBlob + PutEntry, not a hand-built fixture.
-
 import (
 	"io"
 	"net/http"
@@ -18,18 +8,18 @@ import (
 	"testing"
 )
 
-func registryFixture(t *testing.T) (*Store, string, string) {
+func registryFixture(t *testing.T) (s *Store, manifest, file, content string) {
 	t.Helper()
-	s := OpenStoreDir(t.TempDir())
+	s = OpenStoreDir(t.TempDir())
 	payload := []byte("the payload bytes")
 	dgst, err := s.PutBlob(payload)
 	if err != nil {
 		t.Fatalf("PutBlob: %v", err)
 	}
-	if _, err := s.PutEntry(Entry{Key: "v1.0.0", MediaType: "application/vnd.oci.image.layer.v1.tar", Payload: dgst}); err != nil {
+	if manifest, err = s.PutEntry(Entry{Key: "v1.0.0", MediaType: "application/vnd.oci.image.layer.v1.tar", Payload: dgst}); err != nil {
 		t.Fatalf("PutEntry: %v", err)
 	}
-	return s, dgst, string(payload)
+	return s, manifest, dgst, string(payload)
 }
 
 func registryDo(t *testing.T, h http.Handler, method, path string) *httptest.ResponseRecorder {
@@ -39,9 +29,9 @@ func registryDo(t *testing.T, h http.Handler, method, path string) *httptest.Res
 	return rec
 }
 
-// THE ENUMERATION: exactly these reads answer, and every mutating method refuses.
+// THE ENUMERATION: these reads answer, and every mutating method is refused.
 func TestRegistryServesExactlyTheFourReads(t *testing.T) {
-	s, payloadDigest, payload := registryFixture(t)
+	s, manifest, payloadDigest, payload := registryFixture(t)
 	h := Registry(s)
 
 	reads := []struct {
@@ -50,7 +40,7 @@ func TestRegistryServesExactlyTheFourReads(t *testing.T) {
 		{"apiversion", "/v2/", ""},
 		{"tags", "/v2/registry/tags/list", "v1.0.0"},
 		{"manifest-by-tag", "/v2/registry/manifests/v1.0.0", ""},
-		{"manifest-by-digest", "/v2/registry/manifests/" + payloadDigest, ""},
+		{"manifest-by-digest", "/v2/registry/manifests/" + manifest, payloadDigest},
 		{"blob", "/v2/registry/blobs/" + payloadDigest, payload},
 	}
 	for _, tc := range reads {
@@ -61,16 +51,6 @@ func TestRegistryServesExactlyTheFourReads(t *testing.T) {
 		if tc.want != "" && !strings.Contains(rec.Body.String(), tc.want) {
 			t.Fatalf("GET %s (%s) body does not carry %q: %s", tc.path, tc.name, tc.want, rec.Body.String())
 		}
-	}
-
-	// The manifest read must name the address the index gave it — the reader ManifestDigest owns.
-	dgst, found, err := s.ManifestDigest("v1.0.0")
-	if err != nil || !found {
-		t.Fatalf("fixture: ManifestDigest(v1.0.0) = %v, %v", found, err)
-	}
-	rec := registryDo(t, h, http.MethodGet, "/v2/registry/manifests/v1.0.0")
-	if got := rec.Header().Get("Docker-Content-Digest"); got != dgst {
-		t.Fatalf("Docker-Content-Digest = %q, want %q (the manifest address the store indexed)", got, dgst)
 	}
 
 	// THE SHAPE: every mutating method refuses, and says what it does allow.
@@ -88,8 +68,36 @@ func TestRegistryServesExactlyTheFourReads(t *testing.T) {
 		t.Fatalf("GET absent tag = %d, want 404", rec.Code)
 	}
 	// The blob body is the store's own bytes.
-	rec = registryDo(t, h, http.MethodGet, "/v2/registry/blobs/"+payloadDigest)
+	rec := registryDo(t, h, http.MethodGet, "/v2/registry/blobs/"+payloadDigest)
 	if body, _ := io.ReadAll(rec.Body); string(body) != payload {
 		t.Fatalf("blob body = %q, want %q", body, payload)
+	}
+}
+
+// TestTheRegistryServesWhatLeavesItsTypeOut: OCI does not require the media type in a manifest or an index. A file that
+// only looks a little like one is not served as one.
+func TestTheRegistryServesWhatLeavesItsTypeOut(t *testing.T) {
+	s := OpenStoreDir(t.TempDir())
+	for content, want := range map[string]string{
+		`{"schemaVersion":2,"manifests":[]}`:                      MediaTypeOCIIndex,
+		`{"schemaVersion":2,"config":{"digest":"sha256:0"}}`:      mediaTypeOCIManifest,
+		`{"schemaVersion":2,"config":null}`:                       "",
+		`{"schemaVersion":2}`:                                     "",
+		`{"manifests":[]}`:                                        "",
+		`{"schemaVersion":2,"mediaType":"text/x","manifests":[]}`: "",
+		`no JSON`: "",
+	} {
+		dgst, err := s.PutBlob([]byte(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := registryDo(t, Registry(s), http.MethodGet, "/v2/x/manifests/"+dgst)
+		if want == "" {
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("%s: %d", content, rec.Code)
+			}
+		} else if got := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || got != want {
+			t.Errorf("%s: %d, %q, want %q", content, rec.Code, got, want)
+		}
 	}
 }

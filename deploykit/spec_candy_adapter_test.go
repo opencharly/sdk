@@ -7,30 +7,19 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestSpecCandyAdapter_HasInit_PerInitLookup is the W9 mutation-site-inventory finding's
-// regression proof: specCandyAdapter.HasInit(initName) must not ignore initName,
-// approximating "does this candy trigger init system X" as `len(ServiceFiles)>0 ||
-// len(Service)>0` — true for ANY init the candy uses, whether or not it matches X. The
-// FIX reads CandyView.InitSystems[initName] directly (the same per-init map the live
-// *Candy.InitSystems field carries, host-completed by PopulateCandyInitSystem).
-//
-// The FAKE and the REAL diverge exactly on a candy with a PACKAGED-ONLY service:
-// entry (use_packaged:, no exec: sibling) whose target init does NOT support packaged
-// services (supervisord: service_schema.supports_packaged: false, e.g.
-// candy/qemu-guest-agent in the main repo) — the FAKE sees Service non-empty and
-// answers true for ANY initName asked, while the REAL correctly answers false for an
-// init that entry never triggers.
+// TestSpecCandyAdapter_HasInit_PerInitLookup: HasInit answers for the init it is asked about, from
+// CandyView.InitSystems, which the host fills. A candy whose only service comes with an OS package triggers no init that
+// lacks support for packaged services, such as supervisord, although it has a service.
 func TestSpecCandyAdapter_HasInit_PerInitLookup(t *testing.T) {
 	m := spec.CandyModel{
 		Name: "qemu-guest-agent-like",
 		// ServiceFiles empty (no bundled *.service file — the unit ships in the OS
-		// package), Service carries ONE packaged-only entry — the exact shape that
-		// fooled the old fake.
+		// package), Service carries ONE packaged-only entry.
 		Service: rawbody.Encode(map[string]spec.Service{"qemu-guest-agent.service": {}}, "service"),
 	}
 	v := spec.CandyView{
 		Name: "qemu-guest-agent-like",
-		// InitSystems is the host-completed per-init map (PopulateCandyInitSystem):
+		// InitSystems is the per-init map the host fills:
 		// this candy's ONLY entry is packaged, and supervisord doesn't support
 		// packaged services, so it correctly triggers NEITHER init here — the
 		// candy relies entirely on the OS package's own systemd unit, not on
@@ -40,8 +29,7 @@ func TestSpecCandyAdapter_HasInit_PerInitLookup(t *testing.T) {
 	adapter := NewSpecCandyModel(m, v)
 
 	if got := adapter.HasInit("supervisord"); got {
-		t.Errorf("HasInit(supervisord) = %v, want false (packaged-only entry; supervisord does not support packaged services) — "+
-			"the OLD fake (len(ServiceFiles)>0 || len(Service)>0) would have wrongly answered true here", got)
+		t.Errorf("HasInit(supervisord) = %v, want false (packaged-only entry; supervisord does not support packaged services)", got)
 	}
 	if got := adapter.HasInit("systemd"); got {
 		t.Errorf("HasInit(systemd) = %v, want false (this candy's InitSystems carries neither entry, matching supervisord not systemd either)", got)
@@ -66,9 +54,7 @@ func TestSpecCandyAdapter_HasInit_PerInitLookup(t *testing.T) {
 
 // TestSpecCandyAdapter_GetPluginRequires proves the adapter reaches the candy's declared
 // inter-plugin dependencies through the resolved view (CandyView.PluginRequires), beside
-// GetPluginSource/GetPluginProviders — the surface the host's requires gate reads. The
-// scan-time half (that populateFromYAML populates the field) is
-// TestScanInlineCandy_PluginRequires in sdk/loaderkit.
+// GetPluginSource/GetPluginProviders — the surface the host's requires gate reads.
 func TestSpecCandyAdapter_GetPluginRequires(t *testing.T) {
 	empty := NewSpecCandyModel(spec.CandyModel{Name: "plain"}, spec.CandyView{Name: "plain"})
 	if got := empty.GetPluginRequires(); len(got) != 0 {
@@ -96,9 +82,8 @@ func TestSpecCandyAdapter_GetPluginRequires(t *testing.T) {
 
 // TestSpecCandyAdapter_AgentProvideAndTerminalProfiles proves the federated-control-plane
 // accessors (AgentProvide/HasAgentProvides/TerminalProfiles) read the identity/graph view's
-// AgentProvide/TerminalProfiles fields — the W9 gap surfaced merging origin/main's control-plane
-// commit into the CandyReader retype: render_baked_metadata.go needs this data through
-// spec.CandyReader with no live *Candy left to read a private field from.
+// AgentProvide/TerminalProfiles fields: render_baked_metadata.go needs this data through
+// spec.CandyReader.
 func TestSpecCandyAdapter_AgentProvideAndTerminalProfiles(t *testing.T) {
 	empty := NewSpecCandyModel(spec.CandyModel{Name: "plain"}, spec.CandyView{Name: "plain"})
 	if empty.HasAgentProvides() {

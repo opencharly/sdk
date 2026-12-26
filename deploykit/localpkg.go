@@ -11,7 +11,7 @@ package deploykit
 //
 // A LocalPkgInstallStep exists only in a check instance: every other package, and every package
 // outside a check instance, comes from its repository as a system package (D-CHK-4). The step's
-// package is built from the running binary + plugins by the charly-packaging node's own project
+// package is built from the running binary by the charly-packaging node's own project
 // (generateLocalPkg → `charly release-package`), then installed through the format's
 // AUTO-RESOLVING local-file install (pacman -U / dnf install / apt-get install), so its
 // dependencies come from the still-configured repository. The package-file glob the install
@@ -51,8 +51,7 @@ import (
 // hostBuilderContext is the template context for a builder's phase.install.host cell. The
 // HOME/PIXI_CACHE_DIR/NPM_CONFIG_PREFIX/CARGO_HOME values are injected by BuilderRunOpts.Env
 // (the cells read them as $HOME/$CARGO_HOME), so the only template-visible datum is the
-// package list (consumed by the aur cell). Relocated from charly/deploy_host_helpers.go (W3) —
-// pure, no *Config/registry dependency, needed by BuildDepPkgsOnHost below.
+// package list (consumed by the aur cell).
 type hostBuilderContext struct {
 	HostHome string
 	Packages []string
@@ -65,9 +64,7 @@ type hostBuilderContext struct {
 // container — the host-side (deploy) analog of the build-time multi-stage, fully config-driven:
 // it renders the builder's phase.install.host cell via the SAME RenderTemplate engine
 // (text/template). HOME/PIXI_CACHE_DIR/NPM_CONFIG_PREFIX/CARGO_HOME are injected by
-// BuilderRunOpts.Env before the script starts. Shared by BuildDepPkgsOnHost (this file) and
-// charly/builder_venue.go's runVenueHomeArtifactBuilder (still core — needs the injected
-// image-resolve/ensure seam, a genuine loader dependency).
+// BuilderRunOpts.Env before the script starts. BuildDepPkgsOnHost (this file) uses it.
 func RenderBuilderScript(s *BuilderStep, hostHome string) (string, error) {
 	if s.BuilderDef == nil {
 		return "", fmt.Errorf("builder %q: no builder definition (BuilderDef unset)", s.Builder)
@@ -105,10 +102,8 @@ type localPkgInstallContext struct {
 // localPkgGlobFromDownload derives the package-file glob from the format's
 // download_template URL. The download URL names the published package file
 // (e.g. "…/charly-${ARCH}.pkg.tar.zst"); the install template globs the staged
-// dir for the same file shape ("*.pkg.tar.zst"). With PkgGlob gone from the
-// schema (the release-package plugin builds packages now), the URL's extension
-// chain is the one stable signal shared by the download leg, the build leg, and
-// the install leg. Returns "" when the URL has no recognizable extension.
+// dir for the same file shape ("*.pkg.tar.zst"). The build leg and the install
+// leg both take the extension of the package file from this URL. Returns "" when the URL has no recognizable extension.
 func localPkgGlobFromDownload(downloadTemplate string) string {
 	base := filepath.Base(downloadTemplate)
 	// filepath.Base("") is "." — an empty/root URL has no file to glob.
@@ -171,10 +166,9 @@ func IsPackageFormat(key string) bool {
 
 // generateLocalPkg builds the IN-DEVELOPMENT package for a disposable check bed
 // via the `charly release-package` plugin,
-// invoked from the in-development binary + plugins. build (nil → discovered
+// invoked from the in-development binary, which carries every built-in plugin (D-PLUG-11). build (nil → discovered
 // defaults: the running charly and its build as this process registered them (kit.ActiveCharly),
-// runtime.GOARCH, the welded plugins built from the packaging project's pins (localDevPluginsDir),
-// `<CandyDir>/charly.yml`); an explicit Binary without a CalVer is asked for its build
+// runtime.GOARCH, `<CandyDir>/charly.yml`); an explicit Binary without a CalVer is asked for its build
 // (kit.CharlyVersionOf). Returns the produced package-file paths
 // in a per-call temp dir. Shared by the deploy-time dev leg (ExecLocalPkgInstall)
 // and the image-build dev leg (renderLocalPkgImageDevInstall) — R3.
@@ -200,7 +194,6 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 			calVer = version
 		}
 	}
-	pluginsDir := build.PluginsDir
 	candyYAML := build.CandyYAML
 	if candyYAML == "" {
 		candyYAML = filepath.Join(s.CandyDir, spec.UnifiedFileName)
@@ -209,7 +202,6 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 	// and chdirs into it, so a path relative to OUR cwd would resolve against a different
 	// directory there. Absolutise against the parent's cwd, which is what they were relative to.
 	binary = absFromHere(binary)
-	pluginsDir = absFromHere(pluginsDir)
 	candyYAML = absFromHere(candyYAML)
 	// The packaging child's project scope is the project that OWNS the candy being packaged —
 	// never the parent's, which is about the BOX being built and may be a submodule that vendors
@@ -231,15 +223,6 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 	if nfpmFormat == "" {
 		return nil, fmt.Errorf("dev-local-pkg: no nFPM format for charly format %q (candy=%s)", s.Format, s.CandyName)
 	}
-	// The welded plugins the package ships are built here from the packaging project's own pins
-	// (localDevPluginsDir) unless the caller hands a directory: a check bed installs the build
-	// under test and never a published plugin set (D-CHK-4).
-	if pluginsDir == "" && !dryRun {
-		var err error
-		if pluginsDir, err = localDevPluginsDir(ctx, binary, childDir); err != nil {
-			return nil, err
-		}
-	}
 	outDir, release, err := proc.MkdirTempHeld("", "charly-localpkg-")
 	if err != nil {
 		return nil, fmt.Errorf("dev-local-pkg: build output tempdir: %w", err)
@@ -257,7 +240,6 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 		"release-package",
 		"--candy", candyYAML,
 		"--binary", binary,
-		"--plugins", pluginsDir,
 		"--version", calVer,
 		"--arch", arch,
 		"--formats", nfpmFormat,
@@ -291,7 +273,7 @@ func generateLocalPkg(ctx context.Context, s *LocalPkgInstallStep, build *spec.L
 // absFromHere resolves p against the CURRENT working directory. Used on every path the packaging
 // child is handed, because that child resolves its own project scope and chdirs into it — a path
 // still relative when it crosses the process boundary would resolve against the child's directory,
-// not ours. A path that is already absolute (os.Executable(), MkdirTemp, the dev plugins store) is
+// not ours. A path that is already absolute (os.Executable(), MkdirTemp) is
 // returned unchanged; an unresolvable one is left as authored so the child reports it verbatim.
 func absFromHere(p string) string {
 	if p == "" || filepath.IsAbs(p) {
@@ -655,7 +637,7 @@ func ExecLocalPkgInstall(ctx context.Context, exec DeployExecutor, s *LocalPkgIn
 }
 
 // RenderLocalPkgImageInstall emits the IMAGE-build install of a LocalPkgInstallStep — a check
-// instance's build under test (D-CHK-4): the package is built from the running binary + plugins
+// instance's build under test (D-CHK-4): the package is built from the running binary
 // via `charly release-package` (localPkgBuild; nil → discovered defaults), staged into the image
 // build context, and COPY+installed through the format's dependency-resolving InstallTemplate
 // (pacman -U / dnf install / apt-get install). The ONE image-install path, shared by every

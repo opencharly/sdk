@@ -40,10 +40,8 @@ import (
 //
 // R3: this is the SINGLE cycle shell. SaveDeployState, CleanDeployEntry, SaveVmDeployState,
 // RemoveVmDeployEntry, candy/plugin-deploy-pod's config-setup writes and candy/plugin-fleet's
-// import/reset/ephemeral writes all route through it; the two private per-candy lock helpers
-// (plugin-fleet's and plugin-vm's — plugin-deploy-pod had none, which is how it shipped with no
-// lock at all) are deleted. A new overlay writer adds a mutation closure here, never a fourth
-// lock copy.
+// import/reset/ephemeral writes all route through it. A new overlay writer adds a mutation closure here, never a
+// lock of its own.
 
 // DeployConfigMutator mutates a FRESH DeployConfig read under the deploy-config lock. It reports
 // whether it changed anything: false skips the write entirely (so a no-op decision costs a read,
@@ -55,8 +53,8 @@ type DeployConfigMutator func(dc *DeployConfig) (changed bool, err error)
 // returns the fresh config the mutation ran against, so an in-memory caller can adopt it as its new
 // view instead of continuing on its stale snapshot.
 //
-// read is the caller's overlay reader (a plugin passes its loader-backed
-// loaderkit.LoadHostDeployConfigViaExecutor; an in-proc host caller passes LoadDeployConfig). save
+// read is the caller's overlay reader (a plugin passes its own
+// loader-backed reader; an in-proc host caller passes LoadDeployConfig). save
 // is the caller's persist callback (a SaveDeployConfig closure carrying that caller's node-form
 // marshal). Both are injected for the SAME reason every other write path injects them: the
 // deploy-kind-specific marshal and the placement-specific read are the caller's responsibility,
@@ -67,7 +65,7 @@ type DeployConfigMutator func(dc *DeployConfig) (changed bool, err error)
 // bound: a config read-modify-write hold is milliseconds, so a concurrent writer normally QUEUES and
 // proceeds; a holder that outlives the bound — a cross-bed overlay collision or a stuck writer —
 // fails FAST with the holder named rather than reading as a legitimate slow build for the
-// 30-minute image-build bound (RCA issue 2).
+// 30-minute image-build bound.
 //
 // `save` is the caller's LOCK-HELD writer: it runs while this cycle holds perhost.Lock and must
 // therefore not acquire the lock itself (deploykit.SaveDeployConfig writes through perhost.Apply for

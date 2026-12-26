@@ -27,13 +27,13 @@ code that projects a project or the local document into them.
    its candies in install order (a candy after the ones it requires), and `unionNeed` writes to neither of its
    arguments; of a key that two of them declare, the first entry stays. The box is the shared entry of every other build in the process.
 6. **A read that feeds a save returns the document's own entries** (D-DOC-3). `ProjectDeployConfig` also lists
-   the deployments of imported namespaces, as `ns.name`; `LoadDeployConfigViaExecutor` drops those first,
-   because a save writes back what was read.
+   the deployments of imported namespaces, as `ns.name`; a read whose result is saved
+   drops those first, because a save writes back what was read.
 7. **A fixture is built through the shipped path and seen to fail first.** What the loader never emits, or a test
    never seen red without the change, proves nothing: an inner deployment is a `spec.Member` with `Position: in-substrate` in its owner's `Deploy.Member`, never a dotted key.
 8. **An imported candy's `<namespace>.<name>` is added only where a node writes it.** A set keyed twice
    validates and lists each imported candy twice.
-9. **A fetched candy resolves its own names** (D-REF-6): `resolveFetchedNames` uses the namespaces of its own
+9. **A fetched candy resolves its own names** (D-REF-6): they are looked up in the namespaces of its own
    document and of its repository's root document, never the project's.
 
 ## The procedure
@@ -64,9 +64,9 @@ services from its `Service` entries, which carry their settings; `ServiceNames` 
 
 | You change | Prove it on |
 |---|---|
-| a need derived from tree position (`DeriveNestedParentNeeds`, D-NEST-7) | `Deploy` nodes with `Member` lists, through `ProjectResolvedProject` and `ProjectDeployConfig` |
+| a need derived from tree position (`DeriveNestedParentNeeds`, D-NEST-7) | `Deploy` nodes with `Member` lists, through `ProjectDeployConfig` |
 | a reader that feeds a save | a document with an `import:`: load it, save it, read the saved file's top-level keys |
-| `ProjectCandiesScanned` | `charly box validate` on a project that imports candies holding only skills |
+| which candies the resolved project lists | `charly box validate` on a project that imports candies holding only skills |
 | how references are scanned | a fetched candy composed by a project that declares no `import:` |
 
 ## When it goes wrong

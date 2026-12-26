@@ -2,13 +2,11 @@ package deploykit
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -20,7 +18,9 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/opencharly/sdk/download"
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/spec"
 )
@@ -186,8 +186,10 @@ type PullEnv struct {
 	LockRoot string
 	// LockWait bounds the wait for the volume node lock; zero uses the shared lock's default.
 	LockWait time.Duration
-	// Fetch opens a pull URL. nil uses FetchURL (http/https/file).
-	Fetch func(ctx context.Context, rawURL, secret string) (io.ReadCloser, error)
+	// Refresh asks the server again for a url arm that no digest pins, and downloads a file again that is
+	// damaged in the store (D-STORE-5). It does nothing for a file the volume already
+	// has, except for an archive to extract.
+	Refresh bool
 	// ResolveSecret resolves a url arm's `secret:` to its credential value.
 	ResolveSecret func(name string) (string, error)
 	// RunCommand runs a command arm (and an `unless:` guard) in the venue. runAs is the row's
@@ -258,9 +260,6 @@ func RunVolumePull(ctx context.Context, req VolumePullRequest) (*VolumePullRun, 
 	}
 	if req.Env.LockRoot == "" {
 		return nil, fmt.Errorf("volume pull %q: LockRoot is empty", req.VolumeName)
-	}
-	if req.Env.Fetch == nil {
-		req.Env.Fetch = FetchURL
 	}
 	if req.Env.ResolveSource == nil {
 		req.Env.ResolveSource = LocalSourceResolver
@@ -414,12 +413,11 @@ func (e *pullExecutor) pullURL(ctx context.Context, alt spec.PullAlt) error {
 		if err != nil {
 			return fmt.Errorf("pull url %q: %w", rawURL, err)
 		}
-		body, err := e.env.Fetch(ctx, rawURL, secret)
+		file, err := e.download(ctx, alt, secret)
 		if err != nil {
-			return fmt.Errorf("pull url %q: %w", rawURL, err)
+			return fmt.Errorf("pull: %w", err)
 		}
-		defer func() { _ = body.Close() }()
-		return e.extractURL(body, rawURL, dir, string(alt.Url.Sha256))
+		return e.extractURL(file, rawURL, dir)
 	}
 	dest, err := e.fileTarget(rawURL, string(alt.Url.To))
 	if err != nil {
@@ -431,12 +429,26 @@ func (e *pullExecutor) pullURL(ctx context.Context, alt spec.PullAlt) error {
 		e.env.Logf("pull url %s: %s is already present, skipped", rawURL, e.inVolume(dest))
 		return nil
 	}
-	body, err := e.env.Fetch(ctx, rawURL, secret)
+	file, err := e.download(ctx, alt, secret)
 	if err != nil {
-		return fmt.Errorf("pull url %q: %w", rawURL, err)
+		return fmt.Errorf("pull: %w", err)
 	}
-	defer func() { _ = body.Close() }()
-	return placeReader(body, dest, string(alt.Url.Sha256))
+	_, err = copyFileNoClobber(file, dest, 0o644)
+	return err
+}
+
+// download has the file of a url arm in the store and returns the path of its content there.
+func (e *pullExecutor) download(ctx context.Context, alt spec.PullAlt, secret string) (string, error) {
+	store, err := storekit.Open()
+	if err != nil {
+		return "", err
+	}
+	dgst, err := download.Get(ctx, store, download.Request{URL: string(alt.Url.Url), SHA256: string(alt.Url.Sha256),
+		Secret: secret, Refresh: e.env.Refresh, Logf: e.env.Logf})
+	if err != nil {
+		return "", err
+	}
+	return store.BlobPath(dgst)
 }
 
 func (e *pullExecutor) pullSource(ctx context.Context, alt spec.PullAlt) error {
@@ -570,41 +582,6 @@ func (e *pullExecutor) extractTarget(to string) (string, error) {
 	return resolveRelPath(e.env.VolumeRoot, to)
 }
 
-// FetchURL is the default pull fetch: a local path, a file:// path, or an http(s) URL. A URL
-// arm's `secret:` value is sent as a bearer credential; a caller with a different scheme wires
-// its own Fetch.
-func FetchURL(ctx context.Context, rawURL, secret string) (io.ReadCloser, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return nil, fmt.Errorf("parse url: %w", err)
-	}
-	switch u.Scheme {
-	case "":
-		return os.Open(rawURL)
-	case "file":
-		return os.Open(u.Path)
-	case "http", "https":
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-		if err != nil {
-			return nil, fmt.Errorf("build request: %w", err)
-		}
-		if secret != "" {
-			req.Header.Set("Authorization", "Bearer "+secret)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return nil, fmt.Errorf("fetch: %w", err)
-		}
-		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-			_ = resp.Body.Close()
-			return nil, fmt.Errorf("fetch %s: HTTP %s", rawURL, resp.Status)
-		}
-		return resp.Body, nil
-	default:
-		return nil, fmt.Errorf("unsupported url scheme %q", u.Scheme)
-	}
-}
-
 // LocalSourceResolver is the default source resolver: a real local path, or a file:// URL. A
 // source node's own resolution belongs to the deploy target, which wires its own resolver.
 func LocalSourceResolver(_ context.Context, ref string) (string, error) {
@@ -619,38 +596,6 @@ func LocalSourceResolver(_ context.Context, ref string) (string, error) {
 		return ref, nil
 	}
 	return "", fmt.Errorf("source %q is not a local path; the deploy target must resolve a source node", ref)
-}
-
-// placeReader writes body to dest without overwriting an existing file, verifying the pinned
-// digest when one is given. A partial or mismatched file is removed, so a failed fill never
-// looks satisfied.
-func placeReader(body io.Reader, dest, wantSHA string) error {
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(dest), err)
-	}
-	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if errors.Is(err, fs.ErrExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("create %s: %w", dest, err)
-	}
-	h := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(out, h), body)
-	closeErr := out.Close()
-	if copyErr != nil || closeErr != nil {
-		_ = os.Remove(dest)
-		if copyErr != nil {
-			return fmt.Errorf("write %s: %w", dest, copyErr)
-		}
-		return fmt.Errorf("close %s: %w", dest, closeErr)
-	}
-	got := hex.EncodeToString(h.Sum(nil))
-	if wantSHA != "" && !strings.EqualFold(got, wantSHA) {
-		_ = os.Remove(dest)
-		return fmt.Errorf("%s: sha256 %s does not match the pinned %s", dest, got, wantSHA)
-	}
-	return nil
 }
 
 // copyFileNoClobber copies src to dst only when dst does not exist. It reports whether it
