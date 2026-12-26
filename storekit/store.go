@@ -70,8 +70,8 @@ func (s *Store) EnsureLayout() error {
 	return s.replaceFile(marker, []byte(layoutMarker))
 }
 
-// blobMode is the mode of every blob, and so of every view of one, which is the same inode. Nobody can write
-// through a view, and a program can run from it. One content is one blob, so it cannot depend on the file the
+// blobMode is the mode of every blob, and so of every view of one, which is the same inode. It gives nobody
+// the permission to write through a view, and a program can run from it. One content is one blob, so it cannot depend on the file the
 // content came from.
 const blobMode os.FileMode = 0o555
 

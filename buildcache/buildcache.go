@@ -1,9 +1,10 @@
 // Package buildcache builds the program of a plugin from its source, and builds it once.
 //
-// The key of a program has the plugin's name and a digest of what it is built from: the plugin's module and every
-// module a local `replace` leads to, its go.sum, the toolchain and the platform (D-STORE-4). So an edit in them is
-// seen, and nothing is asked about dates. Two directories with the same name and content have the same key, wherever
-// they stand. What only a flag of the environment leads to is covered as goflagsIdentity says.
+// The key of a program has the plugin's name and a digest of what it is built from: the plugin's module and each
+// directory its go.mod has in the place of a module, its go.sum, the toolchain and the platform (D-STORE-4). So an edit
+// in them is seen, and nothing is asked about dates. Two directories with the same name and content have the same key,
+// wherever they stand. What only a setting of the environment leads to is covered as buildEnvKeys and goflagsIdentity
+// say.
 //
 // The program is a file of the store, and what charly runs is a hard link to it beside the store. The lock that
 // lets one process build while others wait is in the runtime directory.
@@ -21,12 +22,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/opencharly/sdk/storekit"
 )
@@ -45,13 +49,14 @@ const viewDirName = "plugin"
 // the key's composition changes, and only then.
 const keyVersion = "charly-plugin-build-key-v2"
 
-// buildEnvKeys are the settings of go that change the program, as `go env` names them. Each is a part of the key, so a
-// build with another value of one never takes this one's program. GOWORK is none of them: every build runs with
-// GOWORK=off (buildEnvFor).
+// buildEnvKeys are the settings of go in the key, as `go env` names them, so a build with another value of one never
+// takes this one's program. GOWORK is none of them: every build runs with GOWORK=off (buildEnvFor). For a plugin that
+// uses cgo, the compilers count by their names, not by their versions, and files that a flag of theirs names are not
+// read.
 var buildEnvKeys = []string{
 	"GOOS", "GOARCH", "GO386", "GOAMD64", "GOARM", "GOARM64", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM",
-	"GOFLAGS", "GOEXPERIMENT", "GOFIPS140", "CGO_ENABLED", "CC", "CXX", "AR", "PKG_CONFIG",
-	"CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS",
+	"GOFLAGS", "GO111MODULE", "GOEXPERIMENT", "GOFIPS140", "CGO_ENABLED", "CC", "CXX", "FC", "AR", "PKG_CONFIG",
+	"CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_FFLAGS", "CGO_LDFLAGS",
 }
 
 // Key is D-STORE-4's input set for one plugin binary. Its String() IS the store key.
@@ -67,11 +72,9 @@ type Key struct {
 	// leaf is the same keying a baked plugin binary's filename uses, so the cache and the baked
 	// route agree on what a plugin is called.
 	Plugin string
-	// ModuleSource digests the candy's own source tree PLUS every module it reaches through a
-	// local `replace` directive, transitively. CONTENT, not a path: two worktrees with
-	// byte-identical trees key alike, and an uncommitted edit inside a replace target
-	// invalidates — which a git-HEAD key would miss, and that is the case that matters most day
-	// to day.
+	// ModuleSource digests the plugin's own source tree and each directory its go.mod has in the place of a module.
+	// CONTENT, not a path: two worktrees whose directories have the same name and content key alike, and an edit
+	// that nobody committed counts, which a key made of the commit would miss.
 	ModuleSource string
 	// GoSum digests the module's go.sum. It is inside ModuleSource's traversal too, but D-STORE-4
 	// names it explicitly, so it is carried as its own labelled component: a reader auditing the
@@ -240,15 +243,15 @@ func cached(store *storekit.Store, key, viewPath string) (string, bool) {
 //
 // The name is REQUIRED, see Key.Plugin.
 func ComputeKey(ctx context.Context, srcDir, name string) (Key, error) {
-	roots, err := sourceRoots(srcDir)
+	roots, err := sourceRoots(ctx, srcDir)
 	if err != nil {
 		return Key{}, err
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\n", keyVersion)
 	for _, root := range roots {
-		// The root's own PATH is deliberately NOT hashed, only its name and its content, so two worktrees with
-		// byte-identical trees key alike.
+		// The root's own PATH is deliberately NOT hashed, only its name and its content, so two worktrees whose
+		// directories have the same name and content key alike.
 		fmt.Fprintf(h, "root:%s\n", filepath.Base(root))
 		if herr := hashDirContent(h, root); herr != nil {
 			return Key{}, fmt.Errorf("hashing %s: %w", root, herr)
@@ -259,18 +262,9 @@ func ComputeKey(ctx context.Context, srcDir, name string) (Key, error) {
 		return Key{}, err
 	}
 	// go itself says what it builds with, so what `go env -w` keeps in a file counts as well.
-	ask := exec.CommandContext(ctx, "go", append([]string{"env", "-json", "GOVERSION"}, buildEnvKeys...)...)
-	ask.Dir, ask.Env = srcDir, buildEnvFor(os.Environ())
-	said, err := ask.Output()
-	if err != nil {
-		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-			err = fmt.Errorf("%w: %s", err, bytes.TrimSpace(exit.Stderr))
-		}
-		return Key{}, fmt.Errorf("the settings of go in %s: %w", srcDir, err)
-	}
 	var settings map[string]string
-	if err := json.Unmarshal(said, &settings); err != nil {
-		return Key{}, fmt.Errorf("the settings of go in %s: %w", srcDir, err)
+	if err := askGo(ctx, srcDir, &settings, append([]string{"env", "-json", "GOVERSION"}, buildEnvKeys...)...); err != nil {
+		return Key{}, err
 	}
 	return Key{
 		Plugin:       SafePluginBinName(filepath.Base(name)),
@@ -281,96 +275,73 @@ func ComputeKey(ctx context.Context, srcDir, name string) (Key, error) {
 	}, nil
 }
 
-// sourceRoots returns srcDir plus every local-path `replace` target reachable from it,
-// transitively and deduplicated, in a stable order. A local replace target under development
-// carries uncommitted edits, so hashing its CONTENT (not its VCS state) is what catches the
-// staleness that matters most day to day.
-func sourceRoots(srcDir string) ([]string, error) {
-	abs, err := filepath.Abs(srcDir)
+// sourceRoots returns srcDir and each directory that its go.mod has in the place of a module. The go.mod of such a
+// module replaces nothing in this build, so go does not read its replacements, and neither does this. A directory under
+// development has edits nobody committed: what is in it counts, not its version.
+func sourceRoots(ctx context.Context, srcDir string) ([]string, error) {
+	top, err := filepath.Abs(srcDir)
 	if err != nil {
 		return nil, err
 	}
-	seen := map[string]bool{}
-	var order []string
-	var walk func(dir string) error
-	walk = func(dir string) error {
-		dir = filepath.Clean(dir)
-		if seen[dir] {
-			return nil
+	var module struct {
+		Replace []struct {
+			New struct{ Path, Version string }
 		}
-		seen[dir] = true
-		order = append(order, dir)
-		for _, rep := range localReplaceDirs(dir) {
-			if werr := walk(rep); werr != nil {
-				return werr
-			}
-		}
-		return nil
 	}
-	if err := walk(abs); err != nil {
+	if err := askGo(ctx, top, &module, "mod", "edit", "-json", "go.mod"); err != nil {
 		return nil, err
 	}
-	sort.Strings(order)
-	return order, nil
+	roots := []string{top}
+	for _, replace := range module.Replace {
+		dir := replace.New.Path
+		if replace.New.Version != "" {
+			continue // another module, which go.sum pins
+		}
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(top, dir)
+		}
+		if !slices.Contains(roots, dir) {
+			roots = append(roots, dir)
+		}
+	}
+	return roots, nil
 }
 
-// localReplaceDirs parses dir/go.mod and returns the absolute directories of its LOCAL-path
-// replace targets (e.g. `replace example.com/kit => ../vendored/kit`). A version-replace
-// (`=> other/mod v1.2.3`) is not a local path and is already pinned by go.sum, which is hashed
-// with dir.
-//
-// A deliberately small hand parser rather than a modfile dependency: the only construct it must
-// understand is a replace arrow whose right-hand side starts with "./", "../" or "/", in both the
-// single-line and parenthesized-block forms.
-func localReplaceDirs(dir string) []string {
-	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+// askGo runs a command of go in a directory, as a build there would run it, and reads the JSON it prints.
+func askGo(ctx context.Context, dir string, into any, args ...string) error {
+	ask := exec.CommandContext(ctx, "go", args...)
+	ask.Dir, ask.Env = dir, buildEnvFor(os.Environ())
+	said, err := ask.Output()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		err = fmt.Errorf("%w: %s", err, bytes.TrimSpace(exit.Stderr))
+	}
+	if err == nil {
+		err = json.Unmarshal(said, into)
+	}
 	if err != nil {
-		return nil
+		return fmt.Errorf("go %s in %s: %w", strings.Join(args[:2], " "), dir, err)
 	}
-	var out []string
-	inBlock := false
-	for line := range strings.Lines(string(data)) {
-		line = strings.TrimSpace(line)
-		if idx := strings.Index(line, "//"); idx >= 0 {
-			line = strings.TrimSpace(line[:idx])
-		}
-		switch {
-		case strings.HasPrefix(line, "replace ("):
-			inBlock = true
-			continue
-		case inBlock && line == ")":
-			inBlock = false
-			continue
-		case strings.HasPrefix(line, "replace "):
-			line = strings.TrimSpace(strings.TrimPrefix(line, "replace "))
-		case !inBlock:
-			continue
-		}
-		_, rhs, ok := strings.Cut(line, "=>")
-		if !ok {
-			continue
-		}
-		rhs = strings.TrimSpace(rhs)
-		if !strings.HasPrefix(rhs, "./") && !strings.HasPrefix(rhs, "../") && !strings.HasPrefix(rhs, "/") {
-			continue
-		}
-		target := strings.Fields(rhs)[0]
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(dir, target)
-		}
-		out = append(out, filepath.Clean(target))
-	}
-	return out
+	return nil
 }
 
-// hashDirContent feeds every file under root into h: its root-relative path and its bytes. A link to a file counts as
-// that file, because go compiles what is behind it; any other link counts as its text. The mode of a file stays out:
-// `go build` does not read it, and a view from the store does not have it. The order is that of the names.
+// hashDirContent feeds every regular file under root into h: its root-relative path and its bytes. Go compiles what is
+// behind a link, so a link to a file counts as that file, and a link to a directory as its text and what is in the
+// directory. A link to nothing, or to a file the user cannot read, counts as its text: the build says so if it needs the
+// file. The mode of a file stays out: `go build` does not read it, and a view from the store does not have it.
 //
 // .git is skipped, the directory and the file that a worktree or a submodule has in its place: it says nothing about the
 // bytes the compiler reads, and the file names a place on this host. A submodule bump still invalidates, because it
 // rewrites the WORKING TREE this walk hashes.
 func hashDirContent(h io.Writer, root string) error {
+	top, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	return hashTree(h, top, map[string]bool{top: true})
+}
+
+// hashTree is hashDirContent for a root that is no link. seen has the directories behind links, so each is read once.
+func hashTree(h io.Writer, root string, seen map[string]bool) error {
 	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -381,40 +352,58 @@ func hashDirContent(h io.Writer, root string) error {
 			}
 			return nil
 		}
-		if d.IsDir() {
-			return nil
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
 		}
-		rel, rerr := filepath.Rel(root, path)
-		if rerr != nil {
-			return rerr
-		}
-		there, serr := os.Stat(path)
-		if d.Type()&os.ModeSymlink != 0 && (serr != nil || !there.Mode().IsRegular()) {
-			dest, lerr := os.Readlink(path)
-			if lerr != nil {
-				return lerr
+		switch {
+		case d.Type()&os.ModeSymlink != 0:
+			return hashLink(h, root, rel, seen)
+		case d.Type().IsRegular():
+			sum, err := hashFile(path)
+			if err != nil {
+				return err
 			}
-			fmt.Fprintf(h, "L %s %s\n", rel, dest)
-			return nil
+			fmt.Fprintf(h, "F %s %s\n", rel, sum)
 		}
-		if serr != nil {
-			return serr
-		}
-		if !there.Mode().IsRegular() {
-			return nil
-		}
-		f, oerr := os.Open(path)
-		if oerr != nil {
-			return oerr
-		}
-		defer func() { _ = f.Close() }()
-		fh := sha256.New()
-		if _, cerr := io.Copy(fh, f); cerr != nil {
-			return cerr
-		}
-		fmt.Fprintf(h, "F %s %s\n", rel, hex.EncodeToString(fh.Sum(nil)))
 		return nil
 	})
+}
+
+func hashLink(h io.Writer, root, rel string, seen map[string]bool) error {
+	path := filepath.Join(root, rel)
+	text, err := os.Readlink(path)
+	if err != nil {
+		return err
+	}
+	there, err := os.Stat(path)
+	if err == nil && there.Mode().IsRegular() {
+		if sum, err := hashFile(path); err == nil {
+			fmt.Fprintf(h, "F %s %s\n", rel, sum)
+			return nil
+		} else if !errors.Is(err, fs.ErrPermission) {
+			return err
+		}
+	}
+	fmt.Fprintf(h, "L %s %s\n", rel, text)
+	if err != nil || !there.IsDir() {
+		return nil
+	}
+	behind, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	// The walk reads what is below the root itself, and a directory above the root would bring it in again.
+	if seen[behind] || within(behind, root) || within(root, behind) {
+		return nil
+	}
+	seen[behind] = true
+	return hashTree(h, behind, seen)
+}
+
+// within says whether a path is the directory dir or below it.
+func within(path, dir string) bool {
+	return strings.HasPrefix(path+string(filepath.Separator), strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator))
 }
 
 // hashFile digests one file's bytes; a missing file hashes as empty rather than erroring, so a
@@ -462,14 +451,14 @@ func envComponents(srcDir string, settings map[string]string) map[string]string 
 // The trigger is deliberately conservative: only a `-flag=value` form whose value EXISTS ON DISK gets
 // a content identity. A value that does not exist is left verbatim, so its location is in the key: that can
 // only cost a needless rebuild, never a wrong hit. A value that
-// exists but cannot be read is named (`unreadable:<digest>`), never silently dropped. Files that an
-// `-overlay` file names are not read: only the overlay file itself is in the key.
+// exists but cannot be read is named (`unreadable:<digest>`), never silently dropped. What such a file names in turn is
+// not read: neither the files of an `-overlay` nor the directories that a `-modfile` replaces modules with.
 func goflagsIdentity(srcDir, value string) string {
 	v := strings.TrimSpace(value)
 	if v == "" {
 		return ""
 	}
-	fields := strings.Fields(v)
+	fields := goflagsFields(v)
 	out := make([]string, 0, len(fields))
 	for _, f := range fields {
 		name, val, ok := strings.Cut(f, "=")
@@ -495,7 +484,27 @@ func goflagsIdentity(srcDir, value string) string {
 		}
 		out = append(out, name+"="+identity)
 	}
+	for i, field := range out {
+		out[i] = strconv.Quote(field) // so it stays clear where a flag with a space in it ends
+	}
 	return strings.Join(out, " ")
+}
+
+// goflagsFields splits GOFLAGS as go does: at spaces, but a flag that begins with a quote goes to the next such quote.
+func goflagsFields(v string) (fields []string) {
+	for v = strings.TrimSpace(v); v != ""; v = strings.TrimSpace(v) {
+		if quote := v[0]; quote == '\'' || quote == '"' {
+			field, rest, _ := strings.Cut(v[1:], string(quote))
+			fields, v = append(fields, field), rest
+			continue
+		}
+		end := strings.IndexFunc(v, unicode.IsSpace)
+		if end < 0 {
+			end = len(v)
+		}
+		fields, v = append(fields, v[:end]), v[end:]
+	}
+	return fields
 }
 
 // pathContentIdentity renders an existing filesystem entry as a CONTENT identity with nothing but

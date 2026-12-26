@@ -1,6 +1,7 @@
 package deploykit
 
 import (
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -18,15 +19,15 @@ var updateGoldens = false
 func TestMain(m *testing.M) {
 	flag.BoolVar(&updateGoldens, "update", false, "regenerate testdata/*.golden")
 	reexectest.Record()
-	cache, err := os.MkdirTemp("", "charly-deploykit-test-") // no test writes into the cache of the user
+	own, err := os.MkdirTemp("", "charly-deploykit-test-") // no test writes into the cache or the runtime directory of the user
 	if err == nil {
-		err = os.Setenv("CHARLY_CACHE_HOME", cache)
+		err = errors.Join(os.Setenv("CHARLY_CACHE_HOME", filepath.Join(own, "cache")), os.Setenv("CHARLY_RUNTIME_DIR", filepath.Join(own, "run")))
 	}
 	if err != nil {
 		panic(err)
 	}
 	code := reexectest.Main(m)
-	_ = os.RemoveAll(cache)
+	_ = os.RemoveAll(own)
 	os.Exit(code)
 }
 

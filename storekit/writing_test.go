@@ -284,61 +284,89 @@ func TestAViewIsMadeWithoutTheLockOfTheIndex(t *testing.T) {
 	}
 }
 
-// TestAReplacedEntryIsNoDamage: an entry is replaced and a sweep takes its old manifest or its old file, while a reader still has the
-// index from before. The reader looks again when the sweep is over.
+// TestAReplacedEntryIsNoDamage: an entry is replaced and a sweep takes its old manifest and its old file, while readers
+// still have the index from before. No reader waits, and none finds damage.
 func TestAReplacedEntryIsNoDamage(t *testing.T) {
-	for name, read := range map[string]func(*Store) error{
-		"LookupEntry of its manifest":       func(s *Store) error { _, _, err := s.LookupEntry(referencePrefix + "k"); return err },
-		"Entries of its manifest":           func(s *Store) error { _, err := s.Entries(); return err },
-		"References of its manifest":        func(s *Store) error { _, err := s.Images().References(); return err },
-		"References of its digest":          func(s *Store) error { _, err := s.Images().References(); return err },
-		"Lookup of its digest":              func(s *Store) error { _, _, err := s.Images().Lookup("k"); return err },
-		"UnreferencedBlobs of its manifest": func(s *Store) error { _, err := s.UnreferencedBlobs(); return err },
+	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	key := referencePrefix + "k"
+	put := func(n int) (blobs [2]string) {
+		payload, err := s.PutBlob(fmt.Append(nil, "content ", n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := s.PutEntry(Entry{Key: key, MediaType: mediaTypeReference, Payload: payload,
+			Annotations: map[string]string{AnnotationCreated: "2026-01-02T03:04:05Z"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return [2]string{payload, manifest}
+	}
+	before := put(0)
+	end := make(chan struct{})
+	var readers sync.WaitGroup
+	for name, read := range map[string]func() error{
+		"LookupEntry":       func() error { _, _, err := s.LookupEntry(key); return err },
+		"Entries":           func() error { _, err := s.Entries(); return err },
+		"References":        func() error { _, err := s.Images().References(); return err },
+		"Lookup":            func() error { _, _, err := s.Images().Lookup("k"); return err },
+		"UnreferencedBlobs": func() error { _, err := s.UnreferencedBlobs(); return err },
 	} {
-		t.Run(name, func(t *testing.T) {
-			s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
-			put := func(content string) (payload, manifest string) {
-				payload, err := s.PutBlob([]byte(content))
-				if err != nil {
-					t.Fatal(err)
+		for range 2 {
+			readers.Go(func() {
+				for {
+					select {
+					case <-end:
+						return
+					default:
+					}
+					if err := read(); err != nil {
+						t.Errorf("%s: %v", name, err)
+						return
+					}
 				}
-				manifest, err = s.PutEntry(Entry{Key: referencePrefix + "k", MediaType: mediaTypeReference, Payload: payload,
-					Annotations: map[string]string{AnnotationCreated: "2026-01-02T03:04:05Z"}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return payload, manifest
-			}
-			oldPayload, old := put("old")
-			if strings.HasSuffix(name, "digest") {
-				old = oldPayload
-			}
-			swept, err := s.sweeping()
-			if err != nil {
-				t.Fatal(err)
-			}
-			path, err := s.blobPath(old)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
-			got := make(chan error, 1)
-			go func() { got <- read(s) }()
-			select {
-			case err := <-got:
-				t.Fatalf("the reader did not wait for the sweep: %v", err)
-			case <-time.After(100 * time.Millisecond):
-			}
-			put("new")
-			if err := swept(); err != nil {
-				t.Fatal(err)
-			}
-			if err := <-got; err != nil {
-				t.Error(err)
-			}
-		})
+			})
+		}
+	}
+	for n := range 1500 {
+		now := put(n + 1)
+		if err := errors.Join(s.RemoveBlob(before[0]), s.RemoveBlob(before[1])); err != nil {
+			t.Error(err)
+			break
+		}
+		before = now
+	}
+	close(end)
+	readers.Wait()
+}
+
+// TestDamageIsToldWithoutALock: a reader does not wait for a sweep, also when it finds damage (D-STORE-3).
+func TestDamageIsToldWithoutALock(t *testing.T) {
+	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	if err := storeEntry(s, "k", "content"); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := s.readIndex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := s.blobPath(idx.Manifests[0].Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	swept, err := s.sweeping()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = swept() }()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	if _, _, err := s.LookupEntry("k"); !errors.Is(err, ErrDamaged) || time.Since(began) > layoutLockWait/2 {
+		t.Errorf("after %v: %v", time.Since(began), err)
+	}
+	if err := OpenStoreDir(t.TempDir()).Settled(func() error { return ErrDamaged }); !errors.Is(err, ErrDamaged) {
+		t.Errorf("a store without an index: %v", err)
 	}
 }
 

@@ -76,7 +76,7 @@ func TestCacheRootDefaultsUnderXDGCache(t *testing.T) {
 // TestACacheDirectoryCannotEscapeTheRoot: the name of a cache directory is one path element, so none
 // stands outside the cache root.
 func TestACacheDirectoryCannotEscapeTheRoot(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", "/tmp/charly-root")
+	t.Setenv("CHARLY_CACHE_HOME", "/tmp/charly-root")
 	for _, bad := range []string{"", ".", "..", "a/b", "../escape"} {
 		if _, err := CacheSubdir(bad); err == nil {
 			t.Errorf("CacheSubdir(%q) accepted a name that is not one path element", bad)
@@ -88,7 +88,7 @@ func TestACacheDirectoryCannotEscapeTheRoot(t *testing.T) {
 // no-op; and a view of it is a HARDLINK, so the bytes exist once.
 func TestStoreIsContentAddressedAndSingleInstance(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestStoreIsContentAddressedAndSingleInstance(t *testing.T) {
 // an empty file — the store is the source of truth for its own contents.
 func TestLinkBlobRefusesAMissingBlob(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	st, _ := Open()
 	missing := "sha256:" + "00" + "00000000000000000000000000000000000000000000000000000000000000"
 	if err := st.LinkBlob(missing, filepath.Join(filepath.Dir(st.Dir()), "views", "x")); err == nil {
@@ -164,7 +164,7 @@ func TestLinkBlobRefusesAMissingBlob(t *testing.T) {
 // hard error — that is what makes a cache hit safe.
 func TestReadBlobVerifiesTheContentAddress(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	st, _ := Open()
 	dgst, err := st.PutBlob([]byte("honest bytes"))
 	if err != nil {
@@ -211,7 +211,7 @@ func treeBytes(t *testing.T, dir string) (int64, int64) {
 // a single file. A tar would have doubled them.
 func TestTreeEntryStoresADirectoryOnce(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
@@ -288,7 +288,7 @@ func TestTreeEntryStoresADirectoryOnce(t *testing.T) {
 // entry must not be able to write outside the destination.
 func TestMaterializeTreeRefusesAnEscapingPath(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	st, _ := Open()
 	evil := TreeEntry{MediaType: "application/vnd.opencharly.test.v1", Files: map[string]TreeFile{
 		"../escaped": {Digest: "sha256:00", Mode: 0o644},
@@ -310,7 +310,7 @@ func TestMaterializeTreeRefusesAnEscapingPath(t *testing.T) {
 // content and after a view was made.
 func TestTheStoreIsThatLayoutAndNothingElse(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
@@ -380,7 +380,7 @@ func TestTheStoreIsThatLayoutAndNothingElse(t *testing.T) {
 // anything. Also covers both entry shapes (a single payload and a tree) and key replacement.
 func TestEntryIsKeyAddressable(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
@@ -477,7 +477,7 @@ func TestEntryIsKeyAddressable(t *testing.T) {
 // dangling reference, not an entry.
 func TestPutEntryRefusesAnUnstoredPayload(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	st, _ := Open()
 	missing := "sha256:" + strings.Repeat("00", 32)
 	if _, err := st.PutEntry(Entry{Key: "k", MediaType: "application/vnd.opencharly.test.v1", Payload: missing}); err == nil {
@@ -538,7 +538,7 @@ func TestExportedRootsAreContract(t *testing.T) {
 // one blob.
 func TestConcurrentPutBlobOfTheSameBytesSucceeds(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
@@ -584,7 +584,7 @@ func TestConcurrentPutBlobOfTheSameBytesSucceeds(t *testing.T) {
 // TestConcurrentPutEntryOfTheSameKeySucceeds: many put one key at once. The index stays readable and has one entry.
 func TestConcurrentPutEntryOfTheSameKeySucceeds(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	st, err := Open()
 	if err != nil {
 		t.Fatal(err)
@@ -626,7 +626,7 @@ func TestConcurrentPutEntryOfTheSameKeySucceeds(t *testing.T) {
 // key alone a lost entry would not show.
 func TestConcurrentPutEntryOfDistinctKeysKeepsEveryEntry(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
 	st, err := Open()
 	if err != nil {

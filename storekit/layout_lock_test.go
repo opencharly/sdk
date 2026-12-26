@@ -32,7 +32,7 @@ func TestLayoutLockChild(t *testing.T) {
 }
 
 func TestLayoutLockCrossRuntime(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(t.TempDir(), "cache"))
+	t.Setenv("CHARLY_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
 	t.Setenv("CHARLY_RUNTIME_DIR", t.TempDir())
 	s, err := OpenImageStore()
 	if err != nil {

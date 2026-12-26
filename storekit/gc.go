@@ -48,7 +48,7 @@ func (s *Store) ReachableBlobs() (map[string]bool, error) {
 // and RemoveBlob is how it does it.
 func (s *Store) UnreferencedBlobs() ([]UnreferencedBlob, error) {
 	var live map[string]bool
-	err := s.settled(func() (err error) {
+	err := s.Settled(func() (err error) {
 		live, err = s.ReachableBlobs()
 		return err
 	})

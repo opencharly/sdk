@@ -83,7 +83,7 @@ type ImageReference struct {
 
 // Lookup returns the digest of the image a reference means, if the store has that image.
 func (s *ImageStore) Lookup(ref string) (digest string, ok bool, err error) {
-	err = s.store.settled(func() error {
+	err = s.store.Settled(func() error {
 		digest, ok = "", false
 		entry, found, err := s.store.LookupEntry(referencePrefix + ref)
 		if err != nil || !found {
@@ -109,7 +109,7 @@ func (s *ImageStore) Has(ref string) (bool, error) {
 
 // References returns every reference to an image the store has, by name.
 func (s *ImageStore) References() (refs []ImageReference, err error) {
-	err = s.store.settled(func() (err error) {
+	err = s.store.Settled(func() (err error) {
 		refs, err = s.references()
 		return err
 	})

@@ -282,7 +282,7 @@ func (s *Store) readJSON(dgst string, into any) error {
 // files; of an image it reads the index only. ErrDamaged says that the manifest or the record is damaged or lost:
 // PutEntry makes them again.
 func (s *Store) LookupEntry(key string) (e *Entry, ok bool, err error) {
-	err = s.settled(func() error {
+	err = s.Settled(func() error {
 		e, ok = nil, false
 		idx, err := s.readIndex()
 		if err != nil {
@@ -297,20 +297,27 @@ func (s *Store) LookupEntry(key string) (e *Entry, ok bool, err error) {
 	return e, ok, err
 }
 
-// settled reads without a lock, and once more when a file was damaged or lost: the entry may have been replaced since
-// the index was read, and a sweep may have taken what it had. While this process may store content, no sweep runs, so
-// what the second look finds is so.
-func (s *Store) settled(read func() error) error {
-	err := read()
-	if !errors.Is(err, ErrDamaged) {
-		return err
+// Settled runs a read that begins at the index, such as a lookup and the reading of what it found, and takes no lock
+// (D-STORE-3). While it runs, another process may give the key a new entry, and a sweep may take what the old one had.
+// Then the index is another one, so what the read answered with ErrDamaged says nothing, and it runs again.
+func (s *Store) Settled(read func() error) error {
+	for {
+		before, err := s.readIndex()
+		if err != nil {
+			return err
+		}
+		damaged := read()
+		if !errors.Is(damaged, ErrDamaged) {
+			return damaged
+		}
+		now, err := os.Stat(s.indexPath())
+		if errors.Is(err, fs.ErrNotExist) || err == nil && before.info != nil && before.is(now) {
+			return damaged
+		}
+		if err != nil {
+			return err
+		}
 	}
-	release, err := s.Writing()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = release() }()
-	return read()
 }
 
 // ReadEntry is LookupEntry for a key that has to exist.
@@ -327,7 +334,7 @@ func (s *Store) ReadEntry(key string) (*Entry, error) {
 
 // Entries returns every entry, sorted by key.
 func (s *Store) Entries() (out []Entry, err error) {
-	err = s.settled(func() error {
+	err = s.Settled(func() error {
 		idx, err := s.readIndex()
 		if err != nil {
 			return err

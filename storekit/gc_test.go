@@ -13,7 +13,7 @@ import (
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	s, err := Open()
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -192,7 +192,7 @@ func TestRemoveBlobFreesASupersededPayloadAndOnlyThat(t *testing.T) {
 // sweep, and no other entry loses anything.
 func TestDeleteEntryDropsThePointerAndNothingElse(t *testing.T) {
 	newTestStore(t)
-	root := os.Getenv("CHARLY_CACHE_DIR")
+	root := os.Getenv("CHARLY_CACHE_HOME")
 	s, err := Open()
 	if err != nil || s.Dir() == "" || root == "" {
 		t.Fatalf("store reopen: %v", err)

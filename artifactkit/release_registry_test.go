@@ -114,7 +114,7 @@ func TestReadRegistryRelease(t *testing.T) {
 		{name: "conflicting size for one digest", index: indexWith(t, source, append(append([]v1.Descriptor(nil), fixtures...), conflict)), wantError: "conflicting sizes for one release descriptor"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+			t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 			images, err := storekit.OpenImageStore()
 			if err != nil {
@@ -173,7 +173,7 @@ func TestASweepTakesNoRelease(t *testing.T) {
 	platform := v1.Platform{OS: "linux", Architecture: "amd64"}
 	descs, bin, _, _, _ := publicPathFixture(t, source, platform)
 	index := indexWith(t, source, descs)
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	images, err := storekit.OpenImageStore()
 	if err != nil {
@@ -197,7 +197,7 @@ func TestASweepTakesNoRelease(t *testing.T) {
 }
 
 func TestReadRegistryReleaseOfflineMiss(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	images, err := storekit.OpenImageStore()
 	if err != nil {
@@ -215,7 +215,7 @@ func TestReadRegistryReleaseOfflineMiss(t *testing.T) {
 }
 
 func TestReadRegistryReleaseReusesOnlyCurrentUnpinnedIndex(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	source := storekit.OpenStoreDir(t.TempDir())
 	platform := v1.Platform{OS: "linux", Architecture: "amd64"}

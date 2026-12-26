@@ -10,7 +10,7 @@ import (
 )
 
 func TestImageAddRejectsIncompleteIndex(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(t.TempDir(), "cache"))
+	t.Setenv("CHARLY_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
 	s, err := OpenImageStore()
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func TestImageAddRejectsIncompleteIndex(t *testing.T) {
 }
 
 func TestPublishIndexUsesExactGraph(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(t.TempDir(), "cache"))
+	t.Setenv("CHARLY_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
 	s, err := OpenImageStore()
 	if err != nil {
 		t.Fatal(err)

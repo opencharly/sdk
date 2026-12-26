@@ -226,8 +226,8 @@ func chmodDirs(dir string, mode os.FileMode) error {
 const unfinishedView = ".next-"
 
 // ViewTree makes the view of a stored tree at the path view, unless it stands there. It appears whole, so several
-// charly may ask for one view at once. A view with another file than the store has is made again: the store mended a
-// damaged file, and the view still has the old one. Who has a file of that view open reads the old one to its end.
+// charly may ask for one view at once. A view with another file than the store has is made again: the store made
+// that content anew, as it does with a damaged file, and the view still has the old one. Who has a file of that view open reads the old one to its end.
 // Anything at that path that is no directory is an error.
 func (s *Store) ViewTree(entryDigest, view string) error {
 	entry, err := s.ReadTree(entryDigest)
@@ -280,7 +280,8 @@ func (s *Store) ViewTree(entryDigest, view string) error {
 }
 
 // shows reports whether the directory view has the files the store has of the tree. It compares the files, not what
-// they contain: a view has no write permission, so another file there is one the store has mended since.
+// they contain: a view has no write permission, so another file there means that the store has made that
+// content anew since.
 func (s *Store) shows(view string, entry *TreeEntry) (bool, error) {
 	if there, err := os.Lstat(view); errors.Is(err, fs.ErrNotExist) {
 		return false, nil

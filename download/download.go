@@ -2,7 +2,8 @@
 //
 // A file that a digest pins is never asked for again once the store has its content. For any other the store records
 // what the URL gave (D-STORE-5), and the server is asked again on a refresh, or when the store has lost the content. A
-// refresh transfers nothing when the server names the version of the file and it is still the same.
+// refresh of a whole file transfers nothing when the server names its version and it is still the same, unless an
+// unfinished download is left.
 package download
 
 import (

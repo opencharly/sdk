@@ -187,7 +187,8 @@ type PullEnv struct {
 	// LockWait bounds the wait for the volume node lock; zero uses the shared lock's default.
 	LockWait time.Duration
 	// Refresh asks the server again for a url arm that no digest pins, and downloads a file again that is
-	// damaged in the store (D-STORE-5). It does nothing for a file the volume already has.
+	// damaged in the store (D-STORE-5). It does nothing for a file the volume already
+	// has, except for an archive to extract.
 	Refresh bool
 	// ResolveSecret resolves a url arm's `secret:` to its credential value.
 	ResolveSecret func(name string) (string, error)

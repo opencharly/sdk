@@ -92,7 +92,8 @@ func saveVmStateInto(dc *DeployConfig, deployName, vmEntity string, state *spec.
 	dc.Deploy[deployName] = entry
 
 	// An overlay file can hold this deploy's state under the dashed key
-	// "vm:"+VmDomainIdentity(identity) too. Nothing writes that key, and a lookup by the identity does not find it, so the entry
+	// "vm:"+VmDomainIdentity(identity) too. A write under the identity does not update that key, and a lookup by the identity as
+	// a key does not find it, so the entry
 	// would stay as a stale duplicate with an old instance-id: this write drops it.
 	if legacy := "vm:" + spec.VmDomainIdentity(deployName); legacy != deployName {
 		delete(dc.Deploy, legacy)

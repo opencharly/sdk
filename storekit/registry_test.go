@@ -80,7 +80,8 @@ func TestTheRegistryServesWhatLeavesItsTypeOut(t *testing.T) {
 	s := OpenStoreDir(t.TempDir())
 	for content, want := range map[string]string{
 		`{"schemaVersion":2,"manifests":[]}`:                      MediaTypeOCIIndex,
-		`{"schemaVersion":2,"config":{},"layers":[]}`:             mediaTypeOCIManifest,
+		`{"schemaVersion":2,"config":{"digest":"sha256:0"}}`:      mediaTypeOCIManifest,
+		`{"schemaVersion":2,"config":null}`:                       "",
 		`{"schemaVersion":2}`:                                     "",
 		`{"manifests":[]}`:                                        "",
 		`{"schemaVersion":2,"mediaType":"text/x","manifests":[]}`: "",

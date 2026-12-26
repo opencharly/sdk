@@ -170,7 +170,7 @@ func blobSet(t *testing.T, parts imageParts) map[string]bool {
 // (D-STORE-6).
 func TestImageStoreIsKeyedByTheArtifactDigest(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	store, err := OpenImageStore()
 	if err != nil {
 		t.Fatal(err)
@@ -234,7 +234,7 @@ func TestImageStoreIsKeyedByTheArtifactDigest(t *testing.T) {
 // live image's CONFIG and LAYERS are reachable only through its root document, so a sweep that
 // marked the root alone would keep a manifest and delete the layer it names.
 func TestImageStoreLiveArtifactKeepsItsWholeGraphReachable(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	store, err := OpenImageStore()
 	if err != nil {
 		t.Fatal(err)
@@ -257,7 +257,7 @@ func TestImageStoreLiveArtifactKeepsItsWholeGraphReachable(t *testing.T) {
 // one entry makes that artifact's unshared blobs the sweep's candidates; the shared config
 // and the live artifact stay.
 func TestImageStoreSupersededArtifactIsTheSweepsDecision(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	store, err := OpenImageStore()
 	if err != nil {
 		t.Fatal(err)
@@ -323,7 +323,7 @@ func TestImageStoreSupersededArtifactIsTheSweepsDecision(t *testing.T) {
 // reference it is added as — the same file is what an engine load reads, and an entry filed under
 // a reference it does not name would be resolved and materialised as the wrong image.
 func TestImageStoreAddRefusesAnUnnamedOrMismatchedArchive(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	store, err := OpenImageStore()
 	if err != nil {
 		t.Fatal(err)
@@ -356,7 +356,7 @@ func TestImageStoreAddRefusesAnUnnamedOrMismatchedArchive(t *testing.T) {
 // levels of one build) write the store concurrently, so the entry RMW must be serialized or one
 // writer's reference is silently DROPPED — data loss, not a spurious error.
 func TestConcurrentImageStoreAddsKeepEveryReference(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	const writers = 8
 	store, err := OpenImageStore()
 	if err != nil {
@@ -410,7 +410,7 @@ func TestConcurrentImageStoreAddsKeepEveryReference(t *testing.T) {
 // its own, and every reference resolves afterwards. A writer that read the index before it took the
 // lock would write back an index without what another writer added in between.
 func TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	const writers = 8
 	store, err := OpenImageStore()
 	if err != nil {
@@ -449,7 +449,7 @@ func TestConcurrentImageStoreAddsOfIdenticalContentKeepEveryReference(t *testing
 // marker, an index whose descriptor names the full reference, and the blobs that image
 // reaches, with none of another image. A copy of `blobs/` would carry every other image of the store.
 func TestImageStoreArchiveCarriesTheNamingAnnotationAndOnlyItsBlobs(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	store, err := OpenImageStore()
 	if err != nil {
 		t.Fatal(err)
@@ -537,7 +537,7 @@ func TestImageStoreArchiveCarriesTheNamingAnnotationAndOnlyItsBlobs(t *testing.T
 // TestImageStoreArchiveMaterialisesACallerOwnedFile: `Archive` stages a real file (what an engine
 // `load -i` needs) and hands its ownership to the caller.
 func TestImageStoreArchiveMaterialisesACallerOwnedFile(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	store, err := OpenImageStore()
 	if err != nil {
 		t.Fatal(err)
@@ -576,7 +576,7 @@ func TestImageStoreArchiveMaterialisesACallerOwnedFile(t *testing.T) {
 // that would leave `blobs/` must be refused, and nothing may be written outside the store tree.
 func TestImageStoreRefusesAnUnsafeBlobPathInAnArchive(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	store, err := OpenImageStore()
 	if err != nil {
 		t.Fatal(err)
@@ -638,7 +638,7 @@ func TestImageStoreRefusesAnUnsafeBlobPathInAnArchive(t *testing.T) {
 // image — is created in the cache root's staging directory, never in $TMPDIR.
 func TestImageStoreArchiveIsStagedInTheStagingDirectory(t *testing.T) {
 	cache := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", cache)
+	t.Setenv("CHARLY_CACHE_HOME", cache)
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 	store, err := OpenImageStore()

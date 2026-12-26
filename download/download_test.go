@@ -38,7 +38,7 @@ func serve(t *testing.T, content string) *upstream {
 	u := &upstream{content: []byte(content), etag: `"one"`}
 	u.Server = httptest.NewServer(http.HandlerFunc(u.answer))
 	t.Cleanup(u.Close)
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	t.Setenv("CHARLY_RUNTIME_DIR", t.TempDir())
 	return u
 }
@@ -386,7 +386,7 @@ func readJSON(t *testing.T, path string, into any) {
 // TestAPatternInTheCacheRootIsAName: a directory may have characters a glob gives a meaning.
 func TestAPatternInTheCacheRootIsAName(t *testing.T) {
 	u := serve(t, "0123456789")
-	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(t.TempDir(), "a[b]c"))
+	t.Setenv("CHARLY_CACHE_HOME", filepath.Join(t.TempDir(), "a[b]c"))
 	u.cut = 4
 	if _, err := u.get(t, Request{}); err == nil {
 		t.Fatal("half a file was taken for the whole")

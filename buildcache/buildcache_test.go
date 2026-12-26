@@ -176,7 +176,7 @@ func TestKey_CoversItsInputs(t *testing.T) {
 // that of the go the test was built with. A workspace of the caller is no input, because no build uses it.
 func TestKey_ToolchainIsTheOneThatBuilds(t *testing.T) {
 	src, bin := testModule(t, t.TempDir()), t.TempDir()
-	write(t, filepath.Join(bin, "go"), "#!/bin/sh\n[ \"$1 $2 $3\" = \"env -json GOVERSION\" ] && [ \"$PWD\" = \""+src+"\" ] && echo '{\"GOVERSION\": \"go9.9 '$GOWORK'\"}'\n")
+	write(t, filepath.Join(bin, "go"), "#!/bin/sh\n[ \"$PWD\" = \""+src+"\" ] || exit 1\n[ $1 = mod ] && echo '{}' || echo '{\"GOVERSION\": \"go9.9 '$GOWORK'\"}'\n")
 	if err := os.Chmod(filepath.Join(bin, "go"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -666,11 +666,12 @@ func TestKey_HasNoPlace(t *testing.T) {
 	}
 }
 
-// TestKey_SeesBehindALink: go compiles the file that a link names, so an edit of that file is an edit of the source. A
-// link that leads to no file counts as its text.
+// TestKey_SeesBehindALink: go compiles what a link names, so an edit there is an edit of the source. A link that leads
+// to nothing, or to a file nobody may read, counts as its text.
 func TestKey_SeesBehindALink(t *testing.T) {
 	src, behind := testModule(t, t.TempDir()), filepath.Join(t.TempDir(), "behind.go")
 	write(t, behind, "package main\n")
+	shared := filepath.Join(t.TempDir(), "shared")
 	seen := map[string]string{}
 	look := func(what string) {
 		key, err := ComputeKey(t.Context(), src, "plugin-test")
@@ -692,11 +693,78 @@ func TestKey_SeesBehindALink(t *testing.T) {
 		{"the file is edited", func() error { return os.WriteFile(behind, []byte("package main // edited\n"), 0o600) }},
 		{"the file is gone", func() error { return os.Remove(behind) }},
 		{"the link leads elsewhere", func() error { return errors.Join(os.Remove(link), os.Symlink("nowhere", link)) }},
+		{"a link to a directory", func() error {
+			return errors.Join(os.Remove(link), os.Mkdir(shared, 0o700), os.WriteFile(filepath.Join(shared, "a.go"), nil, 0o600), os.Symlink(shared, link))
+		}},
+		{"a file in it is edited", func() error { return os.WriteFile(filepath.Join(shared, "a.go"), []byte("package a\n"), 0o600) }},
+		{"links in a circle", func() error {
+			return errors.Join(os.Symlink(src, filepath.Join(shared, "back")), os.Symlink(".", filepath.Join(src, "self")), os.Symlink("..", filepath.Join(src, "up")))
+		}},
 	} {
 		if err := step.do(); err != nil {
 			t.Fatal(err)
 		}
 		look(step.what)
+	}
+}
+
+// TestKey_AFileBehindALinkMayBeClosed: such a file ends no build that does not need it.
+func TestKey_AFileBehindALinkMayBeClosed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("no mode stops root")
+	}
+	src, closed := testModule(t, t.TempDir()), filepath.Join(t.TempDir(), "closed")
+	if err := errors.Join(os.WriteFile(closed, nil, 0o000), os.Symlink(closed, filepath.Join(src, "note"))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ComputeKey(t.Context(), src, "plugin-test"); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestKey_SeesWhatReplacesAModule: an edit in a directory that go.mod has in the place of a module changes the key, in
+// each way go.mod may say it. What the go.mod of that module replaces does not count, also when it is not there.
+func TestKey_SeesWhatReplacesAModule(t *testing.T) {
+	for _, says := range []string{
+		"replace example.com/lib => ../lib", "replace example.com/lib v1.0.0 => ../lib // why", "replace(\n\texample.com/lib => \"../lib\"\n)",
+		"replace example.com/lib => ..", "replace example.com/lib => ../link",
+	} {
+		above := t.TempDir()
+		lib, src := filepath.Join(above, "lib"), testModule(t, above)
+		if err := os.Rename(src, filepath.Join(above, "plugin-test")); err != nil {
+			t.Fatal(err)
+		}
+		src = filepath.Join(above, "plugin-test")
+		write(t, filepath.Join(lib, "go.mod"), "module example.com/lib\n\nreplace example.com/x => ../gone\n")
+		write(t, filepath.Join(lib, "lib.go"), "package lib\n")
+		if err := os.Symlink("lib", filepath.Join(above, "link")); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(src, "go.mod"), "module example.com/plugin-test\n\ngo 1.26\n\n"+says+"\n")
+		keys := make([]string, 0, 2)
+		for _, content := range []string{"package lib // one\n", "package lib // two\n"} {
+			write(t, filepath.Join(lib, "lib.go"), content)
+			key, err := ComputeKey(t.Context(), src, "plugin-test")
+			if err != nil {
+				t.Fatalf("%s: %v", says, err)
+			}
+			keys = append(keys, key.String())
+		}
+		if keys[0] == keys[1] {
+			t.Errorf("%s: an edit of the module leaves the key as it was", says)
+		}
+	}
+}
+
+// TestKey_ADirectoryWithoutAModuleIsAnError: go would build it as a part of a module above it, whose files the key does
+// not have.
+func TestKey_ADirectoryWithoutAModuleIsAnError(t *testing.T) {
+	src := testModule(t, t.TempDir())
+	if err := os.Rename(filepath.Join(src, "go.mod"), filepath.Join(filepath.Dir(src), "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ComputeKey(t.Context(), src, "plugin-test"); err == nil {
+		t.Error("it has a key")
 	}
 }
 
@@ -706,6 +774,7 @@ func TestKey_HasTheSettingsOfGo(t *testing.T) {
 	settings := filepath.Join(t.TempDir(), "env")
 	write(t, settings, "")
 	t.Setenv("GOENV", settings)
+	t.Setenv("CGO_CFLAGS", "")
 	key := func() string {
 		key, err := ComputeKey(t.Context(), src, "plugin-test")
 		if err != nil {
@@ -772,6 +841,17 @@ func TestKey_GOFLAGSIsMechanical(t *testing.T) {
 	write(t, filepath.Join(flagA, "beta", "a.go"), "package p\n")
 	if composedFlags("-tags=alpha") == composedFlags("-tags=beta") {
 		t.Fatal("two build tags composed the same")
+	}
+	// A flag in quotes may have spaces, and each of them counts.
+	spaced := filepath.Join(flagA, "with space")
+	write(t, spaced, "one")
+	quoted := composedFlags("'-overlay=" + spaced + "'")
+	write(t, spaced, "two")
+	if composedFlags("'-overlay="+spaced+"'") == quoted || strings.Contains(quoted, flagA) {
+		t.Fatalf("the content of a path with a space is not in the key: %q", quoted)
+	}
+	if composedFlags(`"-ldflags=-X 'main.v=a b'"`) == composedFlags(`"-ldflags=-X 'main.v=a  b'"`) || composedFlags(`"-a -b"`) == composedFlags("-a -b") {
+		t.Fatal("two values that differ in their spaces composed the same")
 	}
 	// The rule is mechanical, so a flag nobody listed behaves the same way.
 	write(t, filepath.Join(flagA, "overlay.json"), "{}\n")

@@ -124,7 +124,7 @@ func manifestMediaType(data []byte) string {
 		SchemaVersion int             `json:"schemaVersion"`
 		MediaType     string          `json:"mediaType"`
 		Manifests     json.RawMessage `json:"manifests"`
-		Config        json.RawMessage `json:"config"`
+		Config        indexDescriptor `json:"config"`
 	}
 	switch {
 	case json.Unmarshal(data, &is) != nil:
@@ -135,7 +135,7 @@ func manifestMediaType(data []byte) string {
 		return ""
 	case is.Manifests != nil:
 		return MediaTypeOCIIndex
-	case is.Config != nil:
+	case is.Config.Digest != "":
 		return mediaTypeOCIManifest
 	}
 	return ""

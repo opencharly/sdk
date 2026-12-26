@@ -18,7 +18,7 @@ import (
 func newMutationRoot(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", root)
+	t.Setenv("CHARLY_CACHE_HOME", root)
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
 }
 

@@ -210,7 +210,7 @@ func TestSaveVmDeployState_NamespacedIdentityKeyRoundTrips(t *testing.T) {
 // TestSaveVmDeployState_PrunesLegacyDashedCanonicalKey: an overlay
 // file can hold the same deploy's per-host state under the DASHED key
 // "vm:"+VmDomainIdentity(identity) too. The identity-keyed write must drop that
-// entry, which no lookup by the identity finds, without touching unrelated ones.
+// entry, which no lookup by the identity as a key finds, without touching unrelated ones.
 func TestSaveVmDeployState_PrunesLegacyDashedCanonicalKey(t *testing.T) {
 	save := newFakeVmDeployStateHost(t)
 
