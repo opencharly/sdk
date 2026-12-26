@@ -80,7 +80,7 @@ func commandClient(t *testing.T) func(key, input string) runResult {
 	return clientOf(t, echoServer{})
 }
 
-func clientOf(t *testing.T, server echoServer) func(key, input string) runResult {
+func echoClient(t *testing.T, server echoServer) pb.CharlyClient {
 	t.Helper()
 	l := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
@@ -93,8 +93,12 @@ func clientOf(t *testing.T, server echoServer) func(key, input string) runResult
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	client := pb.NewCharlyClient(conn)
+	return pb.NewCharlyClient(conn)
+}
 
+func clientOf(t *testing.T, server echoServer) func(key, input string) runResult {
+	t.Helper()
+	client := echoClient(t, server)
 	return func(key, input string) (r runResult) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
