@@ -6,16 +6,14 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// box_build_resolve.go — pure build-side box resolvers relocated from charly core (K3 build-engine,
-// Unit 2 leaf movers). Both are PURE over (cfg, layers, boxName): they read cfg.BoxConfig + the
+// box_build_resolve.go — pure build-side box resolver. It is PURE over (cfg, layers, boxName): it reads cfg.BoxConfig + the
 // candy-order/direct-candy walks + per-layer accessors — no registry, loader, filesystem, or
-// package-main type. They belong beside the other deploykit box collectors (CollectBoxEndpoints/
-// Volume/Descriptions/Security/Hooks/Shell) so both charly core AND candy/plugin-build (running the
-// build-engine RESOLVE plugin-side) call the ONE copy (R3).
+// package-main type. It belongs beside the other deploykit box collectors (CollectBoxEndpoints/
+// Volume/Descriptions/Security/Hooks/Shell).
 
 // CollectBoxAlias gathers aliases from the box's own candies + box-level config. No base-chain
 // traversal — aliases are leaf-box specific. Candy aliases come first; box-level entries override
-// by name. Relocated from charly/alias_collect.go.
+// by name.
 func CollectBoxAlias(cfg *spec.Config, layers map[string]spec.CandyReader, boxName string) ([]spec.CollectedAlias, error) {
 	_, _, img, ok := BoxOwner(cfg, boxName)
 	if !ok {
@@ -67,20 +65,4 @@ func CollectBoxAlias(cfg *spec.Config, layers map[string]spec.CandyReader, boxNa
 	}
 
 	return result, nil
-}
-
-// ResolveBoxEngine returns the run engine for a specific box: candy-level engine requirements
-// (transitive closure) win over the global default. Deploy-time overrides come from
-// DeployNode.Engine via ResolveBoxEngineForDeploy / ResolveBoxEngineFromMeta. Relocated from
-// charly/engine.go (build-side resolve; distinct from the deploy-side ForDeploy/FromMeta twins).
-func ResolveBoxEngine(cfg *spec.Config, layers map[string]spec.CandyReader, boxName string, globalRunEngine string) string {
-	resolved, err := BoxDirectCandies(cfg, layers, boxName)
-	if err == nil {
-		for _, candyName := range resolved {
-			if layer, ok := layers[candyName]; ok && layer.Engine() != "" {
-				return layer.Engine()
-			}
-		}
-	}
-	return globalRunEngine
 }

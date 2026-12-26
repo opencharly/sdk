@@ -13,23 +13,19 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// Tests for the localpkg subsystem relocated from charly core (W3): the two
+// Tests for the localpkg subsystem: the
 // package build (generateLocalPkg), the shared
 // transfer+install leg (TransferAndInstallPkgs), the venue gate
 // (VenueHasPkgManager), the deploy-time executor (ExecLocalPkgInstall), the
 // image-build render (RenderLocalPkgImageInstall), and the dep-builder
 // (BuildDepPkgsOnHost). Every test here is PURE — no *Config, no live *Candy
 // graph, no provider registry — matching the source file's own design
-// (sdk/deploykit/localpkg.go). The old SOURCE-BUILD machinery tests
-// (ResolveLocalPkgDir / BuildLocalPkgOnHost / stageLocalPkgSource) are GONE
-// with the machinery they proved — the nFPM cutover replaced source builds
-// with the two package-FILE legs below.
+// (sdk/deploykit/localpkg.go).
 
 // testPacLocalPkgDef returns a LocalPkgDef mirroring charly.yml's `pac.local_pkg`
 // block — the config that drives the localpkg mechanism. Tests use it so they
 // exercise the SAME config-driven path the loader produces, without parsing YAML.
-// PkgGlob/SourceSentinel/BuildTemplate/DepBuilder are GONE from the schema (the
-// release-package plugin builds packages now); the package-file glob is DERIVED
+// The package-file glob is DERIVED
 // from the download_template URL (localPkgGlobFromDownload).
 func testPacLocalPkgDef() *LocalPkgDef {
 	return &LocalPkgDef{
@@ -59,7 +55,7 @@ if [ "$1" = "release-package" ]; then
   for arg in "$@"; do
     if [ "$prev" = "--out" ]; then out="$arg"; fi
     if [ "$prev" = "--arch" ]; then arch="$arg"; fi
-    if [ "$prev" = "--plugins" ]; then plugins="$arg"; fi
+    if [ "$arg" = "--plugins" ]; then echo "charly: error: unexpected argument --plugins" >&2; exit 80; fi
     if [ "$prev" = "--variant" ]; then variant="$arg"; fi
     prev="$arg"
   done
@@ -70,7 +66,7 @@ if [ "$1" = "release-package" ]; then
   case "$arch" in
     none) ;; # write nothing — the caller must error on an empty glob match
     fail) echo "fake charly: release-package failed" >&2; exit 1 ;;
-    *) printf 'package-content\n' > "$out/charly-2026.225.1200-1-x86_64.pkg.tar.zst"; printf '%s' "$plugins" > "$out/plugins-arg"; printf '%s' "$variant" > "$out/variant-arg" ;;
+    *) printf 'package-content\n' > "$out/charly-2026.225.1200-1-x86_64.pkg.tar.zst"; printf '%s' "$variant" > "$out/variant-arg" ;;
   esac
   exit 0
 fi
@@ -174,13 +170,13 @@ func TestCharlyFormatToNFPM(t *testing.T) {
 }
 
 // TestGenerateLocalPkg proves the DISPOSABLE-EVAL-BED leg invokes the
-// release-package plugin from the in-development binary + plugins with the
+// release-package plugin from the in-development binary with the
 // full flag surface, and globs the output dir for the derived package glob.
 func TestGenerateLocalPkg(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)
 	lp := testPacLocalPkgDef()
 	s := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: lp}
-	build := &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir()}
+	build := &spec.LocalPkgBuildContext{Binary: fakeCharly}
 
 	files, err := generateLocalPkg(context.Background(), s, build, false)
 	if err != nil {
@@ -197,9 +193,6 @@ func TestGenerateLocalPkg(t *testing.T) {
 	}
 }
 
-// TestGenerateLocalPkg_DefaultsDiscovery proves the nil/partial build context
-// discovers defaults: CalVer from `<binary> version`, PluginsDir built from the packaging
-
 // TestGenerateLocalPkg_RemovesItsOutputWhenItReturnsNone proves a dry run and every failed build
 // remove the output directory they created: the caller only ever receives (and removes) a
 // directory that holds the returned package files.
@@ -213,7 +206,7 @@ func TestGenerateLocalPkg_RemovesItsOutputWhenItReturnsNone(t *testing.T) {
 		arch   string
 		dryRun bool
 	}{{"dry run", "", true}, {"no package produced", "none", false}, {"build failed", "fail", false}} {
-		files, _ := generateLocalPkg(context.Background(), s, &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir(), Arch: c.arch}, c.dryRun)
+		files, _ := generateLocalPkg(context.Background(), s, &spec.LocalPkgBuildContext{Binary: fakeCharly, Arch: c.arch}, c.dryRun)
 		if files != nil {
 			t.Fatalf("%s: returned files %v", c.name, files)
 		}
@@ -227,14 +220,13 @@ func TestGenerateLocalPkg_RemovesItsOutputWhenItReturnsNone(t *testing.T) {
 	}
 }
 
-// project's welded pins, CandyYAML from `<CandyDir>/charly.yml`, Arch from runtime.GOARCH.
+// TestGenerateLocalPkg_DefaultsDiscovery proves the nil/partial build context discovers defaults: CalVer from
+// `<binary> version`, CandyYAML from `<CandyDir>/charly.yml`, Arch from runtime.GOARCH.
 func TestGenerateLocalPkg_DefaultsDiscovery(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)
 	lp := testPacLocalPkgDef()
-	project := writePackagingProject(t, "plugin-clean@v2026.261.0029\n")
-	fakeDevPluginsBuild(t)
-	s := &LocalPkgInstallStep{CandyName: "charly", CandyDir: filepath.Join(project, "packaging"), Format: "pac", LocalPkg: lp}
-	// Binary set, everything else empty → CalVer/PluginsDir/CandyYAML/Arch discovered.
+	s := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: lp}
+	// Binary set, everything else empty → CalVer/CandyYAML/Arch discovered.
 	build := &spec.LocalPkgBuildContext{Binary: fakeCharly}
 
 	files, err := generateLocalPkg(context.Background(), s, build, false)
@@ -249,6 +241,29 @@ func TestGenerateLocalPkg_DefaultsDiscovery(t *testing.T) {
 	}
 }
 
+// TestGenerateLocalPkg_BuildsTheStepsVariant proves a check instance builds the variant that
+// names the installed package (D-CHK-4, D-CANDY-6): the step's variant reaches the package build.
+func TestGenerateLocalPkg_BuildsTheStepsVariant(t *testing.T) {
+	fakeCharly := writeFakeCharly(t)
+	s := &LocalPkgInstallStep{PackageName: "charly-full", Variant: "full", CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: testPacLocalPkgDef()}
+	files, err := generateLocalPkg(context.Background(), s, &spec.LocalPkgBuildContext{Binary: fakeCharly}, false)
+	if err != nil {
+		t.Fatalf("generateLocalPkg: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := CleanupBuiltPackageFiles(files); err != nil {
+			t.Error(err)
+		}
+	})
+	got, err := os.ReadFile(filepath.Join(filepath.Dir(files[0]), "variant-arg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "full" {
+		t.Errorf("release-package got --variant %q, want full", got)
+	}
+}
+
 // TestGenerateLocalPkg_Errors proves the loud-failure contract: a format the
 // plugin cannot build, a plugin that produces no matching files, and a plugin
 // that fails all error — never a silent skip.
@@ -258,25 +273,25 @@ func TestGenerateLocalPkg_Errors(t *testing.T) {
 
 	// No nFPM format for the charly format key.
 	noFormat := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "ipk", LocalPkg: lp}
-	if _, err := generateLocalPkg(context.Background(), noFormat, &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir()}, false); err == nil {
+	if _, err := generateLocalPkg(context.Background(), noFormat, &spec.LocalPkgBuildContext{Binary: fakeCharly}, false); err == nil {
 		t.Error("format with no nFPM mapping should error")
 	}
 
 	// Plugin runs but produces no matching files (--arch none).
 	noFiles := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: lp}
-	if _, err := generateLocalPkg(context.Background(), noFiles, &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir(), Arch: "none"}, false); err == nil {
+	if _, err := generateLocalPkg(context.Background(), noFiles, &spec.LocalPkgBuildContext{Binary: fakeCharly, Arch: "none"}, false); err == nil {
 		t.Error("plugin producing no matching files should error")
 	}
 
 	// Plugin exits non-zero (--arch fail).
 	failing := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: lp}
-	if _, err := generateLocalPkg(context.Background(), failing, &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir(), Arch: "fail"}, false); err == nil {
+	if _, err := generateLocalPkg(context.Background(), failing, &spec.LocalPkgBuildContext{Binary: fakeCharly, Arch: "fail"}, false); err == nil {
 		t.Error("failing plugin should error")
 	}
 
 	// DryRun: logs the plan, never shells out. (Format validation still runs
 	// before the dry-run check — a dry-run must surface an unmappable format.)
-	if files, err := generateLocalPkg(context.Background(), noFiles, &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir()}, true); err != nil || files != nil {
+	if files, err := generateLocalPkg(context.Background(), noFiles, &spec.LocalPkgBuildContext{Binary: fakeCharly}, true); err != nil || files != nil {
 		t.Errorf("dry-run = (%v, %v), want (nil, nil)", files, err)
 	}
 }
@@ -339,7 +354,7 @@ func TestExecLocalPkgInstall_DevBuildsAndInstalls(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)
 	exec := &localPkgRecExec{}
 	s := &LocalPkgInstallStep{PackageName: "charly", CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: testPacLocalPkgDef()}
-	opts := EmitOpts{DevLocalPkg: true, LocalPkgBuild: &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir()}}
+	opts := EmitOpts{DevLocalPkg: true, LocalPkgBuild: &spec.LocalPkgBuildContext{Binary: fakeCharly}}
 	if err := ExecLocalPkgInstall(context.Background(), exec, s, true /* supported */, "vm:check-fedora-vm", opts); err != nil {
 		t.Fatalf("dev-local-pkg install: %v", err)
 	}
@@ -354,13 +369,12 @@ func TestExecLocalPkgInstall_DevBuildsAndInstalls(t *testing.T) {
 
 // TestExecLocalPkgInstall_DevFailureIsFatal proves a bed whose in-development
 // package build fails is a HARD error — a bed must never silently skip the
-// localpkg install and claim success (the regression the DevLocalPkg flag
-// exists to close).
+// localpkg install and claim success.
 func TestExecLocalPkgInstall_DevFailureIsFatal(t *testing.T) {
 	fakeCharly := writeFakeCharly(t)
 	exec := &localPkgRecExec{}
 	s := &LocalPkgInstallStep{PackageName: "charly", CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: testPacLocalPkgDef()}
-	opts := EmitOpts{DevLocalPkg: true, LocalPkgBuild: &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir(), Arch: "fail"}}
+	opts := EmitOpts{DevLocalPkg: true, LocalPkgBuild: &spec.LocalPkgBuildContext{Binary: fakeCharly, Arch: "fail"}}
 	err := ExecLocalPkgInstall(context.Background(), exec, s, true /* supported */, "vm:check-fedora-vm", opts)
 	if err == nil {
 		t.Fatal("a bed whose in-development package build fails returned nil — the bed would install nothing and claim success")
@@ -506,7 +520,7 @@ func TestRenderLocalPkgImageInstall_DevBuildsAndCopies(t *testing.T) {
 	lp := testPacLocalPkgDef()
 	s := &LocalPkgInstallStep{CandyName: "charly", CandyDir: t.TempDir(), Format: "pac", LocalPkg: lp}
 	imageDir := t.TempDir()
-	build := &spec.LocalPkgBuildContext{Binary: fakeCharly, PluginsDir: t.TempDir()}
+	build := &spec.LocalPkgBuildContext{Binary: fakeCharly}
 
 	got, err := RenderLocalPkgImageInstall(s, build, imageDir, "charly-arch")
 	if err != nil {
@@ -546,14 +560,14 @@ func TestRenderLocalPkgImageInstall_DevFailureHardErrors(t *testing.T) {
 	}
 }
 
-// writeProjectFile creates dir/name (with parents) holding body — the scaffolding for the
+// writeProjectFile creates the charly.yml of dir (with parents) holding body — the scaffolding for the
 // project trees the child-scope test needs.
-func writeProjectFile(t *testing.T, dir, name, body string) {
+func writeProjectFile(t *testing.T, dir, body string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, spec.UnifiedFileName), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -584,7 +598,7 @@ fi
 proj="${CHARLY_PROJECT_DIR:-$PWD}"
 for arg in "$@"; do
   case "$arg" in
-    --candy|--binary|--plugins|--out) expect_path=1; continue ;;
+    --candy|--binary|--out) expect_path=1; continue ;;
   esac
   if [ "$expect_path" = 1 ]; then
     expect_path=0
@@ -607,14 +621,13 @@ exec "` + plain + `" "$@"
 	return path
 }
 
-// TestGenerateLocalPkg_ChildRunsInCandysProject is the regression guard for the packaging child's
+// TestGenerateLocalPkg_ChildRunsInCandysProject covers the packaging child's
 // project scope. Each case reproduces a parent state that a real bed run leaves behind, and proves
 // the child is nonetheless run under the project that OWNS the candy it is packaging, with the
 // inherited scope stripped and every path argument absolute.
 //
-// Before the fix the child inherited CHARLY_PROJECT_DIR (and cwd) from the parent, so on every bed
-// whose image composes candy/charly from a box submodule the word `release-package` was never in
-// the child's grammar and --dev-local-pkg died at image-build time with
+// A child that inherits CHARLY_PROJECT_DIR (and cwd) from the parent does not have the word
+// `release-package` when the image composes candy/charly from a box submodule, and ends with
 // `charly: error: unexpected argument release-package`.
 func TestGenerateLocalPkg_ChildRunsInCandysProject(t *testing.T) {
 	cases := []struct {
@@ -642,22 +655,24 @@ func TestGenerateLocalPkg_ChildRunsInCandysProject(t *testing.T) {
 			// The project that owns the charly candy AND declares the release-package command
 			// plugin.
 			owner := t.TempDir()
-			writeProjectFile(t, owner, spec.UnifiedFileName, "discover:\n    - path: candy\n")
-			writeProjectFile(t, filepath.Join(owner, "candy", "generate-packages"), spec.UnifiedFileName, "generate-packages:\n")
+			writeProjectFile(t, owner, "discover:\n    - path: candy\n")
+			writeProjectFile(t, filepath.Join(owner, "candy", "generate-packages"), "generate-packages:\n")
 			candyDir := filepath.Join(owner, "candy", "charly")
-			writeProjectFile(t, candyDir, spec.UnifiedFileName, "charly:\n")
+			writeProjectFile(t, candyDir, "charly:\n")
 
 			// The box submodule the bed is actually being built from: a project of its own,
 			// vendoring no candies — so it declares no command plugin and cannot serve the verb.
 			submodule := t.TempDir()
-			writeProjectFile(t, submodule, spec.UnifiedFileName, "boxes:\n")
+			writeProjectFile(t, submodule, "boxes:\n")
 
 			cwd := t.TempDir() // "genuinely elsewhere" unless the case chdirs into the submodule
 			if tc.cwdIsSubmodule {
 				cwd = submodule
 			}
-			relPlugins := "plugins-rel"
-			writeProjectFile(t, filepath.Join(cwd, relPlugins), "keep", "")
+			relCandy, err := filepath.Rel(cwd, filepath.Join(candyDir, spec.UnifiedFileName))
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			// The parent's state at the moment it spawns the child.
 			t.Chdir(cwd)
@@ -671,9 +686,9 @@ func TestGenerateLocalPkg_ChildRunsInCandysProject(t *testing.T) {
 			}
 
 			s := &LocalPkgInstallStep{CandyName: "charly", CandyDir: candyDir, Format: "pac", LocalPkg: testPacLocalPkgDef()}
-			// PluginsDir relative to the parent's cwd — it must reach the child absolute, because
+			// CandyYAML relative to the parent's cwd — it must reach the child absolute, because
 			// the child resolves its own project and chdirs away from here.
-			build := &spec.LocalPkgBuildContext{Binary: writeFakeCharlyScoped(t), PluginsDir: relPlugins}
+			build := &spec.LocalPkgBuildContext{Binary: writeFakeCharlyScoped(t), CandyYAML: relCandy}
 
 			files, err := generateLocalPkg(context.Background(), s, build, false)
 			if err != nil {
@@ -695,32 +710,30 @@ func TestGenerateLocalPkg_ChildRunsInCandysProject(t *testing.T) {
 // inheriting the parent's).
 func TestCandyProjectDir(t *testing.T) {
 	root := t.TempDir()
-	writeProjectFile(t, root, spec.UnifiedFileName, "boxes:\n")
+	writeProjectFile(t, root, "boxes:\n")
 	candyDir := filepath.Join(root, "candy", "charly")
-	writeProjectFile(t, candyDir, spec.UnifiedFileName, "charly:\n")
+	writeProjectFile(t, candyDir, "charly:\n")
 	if got := candyProjectDir(filepath.Join(candyDir, spec.UnifiedFileName)); got != root {
 		t.Errorf("candyProjectDir = %q, want %q", got, root)
 	}
 
 	// A nested project (a worktree, or a submodule with its own charly.yml) wins over the outer one.
 	inner := filepath.Join(root, "box", "cachyos")
-	writeProjectFile(t, inner, spec.UnifiedFileName, "boxes:\n")
+	writeProjectFile(t, inner, "boxes:\n")
 	innerCandy := filepath.Join(inner, "candy", "local-thing")
-	writeProjectFile(t, innerCandy, spec.UnifiedFileName, "local-thing:\n")
+	writeProjectFile(t, innerCandy, "local-thing:\n")
 	if got := candyProjectDir(filepath.Join(innerCandy, spec.UnifiedFileName)); got != inner {
 		t.Errorf("candyProjectDir nested = %q, want %q", got, inner)
 	}
 
 	// No enclosing project.
 	orphan := t.TempDir()
-	writeProjectFile(t, orphan, spec.UnifiedFileName, "orphan:\n")
+	writeProjectFile(t, orphan, "orphan:\n")
 	// CONTROL THE PREMISE (opencharly/sdk#366). `candyProjectDir` walks all the way to the
 	// filesystem root, and `t.TempDir()` lives in the host's temp root — so the answer is ""
 	// only when NOTHING in that ancestry is a project. A stray `charly.yml` anywhere above the
 	// temp dir (a leftover /tmp/charly.yml, say) makes the walk correctly return its directory,
-	// and the old absolute assertion then failed on a host the code was behaving correctly on:
-	//
-	//	candyProjectDir orphan = "/tmp", want ""
+	// and to want "" then would fail although the code is right.
 	//
 	// Assert the property the function actually guarantees in either environment, and keep the
 	// exact "" form when the ancestry really is project-free. The nearest-ancestor behaviour is
@@ -857,13 +870,9 @@ func TestDevPackagingNode_IsTheRunningReleasesNode(t *testing.T) {
 	}
 }
 
-// TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion is sdk#315's regression guard. The
-// step's Version field lost its only writer when sdk#313 removed
-// deploykit.ComputeEffectiveVersions, and nothing READS it either: the step's package is built
-// from the running binary (generateLocalPkg), whose version is that binary's. The dead assignment is deleted, so a box
-// still carrying an EffectiveVersion must not leak it onto the step. This test FAILS before
-// that deletion (the fixture box's version lands on the step) and passes after it — the
-// removal is pinned so the vestige cannot be silently reinstated.
+// TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion: the step's package is built from the running binary
+// (generateLocalPkg) and has the version of that binary, so the step has no Version, and the EffectiveVersion of the
+// box does not reach it.
 func TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion(t *testing.T) {
 	img := &ResolvedBox{ResolvedBox: spec.ResolvedBox{
 		Name: "test-img", Pkg: "pac", Distro: []string{"arch"},
@@ -889,16 +898,9 @@ func TestCompileLocalPkgStep_CarriesNoDeadEffectiveVersion(t *testing.T) {
 	if !ok {
 		t.Fatalf("step = %#v, want *LocalPkgInstallStep", step)
 	}
-	// The dead version field is GONE, not merely empty: opencharly/spec#208 removed
-	// spec.LocalPkgInstallStep.Version (and its view round-trip) as the spec half of the
-	// retirement tracked by ISSUE opencharly/sdk#315 — and the field's only writer was
-	// already lost before that, in sdk#313 (which removed config/schema versioning), so
-	// nothing had populated it since. Asserted STRUCTURALLY so this guard survives
-	// the removal it pins — a reinstated `Version:` assignment is now a compile error,
-	// which is the strongest form of the same guarantee, and this reflection check keeps
-	// the vestige from creeping back as a field without a writer.
+	// Checked by reflection, because code that names the field would not compile without it.
 	if f, present := reflect.TypeOf(*lps).FieldByName("Version"); present {
-		t.Errorf("LocalPkgInstallStep regained a %s field (off=%d, type=%s) — ISSUE sdk#315 / spec#208 retired it: its writer was already lost in sdk#313 and the step's package is built from the running binary", f.Name, f.Offset, f.Type)
+		t.Errorf("LocalPkgInstallStep has a %s field (off=%d, type=%s), but the step's package is built from the running binary", f.Name, f.Offset, f.Type)
 	}
 }
 

@@ -164,7 +164,7 @@ func TestCheckRowRefusesInvalidInput(t *testing.T) {
 		{"another_verb", `{"config":{"other":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, `["other"]`},
 		{"its_word_and_another", `{"config":{"probe":{},"other":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, "config"},
 		{"no_word", `{"config":{},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, "config"},
-		{"not_json", `{`, "decode"},
+		{"not_json", `{`, "no valid JSON"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

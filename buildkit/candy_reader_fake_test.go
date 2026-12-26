@@ -6,11 +6,11 @@ import "github.com/opencharly/spec/spec"
 // buildkit test that needs to hand a candy to status.go / capabilities.go / init_config.go.
 //
 // Every spec.CandyReader double already in this repo (deploykit's specCandyAdapter behind
-// NewSpecCandyModel, and the deploykit/loaderkit test-file helpers built on top of it —
+// NewSpecCandyModel, and the test helpers of deploykit built on top of it —
 // deploy_host_helpers_test.go's testArtifactCandy, graph_shim_relocated_test.go's testCandy,
-// spec_candy_adapter_test.go, loaderkit/scan_candy_test.go) lives in a package buildkit
+// spec_candy_adapter_test.go) lives in a package buildkit
 // cannot import: deploykit already imports buildkit (buildkit_aliases.go), so
-// buildkit -> deploykit would be a cycle, and loaderkit sits on the same side of that line.
+// buildkit -> deploykit would be a cycle.
 // buildkit therefore needs its own double.
 //
 // Rather than hand-duplicate all ~65 CandyReader accessors those adapters carry (R3), this

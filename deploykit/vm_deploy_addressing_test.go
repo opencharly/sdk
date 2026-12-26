@@ -4,9 +4,7 @@ import (
 	"testing"
 )
 
-// vm_deploy_addressing_test.go — sdk-level coverage for the VM deploy-state helpers relocated out
-// of charly/vm_deploy_state.go by FLOOR-SLIM Unit 3 (a pure *DeployConfig-shaped mechanism, not
-// LoadUnified-coupled).
+// vm_deploy_addressing_test.go — sdk-level coverage for the VM deploy-state helpers.
 
 // TestVmDeployEntryKeys exercises the entity From-scan: a kind:check VM bed (e.g. check-k3s-vm)
 // writes its vm_state under the DEPLOY IDENTITY (check-k3s-vm) cross-referencing the VM ENTITY

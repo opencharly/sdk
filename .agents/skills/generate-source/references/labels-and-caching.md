@@ -3,8 +3,7 @@
 **All OCI LABEL directives are emitted at the end of the final stage**,
 after the last `USER` directive. This is an intentional cache-efficiency
 choice driven by `sdk/deploykit`'s `WriteLabels` call being placed
-after `WriteCandySteps` + the final `USER` emission (relocated from
-`charly/generate.go` in #67).
+after `WriteCandySteps` + the final `USER` emission.
 
 Why it matters: the `ai.opencharly.description` LABEL is the most-volatile
 piece of image metadata — it changes every time a scenario is added, edited,
@@ -27,7 +26,7 @@ runtime consumers (`charly config`, `charly start`, `charly status`, `charly che
 
 ### LABEL JSON escaping (`writeJSONLabel`)
 
-`writeJSONLabel` in `sdk/deploykit/write_labels.go` (relocated from `charly/generate.go` in #67) routes every LABEL value through
+`writeJSONLabel` in `sdk/deploykit/write_labels.go` routes every LABEL value through
 `spec.ShellQuote` before emitting `LABEL key=<quoted>`. This is
 required because test/task commands often contain literal `'` characters
 (e.g. `awk '{print $1}'`, `sed 's/foo/bar/'`) which JSON preserves
@@ -51,19 +50,16 @@ content. If the SHA is the same as a cached build's parent (because
 the upstream image's content is unchanged), the whole rest of the
 build cache-hits. A CalVer bump on an unchanged upstream is free.
 
-The former `ai.opencharly.version` LABEL is **no longer emitted**: the
-schema-versioning removal cutover deleted the authored `version:`, so
-`sdk/deploykit/write_labels.go` drops the label and charly has no emitter left. The
-surviving per-candy identity is `ai.opencharly.candy_version`, read from
+charly writes no `ai.opencharly.version` label. The identity of each candy is
+`ai.opencharly.candy_version`, read from
 `layer.GetVersion()` (`CandyModel.Version`), which the loader sets from the candy's
-**git tag** (`sdk/loaderkit/scan_orchestrate.go` assigns `winner.GitTag`; the arbiter
-is `sdk/loaderkit/candy_version.go`) — a source-derived value, STABLE across builds
+**git tag** — a source-derived value, STABLE across builds
 when no layer changed, so it does not shift the image's config → SHA and therefore
 does not cascade cache-misses to children via `FROM`. The local-image resolver still
-READS `ai.opencharly.version` as its primary ordering key (`spec/container/
+reads `ai.opencharly.version` as its primary ordering key (`spec/container/
 local_image_coneb.go`), but the label is absent on a locally-composed image, so
-ordering falls through to the `:<calver>` build tag. `EffectiveVersion` survives
-only as a documented, never-populated wire field (`schema/resolvedbox.cue`: the
+ordering falls through to the `:<calver>` build tag. `EffectiveVersion` is a
+documented wire field that nothing fills (`schema/resolvedbox.cue`: the
 highest candy git tag across the chain, else the base image's version).
 
 Cache-miss only happens when something in the build input genuinely
@@ -78,7 +74,6 @@ Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making
 
 | Label | Type | Example |
 |-------|------|---------|
-| `ai.opencharly.candy_version` | string | the candy's source-derived version — its GIT TAG (`sdk/loaderkit/scan_orchestrate.go`), e.g. `"2026.144.1443"` |
 | `ai.opencharly.box` | string | `"openclaw"` |
 | `ai.opencharly.registry` | string | `"ghcr.io/opencharly"` (omitted if empty) |
 | `ai.opencharly.bootc` | string | `"true"` (omitted if false) |
@@ -103,14 +98,14 @@ Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making
 | `ai.opencharly.builder.provide` | JSON | `["pac","aur"]` producer-side capability: formats this image can build for others (builder images only) |
 | `ai.opencharly.status` | string | Effective status: `working`, `testing`, or `broken` (always emitted) |
 | `ai.opencharly.info` | string | Aggregated status info from image + non-working layers (omitted if empty) |
-| `ai.opencharly.candy_version` | JSON | `{"chrome":"2026.83.1430"}` candy name → CalVer (only versioned candies) |
+| `ai.opencharly.candy_version` | JSON | `{"chrome":"2026.83.1430"}` candy name → its git tag (only candies that have a version) |
 | `ai.opencharly.skill` | string | Skill documentation URL (omitted if no skill exists) |
 
 Tunnel configuration is NOT an OCI label — it is a deploy-time concern carried in `charly.yml` only.
 
 Volumes use short names in labels (prefix `charly-<image>-` added at runtime). Empty arrays are omitted. JSON built from sorted slices for cache stability. Runtime commands read OCI labels exclusively (via `ExtractMetadata` in `spec/container/box_metadata_coneb.go`, re-exported as `kit.ExtractMetadata`/`deploykit.ExtractMetadata`) plus `charly.yml` overlay — they never touch `charly.yml` at runtime. That's why `charly shell myimage` works from any directory as long as the image is in local storage (if not, `ExtractMetadata` returns `spec.ErrImageNotLocal` and the CLI suggests `charly box pull`). See `/charly-image:image` for the build/deploy boundary and `/charly-build:pull` for the sentinel pattern. Labels also include `ai.opencharly.init` for init system identification and `ai.opencharly.service.<init>` for per-init service lists.
 
-Source: `sdk/deploykit/write_labels.go` (`WriteLabels`, emission), `spec/container/box_metadata_coneb.go` (`ExtractMetadata`, read-back), `spec/spec/label_consts.go` (label names). `charly/labels.go` (the original home this behavior shipped in, and this doc's former source citation) no longer exists — relocated out of core; see `/charly-internals:capabilities`.
+Source: `sdk/deploykit/write_labels.go` (`WriteLabels`, emission), `spec/container/box_metadata_coneb.go` (`ExtractMetadata`, read-back), `spec/spec/label_consts.go` (label names). See `/charly-internals:capabilities`.
 
 ## Runtime-Only Features
 
