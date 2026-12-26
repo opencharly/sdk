@@ -3,6 +3,7 @@ package storekit
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -58,7 +59,7 @@ func TestAReferenceIsItsOwnEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unmoved := idx.Manifests[idx.at[referencePrefix+stays]].Digest
+	unmoved := idx.Manifests[idx.at[referenceKey(stays)]].Digest
 	image, err := images.store.ReadBlob(first)
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +70,7 @@ func TestAReferenceIsItsOwnEntry(t *testing.T) {
 	if idx, err = images.store.readIndex(); err != nil {
 		t.Fatal(err)
 	}
-	if second == first || means(t, images, stays) != first || idx.Manifests[idx.at[referencePrefix+stays]].Digest != unmoved {
+	if second == first || means(t, images, stays) != first || idx.Manifests[idx.at[referenceKey(stays)]].Digest != unmoved {
 		t.Errorf("after a build, %s means %s and %s means %s", moves, second, stays, means(t, images, stays))
 	}
 	if after, err := images.store.ReadBlob(first); err != nil || !slices.Equal(after, image) || !slices.Contains(keysOf(idx), first) {
@@ -105,6 +106,40 @@ func TestAReferenceIsItsOwnEntry(t *testing.T) {
 	}
 }
 
+// TestANameIsInTheRecordAndNotInTheKey: a key is a digest (D-LAW-7), and the record says of which name. The image
+// has neither the name nor the time, so it is the same one after a refresh (D-STORE-6).
+func TestANameIsInTheRecordAndNotInTheKey(t *testing.T) {
+	images := imageStore(t)
+	const ref = "example.invalid/some/image:tag"
+	addImage(t, images, ref, "layer")
+	digest := means(t, images, ref)
+	// Written out, so another way to make the key is seen: it would lose what the stores of today hold.
+	const key = "image/7a07e09eea7f63cfbd75fccd3ffd3235a48b62a3fd2bf79db001150643028a45"
+	entry, ok, err := images.store.LookupEntry(key)
+	if err != nil || !ok {
+		t.Fatalf("the entry of the reference is %+v, %t, %v", entry, ok, err)
+	}
+	if entry.Annotations[AnnotationImageName] != ref || entry.Annotations[AnnotationCreated] == "" {
+		t.Errorf("the record is %v", entry.Annotations)
+	}
+	entries, err := images.store.Entries()
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("%+v, %v", entries, err)
+	}
+	for _, e := range entries {
+		if strings.Contains(e.Key, "some/image") {
+			t.Errorf("the key %q has the name", e.Key)
+		}
+	}
+	image, err := images.store.ReadBlob(digest)
+	if err != nil || strings.Contains(string(image), ref) || strings.Contains(string(image), entry.Annotations[AnnotationCreated]) {
+		t.Errorf("the image is %s, %v", image, err)
+	}
+	if KeyOf("a", "b") == KeyOf("b", "b") || KeyOf("a", "b") == KeyOf("a", "c") {
+		t.Error("two names have one key")
+	}
+}
+
 func keysOf(idx *readIndexFile) []string {
 	out := make([]string, 0, len(idx.Manifests))
 	for _, d := range idx.Manifests {
@@ -137,7 +172,7 @@ func TestAReferenceToADeletedImageMeansNothing(t *testing.T) {
 		t.Errorf("the references are %v", got)
 	}
 	idx, err := images.store.readIndex()
-	if err != nil || slices.Contains(keysOf(idx), referencePrefix+"o/b:1") {
+	if err != nil || slices.Contains(keysOf(idx), referenceKey("o/b:1")) {
 		t.Errorf("the index still has the reference: %v, %v", keysOf(idx), err)
 	}
 	if removed, err := images.Delete("sha256:none"); err != nil || removed {

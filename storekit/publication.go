@@ -71,8 +71,8 @@ func (s *ImageStore) finalizeImage(ctx context.Context, digest, mediaType, ref s
 	}
 	return s.store.changeIndex(ctx, func(idx *storeIndex) error {
 		for _, e := range []Entry{image, {
-			Key: referencePrefix + ref, MediaType: mediaTypeReference, Payload: named,
-			Annotations: map[string]string{AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
+			Key: referenceKey(ref), MediaType: mediaTypeReference, Payload: named,
+			Annotations: map[string]string{AnnotationImageName: ref, AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
 		}} {
 			if _, err := s.store.put(idx, e); err != nil {
 				return err

@@ -288,14 +288,14 @@ func TestAViewIsMadeWithoutTheLockOfTheIndex(t *testing.T) {
 // still have the index from before. No reader waits, and none finds damage.
 func TestAReplacedEntryIsNoDamage(t *testing.T) {
 	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
-	key := referencePrefix + "k"
+	key := referenceKey("k")
 	put := func(n int) (blobs [2]string) {
 		payload, err := s.PutBlob(fmt.Append(nil, "content ", n))
 		if err != nil {
 			t.Fatal(err)
 		}
 		manifest, err := s.PutEntry(Entry{Key: key, MediaType: mediaTypeReference, Payload: payload,
-			Annotations: map[string]string{AnnotationCreated: "2026-01-02T03:04:05Z"}})
+			Annotations: map[string]string{AnnotationImageName: "k", AnnotationCreated: "2026-01-02T03:04:05Z"}})
 		if err != nil {
 			t.Fatal(err)
 		}

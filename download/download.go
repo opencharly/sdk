@@ -1,14 +1,13 @@
 // Package download fetches the file at a URL into the store, once.
 //
-// A file that a digest pins is never asked for again once the store has its content. For any other the store records
-// what the URL gave (D-STORE-5), and the server is asked again on a refresh, or when the store has lost the content. A
-// refresh of a whole file transfers nothing when the server names its version and it is still the same, unless an
-// unfinished download is left.
+// A file that a digest pins is never asked for again once the store has its content. For any other the record of its
+// entry says what the URL gave and when (D-STORE-5, D-STORE-6), and the server is asked again on a refresh, or when the
+// store has lost the content. A refresh of a whole file transfers nothing when the server names its version and it is
+// still the same, unless an unfinished download is left.
 package download
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -52,7 +51,7 @@ type Request struct {
 }
 
 // Key is the key of a URL's entry in the store.
-func Key(address string) string { return "download/" + hash(address) }
+func Key(address string) string { return storekit.KeyOf("download", address) }
 
 // pin returns the digest the file must have, or nothing.
 func pin(req Request) string {
@@ -60,11 +59,6 @@ func pin(req Request) string {
 		return ""
 	}
 	return "sha256:" + strings.ToLower(req.SHA256)
-}
-
-func hash(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
 }
 
 // Get returns the digest of the file's blob in the store. It downloads the file when the store lacks it, and on a
@@ -334,7 +328,7 @@ func findPartial(address string) (*partial, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &partial{staging: staging, stem: filepath.Join(staging, "download-"+hash(address)[:32]+"-")}
+	p := &partial{staging: staging, stem: filepath.Join(staging, "download-"+filepath.Base(Key(address))[:32]+"-")}
 	found, err := p.left()
 	if err != nil {
 		return nil, err

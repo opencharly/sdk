@@ -3,6 +3,8 @@ package storekit
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,8 +48,9 @@ const (
 // (D-STORE-6). A payload that is an image is a manifest or an index already, so that is the entry, and it has no
 // record: what is to be recorded of an image is an entry beside it.
 type Entry struct {
-	// Key is what the entry is found by: the identity of the inputs, known before the content exists, or the digest of
-	// an image. Two keys may have the same content, which is then stored once.
+	// Key is what the entry is found by: a digest of the inputs, known before the content exists, or the digest of an
+	// image. KeyOf makes the key of what is found by a name. Two keys may have the same content, which is then stored
+	// once.
 	Key string
 	// MediaType says what the content is.
 	MediaType string
@@ -57,6 +60,13 @@ type Entry struct {
 	Tree string
 	// Annotations is what else the writer records.
 	Annotations map[string]string
+}
+
+// KeyOf is the key of what is found by a name, such as the address of a download: a digest of the name, under its kind
+// (D-LAW-7). Who makes the entry records the name in its annotations.
+func KeyOf(kind, name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return kind + "/" + hex.EncodeToString(sum[:])
 }
 
 type entryRecord struct {

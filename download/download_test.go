@@ -243,6 +243,25 @@ func TestAFileThatWasCompleteIsOnlyStored(t *testing.T) {
 	u.want(t, Request{}, "0123456789", "bytes=10-")
 }
 
+// TestAPartThatIsNoPartIsRefused: the server says that the file ends before the part does.
+func TestAPartThatIsNoPartIsRefused(t *testing.T) {
+	u := serve(t, "0123456789")
+	u.cut = 4
+	if _, err := u.get(t, Request{}); err == nil {
+		t.Fatal("half a file was taken for the whole")
+	}
+	right := u.Config.Handler
+	u.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Range", "bytes */3")
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+	})
+	if got, err := u.get(t, Request{}); err == nil || !strings.Contains(err.Error(), "refused to continue") {
+		t.Errorf("a part of 4 bytes of a file of 3: %q, %v", got, err)
+	}
+	u.Config.Handler, u.asks = right, nil
+	u.want(t, Request{}, "0123456789", "") // from the start: the part is gone
+}
+
 func TestAnErrorOfTheServerIsNoFile(t *testing.T) {
 	u := serve(t, "one")
 	u.Config.Handler = http.NotFoundHandler()

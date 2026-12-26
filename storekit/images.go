@@ -26,7 +26,7 @@ import (
 
 const (
 	// AnnotationImageName is the annotation that NAMES an image inside an OCI layout index, in an
-	// archive that an engine writes or reads.
+	// archive that an engine writes or reads. The record of a reference has it too.
 	AnnotationImageName = "io.containerd.image.name"
 
 	// The Docker forms of an image manifest and of an image index. The OCI forms are in entry.go, and
@@ -35,8 +35,9 @@ const (
 	mediaTypeDockerList     = "application/vnd.docker.distribution.manifest.list.v2+json"
 
 	mediaTypeReference = "application/vnd.opencharly.reference.v1"
-	referencePrefix    = "image/"
 )
+
+func referenceKey(ref string) string { return KeyOf("image", ref) }
 
 // archiveEpoch is the modification time every member of a materialised archive carries. A fixed
 // time is what makes two archives of one stored image under one reference the same bytes: the store's blobs are
@@ -85,7 +86,7 @@ type ImageReference struct {
 func (s *ImageStore) Lookup(ref string) (digest string, ok bool, err error) {
 	err = s.store.Settled(func() error {
 		digest, ok = "", false
-		entry, found, err := s.store.LookupEntry(referencePrefix + ref)
+		entry, found, err := s.store.LookupEntry(referenceKey(ref))
 		if err != nil || !found {
 			return err
 		}
@@ -148,7 +149,7 @@ func (s *ImageStore) reference(e Entry) (ImageReference, error) {
 		return ImageReference{}, err
 	}
 	at, err := time.Parse(time.RFC3339, e.Annotations[AnnotationCreated])
-	return ImageReference{Name: strings.TrimPrefix(e.Key, referencePrefix), Digest: string(digest), Time: at}, err
+	return ImageReference{Name: e.Annotations[AnnotationImageName], Digest: string(digest), Time: at}, err
 }
 
 // Delete takes an image and every reference to it out of the index, and says whether it was there. Its files stay
@@ -160,7 +161,7 @@ func (s *ImageStore) Delete(digest string) (removed bool, err error) {
 	}
 	for _, ref := range refs {
 		if ref.Digest == digest {
-			if _, err := s.store.DeleteEntry(referencePrefix + ref.Name); err != nil {
+			if _, err := s.store.DeleteEntry(referenceKey(ref.Name)); err != nil {
 				return false, err
 			}
 		}
