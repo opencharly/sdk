@@ -323,10 +323,10 @@ func askGo(ctx context.Context, dir string, into any, args ...string) error {
 	return nil
 }
 
-// hashDirContent feeds every regular file under root into h: its path below root and its bytes. Go compiles what is
-// behind a link, so a link to a file counts as that file, and a link to a directory as its text and what is in the
-// directory, wherever that stands. Each directory is read once and has a number, which stands for it where a link leads
-// to it again. A link to nothing counts as its text, and what the user cannot read as its path: the build says so if it
+// hashDirContent feeds every directory and regular file under root into h: its path below root, and the bytes of a file.
+// Go compiles what is behind a link, so a link to a file counts as that file, and a link to a directory as its text and
+// what is in the directory, wherever that stands. Each directory is read once and has a number, which stands for it
+// where it is met again. A link to nothing counts as its text, and what the user cannot read as its path: the build says so if it
 // needs it. The mode of a file stays out: `go build` does not read it, and a view from the store does not have it.
 //
 // .git is skipped, the directory and the file that a worktree or a submodule has in its place: it says nothing about the
@@ -358,11 +358,15 @@ func hashTree(h io.Writer, root string, seen map[string]int) error {
 			if d.Name() == ".git" {
 				return filepath.SkipDir
 			}
-			if n, read := seen[path]; read {
-				fmt.Fprintf(h, "D %d\n", n)
+			n, read := seen[path]
+			if !read {
+				n = len(seen)
+				seen[path] = n
+			}
+			fmt.Fprintf(h, "D %s %d\n", rel, n)
+			if read {
 				return filepath.SkipDir
 			}
-			seen[path] = len(seen)
 			return nil
 		}
 		switch {
@@ -385,6 +389,10 @@ func hashTree(h io.Writer, root string, seen map[string]int) error {
 
 func hashLink(h io.Writer, path, rel string, seen map[string]int) error {
 	text, err := os.Readlink(path)
+	if errors.Is(err, fs.ErrPermission) {
+		fmt.Fprintf(h, "unreadable %s\n", rel)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -456,9 +464,9 @@ func envComponents(srcDir string, settings map[string]string) map[string]string 
 //
 // The trigger is deliberately conservative: only a `-flag=value` form whose value EXISTS ON DISK gets
 // a content identity. A value that does not exist is left verbatim, so its location is in the key: that can
-// only cost a needless rebuild, never a wrong hit. A value that
-// exists but cannot be read is named (`unreadable:<digest>`), never silently dropped. What such a file names in turn is
-// not read: neither the files of an `-overlay` nor the directories that a `-modfile` replaces modules with.
+// only cost a needless rebuild, never a wrong hit. A file that
+// exists but cannot be read is named (`unreadable:<digest>`), never silently dropped, and what cannot be read in a
+// directory counts by its path below it. What such a file names in turn is not read: neither the files of an `-overlay` nor the directories that a `-modfile` replaces modules with.
 func goflagsIdentity(srcDir, value string) string {
 	v := strings.TrimSpace(value)
 	if v == "" {

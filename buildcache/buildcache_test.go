@@ -767,6 +767,54 @@ func TestKey_SeesWhichDirectoryALinkLeadsTo(t *testing.T) {
 	}
 }
 
+// TestKey_SeesWhereADirectoryStands: a directory that a link leads to counts with its place in the source, because an
+// embedded file has a name, and one without files counts too, so the number of a directory is that of no other.
+func TestKey_SeesWhereADirectoryStands(t *testing.T) {
+	src := testModule(t, t.TempDir())
+	cur := filepath.Join(filepath.Dir(src), "cur")
+	inside := func(name string) string { return filepath.Join(src, "data", name) }
+	write(t, filepath.Join(inside("s"), "z.txt"), "z\n")
+	keyWith := func(link, now string) string {
+		t.Helper()
+		_ = os.Remove(cur) // there is none the first time
+		if err := os.Symlink(inside(now), cur); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(src, link, "z.txt")); err != nil {
+			t.Fatal(err)
+		}
+		key, err := ComputeKey(t.Context(), src, "plugin-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key.String()
+	}
+	if err := os.Symlink("../cur", filepath.Join(src, "a")); err != nil {
+		t.Fatal(err)
+	}
+	before := keyWith("a", "s")
+	if err := os.Rename(inside("s"), inside("t")); err != nil {
+		t.Fatal(err)
+	}
+	if keyWith("a", "t") == before {
+		t.Error("the directory has another name, and the key is the same")
+	}
+
+	// The last link leads to the second directory with a file, and then to the third: as the first is gone, both are
+	// the same number of directories away from the start.
+	write(t, filepath.Join(inside("u"), "z.txt"), "z\n")
+	if err := errors.Join(os.Remove(filepath.Join(src, "a")), os.Symlink("../cur", filepath.Join(src, "last")), os.Mkdir(inside("e"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	before = keyWith("last", "t")
+	if err := os.Remove(inside("e")); err != nil {
+		t.Fatal(err)
+	}
+	if keyWith("last", "u") == before {
+		t.Error("the link leads to another directory, and the key is the same")
+	}
+}
+
 // TestKey_AFileBehindALinkMayBeClosed: what the user cannot read ends no build that does not need it.
 func TestKey_AFileBehindALinkMayBeClosed(t *testing.T) {
 	if os.Geteuid() == 0 {
@@ -778,6 +826,12 @@ func TestKey_AFileBehindALinkMayBeClosed(t *testing.T) {
 		os.WriteFile(filepath.Join(beside, "file"), nil, 0o000), os.Mkdir(filepath.Join(beside, "directory"), 0o000)); err != nil {
 		t.Fatal(err)
 	}
+	// The names of a directory with this mode can be read, and nothing else in it.
+	listed := filepath.Join(src, "listed")
+	if err := errors.Join(os.Mkdir(listed, 0o755), os.Symlink("x", filepath.Join(listed, "link")), os.Chmod(listed, 0o444)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(listed, 0o755) }) // so that the link can be deleted
 	if _, err := ComputeKey(t.Context(), src, "plugin-test"); err != nil {
 		t.Error(err)
 	}
