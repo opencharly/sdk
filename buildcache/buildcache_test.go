@@ -753,6 +753,14 @@ func TestKey_SeesWhatReplacesAModule(t *testing.T) {
 		if keys[0] == keys[1] {
 			t.Errorf("%s: an edit of the module leaves the key as it was", says)
 		}
+		// Where the module is the directory above, the link is one of its files, so its text counts.
+		link := filepath.Join(above, "link")
+		if err := errors.Join(os.Remove(link), os.Symlink(lib, link)); err != nil {
+			t.Fatal(err)
+		}
+		if key, err := ComputeKey(t.Context(), src, "plugin-test"); err != nil || key.String() != keys[1] && says != "replace example.com/lib => .." {
+			t.Errorf("%s: how the link to the module is written is in the key: %v", says, err)
+		}
 	}
 }
 
