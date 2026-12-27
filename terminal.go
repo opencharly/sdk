@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"google.golang.org/grpc"
@@ -68,11 +69,11 @@ func (c *TerminalCall) pump(to io.Writer, sizes chan spec.StreamResize) error {
 	}
 }
 
-// readArm reads the one arm of #Stream a frame carries.
+// readArm reads the one arm of #Stream a frame carries (D-PROTO-6).
 func readArm(frame *pb.TerminalFrame) (spec.StreamWire, error) {
 	var arm spec.StreamWire
-	if err := json.Unmarshal(frame.GetStreamJson(), &arm); err != nil {
-		return arm, callerror.Errorf("invalid", "a frame that is no #Stream: %v", err)
+	if err := climodel.DecodeReceivedJSON("#Stream", frame.GetStreamJson(), &arm); err != nil {
+		return arm, callerror.Errorf("invalid", "%v", err)
 	}
 	return arm, nil
 }

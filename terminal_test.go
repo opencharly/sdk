@@ -119,11 +119,12 @@ func TestACallerTakesOnlyTheOutputOfACall(t *testing.T) {
 		want string
 	}{
 		"output":              {&coreCall{answer: answers(`{"chunk":{"stream":"stdout","data":"YQ=="}}`), end: io.EOF}, io.Discard, ""},
-		"no message":          {&coreCall{answer: answers(`[]`), end: io.EOF}, io.Discard, "no #Stream"},
-		"no arm":              {&coreCall{answer: answers(`{}`), end: io.EOF}, io.Discard, "does not take: {}"},
+		"no message":          {&coreCall{answer: answers(`[]`), end: io.EOF}, io.Discard, "#Stream: "},
+		"no arm":              {&coreCall{answer: answers(`{}`), end: io.EOF}, io.Discard, "#Stream: "},
 		"a size":              {&coreCall{answer: answers(`{"resize":{"width":1,"height":1}}`), end: io.EOF}, io.Discard, "does not take"},
 		"another stream":      {&coreCall{answer: answers(`{"chunk":{"stream":"stderr","data":"YQ=="}}`), end: io.EOF}, io.Discard, "does not take"},
-		"no base64":           {&coreCall{answer: answers(`{"chunk":{"stream":"stdout","data":"%"}}`), end: io.EOF}, io.Discard, "a chunk"},
+		"no base64":           {&coreCall{answer: answers(`{"chunk":{"stream":"stdout","data":"Y"}}`), end: io.EOF}, io.Discard, "a chunk"},
+		"no such letter":      {&coreCall{answer: answers(`{"chunk":{"stream":"stdout","data":"%"}}`), end: io.EOF}, io.Discard, "chunk.data"},
 		"an output that ends": {&coreCall{answer: answers(`{"chunk":{"stream":"stdout","data":"YQ=="}}`), end: io.EOF}, refusing{full}, "the disk is full"},
 		"an error of core":    {&coreCall{answer: answers(), end: status.Error(codes.Unavailable, "core is gone")}, io.Discard, "core is gone"},
 		"a call core refuses": {&coreCall{refuses: status.Error(codes.Unavailable, "no such row")}, io.Discard, "no such row"},

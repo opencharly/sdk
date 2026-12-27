@@ -20,7 +20,8 @@ import (
 // call (D-CORE-4), a fetched one runs in a directory core chose (D-PROTO-16), and a plugin's stdout
 // is not part of the protocol (D-PROTO-10).
 type Command struct {
-	Args      []string
+	Args      []string                 // the words, of a command whose definition is a list `args`
+	Format    string                   // the form of its output somebody asked for, "text" or "json" (D-CLI-4)
 	Directory string                   // a relative path in Args is relative to it
 	RepoRoot  string                   // the root of the call's project; empty when the command runs outside one
 	Stdin     io.Reader                // what the person types or pipes in; it ends with io.EOF
@@ -33,7 +34,42 @@ type Command struct {
 // command, and streams its output and its exit status. An error of the command is written to stderr
 // and is exit status 1, or the status an *ExitCodeError carries. The context holds the call header,
 // so a request the command sends to core belongs to this call (D-PROTO-12).
+//
+// This is the command whose definition is a list `args`. One with arguments of its own is a ServeCommandOf, and a word with
+// several commands a ServeCommandTable.
 func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Context, Command) error) error {
+	return ServeCommandOf(stream, word, func(ctx context.Context, c Command, words struct {
+		Args []string `json:"args"`
+	}) error {
+		c.Args = words.Args
+		return run(ctx, c)
+	})
+}
+
+// ServeCommandOf is ServeCommand for a command that defines its arguments (D-CLI-8). A is the Go type of its `config`,
+// generated from its `argument`. A name A does not have is refused.
+func ServeCommandOf[A any](stream pb.Charly_RunServer, word string, run func(context.Context, Command, A) error) error {
+	return serveCommand(stream, word, func(spec.Opaque) error { return nil }, run)
+}
+
+// ServeCommandTable is ServeCommand for a word with several commands, a `#CommandTable` (D-CLI-8). A is a struct with a
+// pointer for each path, under the path as its json name, to the type generated from the arguments of that command. The
+// one that is set is the command that was typed; a `config` that names none of them, or two, is refused.
+func ServeCommandTable[A any](stream pb.Charly_RunServer, word string, run func(context.Context, Command, A) error) error {
+	return serveCommand(stream, word, func(config spec.Opaque) error {
+		if len(config) != 1 {
+			return fmt.Errorf("#RunInput.config: it names %d commands, not one", len(config))
+		}
+		for path, arguments := range config {
+			if arguments == nil {
+				return fmt.Errorf("#RunInput.config: %q has no arguments", path)
+			}
+		}
+		return nil
+	}, run)
+}
+
+func serveCommand[A any](stream pb.Charly_RunServer, word string, check func(spec.Opaque) error, run func(context.Context, Command, A) error) error {
 	call, err := ReceiveTerminalCall(stream)
 	if err != nil {
 		return err
@@ -41,7 +77,7 @@ func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Cont
 	if want := "subcommand:" + word; string(call.Header().Key) != want {
 		return callerror.Errorf("invalid", "run: the call is for %q, and this command is %q", call.Header().Key, want)
 	}
-	c, err := readCommand(call.Input())
+	c, arguments, err := readCommand[A](call.Input(), check)
 	if err != nil {
 		return callerror.Errorf("invalid", "%s: %v", word, err)
 	}
@@ -52,7 +88,7 @@ func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Cont
 	c.Stdin, c.Resize, end = call.received()
 	defer end()
 	c.Stdout, c.Stderr = chunkWriter{name: "stdout", send: send}, chunkWriter{name: "stderr", send: send}
-	runErr := run(call.Context(), c)
+	runErr := run(call.Context(), c, arguments)
 
 	code := 0
 	if runErr != nil {
@@ -97,24 +133,24 @@ func frameSender(to interface {
 
 // readCommand reads the request core sends under `#RunInput`, and the command's own `config` in it
 // (D-PROTO-6).
-func readCommand(raw json.RawMessage) (Command, error) {
+func readCommand[A any](raw json.RawMessage, check func(spec.Opaque) error) (c Command, arguments A, err error) {
 	var in spec.RunInput
 	if err := readMessage("#RunInput", raw, &in); err != nil {
-		return Command{}, err
+		return c, arguments, err
+	}
+	if err := check(in.Config); err != nil {
+		return c, arguments, err
 	}
 	config, err := json.Marshal(in.Config)
 	if err != nil {
-		return Command{}, fmt.Errorf("#RunInput.config: %w", err)
-	}
-	var c struct {
-		Args []string `json:"args"`
+		return c, arguments, fmt.Errorf("#RunInput.config: %w", err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(config))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c); err != nil {
-		return Command{}, fmt.Errorf("#RunInput.config: %w", err)
+	if err := dec.Decode(&arguments); err != nil {
+		return c, arguments, fmt.Errorf("#RunInput.config: %w", err)
 	}
-	return Command{Args: c.Args, Directory: string(in.Directory), RepoRoot: string(in.Repo_root)}, nil
+	return Command{Format: in.Format, Directory: string(in.Directory), RepoRoot: string(in.Repo_root)}, arguments, nil
 }
 
 // chunkWriter sends what is written to it as the chunks of one stream word.
