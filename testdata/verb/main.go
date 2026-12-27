@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"embed"
 	"encoding/json"
 	"net/http"
 
@@ -10,6 +11,9 @@ import (
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/transport"
 )
+
+//go:embed schema
+var schema embed.FS
 
 type server struct {
 	*sdk.Meta
@@ -55,5 +59,5 @@ func (probe) RunVerb(ctx context.Context, cc spec.CheckContext, step *spec.Step)
 func main() {
 	d := spec.DescribeOutput{Module: "example.com/probe"}
 	d.Method.Verb = map[string][]spec.Word{"probe": {"check"}}
-	transport.Main(server{sdk.NewMeta(d), sdk.NewCheckRow(probe{})}, func([]string) int { return 2 })
+	transport.Main(server{sdk.NewMeta(d), sdk.NewCheckRow(probe{}, schema, "schema")}, func([]string) int { return 2 })
 }
