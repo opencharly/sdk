@@ -81,7 +81,7 @@ func (m manager) lacks(ctx context.Context, names []spec.OsPackage) (func(string
 	}
 	exit, ended := errors.AsType[*exec.ExitError](err)
 	status := 0
-	if ended && exit.Exited() && said.Len() == 0 {
+	if ended && exit.Exited() && !complains(said.String()) {
 		status = exit.ExitCode()
 	} else if err != nil {
 		return nil, fmt.Errorf("%s: %w: %s", m.command[0], err, bytes.TrimSpace(said.Bytes()))
@@ -91,6 +91,17 @@ func (m manager) lacks(ctx context.Context, names []spec.OsPackage) (func(string
 		return nil, fmt.Errorf("%s ended with status %d", m.command[0], status)
 	}
 	return lacks, nil
+}
+
+// complains is whether a package manager says more than warnings. A database that rpm cannot read has, by its answer,
+// none of the packages. pacman warns on a host that never fetched an index, and does not need one to answer.
+func complains(said string) bool {
+	for line := range strings.Lines(said) {
+		if !strings.HasPrefix(line, "warning: ") {
+			return true
+		}
+	}
+	return false
 }
 
 // installedByDpkg are the names of the installed packages and of what they provide.
