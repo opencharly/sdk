@@ -18,7 +18,17 @@ func (s *Store) HoldBlob(dgst string) (release func() error, err error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = written() }()
+	release, err = s.hold(dgst)
+	if unlocked := written(); unlocked != nil {
+		if release != nil {
+			unlocked = errors.Join(unlocked, release())
+		}
+		return nil, errors.Join(err, fmt.Errorf("hold blob %s: %w", dgst, unlocked))
+	}
+	return release, err
+}
+
+func (s *Store) hold(dgst string) (release func() error, err error) {
 	f, err := s.openBlob(dgst)
 	if err != nil {
 		return nil, fmt.Errorf("hold blob %s: %w", dgst, lost(err))

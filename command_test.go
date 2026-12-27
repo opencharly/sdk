@@ -219,8 +219,8 @@ func TestServeCommandSaysWhichFormWasAskedFor(t *testing.T) {
 	}
 }
 
-// TestServeCommandOfHandsOverTheArguments (D-CLI-8): directly for one command, and under the path for one of several.
-func TestServeCommandOfHandsOverTheArguments(t *testing.T) {
+// TestACommandGetsItsArgumentsByName (D-CLI-8): directly for one command, and under the path for one of several.
+func TestACommandGetsItsArgumentsByName(t *testing.T) {
 	type build struct {
 		Box string   `json:"box"`
 		Tag []string `json:"tag,omitempty"`
@@ -234,7 +234,7 @@ func TestServeCommandOfHandsOverTheArguments(t *testing.T) {
 		})
 	}})
 	several := clientOf(t, echoServer{defined: func(stream pb.Charly_RunServer) error {
-		return ServeCommandOf(stream, "box", func(_ context.Context, c Command, a struct {
+		return ServeCommandTable(stream, "box", func(_ context.Context, c Command, a struct {
 			Build *build    `json:"build"`
 			Prune *struct{} `json:"cache prune"`
 		}) error {
@@ -253,6 +253,9 @@ func TestServeCommandOfHandsOverTheArguments(t *testing.T) {
 		"a path":                    {several, "box", `{"build":{"box":"web"}}`, "true false"},
 		"a path of two words":       {several, "box", `{"cache prune":{}}`, "false true"},
 		"a path there is none":      {several, "box", `{"load":{}}`, ""},
+		"no path":                   {several, "box", `{}`, ""},
+		"two paths":                 {several, "box", `{"build":{"box":"web"},"cache prune":{}}`, ""},
+		"a path without arguments":  {several, "box", `{"build":null}`, ""},
 		"an argument beside a path": {several, "box", `{"build":{"box":"web","all":true}}`, ""},
 	} {
 		r := c.call("subcommand:"+c.key, `{"config":`+c.config+`,"directory":"/srv","format":"json"}`)

@@ -21,50 +21,76 @@ func Missing(ctx context.Context, names []spec.OsPackage) ([]spec.OsPackage, err
 	if err != nil {
 		return nil, err
 	}
-	ask, ok := managers[host.FormatHint()]
+	m, ok := managers[host.FormatHint()]
 	if !ok {
 		return nil, fmt.Errorf("the packages of the system %q cannot be asked for", host.ID)
 	}
 	if len(names) == 0 {
 		return nil, nil
 	}
-	lacks, err := ask(ctx, names)
+	lacks, err := m.lacks(ctx, names)
 	if err != nil {
 		return nil, fmt.Errorf("the packages of the system %q: %w", host.ID, err)
 	}
 	return slices.DeleteFunc(slices.Clone(names), func(name spec.OsPackage) bool { return !lacks(string(name)) }), nil
 }
 
-// managers ask the package manager of each package format, and say of a name whether the host lacks it.
-var managers = map[string]func(context.Context, []spec.OsPackage) (func(string) bool, error){
-	"pac": func(ctx context.Context, names []spec.OsPackage) (func(string) bool, error) {
-		out, status, err := ask(ctx, names, "/usr/bin/pacman", "-T", "--")
-		if err == nil && status != 0 && status != 127 { // 127: it lacks those it prints
-			err = fmt.Errorf("pacman ended with status %d", status)
-		}
-		return in(strings.Fields(out)), err
-	},
-	"deb": func(ctx context.Context, _ []spec.OsPackage) (func(string) bool, error) {
-		out, status, err := ask(ctx, nil, "/usr/bin/dpkg-query", "-W", "-f", "${db:Status-Status}\t${Package}\t${Provides}\n")
-		if err == nil && status != 0 {
-			err = fmt.Errorf("dpkg-query ended with status %d", status)
-		}
+// manager is how a package manager is asked. It is named by its path, because a plugin has no PATH (D-PROTO-2).
+type manager struct {
+	command []string
+	named   bool // it is asked about the names; without that it lists what the host has
+	// read says of a name whether the host lacks it, from what the package manager printed and the status it ended with.
+	read func(out string, status int) (lacks func(string) bool, ok bool)
+}
+
+// managers has the package manager of each package format.
+var managers = map[string]manager{
+	"pac": {[]string{"/usr/bin/pacman", "-T", "--"}, true, func(out string, status int) (func(string) bool, bool) {
+		return in(strings.Fields(out)), status == 0 || status == 127 // 127: it lacks those it prints
+	}},
+	"deb": {[]string{"/usr/bin/dpkg-query", "-W", "-f", "${db:Status-Status}\t${Package}\t${Provides}\n"}, false, func(out string, status int) (func(string) bool, bool) {
 		has := in(installedByDpkg(out))
-		return func(name string) bool { return !has(name) }, err
-	},
-	"rpm": func(ctx context.Context, names []spec.OsPackage) (func(string) bool, error) {
-		out, status, err := ask(ctx, names, "/usr/bin/rpm", "-q", "--whatprovides", "--")
+		return func(name string) bool { return !has(name) }, status == 0
+	}},
+	"rpm": {[]string{"/usr/bin/rpm", "-q", "--whatprovides", "--"}, true, func(out string, status int) (func(string) bool, bool) {
 		var lacks []string
 		for line := range strings.Lines(out) {
 			if name, ok := strings.CutPrefix(strings.TrimSpace(line), "no package provides "); ok {
 				lacks = append(lacks, name)
 			}
 		}
-		if err == nil && status != len(lacks) { // it ends with how many it lacks
-			err = fmt.Errorf("rpm ended with status %d", status)
+		return in(lacks), status == len(lacks) // it ends with how many it lacks
+	}},
+}
+
+// lacks runs the package manager, whose words are those of the C locale.
+func (m manager) lacks(ctx context.Context, names []spec.OsPackage) (func(string) bool, error) {
+	args := slices.Clone(m.command[1:])
+	if m.named {
+		for _, name := range names {
+			args = append(args, string(name))
 		}
-		return in(lacks), err
-	},
+	}
+	cmd := exec.CommandContext(ctx, m.command[0], args...)
+	cmd.Env = []string{"LC_ALL=C"}
+	var said bytes.Buffer
+	cmd.Stderr = &said
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	exit, ended := errors.AsType[*exec.ExitError](err)
+	status := 0
+	if ended && exit.Exited() && said.Len() == 0 {
+		status = exit.ExitCode()
+	} else if err != nil {
+		return nil, fmt.Errorf("%s: %w: %s", m.command[0], err, bytes.TrimSpace(said.Bytes()))
+	}
+	lacks, ok := m.read(string(out), status)
+	if !ok {
+		return nil, fmt.Errorf("%s ended with status %d", m.command[0], status)
+	}
+	return lacks, nil
 }
 
 // installedByDpkg are the names of the installed packages and of what they provide.
@@ -91,27 +117,4 @@ func in(names []string) func(string) bool {
 		set[name] = true
 	}
 	return func(name string) bool { return set[name] }
-}
-
-// ask runs a package manager, whose words are those of the C locale, and gives what it prints and its status. It is named
-// by its path, because a plugin has no PATH (D-PROTO-2).
-func ask(ctx context.Context, names []spec.OsPackage, program string, args ...string) (string, int, error) {
-	for _, name := range names {
-		args = append(args, string(name))
-	}
-	cmd := exec.CommandContext(ctx, program, args...)
-	cmd.Env = []string{"LC_ALL=C"}
-	var said bytes.Buffer
-	cmd.Stderr = &said
-	out, err := cmd.Output()
-	exit, ended := errors.AsType[*exec.ExitError](err)
-	switch {
-	case ctx.Err() != nil:
-		return "", 0, ctx.Err()
-	case ended && exit.Exited() && said.Len() == 0:
-		return string(out), exit.ExitCode(), nil
-	case err != nil:
-		return "", 0, fmt.Errorf("%s: %w: %s", program, err, bytes.TrimSpace(said.Bytes()))
-	}
-	return string(out), 0, nil
 }

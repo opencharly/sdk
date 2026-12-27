@@ -79,16 +79,16 @@ func (e *Executor) RunCommand(ctx context.Context, key string, in spec.RunInput,
 
 // write writes a chunk of the output where it belongs.
 func (o CommandIO) write(chunk *spec.StreamChunk) error {
+	data, err := base64.StdEncoding.DecodeString(string(chunk.Data))
+	if err != nil {
+		return callerror.Errorf("invalid", "#StreamChunk.data: %v", err)
+	}
 	to := o.Stdout
 	if chunk.Stream == "stderr" {
 		to = o.Stderr
 	}
 	if to == nil {
 		return nil
-	}
-	data, err := base64.StdEncoding.DecodeString(string(chunk.Data))
-	if err != nil {
-		return callerror.Errorf("invalid", "#StreamChunk.data: %v", err)
 	}
 	_, err = to.Write(data)
 	return err

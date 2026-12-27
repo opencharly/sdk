@@ -112,6 +112,9 @@ func TestAStartedCommandThatDoesNotEndWellIsAnError(t *testing.T) {
 		"no base64": {func(stream pb.Charly_RunServer) error {
 			return says(stream, `{"chunk":{"stream":"stdout","data":"b"}}`)
 		}, CommandIO{Stdout: io.Discard}, "data", codes.InvalidArgument},
+		"no base64, and nobody reads it": {func(stream pb.Charly_RunServer) error {
+			return says(stream, `{"chunk":{"stream":"stderr","data":"b"}}`)
+		}, CommandIO{}, "data", codes.InvalidArgument},
 		"a full disk": {func(stream pb.Charly_RunServer) error {
 			_ = says(stream, `{"chunk":{"stream":"stdout","data":"b3V0"}}`)
 			return waits(stream)

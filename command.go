@@ -33,7 +33,8 @@ type Command struct {
 // and is exit status 1, or the status an *ExitCodeError carries. The context holds the call header,
 // so a request the command sends to core belongs to this call (D-PROTO-12).
 //
-// This is the command whose definition is a list `args`. One with arguments of its own is a ServeCommandOf.
+// This is the command whose definition is a list `args`. One with arguments of its own is a ServeCommandOf, and a word with
+// several commands a ServeCommandTable.
 func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Context, Command) error) error {
 	return ServeCommandOf(stream, word, func(ctx context.Context, c Command, words struct {
 		Args []string `json:"args"`
@@ -43,11 +44,30 @@ func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Cont
 	})
 }
 
-// ServeCommandOf is ServeCommand for a command that defines its arguments (D-CLI-8). A is the Go type of its
-// `config`: the type generated from its `argument`, or, for a word with several commands, a struct that has a pointer
-// to that type for each path, under the path as its json name; the one that is set is the command that was typed. A
-// name A does not have is refused.
+// ServeCommandOf is ServeCommand for a command that defines its arguments (D-CLI-8). A is the Go type of its `config`,
+// generated from its `argument`. A name A does not have is refused.
 func ServeCommandOf[A any](stream pb.Charly_RunServer, word string, run func(context.Context, Command, A) error) error {
+	return serveCommand(stream, word, func(spec.Opaque) error { return nil }, run)
+}
+
+// ServeCommandTable is ServeCommand for a word with several commands, a `#CommandTable` (D-CLI-8). A is a struct with a
+// pointer for each path, under the path as its json name, to the type generated from the arguments of that command. The
+// one that is set is the command that was typed; a `config` that names none of them, or two, is refused.
+func ServeCommandTable[A any](stream pb.Charly_RunServer, word string, run func(context.Context, Command, A) error) error {
+	return serveCommand(stream, word, func(config spec.Opaque) error {
+		if len(config) != 1 {
+			return fmt.Errorf("#RunInput.config: it names %d commands, not one", len(config))
+		}
+		for path, arguments := range config {
+			if arguments == nil {
+				return fmt.Errorf("#RunInput.config: %q has no arguments", path)
+			}
+		}
+		return nil
+	}, run)
+}
+
+func serveCommand[A any](stream pb.Charly_RunServer, word string, check func(spec.Opaque) error, run func(context.Context, Command, A) error) error {
 	call, err := ReceiveTerminalCall(stream)
 	if err != nil {
 		return err
@@ -55,7 +75,7 @@ func ServeCommandOf[A any](stream pb.Charly_RunServer, word string, run func(con
 	if want := "subcommand:" + word; string(call.Header().Key) != want {
 		return callerror.Errorf("invalid", "run: the call is for %q, and this command is %q", call.Header().Key, want)
 	}
-	c, arguments, err := readCommand[A](call.Input())
+	c, arguments, err := readCommand[A](call.Input(), check)
 	if err != nil {
 		return callerror.Errorf("invalid", "%s: %v", word, err)
 	}
@@ -91,9 +111,12 @@ func ServeCommandOf[A any](stream pb.Charly_RunServer, word string, run func(con
 
 // readCommand reads the request core sends under `#RunInput`, and the command's own `config` in it
 // (D-PROTO-6).
-func readCommand[A any](raw json.RawMessage) (c Command, arguments A, err error) {
+func readCommand[A any](raw json.RawMessage, check func(spec.Opaque) error) (c Command, arguments A, err error) {
 	var in spec.RunInput
 	if err := readMessage("#RunInput", raw, &in); err != nil {
+		return c, arguments, err
+	}
+	if err := check(in.Config); err != nil {
 		return c, arguments, err
 	}
 	config, err := json.Marshal(in.Config)
