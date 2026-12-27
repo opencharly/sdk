@@ -104,6 +104,10 @@ func (v *VerbCheck) Endpoint(name spec.Name) (spec.ResolvedEndpoint, error) {
 	return ep, nil
 }
 
+// OS holds the words of the operating system the check runs in, the most specific first: what the keys of a
+// `package_map` are compared with (D-VERB-9). It is empty where core knows no operating system.
+func (v *VerbCheck) OS() []spec.Name { return v.c.in.Os }
+
 // DialTimeout is how long one connection to a port may take.
 func (v *VerbCheck) DialTimeout() time.Duration { return v.c.DialTimeout() }
 

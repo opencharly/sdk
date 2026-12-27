@@ -1,12 +1,11 @@
 package storekit
 
 import (
-	"os"
 	"testing"
 )
 
 func TestImageStoreArchiveByDigestKeepsPinnedArtifactAfterRebuild(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	images, err := OpenImageStore()
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +25,7 @@ func TestImageStoreArchiveByDigestKeepsPinnedArtifactAfterRebuild(t *testing.T) 
 		name, want string
 		emit       func() (string, error)
 	}{
-		{"by digest", before.digest, func() (string, error) { return images.ArchiveByDigest(pinned) }},
+		{"by digest", before.digest, func() (string, error) { return images.ArchiveByDigest(pinned, ref) }},
 		{"by tag", after.digest, func() (string, error) { return images.Archive(ref) }},
 	} {
 		out, err := item.emit()
@@ -45,7 +44,7 @@ func TestImageStoreArchiveByDigestKeepsPinnedArtifactAfterRebuild(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path, err := images.ArchiveByDigest(missing); err == nil || path != "" {
+	if path, err := images.ArchiveByDigest(missing, ref); err == nil || path != "" {
 		t.Fatalf("unknown digest = %q,%v", path, err)
 	}
 	layer, err := DigestOf(before.layer)
@@ -58,10 +57,8 @@ func TestImageStoreArchiveByDigestKeepsPinnedArtifactAfterRebuild(t *testing.T) 
 	}
 	changed := append([]byte(nil), before.layer...)
 	changed[0] ^= 1
-	if err := os.WriteFile(path, changed, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if path, err := images.ArchiveByDigest(pinned); err == nil || path != "" {
+	damage(t, path, changed)
+	if path, err := images.ArchiveByDigest(pinned, ref); err == nil || path != "" {
 		t.Fatalf("corrupted pinned image = %q,%v", path, err)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/opencharly/sdk/download"
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
@@ -314,6 +317,69 @@ func TestRunVolumePull_HTTPNoClobber(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&hits); got != 1 {
 		t.Fatalf("the server was hit %d times; a satisfied entry must not be refetched", got)
+	}
+}
+
+// A second volume takes the file from the store, and the server is asked again only on a refresh (D-STORE-5).
+func TestRunVolumePull_ASecondVolumeDownloadsNothing(t *testing.T) {
+	var hits int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, "answer %d", atomic.AddInt32(&hits, 1))
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		volume  string
+		refresh bool
+		want    string
+	}{{"first", false, "answer 1"}, {"second", false, "answer 1"}, {"third", true, "answer 2"}} {
+		env := testPullEnv(t.TempDir(), t.TempDir(), "/models")
+		env.Refresh = tc.refresh
+		if _, err := RunVolumePull(context.Background(), VolumePullRequest{
+			VolumeName: tc.volume, Entries: []spec.Pull{urlPull(server.URL+"/base.bin", "", "")}, Env: env,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(env.VolumeRoot, "base.bin")); err != nil || string(got) != tc.want {
+			t.Errorf("volume %s has %q, %v, want %q", tc.volume, got, err, tc.want)
+		}
+	}
+}
+
+// TestRunVolumePull_ADamagedStoredFileIsNotCopied: the volume does not get the file, and the error is
+// download.ErrDamaged.
+func TestRunVolumePull_ADamagedStoredFileIsNotCopied(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	t.Setenv("CHARLY_RUNTIME_DIR", t.TempDir())
+	content := []byte("weights")
+	src := filepath.Join(t.TempDir(), "model.bin")
+	if err := os.WriteFile(src, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	row := urlPull("file://"+src, "models/", sha256Hex(content))
+	pull := func(root string) error {
+		_, err := RunVolumePull(t.Context(), VolumePullRequest{VolumeName: "models", Entries: []spec.Pull{row}, Env: testPullEnv(root, t.TempDir(), "/data")})
+		return err
+	}
+	if err := pull(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := store.BlobPath("sha256:" + sha256Hex(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Chmod(blob, 0o600), os.WriteFile(blob, []byte("damaged"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := pull(root); !errors.Is(err, download.ErrDamaged) {
+		t.Errorf("the pull answers %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "models", "model.bin")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the volume has the file: %v", err)
 	}
 }
 
@@ -694,20 +760,24 @@ func TestRunVolumePull_SeamAndValidationErrors(t *testing.T) {
 	}
 }
 
-func TestPlaceReader_NoClobber(t *testing.T) {
+func TestCopyFileNoClobber(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "data.bin")
 	if err := os.WriteFile(dest, []byte("original"), 0o644); err != nil {
 		t.Fatalf("write destination: %v", err)
 	}
-	if err := placeReader(strings.NewReader("replacement"), dest, ""); err != nil {
-		t.Fatalf("placeReader over an existing file: %v", err)
+	src := filepath.Join(t.TempDir(), "replacement")
+	if err := os.WriteFile(src, []byte("replacement"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := copyFileNoClobber(src, dest, 0o644); err != nil || added {
+		t.Fatalf("copyFileNoClobber over an existing file = %v, %v", added, err)
 	}
 	got, err := os.ReadFile(dest)
 	if err != nil {
 		t.Fatalf("read destination: %v", err)
 	}
 	if string(got) != "original" {
-		t.Fatalf("placeReader overwrote an existing file: %q", got)
+		t.Fatalf("copyFileNoClobber overwrote an existing file: %q", got)
 	}
 }
 

@@ -17,7 +17,7 @@ func TestImageStoreArchiveRejectsSameSizeBlobCorruption(t *testing.T) {
 		{"layer", func(p imageParts) []byte { return p.layer }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
+			t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 			images, err := OpenImageStore()
 			if err != nil {
 				t.Fatal(err)
@@ -44,9 +44,7 @@ func TestImageStoreArchiveRejectsSameSizeBlobCorruption(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(path, changed, 0o644); err != nil {
-				t.Fatal(err)
-			}
+			damage(t, path, changed)
 			if err := images.WriteArchive(ref, &sink); err == nil || !strings.Contains(err.Error(), digest) || !strings.Contains(err.Error(), actual) {
 				t.Errorf("WriteArchive got %v after writing %d bytes; want expected and actual digest", err, sink.Len())
 			}

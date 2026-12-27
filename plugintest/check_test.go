@@ -71,3 +71,15 @@ func TestAVerbReachesAnEndpointOfTheStack(t *testing.T) {
 		t.Errorf("a venue without forward: observed %+v, error %q", seen, failed)
 	}
 }
+
+func TestAVerbKnowsTheOperatingSystemOfTheCheck(t *testing.T) {
+	plugin := plugintest.Start(t, "./testdata/verb", plugintest.NewVenue(""))
+	for want, with := range map[string]map[string]any{
+		"[cachyos arch]": {"os": []string{"cachyos", "arch"}},
+		"[]":             nil,
+	} {
+		if seen, failed := plugintest.Check(t.Context(), t, plugin, "script", map[string]any{"os": true}, with); failed != "" || seen.Stdout != want {
+			t.Errorf("observed %+v, error %q, want %s", seen, failed, want)
+		}
+	}
+}

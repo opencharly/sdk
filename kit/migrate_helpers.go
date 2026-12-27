@@ -15,10 +15,6 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// FileExists / DirExists relocated to sdk/spec (FLOOR-SLIM axis-A, see
-// loader_discover.go) — re-exported here as kit.FileExists / kit.DirExists so
-// existing call sites compile unchanged. The SortStrings helper stays.
-
 // SortStrings sorts s in place (ascending). A small insertion-free bubble sort,
 // kept identical to the original package-main helper.
 func SortStrings(s []string) {
@@ -31,10 +27,7 @@ func SortStrings(s []string) {
 	}
 }
 
-// ScalarNode builds a string scalar YAML node. Relocated to sdk/spec (FLOOR-SLIM
-// axis-A mechanical batch, zero logic change) so charly core can call it without
-// importing kit; aliased here so every existing kit.ScalarNode call site
-// (candy/plugin-migrate + others) keeps compiling unchanged.
+// ScalarNode builds a string scalar YAML node. It is spec.ScalarNode.
 var ScalarNode = spec.ScalarNode
 
 // FindMappingValue returns the value node for key in a YAML mapping node, or nil.
@@ -112,8 +105,8 @@ func MigrateCandidateYAMLFiles(dir string, treeSubdirs []string) []string {
 
 // RepoLayoutDirs is the repo layout subdirectory vocabulary — the candy/ + box/ dirs
 // that hold authorable entities in every OpenCharly repo (superproject and box submodules).
-// The ONE shared sdk constant (F4.4 parser consolidation): candywalk's root walk and the
-// migrators' candidate-file scan both read it, replacing the byte-identical hand literals.
+// The ONE shared sdk constant: candywalk's root walk and the
+// migrators' candidate-file scan both read it.
 var RepoLayoutDirs = []string{"candy", "box"}
 
 // OpUnifyCandidateFiles is the candidate-file set the op/plan-unify migrators AND
@@ -139,12 +132,10 @@ func MapValue(m *yaml.Node, key string) *yaml.Node {
 // kindWordSet is the reserved node-kind-word set NodeShapedValue uses to detect a name-first
 // node-form value: the core #Node kind words (spec.KindWords) UNIONED with the DEPLOYABLE resource
 // kinds (spec.ResourceKinds) AND `candy`. ResourceKinds is unioned in so a substrate/group node
-// value (`{vm: …}` / `{group: …}`) is still recognized after C2-group / C2-substrate dropped those
-// kinds from KindWords; `candy` is added explicitly because C2-candy externalized the box⊻layer
-// factory to a plugin (candy is in NEITHER KindWords — now EMPTY — NOR ResourceKinds, since it
-// nests no deploy members), yet a `{candy: …}` value must still be recognized as node-shaped —
-// without it, `charly migrate` re-migrates an already-node-form entity named after `candy` and
-// ClassifyDoc mis-reads a node-form candy doc (idempotency + classification regression).
+// value (`{vm: …}` / `{group: …}`) is recognized although KindWords does not have those
+// kinds; `candy` is added explicitly because it is in NEITHER KindWords NOR ResourceKinds, since it
+// nests no deploy members, yet a `{candy: …}` value must be recognized as node-shaped —
+// without it, `charly migrate` re-migrates an already-node-form entity named after `candy`.
 var kindWordSet = func() map[string]bool {
 	m := make(map[string]bool, len(spec.KindWords)+len(spec.ResourceKinds)+1)
 	for _, k := range spec.KindWords {
@@ -172,11 +163,7 @@ func NodeShapedValue(val *yaml.Node) bool {
 }
 
 // FirstYAMLVersionLine extracts the value of the first top-level `version:` line.
-// RE-EXPORT shim: the body was RELOCATED to spec/spec (yaml_version_line.go, #55 coneG
-// import-purity — charly core's refs.go inlines spec.FirstYAMLVersionLine, dropping its
-// sdk/kit import). This var keeps the existing kit.FirstYAMLVersionLine plugin call sites
-// (candy/plugin-migrate/engine.go) unchanged; new charly-core consumers reference spec.*
-// directly. Pure string parsing (strings.SplitSeq + CutPrefix + TrimSpace), no yaml v4.
+// It is spec.FirstYAMLVersionLine: pure string parsing (strings.SplitSeq + CutPrefix + TrimSpace), no yaml v4.
 var FirstYAMLVersionLine = spec.FirstYAMLVersionLine
 
 // IsGitSubmoduleDir reports whether p (≠ root) contains a .git entry (a nested
@@ -192,8 +179,5 @@ func IsGitSubmoduleDir(p, root string) bool {
 // NOTE: EnvdDir lives in kit (profile.go) — core aliases that copy (kit_aliases.go).
 
 // MappingRoot unwraps a YAML document node to its top-level mapping node (or nil).
-// Relocated to sdk/spec (FLOOR-SLIM axis-A mechanical batch, zero logic change);
-// aliased here so every existing kit.MappingRoot call site (charly core's former
-// mappingRoot alias + the out-of-module candy/plugin-migrate engine) keeps
-// compiling unchanged (R3).
+// It is spec.MappingRoot.
 var MappingRoot = spec.MappingRoot

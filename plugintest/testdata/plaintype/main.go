@@ -7,5 +7,5 @@ import (
 )
 
 func main() {
-	transport.Main(sdk.NewTypeServer("example.com/plaintype", "badge", nil), func([]string) int { return 2 })
+	transport.Main(sdk.NewTypeServer("example.com/plaintype", "badge", sdk.BindName), func([]string) int { return 2 })
 }

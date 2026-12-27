@@ -18,5 +18,5 @@ func open(_ context.Context, in spec.BindInput) (spec.Opaque, error) {
 	if in.Need.Name == "closed" {
 		return nil, callerror.Errorf("not_found", "there is no such door")
 	}
-	return spec.Opaque{"color": in.Need.Config["color"], "by": in.Provided_by}, nil
+	return spec.Opaque{"color": in.Need.Config["color"], "by": in.Provide.Node}, nil
 }

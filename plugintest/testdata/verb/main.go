@@ -1,8 +1,9 @@
-// Command verb is a check verb that runs the script it is given or finds an endpoint, for the tests of plugintest.
+// Command verb is a check verb that runs the script it is given, finds an endpoint or names the operating system, for the tests of plugintest.
 package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/callerror"
@@ -13,6 +14,7 @@ import (
 type input struct {
 	Script   string
 	Endpoint spec.Name
+	OS       bool
 }
 
 func main() {
@@ -30,6 +32,9 @@ func observe(ctx context.Context, check *sdk.VerbCheck, in input) (spec.CheckOut
 			return spec.CheckOutput{Stdout: "no address"}, nil
 		}
 		return spec.CheckOutput{Stdout: address + " in " + check.DialTimeout().String()}, nil
+	}
+	if in.OS {
+		return spec.CheckOutput{Stdout: fmt.Sprint(check.OS())}, nil
 	}
 	if in.Script == "" {
 		return spec.CheckOutput{}, callerror.Errorf("not_found", "there is no script")

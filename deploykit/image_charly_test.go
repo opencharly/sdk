@@ -162,7 +162,7 @@ func blobMemberName(digest string) string {
 func TestCharlyImageSourceIsTheStoreAndTheResolverImportsFromIt(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", dir)
+	t.Setenv("CHARLY_CACHE_HOME", dir)
 	const ref = "ghcr.io/opencharly/box:2026.296.1200"
 	seedImageStore(t, ref)
 
@@ -221,7 +221,7 @@ func TestCharlyImageSourceIsTheStoreAndTheResolverImportsFromIt(t *testing.T) {
 func TestCharlyImageSourceArchiveCarriesTheNamingAnnotation(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	t.Setenv("CHARLY_CACHE_DIR", dir)
+	t.Setenv("CHARLY_CACHE_HOME", dir)
 	const ref = "ghcr.io/opencharly/box:2026.296.1200"
 	seedImageStore(t, ref)
 
@@ -287,7 +287,7 @@ func TestCharlyImageSourceArchiveCarriesTheNamingAnnotation(t *testing.T) {
 // EMPTY store, not a broken one — the resolver must reach its registry/build steps rather than fail.
 func TestCharlyImageSourceOnAnAbsentStoreAnswersEmpty(t *testing.T) {
 	ctx := context.Background()
-	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(t.TempDir(), "never-written"))
+	t.Setenv("CHARLY_CACHE_HOME", filepath.Join(t.TempDir(), "never-written"))
 	source, err := NewCharlyImageSource()
 	if err != nil {
 		t.Fatalf("NewCharlyImageSource: %v", err)

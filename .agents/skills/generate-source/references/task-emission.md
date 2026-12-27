@@ -1,6 +1,6 @@
 ## Task emission pipeline
 
-All install-task logic lives in `sdk/deploykit` (`tasks_emit.go` + `tasks_render.go`); `charly/tasks.go` is 64 lines holding ONE function, `invokeOpEmitFragmentOpt`, and cannot call into deploykit at all (P16 import purity) (the actual per-verb emitters, relocated from `charly/generate.go` in #67). Authored layer-side as `task:` list in `charly.yml`; emitted as Containerfile directives via this sequence per layer inside `WriteCandySteps` (`sdk/deploykit/candy_steps.go`):
+All install-task logic lives in `sdk/deploykit` (`tasks_emit.go` + `tasks_render.go`). Authored layer-side as `task:` list in `charly.yml`; emitted as Containerfile directives via this sequence per layer inside `WriteCandySteps` (`sdk/deploykit/candy_steps.go`):
 
 ```
 1. # Layer: <name>                 (comment header)
@@ -27,17 +27,9 @@ All install-task logic lives in `sdk/deploykit` (`tasks_emit.go` + `tasks_render
 6. USER root reset (unless last layer + skipRootReset)
 ```
 
-The `plugin:` verb case is placement-agnostic above the registry. `plugin: command` is the one special case — it rehydrates `plugin_input.command` and emits via the SAME `EmitCmd` as the literal `command` verb. Every other `plugin:` step resolves its provider via `providerRegistry.ResolveVerb`: a builtin `ProvisionActor` renders an act shell `RUN` in-proc (the zero-JSON fast path, `resolveProvisionScript`), while ANY other resolved provider — an external `grpcProvider` (host-built + connected by the build-time plugin connect seam `loadProjectPlugins` (`charly/plugin_loader.go`); the former host-side `NewGenerator` is DELETED), or a builtin emitting a richer fragment — renders via `invokeOpEmitFragmentOpt`, which calls `prov.Invoke(OpEmit)` with the step's `plugin_input` (`op.Params`) + a `spec.BuildEnv` descriptor (`op.Env`) and splices the returned `spec.EmitReply.Fragment` verbatim into the Containerfile. An unresolved verb is a loud error, never a silently-dropped step. This is the build half of operator-authorized build-time plugin execution — see `/charly-internals:plugin` (placement) + `/charly-build:generate`. (`invokeOpEmitFragmentOpt`'s core is factored into the shared `invokeOpEmitFragment` seam, which the DEPLOY-mode pod-overlay `dispatchOCIStep` external-step arm (reached by the candy's `deploykit.OCITarget.EmitStepOp` over `HostBuild("step-emit","oci-emit-step")`) ALSO uses to bake an `external:<word>` `class:step` step declaring `StepContract.Emits=true` — F-STEP-EMIT, see `/charly-internals:install-plan`.)
+The `plugin:` verb case is placement-agnostic above the registry. `plugin: command` is the one special case — it rehydrates `plugin_input.command` and emits via the SAME `EmitCmd` as the literal `command` verb. Every other `plugin:` step resolves its provider: a builtin `ProvisionActor` renders an act shell `RUN` in-proc, while ANY other resolved provider — an external `grpcProvider`, or a builtin emitting a richer fragment — renders via `invokeOpEmitFragmentOpt`, which calls `prov.Invoke(OpEmit)` with the step's `plugin_input` (`op.Params`) + a `spec.BuildEnv` descriptor (`op.Env`) and splices the returned `spec.EmitReply.Fragment` verbatim into the Containerfile. An unresolved verb is a loud error, never a silently-dropped step. This is the build half of operator-authorized build-time plugin execution — see `/charly-internals:plugin` (placement) + `/charly-build:generate`. (`invokeOpEmitFragmentOpt`'s core is factored into the shared `invokeOpEmitFragment` seam, which the DEPLOY-mode pod-overlay `dispatchOCIStep` external-step arm (reached by the candy's `deploykit.OCITarget.EmitStepOp` over `HostBuild("step-emit","oci-emit-step")`) ALSO uses to bake an `external:<word>` `class:step` step declaring `StepContract.Emits=true` — F-STEP-EMIT, see `/charly-internals:install-plan`.)
 
-### `Task` struct (`spec/spec/cue_types_gen.go`, CUE-generated; it moved out of `charly/layers.go`)
-
-Flat struct with verb-discriminator fields. Exactly one of `Cmd` / `Mkdir` / `Copy` / `Write` / `Link` / `Download` / `Setcap` / `Build` must be non-empty. Shared modifiers (`User`, `Mode`, `To`, `Target`, `Content`, `Extract`, `Include`, `Env`, `Caps`, `Comment`) are validated per-verb in `candy/plugin-box/validate_rules.go:validateCandyTasks`.
-
-```go
-func (t *Task) Kind() (string, error)   // returns verb or error ("no action" / "conflicting actions")
-```
-
-The `Layer` struct that feeds emission carries its `require:` / `candy:` refs as `[]CandyRef` (one typed list each — no parallel bare/raw arrays), and its `Has*` predicates (`HasEnv`/`HasPorts`/`HasVolumes`/…) are derived methods (only the filesystem-probe caches like `HasPixiToml` stay fields). Layers are populated by the single `scanFromParsed` (`sdk/loaderkit/scan_candy.go`). Which layers reach this emission pipeline is decided upstream by the reachability-scoped, per-entity-version resolver (the git tag is the fetch coordinate; the layer's own `version:` is the identity) — see `/charly-internals:go` "Remote-layer resolver".
+Emission reads a candy through `spec.CandyReader`. Its version is the candy's git tag. Which candies reach this pipeline is decided before it, by what the box composes — see `/charly-internals:go` "Remote-layer resolver".
 
 ### Emitter helpers (all in `sdk/deploykit/tasks_emit.go`)
 
@@ -54,7 +46,7 @@ The `Layer` struct that feeds emission carries its `require:` / `candy:` refs as
 
 ### Shell-quoting and shell-prefix helpers (`spec` + `sdk/deploykit`)
 
-Three helpers — none of them in `charly/tasks.go` — handle the shell problems that
+Three helpers handle the shell problems that
 come up when embedding scripts and JSON into a Containerfile:
 
 | Helper | Purpose | Used by |
@@ -71,8 +63,7 @@ instruction. `EmitCmd` therefore emits a **single-quoted heredoc**
 and the single-quoted delimiter means the OUTER shell performs no
 expansion, so an author's `$(cmd)` and `${VAR}` reach the inner shell
 intact. `exec` preserves stdin, which is what lets the chosen shell read
-the body. An earlier revision used bash ANSI-C `$'…\n…'` quoting via a
-`shellAnsiQuote` helper; both are gone — that form required bash, which
+the body. Bash ANSI-C `$'…\n…'` quoting is no way to do it: it needs bash, which
 a busybox base does not have.
 
 **Why `export VAR=val;` beats `VAR=val cmd`** in `EmitDownload`: the
