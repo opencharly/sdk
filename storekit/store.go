@@ -101,9 +101,10 @@ func (s *Store) staging() (string, error) {
 }
 
 // replaceFile gives the file dest of the store its content. A reader finds the content from before or the new one,
-// never a part, and several writers at once do not meet, because each has a temporary file of its own.
+// never a part, and several writers at once do not meet, because each has a temporary file of its own. The content is on
+// the disk before the name is, so that holds after a power loss as well: without its index, a store has no entry.
 func (s *Store) replaceFile(dest string, data []byte) error {
-	tmp, err := s.writeTemp(bytes.NewReader(data), 0o600, false)
+	tmp, err := s.writeTemp(bytes.NewReader(data), 0o600, true)
 	if err != nil {
 		return err
 	}
