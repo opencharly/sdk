@@ -74,11 +74,11 @@ func Start(t testing.TB, pkg string, host pb.CharlyServer) pb.CharlyClient {
 	return plugin.Charly
 }
 
-// recordPluginFiles opens every file of the plugin's own module that its build reads: the source
-// and embedded files of the packages the command is built from, and the module's go.mod. The build
-// is a process of its own and the test never imports the plugin, so the go command sees no change
-// when the plugin's code changes and reuses the pass it cached. A file the test opens is a file the
-// go command watches, so the test runs again when one of them changes.
+// recordPluginFiles opens every file of the plugin that its build reads: the source and embedded
+// files of the packages the command is built from, and the go.mod of its module. The build is a
+// process of its own and the test never imports the plugin, so the go command sees no change when
+// the plugin's code changes and reuses the pass it cached. A file the test opens is a file the go
+// command watches, so the test runs again when one of them changes.
 func recordPluginFiles(t testing.TB, pkg string) {
 	t.Helper()
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "-json", pkg).Output()
@@ -90,6 +90,7 @@ func recordPluginFiles(t testing.TB, pkg string) {
 		t.Fatalf("go list -deps %s: %v", pkg, err)
 	}
 	type listed struct {
+		ImportPath string
 		Dir        string
 		GoFiles    []string
 		CgoFiles   []string
@@ -113,21 +114,29 @@ func recordPluginFiles(t testing.TB, pkg string) {
 		}
 		pkgs = append(pkgs, p)
 	}
-	// go list visits the named packages last: the plugin's own module is the one of the last.
-	if len(pkgs) == 0 || pkgs[len(pkgs)-1].Module == nil {
-		return
-	}
-	modDir := pkgs[len(pkgs)-1].Module.Dir
-	paths := map[string]bool{filepath.Join(modDir, "go.mod"): true}
-	for _, p := range pkgs {
-		if p.Module == nil || p.Module.Dir != modDir {
-			continue
-		}
+	// go list visits the named packages last. Its package is the plugin's: the packages of its module
+	// are the plugin's own, or, when pkg names a file instead of a package (`./cmd/serve/main.go`),
+	// the packages `command-line-arguments` names.
+	last := pkgs[len(pkgs)-1]
+	paths := map[string]bool{}
+	add := func(p listed) {
 		for _, names := range [][]string{p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.EmbedFiles} {
 			for _, name := range names {
 				paths[filepath.Join(p.Dir, name)] = true
 			}
 		}
+	}
+	for _, p := range pkgs {
+		if last.Module != nil {
+			if p.Module != nil && p.Module.Dir == last.Module.Dir {
+				add(p)
+			}
+		} else if p.ImportPath == last.ImportPath {
+			add(p)
+		}
+	}
+	if last.Module != nil {
+		paths[filepath.Join(last.Module.Dir, "go.mod")] = true
 	}
 	for path := range paths {
 		f, err := os.Open(path)

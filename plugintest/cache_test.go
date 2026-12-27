@@ -10,7 +10,8 @@ import (
 )
 
 // cacheCaseTest is the test of the module the cache case runs. It starts the plugin beside it and
-// never imports it, as a plugin's own test does.
+// never imports it, as a plugin's own test does; once as the package it is, once as the file it is
+// named by.
 const cacheCaseTest = `package cachecase_test
 
 import (
@@ -22,16 +23,33 @@ import (
 func TestStartedPlugin(t *testing.T) {
 	plugintest.Start(t, "./plugin", nil)
 }
+
+func TestStartedPluginFromAFile(t *testing.T) {
+	plugintest.Start(t, "./plugin/main.go", nil)
+}
 `
 
 // TestStartRerunsTheTestWhenThePluginChanges proves the go command sees the plugin's files through
-// Start. The plugin's test builds it in a process of its own and never imports it, so the go
-// command counts none of its files among the test's inputs and keeps a cached pass when the plugin
-// changes. A passing test is run again here after the plugin's code is broken: it must fail,
-// because it ran again and the build refused the plugin.
+// Start when the test names the plugin's package. The plugin's test builds it in a process of its
+// own and never imports it, so the go command counts none of its files among the test's inputs and
+// keeps a cached pass when the plugin changes.
 func TestStartRerunsTheTestWhenThePluginChanges(t *testing.T) {
-	dir := makeCacheCase(t)
-	if out, err := runGoTest(t, dir); err != nil {
+	rerunAfterBreak(t, makeCacheCase(t), "TestStartedPlugin")
+}
+
+// TestStartRerunsTheTestWhenThePluginIsAFile does the same when the test names the plugin's file: the
+// package go list lists for it is command-line-arguments, of no module, and its files are the
+// plugin's.
+func TestStartRerunsTheTestWhenThePluginIsAFile(t *testing.T) {
+	rerunAfterBreak(t, makeCacheCase(t), "TestStartedPluginFromAFile")
+}
+
+// rerunAfterBreak runs the named test over the module of dir once, breaks the plugin's code, and
+// requires the second run to run again and fail on the build: a cached pass after the change is the
+// defect.
+func rerunAfterBreak(t *testing.T, dir, run string) {
+	t.Helper()
+	if out, err := runGoTest(t, dir, run); err != nil {
 		t.Fatalf("the plugin as it stands: %v\n%s", err, out)
 	}
 	plugin := filepath.Join(dir, "plugin", "main.go")
@@ -42,7 +60,7 @@ func TestStartRerunsTheTestWhenThePluginChanges(t *testing.T) {
 	if err := os.WriteFile(plugin, append(src, []byte("\nthis is not go\n")...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runGoTest(t, dir)
+	out, err := runGoTest(t, dir, run)
 	if err == nil {
 		t.Fatalf("the test passed after the plugin's code changed: the go command reused its cached pass\n%s", out)
 	}
@@ -94,10 +112,11 @@ func makeCacheCase(t *testing.T) string {
 	return dir
 }
 
-// runGoTest runs `go test .` in dir, with the module cache only: the case needs no proxy.
-func runGoTest(t *testing.T, dir string) (string, error) {
+// runGoTest runs the named test over the module in dir, with the module cache only: the case needs
+// no proxy.
+func runGoTest(t *testing.T, dir, run string) (string, error) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "go", "test", ".")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-run", "^"+run+"$", ".")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOPROXY=off")
 	out, err := cmd.CombinedOutput()
