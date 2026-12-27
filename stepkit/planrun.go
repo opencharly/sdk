@@ -407,7 +407,7 @@ func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResu
 		if err != nil {
 			return spec.CheckResult{Status: spec.StatusFail, Message: "render: " + err.Error()}
 		}
-		_, stderr, exit, rerr := specexec.RunCaptureAs(ctx, exec, RenderWriteScript(step.Render.Out, body), spec.Name(step.RunAs))
+		_, stderr, exit, rerr := specexec.RunCaptureAs(ctx, exec, RenderWriteScript(step.Render.Out, body), spec.Account(step.RunAs))
 		if rerr != nil {
 			return spec.CheckResult{Status: spec.StatusFail, Message: "render: " + rerr.Error()}
 		}
@@ -423,7 +423,7 @@ func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResu
 	if step.Background {
 		script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
 	}
-	stdout, stderr, exit, err := specexec.RunCaptureAs(ctx, exec, script, spec.Name(step.RunAs))
+	stdout, stderr, exit, err := specexec.RunCaptureAs(ctx, exec, script, spec.Account(step.RunAs))
 	if err != nil {
 		return spec.CheckResult{Status: spec.StatusFail, Message: "run: " + err.Error()}
 	}

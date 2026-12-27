@@ -140,11 +140,11 @@ func equal(a, b []string) bool {
 }
 
 // A box that composes the init candy through its WRAPPER REPO is satisfied, and must
-// not be reported. ScanRemoteCandy names a root-level candy after its repo, so
+// not be reported. A candy at the root of a repository has the name of the repository, so
 // `@github.com/opencharly/layer-supervisord` scans as "layer-supervisord" while the
-// entity it defines - the one depends_candy names - is "supervisord". Judging
-// satisfaction by the scanned name alone reported every post-cutover project as
-// unsatisfied even when it composed the candy explicitly.
+// entity it defines - the one depends_candy names - is "supervisord". Judged
+// by the scanned name alone, a box that composes the candy explicitly would count as
+// unsatisfied.
 func TestOrderSatisfiesInitDependsAcrossWrapperRepoNames(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -182,7 +182,7 @@ func TestUnsatisfiedInitDependsIgnoresBoxesThatComposeTheWrapperRepo(t *testing.
 	layers := map[string]CandyModel{
 		"app": serviceCandy("app", "supervisord"),
 		"github.com/opencharly/layer-supervisord": NewSpecCandyModel(
-			// Named after the REPO, exactly as ScanRemoteCandy names it.
+			// Named after the repository, as every candy at the root of one is.
 			spec.CandyModel{Name: "layer-supervisord"}, spec.CandyView{}),
 	}
 

@@ -164,7 +164,7 @@ func TestCheckRowRefusesInvalidInput(t *testing.T) {
 		{"another_verb", `{"config":{"other":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, `["other"]`},
 		{"its_word_and_another", `{"config":{"probe":{},"other":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, "config"},
 		{"no_word", `{"config":{},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`, "config"},
-		{"not_json", `{`, "decode"},
+		{"not_json", `{`, "no valid JSON"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -454,8 +454,8 @@ func TestCheckRowRefusesMissingHeaderOrKey(t *testing.T) {
 	}{
 		{"absent_header", nil, "#CallHeader"},
 		{"empty_header", []byte(`{}`), "#CallHeader"},
-		{"header_without_key", []byte(`{"call_id":"` + callID + `","project":"sha256:` + strings.Repeat("a", 64) + `","deadline":"60s"}`), "#CallHeader.key"},
-		{"header_with_a_field_it_does_not_have", append(bytes.TrimSuffix(probeHeader(t, "verb:probe"), []byte("}")), `,"later":1}`...), "#CallHeader.later"},
+		{"header_without_key", []byte(`{"call_id":"` + callID + `","project":"sha256:` + strings.Repeat("a", 64) + `","deadline":"60s"}`), "#CallHeader: key"},
+		{"header_with_a_field_it_does_not_have", append(bytes.TrimSuffix(probeHeader(t, "verb:probe"), []byte("}")), `,"later":1}`...), "#CallHeader: later"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

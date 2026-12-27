@@ -1,9 +1,7 @@
 package storekit
 
-// blob_immutable_test.go — a published blob is IMMUTABLE: PutBlob creates with link(2) and never
-// renames a new temp over an existing blob, so a concurrent LinkBlob/open can never meet a
-// rename-over window (measured: btrfs ~47%, tmpfs ~2.5% of link attempts under concurrent
-// same-bytes puts returned ENOENT for a path that never stopped existing).
+// PutBlob gives a blob its place with link(2) and leaves a right one alone, so a concurrent LinkBlob never fails with
+// ENOENT.
 
 import (
 	"bytes"
@@ -112,13 +110,7 @@ func TestPutBlob_ConcurrentSameBytesIsCreateOnly(t *testing.T) {
 	if len(blobs) != 1 {
 		t.Fatalf("store holds %d blobs, want 1 (%v)", len(blobs), blobs)
 	}
-	matches, err := filepath.Glob(filepath.Join(s.Dir(), "blobs", "sha256", "*.tmp"))
-	if err != nil {
-		t.Fatalf("glob temp: %v", err)
-	}
-	if len(matches) != 0 {
-		t.Fatalf("temp files left behind: %v", matches)
-	}
+	nothingUnfinished(t, s)
 	mu.Lock()
 	defer mu.Unlock()
 	if len(linkErrs) != 0 {

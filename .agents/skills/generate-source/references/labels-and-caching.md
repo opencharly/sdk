@@ -3,8 +3,7 @@
 **All OCI LABEL directives are emitted at the end of the final stage**,
 after the last `USER` directive. This is an intentional cache-efficiency
 choice driven by `sdk/deploykit`'s `WriteLabels` call being placed
-after `WriteCandySteps` + the final `USER` emission (relocated from
-`charly/generate.go` in #67).
+after `WriteCandySteps` + the final `USER` emission.
 
 Why it matters: the `ai.opencharly.description` LABEL is the most-volatile
 piece of image metadata — it changes every time a scenario is added, edited,
@@ -27,7 +26,7 @@ runtime consumers (`charly config`, `charly start`, `charly status`, `charly che
 
 ### LABEL JSON escaping (`writeJSONLabel`)
 
-`writeJSONLabel` in `sdk/deploykit/write_labels.go` (relocated from `charly/generate.go` in #67) routes every LABEL value through
+`writeJSONLabel` in `sdk/deploykit/write_labels.go` routes every LABEL value through
 `spec.ShellQuote` before emitting `LABEL key=<quoted>`. This is
 required because test/task commands often contain literal `'` characters
 (e.g. `awk '{print $1}'`, `sed 's/foo/bar/'`) which JSON preserves
@@ -51,19 +50,16 @@ content. If the SHA is the same as a cached build's parent (because
 the upstream image's content is unchanged), the whole rest of the
 build cache-hits. A CalVer bump on an unchanged upstream is free.
 
-The former `ai.opencharly.version` LABEL is **no longer emitted**: the
-schema-versioning removal cutover deleted the authored `version:`, so
-`sdk/deploykit/write_labels.go` drops the label and charly has no emitter left. The
-surviving per-candy identity is `ai.opencharly.candy_version`, read from
+charly writes no `ai.opencharly.version` label. The identity of each candy is
+`ai.opencharly.candy_version`, read from
 `layer.GetVersion()` (`CandyModel.Version`), which the loader sets from the candy's
-**git tag** (`sdk/loaderkit/scan_orchestrate.go` assigns `winner.GitTag`; the arbiter
-is `sdk/loaderkit/candy_version.go`) — a source-derived value, STABLE across builds
+**git tag** — a source-derived value, STABLE across builds
 when no layer changed, so it does not shift the image's config → SHA and therefore
 does not cascade cache-misses to children via `FROM`. The local-image resolver still
-READS `ai.opencharly.version` as its primary ordering key (`spec/container/
+reads `ai.opencharly.version` as its primary ordering key (`spec/container/
 local_image_coneb.go`), but the label is absent on a locally-composed image, so
-ordering falls through to the `:<calver>` build tag. `EffectiveVersion` survives
-only as a documented, never-populated wire field (`schema/resolvedbox.cue`: the
+ordering falls through to the `:<calver>` build tag. `EffectiveVersion` is a
+documented wire field that nothing fills (`schema/resolvedbox.cue`: the
 highest candy git tag across the chain, else the base image's version).
 
 Cache-miss only happens when something in the build input genuinely
@@ -74,47 +70,16 @@ See `/charly-build:build` "Cache Efficiency" for the full list.
 
 ## OCI Labels
 
-Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making images self-describing for runtime commands (`charly shell`, `charly start`, `charly config`, `charly alias install`).
+An image carries what a deployment has to know of it as labels, so that it can be deployed and checked without its
+project. `#Labels` in `DESIGN.cue` is the contract: one label `ai.opencharly.<word>` per concern, each the JSON of that
+concern's own definition (D-CANDY-8). A new label is a row there first.
 
-| Label | Type | Example |
-|-------|------|---------|
-| `ai.opencharly.candy_version` | string | the candy's source-derived version — its GIT TAG (`sdk/loaderkit/scan_orchestrate.go`), e.g. `"2026.144.1443"` |
-| `ai.opencharly.box` | string | `"openclaw"` |
-| `ai.opencharly.registry` | string | `"ghcr.io/opencharly"` (omitted if empty) |
-| `ai.opencharly.bootc` | string | `"true"` (omitted if false) |
-| `ai.opencharly.uid` / `.gid` | string | `"1000"` |
-| `ai.opencharly.user` / `.home` | string | `"user"` / `"/home/user"` |
-| `ai.opencharly.endpoint` | JSON | `{"web":{"port":18789,"transport":"tcp","protocol":"http"}}` — the box's endpoints by name (D-CAP-8); publishing them is a deployment's `publish:` (D-PUB-1) |
-| `ai.opencharly.volume` | JSON | `[{"name":"data","path":"/home/user/.openclaw"}]` |
-| `ai.opencharly.alias` | JSON | `[{"name":"openclaw","command":"openclaw"}]` |
-| `ai.opencharly.security` | JSON | `{"privileged":false,"cap_add":["SYS_PTRACE"]}` |
-| `ai.opencharly.network` | string | `"host"` (omitted if default) |
-| `ai.opencharly.env` | JSON | `["KEY=VALUE"]` runtime env vars |
-| `ai.opencharly.hook` | JSON | lifecycle hooks config |
-| `ai.opencharly.route` | JSON | `[{"host":"app.localhost","port":8080}]` |
-| `ai.opencharly.init` | string | active init system name |
-| `ai.opencharly.init_def` | JSON | build-resolved init contract — `{entrypoint, fallback_entrypoint, management_tool, management_commands}` — read label-first at deploy for the entrypoint + in-container service-management surface |
-| `ai.opencharly.service.<init>` | JSON | service names per init system |
-| `ai.opencharly.env_candy` | JSON | candy-level env vars (merged) |
-| `ai.opencharly.path_append` | JSON | PATH append entries |
-| `ai.opencharly.platform.distro` | JSON | `["arch"]` distro identity (first match picks bootstrap/format templates) |
-| `ai.opencharly.platform.format` | JSON | `["pac"]` package formats installed (`pac`, `rpm`, `deb`, `pixi`, `aur`, …) |
-| `ai.opencharly.builder.use` | JSON | `{"aur":"arch-builder","pixi":"default-builder"}` consumer-side routing: format → builder image |
-| `ai.opencharly.builder.provide` | JSON | `["pac","aur"]` producer-side capability: formats this image can build for others (builder images only) |
-| `ai.opencharly.status` | string | Effective status: `working`, `testing`, or `broken` (always emitted) |
-| `ai.opencharly.info` | string | Aggregated status info from image + non-working layers (omitted if empty) |
-| `ai.opencharly.candy_version` | JSON | `{"chrome":"2026.83.1430"}` candy name → CalVer (only versioned candies) |
-| `ai.opencharly.skill` | string | Skill documentation URL (omitted if no skill exists) |
-
-Tunnel configuration is NOT an OCI label — it is a deploy-time concern carried in `charly.yml` only.
-
-Volumes use short names in labels (prefix `charly-<image>-` added at runtime). Empty arrays are omitted. JSON built from sorted slices for cache stability. Runtime commands read OCI labels exclusively (via `ExtractMetadata` in `spec/container/box_metadata_coneb.go`, re-exported as `kit.ExtractMetadata`/`deploykit.ExtractMetadata`) plus `charly.yml` overlay — they never touch `charly.yml` at runtime. That's why `charly shell myimage` works from any directory as long as the image is in local storage (if not, `ExtractMetadata` returns `spec.ErrImageNotLocal` and the CLI suggests `charly box pull`). See `/charly-image:image` for the build/deploy boundary and `/charly-build:pull` for the sentinel pattern. Labels also include `ai.opencharly.init` for init system identification and `ai.opencharly.service.<init>` for per-init service lists.
-
-Source: `sdk/deploykit/write_labels.go` (`WriteLabels`, emission), `spec/container/box_metadata_coneb.go` (`ExtractMetadata`, read-back), `spec/spec/label_consts.go` (label names). `charly/labels.go` (the original home this behavior shipped in, and this doc's former source citation) no longer exists — relocated out of core; see `/charly-internals:capabilities`.
+`WriteLabels` (`sdk/deploykit/write_labels.go`) writes them, and `spec/spec/label_consts.go` has every name it uses. The
+names that `#Labels` does not have belong to the older deployment code, which reads them. Nothing new reads one.
 
 ## Runtime-Only Features
 
-Security configuration (`security:` in charly.yml) and environment variable injection (`env:`, `env_file:`) are **runtime-only** features. They affect container run arguments (`--privileged`, `--cap-add`, `-e`) but do not appear in generated Containerfiles.
+Security configuration (`security:` in charly.yml) and environment variable injection (`env:`, `env_file:`) are **runtime-only** features. They affect container run arguments (`--privileged`, `--cap-add`, `-e`), and no instruction of a generated Containerfile applies them.
 
 ## Cache Mounts
 

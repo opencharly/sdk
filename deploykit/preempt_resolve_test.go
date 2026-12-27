@@ -8,8 +8,7 @@ import (
 
 // preempt_resolve_test.go — proves the helpers reproduce the preempt gathering
 // behavior (gatherPreemptibleHolders/lookupVMClaimant/holderAddrFor/
-// gpu-vendor projection) as pure functions of an already-materialized deploy tree, with zero
-// LoadUnified dependency.
+// gpu-vendor projection) as pure functions of an already-materialized deploy tree.
 
 func TestFilterPreemptibleHolders(t *testing.T) {
 	tree := map[string]spec.DeployNode{
@@ -126,8 +125,7 @@ func TestGpuVendorTokens(t *testing.T) {
 }
 
 func TestMergedDeployTree_ProjectOnlyWhenNoLocalConfig(t *testing.T) {
-	// A nil reader → no per-host overlay merge → the project tree passes through unchanged
-	// (#55 coneC-dsh β2+δ: MergedDeployTree now takes a reader; nil is the project-only semantics).
+	// A nil reader → no per-host overlay merge → the project tree passes through unchanged.
 	project := map[string]spec.DeployNode{
 		"a": {Target: "pod"},
 	}
@@ -140,15 +138,8 @@ func TestMergedDeployTree_ProjectOnlyWhenNoLocalConfig(t *testing.T) {
 // TestMergedDeployTree_PerHostWinsOverCommittedNode proves the preempt arbiter's node view lets a
 // PER-HOST preemptible (a local deploy property) override the committed project profile that
 // lacks it — so `requires_exclusive` beds can preempt the operator's workstation only where the
-// operator opted in, without committing the flag. Relocated from
-// charly/deploy_preserve_test.go's TestGatherDeployNodesPerHostWins (#55 final-tail
-// split-by-assertion round, team-lead directive 2026-08-03): that test exercised this SAME merge
-// claim through two REAL LoadUnified reads (a project dir + a per-host XDG_CONFIG_HOME overlay);
-// the merge itself is a pure function of two already-materialized trees, with no loader
-// dependency at all, so this is a literal-fixture unit test — the charly-loader half (does
-// LoadUnified correctly parse a project's committed `vm: {from: ...}` node and a per-host
-// overlay's `preemptible:` override) is already covered generically by charly's own
-// node_loader_test.go + the wider VM test suite.
+// operator opted in, without committing the flag. The merge is a
+// pure function of two loaded trees, so the fixtures are literals.
 func TestMergedDeployTree_PerHostWinsOverCommittedNode(t *testing.T) {
 	project := map[string]spec.DeployNode{
 		"cachyos-gpu": {Target: "vm", From: "cachyos-gpu"},

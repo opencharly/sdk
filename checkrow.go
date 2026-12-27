@@ -117,7 +117,7 @@ func (v *VerbCheck) DialTimeout() time.Duration { return v.c.DialTimeout() }
 // or key error, any other key in `config` among them, ends the call with the code `invalid`.
 func (r *CheckRow) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutput, error) {
 	var header spec.CallHeader
-	if err := readMessage("#CallHeader", in.GetHeaderJson(), &header); err != nil {
+	if err := climodel.DecodeReceivedJSON("#CallHeader", in.GetHeaderJson(), &header); err != nil {
 		return nil, callerror.Errorf("invalid", "check: %s", err)
 	}
 	callID := string(header.CallID)
