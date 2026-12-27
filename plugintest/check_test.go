@@ -29,8 +29,9 @@ func TestAVerbObservesInTheVenue(t *testing.T) {
 		want  string
 	}{
 		"the verb observed nothing": {map[string]any{}, "not_found: there is no script"},
-		"the input is no such type": {map[string]any{"script": 5}, "invalid: the input of script"},
-		"the input is a text":       {"text", "invalid: the input of script"},
+		"the input is no such type": {map[string]any{"script": 5}, "invalid: check input: #ScriptCheck: script: "},
+		"a field it does not have":  {map[string]any{"script": "true", "bogus": 1}, "invalid: check input: #ScriptCheck: bogus: "},
+		"the input is a text":       {"text", "invalid: check input: #ScriptCheck: "},
 	} {
 		if seen, failed := plugintest.Check(t.Context(), t, plugin, "script", c.input, nil); !strings.HasPrefix(failed, c.want) {
 			t.Errorf("%s: observed %+v, error %q, want %q", name, seen, failed, c.want)
