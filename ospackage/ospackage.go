@@ -1,5 +1,6 @@
-// Package ospackage asks the package manager of this host which packages it has. A command reports what the plugins need
-// and this host lacks, or installs it (D-STORE-9).
+// Package ospackage knows the package managers. It asks the one of this host which packages it has: a command reports
+// what the plugins need and this host lacks, or installs it (D-STORE-9). And it says what a package repository is on a
+// system (D-IR-1).
 package ospackage
 
 import (
