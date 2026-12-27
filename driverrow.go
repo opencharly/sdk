@@ -21,6 +21,13 @@ type DriverMethods struct {
 	Admit      func(context.Context, spec.AdmitInput) (spec.AdmitOutput, error)
 	Activate   func(context.Context, spec.ActivateInput) error
 
+	// Those of the subsystem `secret` (D-PROTO-20). A read or an erase of a name the driver keeps no secret under
+	// ends with `not_found`, and a store that is locked or does not answer with `unavailable`. No error quotes a value.
+	Read      func(context.Context, spec.SecretKey) (spec.SecretValue, error)
+	Write     func(context.Context, spec.SecretWrite) error
+	Enumerate func(context.Context, spec.EnumerateInput) (spec.NameList, error)
+	Erase     func(context.Context, spec.SecretKey) error
+
 	// The long-running ones hand on each arm of their stream as it comes (D-PROTO-10).
 	Realize func(context.Context, spec.RealizeInput, Arm) (spec.RealizeOutput, error)
 	Log     func(context.Context, spec.LogInput, Arm) error
@@ -61,6 +68,7 @@ func (r *DriverRow) Method() map[string][]spec.Word {
 	}{
 		{"transition", r.serve.Transition != nil}, {"status", r.serve.Status != nil}, {"venue", r.serve.Venue != nil},
 		{"grant", r.serve.Grant != nil}, {"admit", r.serve.Admit != nil}, {"activate", r.serve.Activate != nil},
+		{"read", r.serve.Read != nil}, {"write", r.serve.Write != nil}, {"enumerate", r.serve.Enumerate != nil}, {"erase", r.serve.Erase != nil},
 		{"realize", r.serve.Realize != nil}, {"log", r.serve.Log != nil}, {"capture", r.serve.Capture != nil}, {"restore", r.serve.Restore != nil},
 	} {
 		if m.is {
@@ -98,6 +106,26 @@ func (r *DriverRow) Admit(ctx context.Context, in *pb.AdmitInput) (*pb.AdmitOutp
 func (r *DriverRow) Activate(ctx context.Context, in *pb.ActivateInput) (*pb.ActivateOutput, error) {
 	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetActivate(), "#ActivateInput", "#Done", done(r.serve.Activate))
 	return &pb.ActivateOutput{Activate: out}, err
+}
+
+func (r *DriverRow) Read(ctx context.Context, in *pb.ReadInput) (*pb.ReadOutput, error) {
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetRead(), "#SecretKey", "#SecretValue", r.serve.Read)
+	return &pb.ReadOutput{Read: out}, err
+}
+
+func (r *DriverRow) Write(ctx context.Context, in *pb.WriteInput) (*pb.WriteOutput, error) {
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetWrite(), "#SecretWrite", "#Done", done(r.serve.Write))
+	return &pb.WriteOutput{Write: out}, err
+}
+
+func (r *DriverRow) Enumerate(ctx context.Context, in *pb.EnumerateInput) (*pb.EnumerateOutput, error) {
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetEnumerate(), "#EnumerateInput", "#NameList", r.serve.Enumerate)
+	return &pb.EnumerateOutput{Enumerate: out}, err
+}
+
+func (r *DriverRow) Erase(ctx context.Context, in *pb.EraseInput) (*pb.EraseOutput, error) {
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetErase(), "#SecretKey", "#Done", done(r.serve.Erase))
+	return &pb.EraseOutput{Erase: out}, err
 }
 
 func (r *DriverRow) Realize(in *pb.RealizeInput, to pb.Charly_RealizeServer) error {
