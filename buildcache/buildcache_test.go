@@ -1,33 +1,27 @@
 package buildcache
 
-// buildcache_test.go — the PACKAGE half of phase 1's two-claim proof.
+// The properties of a build that is stored:
 //
-// These are mechanism claims, so a test is their instrument (R7): each one is written to FAIL
-// against the pre-cutover behaviour it replaces, and the ones that matter most are named as such
-// in their comments. The claims, in order:
-//
-//   1. The key COVERS ITS INPUTS — a change to the module source, to go.sum, to the toolchain, or
-//      to any build-env axis changes the key. (This is the property the deleted path-key could not
-//      have: it was unchanged by every one of those, which is why a stamp sidecar had to exist.)
-//   2. A HIT PERFORMS NO BUILD — observable as the absence of work, never as a success exit.
-//   3. A MISS ON A CHANGED INPUT — an edit to the source rekeys and rebuilds.
-//   4. THE ENTRY SHAPE — the store holds a keyed entry naming the payload, the payload is
-//      content-addressed, and the view SHARES the payload's inode (bytes exist once).
-//   5. NO SIDECAR — there is no `.stamp` beside the view and no `.lock` under the store tree. This
-//      is the R5 half of the claim, asserted positively so a future regression cannot reintroduce
-//      the bespoke format unnoticed.
+//   - its key covers the source, go.sum, the toolchain and the platform;
+//   - a second build of the same input runs no `go build`;
+//   - an edit of the source builds again;
+//   - the entry names the program, and the view is the same file, so its bytes are there once;
+//   - no `.stamp` stands beside the view, nothing is left in staging, and the store holds an OCI layout only.
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/opencharly/sdk/internal/sweeptest"
 	"github.com/opencharly/sdk/storekit"
 )
 
@@ -58,18 +52,16 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-// isolate points both roots buildcache touches at temporary directories, so the test writes
-// nothing outside its own temp tree (D-STORE-8). The cache root carries the store; the runtime root
-// carries the build lock.
+// isolate points both roots buildcache touches at temporary directories, so no test touches the store or the locks of
+// the user (D-STORE-1). The cache root carries the store; the runtime root carries the build lock.
 func isolate(t *testing.T) {
 	t.Helper()
-	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	t.Setenv("CHARLY_RUNTIME_DIR", t.TempDir())
 }
 
 // buildCountDir installs a PATH shim in front of the real `go` that appends one line per `go build`
-// invocation, and returns the log path. This is the test-side form of the instrument the R10 bed
-// uses: it measures WORK, so a cache that does nothing cannot pass by exiting zero.
+// invocation, and returns the log path. It counts work, so a cache that does nothing cannot pass by exiting zero.
 func buildCountDir(t *testing.T) string {
 	t.Helper()
 	shimDir := t.TempDir()
@@ -114,15 +106,13 @@ func boolToInt(b bool) int {
 	return 0
 }
 
-// TestKey_CoversItsInputs is claim 1, and it is the phase's core: D-STORE-4's key is over the
-// module source, go.sum, the toolchain and the platform. Each sub-case changes EXACTLY ONE input
-// and requires the key to move — the property the deleted path-key lacked, and the reason the
-// deleted `.stamp` had to exist.
+// TestKey_CoversItsInputs: the source, go.sum, the toolchain and the platform (D-STORE-4) each change the key, and the
+// key has the version of what it is made of.
 func TestKey_CoversItsInputs(t *testing.T) {
 	dir := t.TempDir()
 	src := testModule(t, dir)
 
-	base, err := ComputeKey(src, "plugin-test")
+	base, err := ComputeKey(t.Context(), src, "plugin-test")
 	if err != nil {
 		t.Fatalf("ComputeKey: %v", err)
 	}
@@ -130,14 +120,10 @@ func TestKey_CoversItsInputs(t *testing.T) {
 	if baseStr == "" {
 		t.Fatal("the key rendered as the empty string")
 	}
-	if base.Toolchain != runtime.Version() {
-		t.Fatalf("key toolchain = %q, want the building toolchain %q", base.Toolchain, runtime.Version())
-	}
 
-	// A source EDIT must rekey — this is `TestKey_CoversItsInputs`'s most important arm, because a
-	// path-keyed cache served a stale binary after an edit and that is the bug class #76 named.
+	// An edit of the source changes the key.
 	write(t, filepath.Join(src, "main.go"), "package main\n\nfunc main() { println(\"v2\") }\n")
-	edited, err := ComputeKey(src, "plugin-test")
+	edited, err := ComputeKey(t.Context(), src, "plugin-test")
 	if err != nil {
 		t.Fatalf("ComputeKey after edit: %v", err)
 	}
@@ -149,16 +135,22 @@ func TestKey_CoversItsInputs(t *testing.T) {
 	dir2 := t.TempDir()
 	src2 := testModule(t, dir2)
 	write(t, filepath.Join(src2, "go.sum"), "example.com/dep v1.0.0 h1:deadbeef\n")
-	summed, err := ComputeKey(src2, "plugin-test")
+	summed, err := ComputeKey(t.Context(), src2, "plugin-test")
 	if err != nil {
 		t.Fatalf("ComputeKey with go.sum: %v", err)
 	}
-	plain, err := ComputeKey(testModule(t, t.TempDir()), "plugin-test")
+	plain, err := ComputeKey(t.Context(), testModule(t, t.TempDir()), "plugin-test")
 	if err != nil {
 		t.Fatalf("ComputeKey plain: %v", err)
 	}
-	if summed.GoSum == plain.GoSum {
+	if summed.GoSum == plain.GoSum || summed.String() == plain.String() {
 		t.Fatal("a go.sum change did NOT change the key's go_sum component")
+	}
+
+	other := base
+	other.Toolchain = "go0"
+	if other.String() == baseStr {
+		t.Fatal("another toolchain did NOT change the key")
 	}
 
 	// A build-env change must rekey (the platform axis). Asserted on the composition rather than by
@@ -168,20 +160,43 @@ func TestKey_CoversItsInputs(t *testing.T) {
 	for name, v := range plain.BuildEnv {
 		k.BuildEnv[name] = v
 	}
-	k.BuildEnv["GOARCH"] = "arm64"
+	k.BuildEnv["GOARCH"] += "-other" // so it is not that of the host, whichever that is
 	if k.String() == plain.String() {
 		t.Fatal("a GOARCH change did NOT change the key — the platform axis is not covered")
 	}
 
 	// key_version is the cache-wide invalidation lever: it participates, so bumping it rekeys
 	// everything by construction. Asserted by observing the version string in the composition.
-	if !strings.Contains(baseStr, "key_version="+keyVersion) {
+	if !slices.Contains(base.Components(), "key_version="+keyVersion) {
 		t.Fatalf("the key does not carry key_version=%s, so bumping it would NOT invalidate the cache", keyVersion)
 	}
 }
 
-// TestBuild_HitPerformsNoBuild is claim 2 — the observable the R10 bed also keys on. A second Build
-// of an unchanged plugin must issue NO `go build`, measured through the PATH shim.
+// TestKey_ToolchainIsTheOneThatBuilds: the key has the version of the go that a build in the source directory runs, not
+// that of the go the test was built with. A workspace of the caller is no input, because no build uses it.
+func TestKey_ToolchainIsTheOneThatBuilds(t *testing.T) {
+	src, bin := testModule(t, t.TempDir()), t.TempDir()
+	write(t, filepath.Join(bin, "go"), "#!/bin/sh\n[ \"$PWD\" = \""+src+"\" ] || exit 1\n[ $1 = mod ] && echo '{}' || echo '{\"GOVERSION\": \"go9.9 '$GOWORK'\"}'\n")
+	if err := os.Chmod(filepath.Join(bin, "go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	key, err := ComputeKey(t.Context(), src, "plugin-test")
+	if err != nil || key.Toolchain != "go9.9 off" {
+		t.Fatalf("the toolchain of the key is %q, %v", key.Toolchain, err)
+	}
+	t.Setenv("GOWORK", filepath.Join(src, "go.work"))
+	if in, err := ComputeKey(t.Context(), src, "plugin-test"); err != nil || in.String() != key.String() {
+		t.Errorf("a workspace of the caller changes the key: %v", err)
+	}
+	write(t, filepath.Join(bin, "go"), "#!/bin/sh\necho no such go >&2; exit 1\n")
+	if _, err := ComputeKey(t.Context(), src, "plugin-test"); err == nil || !strings.Contains(err.Error(), "no such go") {
+		t.Errorf("a go that fails: %v", err)
+	}
+}
+
+// TestBuild_HitPerformsNoBuild: a second Build of an unchanged plugin issues no `go build`, as the
+// PATH shim counts them.
 func TestBuild_HitPerformsNoBuild(t *testing.T) {
 	isolate(t)
 	logPath := buildCountDir(t)
@@ -217,7 +232,111 @@ func TestBuild_HitPerformsNoBuild(t *testing.T) {
 	}
 }
 
-// TestBuild_MissOnChangedInput is claim 3: an edit rekeys, so the next Build rebuilds.
+// TestBuild_DamagedBinaryIsBuiltAgain: a hit has read the binary, and the new build mends the file and the view.
+func TestBuild_DamagedBinaryIsBuiltAgain(t *testing.T) {
+	isolate(t)
+	logPath := buildCountDir(t)
+	req := Request{SrcDir: testModule(t, t.TempDir()), Name: "plugin-test"}
+	first, err := Build(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := store.BlobPath(first.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Chmod(blob, 0o700), os.WriteFile(blob, []byte("no program"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Build(context.Background(), req)
+	if err != nil || again.Hit || countLines(t, logPath) != 2 {
+		t.Fatalf("hit %v, %d builds, %v", again.Hit, countLines(t, logPath), err)
+	}
+	if whole, err := store.Intact(first.Digest); err != nil || !whole {
+		t.Errorf("the stored binary is not mended: %v, %v", whole, err)
+	}
+	if same, err := storekit.SameFile(blob, again.ViewPath); err != nil || !same {
+		t.Errorf("the view is not the mended file: %v, %v", same, err)
+	}
+}
+
+// TestBuild_AHitHasTheMendedProgram: a hit has the program the store has now, also when the view is an earlier file or gone.
+func TestBuild_AHitHasTheMendedProgram(t *testing.T) {
+	isolate(t)
+	req := Request{SrcDir: testModule(t, t.TempDir()), Name: "plugin-test"}
+	built, err := Build(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := store.ReadBlob(built.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The view is the same file as the blob, so both are damaged. Storing the content again mends the blob alone.
+	if err := errors.Join(os.Chmod(built.ViewPath, 0o700), os.WriteFile(built.ViewPath, []byte("damaged"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PutBlob(program); err != nil {
+		t.Fatal(err)
+	}
+	for _, spoil := range []func() error{func() error { return nil }, func() error { return os.Remove(built.ViewPath) }} {
+		if err := spoil(); err != nil {
+			t.Fatal(err)
+		}
+		again, err := Build(context.Background(), req)
+		if err != nil || !again.Hit {
+			t.Fatalf("hit %v, %v", again.Hit, err)
+		}
+		if got, err := os.ReadFile(again.ViewPath); err != nil || !bytes.Equal(got, program) {
+			t.Errorf("the program has %d bytes, %v, want the %d of the store", len(got), err, len(program))
+		}
+	}
+}
+
+// TestBuild_ASweepTakesNoBuild: a sweep that runs all the time takes no binary that has not its entry yet.
+func TestBuild_ASweepTakesNoBuild(t *testing.T) {
+	isolate(t)
+	req := Request{SrcDir: testModule(t, t.TempDir()), Name: "plugin-test"}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := sweeptest.Start(t, store.UnreferencedBlobs, func(b storekit.UnreferencedBlob) error { return store.RemoveBlob(b.Digest) }, storekit.ErrInUse, storekit.ErrBusy)
+	for range 8 {
+		res, err := Build(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.DeleteEntry(res.Key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stop() == 0 {
+		t.Error("the sweep took nothing, so this test shows nothing")
+	}
+}
+
+// TestBuild_NoKeyIsAnError: a program without a key would be built on each use, and nobody would know why.
+func TestBuild_NoKeyIsAnError(t *testing.T) {
+	isolate(t)
+	src := testModule(t, t.TempDir())
+	if err := errors.Join(os.RemoveAll(filepath.Join(src, "go.sum")), os.Mkdir(filepath.Join(src, "go.sum"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Build(context.Background(), Request{SrcDir: src, Name: "example"}); err == nil || !strings.Contains(err.Error(), "the key of the build") {
+		t.Errorf("a source whose key cannot be computed: %+v, %v", got, err)
+	}
+}
+
+// TestBuild_MissOnChangedInput: an edit rekeys, so the next Build rebuilds.
 func TestBuild_MissOnChangedInput(t *testing.T) {
 	isolate(t)
 	logPath := buildCountDir(t)
@@ -243,13 +362,13 @@ func TestBuild_MissOnChangedInput(t *testing.T) {
 	}
 }
 
-// TestBuild_EntryShapeAndSharedView is claim 4: the store holds a keyed entry naming the payload,
+// TestBuild_TheViewIsTheStoredFile: the store holds a keyed entry naming the payload,
 // the payload is content-addressed, and the view SHARES the payload's inode — so the bytes exist
-// once (the operator's "cached only once" mandate, asserted rather than assumed).
-func TestBuild_EntryShapeAndSharedView(t *testing.T) {
+// once.
+func TestBuild_TheViewIsTheStoredFile(t *testing.T) {
 	isolate(t)
 	src := testModule(t, t.TempDir())
-	req := Request{SrcDir: src, Name: "plugin-test"}
+	req := Request{SrcDir: src, Name: "@github.com/o/r/plugin-other"}
 
 	res, err := Build(context.Background(), req)
 	if err != nil {
@@ -259,9 +378,9 @@ func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 		t.Fatal("Build returned no key, so the entry cannot be addressed")
 	}
 
-	store, err := storekit.OpenStore(StoreName)
+	store, err := storekit.Open()
 	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 
 	entry, ok, err := store.LookupEntry(res.Key)
@@ -274,11 +393,14 @@ func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 	if entry.MediaType != MediaTypePluginBinary {
 		t.Fatalf("entry media type = %q, want %q", entry.MediaType, MediaTypePluginBinary)
 	}
+	if name := entry.Annotations["ai.opencharly.plugin.name"]; name != "plugin-other" {
+		t.Errorf("the entry is of the plugin %q", name)
+	}
 	if entry.Payload != res.Digest {
 		t.Fatalf("entry payload = %q, want the built digest %q", entry.Payload, res.Digest)
 	}
-	// D-STORE-6: the payload is content-addressed and carries no path, and the entry's key is the
-	// INPUT identity rather than the payload digest (they are deliberately different facts).
+	// The entry's key is the identity of the INPUTS, not the digest of the payload (they are deliberately different
+	// facts).
 	if entry.Key == entry.Payload {
 		t.Fatal("the entry's key equals its payload digest — the key addresses ENTRY identity, the digest addresses BYTES")
 	}
@@ -290,9 +412,13 @@ func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 	}
 
 	// The view IS the payload blob's bytes — the same inode, not a copy.
-	shared, err := SharedView(store, res.Digest, res.ViewPath)
+	blob, err := store.BlobPath(res.Digest)
 	if err != nil {
-		t.Fatalf("SharedView: %v", err)
+		t.Fatal(err)
+	}
+	shared, err := storekit.SameFile(blob, res.ViewPath)
+	if err != nil {
+		t.Fatalf("SameFile: %v", err)
 	}
 	if !shared {
 		t.Fatal("the view does not share the payload blob's inode — the bytes were copied, so they do not exist once")
@@ -307,8 +433,8 @@ func TestBuild_EntryShapeAndSharedView(t *testing.T) {
 	}
 }
 
-// TestBuild_NoBespokeSidecars is claim 5, the R5 half: the format this phase deletes must not come
-// back. Asserted positively over the real trees, so a regression is caught rather than assumed away.
+// TestBuild_NoBespokeSidecars: a build leaves the view and the entry only. No `.stamp` stands beside the view,
+// nothing is left in staging, and the store holds an OCI layout only.
 func TestBuild_NoBespokeSidecars(t *testing.T) {
 	isolate(t)
 	src := testModule(t, t.TempDir())
@@ -320,58 +446,42 @@ func TestBuild_NoBespokeSidecars(t *testing.T) {
 
 	// No `.stamp` beside the view: the key is the freshness answer, so no sidecar digest exists.
 	if _, err := os.Stat(res.ViewPath + ".stamp"); err == nil {
-		t.Fatalf("a `.stamp` sidecar exists at %s.stamp — the deleted format has been reintroduced", res.ViewPath)
+		t.Fatalf("a file stands beside the view: %s.stamp", res.ViewPath)
 	}
-	// No stale build temp left behind either.
-	if _, err := os.Stat(res.ViewPath + ".build"); err == nil {
-		t.Fatalf("a build temp file was left behind at %s.build", res.ViewPath)
+	// Nothing of the build is left either.
+	staging, err := storekit.StagingRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(staging); err != nil || len(left) != 0 {
+		t.Fatalf("the build left %v, %v", left, err)
 	}
 
-	// A store tree contains NO locks (homes rule). Walk the store and fail on any lock artifact.
-	store, err := storekit.OpenStore(StoreName)
+	// The store is an OCI layout and nothing else: no lock and no view stands in it (D-STORE-3).
+	store, err := storekit.Open()
 	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
+		t.Fatal(err)
 	}
-	var offenders []string
-	if walkErr := filepath.WalkDir(store.Dir(), func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		name := d.Name()
-		if name == "locks" && d.IsDir() {
-			offenders = append(offenders, path)
-			return filepath.SkipDir
-		}
-		if strings.HasSuffix(name, ".lock") {
-			offenders = append(offenders, path)
-		}
-		return nil
-	}); walkErr != nil {
-		t.Fatalf("walk store: %v", walkErr)
+	inside, err := os.ReadDir(store.Dir())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(offenders) > 0 {
-		t.Fatalf("a store tree contains lock artifacts (%v) — locks belong to the runtime/state root", offenders)
+	names := make([]string, 0, len(inside))
+	for _, d := range inside {
+		names = append(names, d.Name())
+	}
+	if want := []string{"blobs", "index.json", "oci-layout"}; !slices.Equal(names, want) {
+		t.Errorf("the store has %v, want %v", names, want)
 	}
 }
 
-// TestBuild_ConcurrentDistinctKeysLoseNoEntries — THE RULE-25 QUESTION: "what happens if two of me run
-// at once?"
-//
-// This is the shape that cost the mechanism a round: `storekit`'s index is a read-modify-write, and an
-// earlier fix made one STEP atomic (the file write) while nobody asked whether the OPERATION was safe —
-// so two writers for DIFFERENT keys both read the same snapshot, each appended, and the last rename
-// silently DROPPED the other's entry: six of twelve lost, a data-loss bug a single-key test cannot see.
-//
-// buildcache has the same shape one layer up — a key lookup plus a publish — so this test asks the same
-// question of THIS layer, with distinct keys deliberately (the case that collides), and asserts the
-// inventory afterwards. It depends on `storekit` serializing the index through its runtime-root file
-// lock; if that protection ever regresses, this test fails by COUNT rather than by error.
+// TestBuild_ConcurrentDistinctKeysLoseNoEntries: builds of different plugins write the index at the same time, and each
+// entry is there afterwards.
 func TestBuild_ConcurrentDistinctKeysLoseNoEntries(t *testing.T) {
 	isolate(t)
 	src := testModule(t, t.TempDir())
 
-	// Distinct NAMES → distinct view paths and distinct entries, with the SAME module source (so the
-	// expensive `go build` result is shared and the test measures the INDEX, not the compiler).
+	// Distinct names have distinct keys and views, so each builds, and all write the index at once.
 	const n = 8
 	names := make([]string, 0, n)
 	for i := range n {
@@ -401,9 +511,9 @@ func TestBuild_ConcurrentDistinctKeysLoseNoEntries(t *testing.T) {
 
 	// Every one of the N distinct keys must be addressable AND visible in the inventory. A dropped
 	// index append shows up here as a missing key — the data-loss signature, not an error.
-	store, err := storekit.OpenStore(StoreName)
+	store, err := storekit.Open()
 	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 	for i, r := range res {
 		if r.Key == "" {
@@ -436,20 +546,13 @@ func TestBuild_ConcurrentDistinctKeysLoseNoEntries(t *testing.T) {
 	}
 }
 
-// TestBuild_ConcurrentSameKeySerializes — the OTHER half of the rule-25 question: what happens when two
-// of me publish the SAME key at once?
+// TestBuild_ConcurrentSameKeySerializes: many build one plugin at once. One builds, and the others find its program:
 //
-// The per-KEY build lock serializes them, so the store never gets two racing publishers: exactly ONE of
-// the N concurrent builds compiles, the rest take the lock in turn and observe a HIT. Two properties are
-// checked, and the second is the one that matters:
+//  1. every caller gets a usable view and the same digest;
+//  2. there is exactly one `go build`, as the PATH shim counts them, so a lock that serializes nothing shows up as more
+//     builds.
 //
-//  1. every caller gets a usable view and the same digest (nobody is served a torn or empty state);
-//  2. the number of `go build` invocations is EXACTLY ONE — measured through the PATH shim, so a lock
-//     that silently stopped serializing shows up as extra builds rather than as an error.
-//
-// Every INTERMEDIATE state is deliberately a MISS, never a wrong hit: the payload blob is published
-// before the view is linked, and the entry after both, so a reader catching the window sees "no view" or
-// "no entry" and rebuilds — the conservative direction (a needless rebuild, never a corrupt hit).
+// The entry comes last, so whoever finds no entry builds. A missing view is only linked again.
 func TestBuild_ConcurrentSameKeySerializes(t *testing.T) {
 	isolate(t)
 	logPath := buildCountDir(t)
@@ -505,9 +608,9 @@ func TestBuild_ConcurrentSameKeySerializes(t *testing.T) {
 		t.Fatalf("%d of %d concurrent same-key builds reported a hit, want exactly %d (one builds, the rest reuse)", hits, n, n-1)
 	}
 	// The store holds exactly ONE entry for that key.
-	store, err := storekit.OpenStore(StoreName)
+	store, err := storekit.Open()
 	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 	entries, err := store.Entries()
 	if err != nil {
@@ -532,12 +635,13 @@ func TestKey_IsTheSameForAViewOfTheSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = storekit.RemoveView(view) })
 	if err := store.MaterializeTree(tree, view); err != nil {
 		t.Fatal(err)
 	}
 	of := map[string]string{}
 	for _, dir := range []string{src, view} {
-		key, err := ComputeKey(dir, "plugin-test")
+		key, err := ComputeKey(t.Context(), dir, "plugin-test")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -548,72 +652,297 @@ func TestKey_IsTheSameForAViewOfTheSource(t *testing.T) {
 	}
 }
 
-// TestKey_GOWORKIsContentNotPath — the GOWORK axis, split out so each key axis is its own
-// test (a single 300-line assertion chain is both unreadable and, as CI found, over the
-// complexity gate).
-func TestKey_GOWORKIsContentNotPath(t *testing.T) {
-	// GOWORK must be a CONTENT identity, never a path: the same workspace content at two different
-	// paths must key IDENTICALLY (otherwise "cached once" degrades to "cached once per path"), while
-	// different workspace content must key differently (a workspace changes dependency resolution).
-	//
-	// ⚑ These assertions go through envComponents with an EXPLICIT environment, and they have to:
-	// an earlier version of this block called goworkIdentity directly while the claim was about what
-	// the KEY records, and a mutation that reverted the wiring to the raw env value did NOT fail it —
-	// a false green. The instrument must exercise the same path the claim is about (the composition),
-	// not merely the helper the claim names.
-	//
-	// NOTE for a reader, CORRECTED in round 2: an earlier version of this comment said the running
-	// environment carried a local, uncommitted throwaway `go.work` "created only to compile against an
-	// unpublished sibling package". That was TRUE while this change was developed — `storekit` lived on
-	// a sibling branch and a workspace bridged it — and it is now FALSE and misleading: the bridge is
-	// gone, `storekit` is a package of THIS module, and the committed tree compiles with the committed
-	// `go.mod` alone. Verified: no `go.work` in the tree, `GOWORK=off go build ./...` → rc=0, and
-	// `github.com/opencharly/spec v0.2026287.1529` is the only spec dependency. No workspace is needed
-	// to build or test this package, so the note is replaced rather than left implying one is.
-	wsA, wsB := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(wsA, "go.work"), "go 1.26.4\n\nuse ./a\n")
-	write(t, filepath.Join(wsB, "go.work"), "go 1.26.4\n\nuse ./a\n")
-	composed := func(gowork string) string {
-		return envComponents([]string{"GOWORK=" + gowork})["GOWORK"]
+// TestKey_HasNoPlace: a worktree and a submodule have a file `.git` that names a place on the host. It is no input.
+func TestKey_HasNoPlace(t *testing.T) {
+	keys := make([]string, 0, 2)
+	for range 2 {
+		src := testModule(t, t.TempDir())
+		write(t, filepath.Join(src, ".git"), "gitdir: "+src+"\n")
+		key, err := ComputeKey(t.Context(), src, "plugin-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, key.String())
 	}
-	if a, b := composed(wsA), composed(wsB); a != b {
-		t.Fatalf("the SAME workspace content at two paths composed differently (%q vs %q) — the key embeds a path", a, b)
+	if keys[0] != keys[1] {
+		t.Errorf("the same source in two places has the keys %v", keys)
 	}
-	if strings.Contains(composed(wsA), wsA) {
-		t.Fatalf("the composed GOWORK component contains its path (%q) — a machine-specific key", composed(wsA))
+}
+
+// TestKey_SeesBehindALink: go compiles what a link names, so an edit there is an edit of the source. A link that leads
+// to nothing, or to a file nobody may read, counts as its text.
+func TestKey_SeesBehindALink(t *testing.T) {
+	src, behind := testModule(t, t.TempDir()), filepath.Join(t.TempDir(), "behind.go")
+	write(t, behind, "package main\n")
+	shared := filepath.Join(t.TempDir(), "shared")
+	seen := map[string]string{}
+	look := func(what string) {
+		key, err := ComputeKey(t.Context(), src, "plugin-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before, ok := seen[key.String()]; ok {
+			t.Errorf("%s has the key of: %s", what, before)
+		}
+		seen[key.String()] = what
 	}
-	write(t, filepath.Join(wsB, "go.work"), "go 1.26.4\n\nuse ./a\n./different\n")
-	if composed(wsA) == composed(wsB) {
-		t.Fatal("DIFFERENT workspace content composed identically — a workspace change would serve a stale binary")
+	look("no link")
+	link := filepath.Join(src, "linked.go")
+	for _, step := range []struct {
+		what string
+		do   func() error
+	}{
+		{"a link to a file", func() error { return os.Symlink(behind, link) }},
+		{"the file is edited", func() error { return os.WriteFile(behind, []byte("package main // edited\n"), 0o600) }},
+		{"the file is gone", func() error { return os.Remove(behind) }},
+		{"the link leads elsewhere", func() error { return errors.Join(os.Remove(link), os.Symlink("nowhere", link)) }},
+		{"a link to a directory", func() error {
+			return errors.Join(os.Remove(link), os.Mkdir(shared, 0o700), os.WriteFile(filepath.Join(shared, "a.go"), nil, 0o600), os.Symlink(shared, link))
+		}},
+		{"a file in it is edited", func() error { return os.WriteFile(filepath.Join(shared, "a.go"), []byte("package a\n"), 0o600) }},
+		{"links in a circle", func() error {
+			return errors.Join(os.Symlink(src, filepath.Join(shared, "back")), os.Symlink(".", filepath.Join(src, "self")), os.Symlink("..", filepath.Join(src, "up")))
+		}},
+		{"a file beside the source, which a link to the directory above leads to", func() error {
+			return os.WriteFile(filepath.Join(filepath.Dir(src), "beside.go"), nil, 0o600)
+		}},
+		{"a link behind a link", func() error { return os.Symlink("..", filepath.Join(shared, "up")) }},
+		{"a file that both lead to", func() error {
+			return os.WriteFile(filepath.Join(filepath.Dir(shared), "far.go"), nil, 0o600)
+		}},
+	} {
+		if err := step.do(); err != nil {
+			t.Fatal(err)
+		}
+		look(step.what)
 	}
-	// A directory-valued GOWORK resolves to the go.work inside it.
-	if composed(wsA) != composed(filepath.Join(wsA, "go.work")) {
-		t.Fatal("a directory-valued GOWORK and its go.work file composed differently — the same workspace keyed twice")
+}
+
+// TestKey_AFileBehindALinkIsNotBesideIt: a file in a directory that a link names is another source than that file beside
+// the link. The names make it the next one that is read in both.
+func TestKey_AFileBehindALinkIsNotBesideIt(t *testing.T) {
+	src, shared := testModule(t, t.TempDir()), t.TempDir()
+	write(t, filepath.Join(shared, "z.go"), "package z\n")
+	if err := os.Symlink(shared, filepath.Join(src, "r")); err != nil {
+		t.Fatal(err)
 	}
-	// "off" and an unset value are the same input, and both must differ from a real workspace.
-	if composed("") != "off" || composed("off") != "off" {
-		t.Fatal(`an unset/off workspace must compose to the literal "off"`)
+	behind, err := ComputeKey(t.Context(), src, "plugin-test")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if composed(wsA) == "off" {
-		t.Fatal(`a real workspace composed to "off" — its input would be silently dropped`)
+	if err := os.Rename(filepath.Join(shared, "z.go"), filepath.Join(src, "z.go")); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.HasPrefix(composed(filepath.Join(wsA, "missing-go.work")), "unreadable:") {
-		t.Fatal("an unreadable workspace was silently dropped rather than named")
+	beside, err := ComputeKey(t.Context(), src, "plugin-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if behind.String() == beside.String() {
+		t.Error("both have one key")
+	}
+}
+
+// TestKey_SeesWhichDirectoryALinkLeadsTo, also when that directory was read before and the link outside the source changed.
+func TestKey_SeesWhichDirectoryALinkLeadsTo(t *testing.T) {
+	above, src := t.TempDir(), testModule(t, t.TempDir())
+	write(t, filepath.Join(above, "v1", "a.go"), "package v // one\n")
+	write(t, filepath.Join(above, "v2", "a.go"), "package v // two\n")
+	for link, at := range map[string]string{"a": "v1", "b": "v2", "c": "cur"} {
+		if err := os.Symlink(filepath.Join(above, at), filepath.Join(src, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := make([]string, 0, 2)
+	for _, now := range []string{"v1", "v2"} {
+		cur := filepath.Join(above, "cur")
+		_ = os.Remove(cur) // there is none the first time
+		if err := os.Symlink(now, cur); err != nil {
+			t.Fatal(err)
+		}
+		key, err := ComputeKey(t.Context(), src, "plugin-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, key.String())
+	}
+	if keys[0] == keys[1] {
+		t.Error("the link leads to another directory, and the key is the same")
+	}
+}
+
+// TestKey_SeesWhereADirectoryStands: a directory that a link leads to counts with its place in the source, because an
+// embedded file has a name, and one without files counts too, so the number of a directory is that of no other.
+func TestKey_SeesWhereADirectoryStands(t *testing.T) {
+	src := testModule(t, t.TempDir())
+	cur := filepath.Join(filepath.Dir(src), "cur")
+	inside := func(name string) string { return filepath.Join(src, "data", name) }
+	write(t, filepath.Join(inside("s"), "z.txt"), "z\n")
+	keyWith := func(link, now string) string {
+		t.Helper()
+		_ = os.Remove(cur) // there is none the first time
+		if err := os.Symlink(inside(now), cur); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(src, link, "z.txt")); err != nil {
+			t.Fatal(err)
+		}
+		key, err := ComputeKey(t.Context(), src, "plugin-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key.String()
+	}
+	if err := os.Symlink("../cur", filepath.Join(src, "a")); err != nil {
+		t.Fatal(err)
+	}
+	before := keyWith("a", "s")
+	if err := os.Rename(inside("s"), inside("t")); err != nil {
+		t.Fatal(err)
+	}
+	if keyWith("a", "t") == before {
+		t.Error("the directory has another name, and the key is the same")
+	}
+
+	// The last link leads to the second directory with a file, and then to the third: as the first is gone, both are
+	// the same number of directories away from the start.
+	write(t, filepath.Join(inside("u"), "z.txt"), "z\n")
+	if err := errors.Join(os.Remove(filepath.Join(src, "a")), os.Symlink("../cur", filepath.Join(src, "last")), os.Mkdir(inside("e"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	before = keyWith("last", "t")
+	if err := os.Remove(inside("e")); err != nil {
+		t.Fatal(err)
+	}
+	if keyWith("last", "u") == before {
+		t.Error("the link leads to another directory, and the key is the same")
+	}
+}
+
+// TestKey_AFileBehindALinkMayBeClosed: what the user cannot read ends no build that does not need it.
+func TestKey_AFileBehindALinkMayBeClosed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("no mode stops root")
+	}
+	src, closed := testModule(t, t.TempDir()), filepath.Join(t.TempDir(), "closed")
+	beside := filepath.Dir(src)
+	if err := errors.Join(os.WriteFile(closed, nil, 0o000), os.Symlink(closed, filepath.Join(src, "note")), os.Symlink("..", filepath.Join(src, "up")),
+		os.WriteFile(filepath.Join(beside, "file"), nil, 0o000), os.Mkdir(filepath.Join(beside, "directory"), 0o000)); err != nil {
+		t.Fatal(err)
+	}
+	// The names of a directory with this mode can be read, and nothing else in it.
+	listed := filepath.Join(src, "listed")
+	if err := errors.Join(os.Mkdir(listed, 0o755), os.Symlink("x", filepath.Join(listed, "link")), os.Chmod(listed, 0o444)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(listed, 0o755) }) // so that the link can be deleted
+	if _, err := ComputeKey(t.Context(), src, "plugin-test"); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestKey_SeesWhatReplacesAModule: an edit in a directory that go.mod has in the place of a module changes the key, in
+// each way go.mod may say it. What the go.mod of that module replaces does not count, also when it is not there.
+func TestKey_SeesWhatReplacesAModule(t *testing.T) {
+	for _, says := range []string{
+		"replace example.com/lib => ../lib", "replace example.com/lib v1.0.0 => ../lib // why", "replace(\n\texample.com/lib => \"../lib\"\n)",
+		"replace example.com/lib => ..", "replace example.com/lib => ../link",
+	} {
+		above := t.TempDir()
+		lib, src := filepath.Join(above, "lib"), testModule(t, above)
+		if err := os.Rename(src, filepath.Join(above, "plugin-test")); err != nil {
+			t.Fatal(err)
+		}
+		src = filepath.Join(above, "plugin-test")
+		write(t, filepath.Join(lib, "go.mod"), "module example.com/lib\n\nreplace example.com/x => ../gone\n")
+		write(t, filepath.Join(lib, "lib.go"), "package lib\n")
+		if err := os.Symlink("lib", filepath.Join(above, "link")); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(src, "go.mod"), "module example.com/plugin-test\n\ngo 1.26\n\n"+says+"\n")
+		keys := make([]string, 0, 2)
+		for _, content := range []string{"package lib // one\n", "package lib // two\n"} {
+			write(t, filepath.Join(lib, "lib.go"), content)
+			key, err := ComputeKey(t.Context(), src, "plugin-test")
+			if err != nil {
+				t.Fatalf("%s: %v", says, err)
+			}
+			keys = append(keys, key.String())
+		}
+		if keys[0] == keys[1] {
+			t.Errorf("%s: an edit of the module leaves the key as it was", says)
+		}
+		// Where the module is the directory above, the link is one of its files, so its text counts.
+		link := filepath.Join(above, "link")
+		if err := errors.Join(os.Remove(link), os.Symlink(lib, link)); err != nil {
+			t.Fatal(err)
+		}
+		if key, err := ComputeKey(t.Context(), src, "plugin-test"); err != nil || key.String() != keys[1] && says != "replace example.com/lib => .." {
+			t.Errorf("%s: how the link to the module is written is in the key: %v", says, err)
+		}
+	}
+}
+
+// TestKey_ADirectoryWithoutAModuleIsAnError: go would build it as a part of a module above it, whose files the key does
+// not have.
+func TestKey_ADirectoryWithoutAModuleIsAnError(t *testing.T) {
+	src := testModule(t, t.TempDir())
+	if err := os.Rename(filepath.Join(src, "go.mod"), filepath.Join(filepath.Dir(src), "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ComputeKey(t.Context(), src, "plugin-test"); err == nil {
+		t.Error("it has a key")
+	}
+}
+
+// TestKey_HasTheSettingsOfGo: a setting changes the key, from the environment and from the file of `go env -w`.
+func TestKey_HasTheSettingsOfGo(t *testing.T) {
+	src := testModule(t, t.TempDir())
+	settings := filepath.Join(t.TempDir(), "env")
+	write(t, settings, "")
+	t.Setenv("GOENV", settings)
+	t.Setenv("CGO_CFLAGS", "")
+	key := func() string {
+		key, err := ComputeKey(t.Context(), src, "plugin-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key.String()
+	}
+	before := key()
+	write(t, settings, "CGO_CFLAGS=-O1\n")
+	kept := key()
+	t.Setenv("CGO_CFLAGS", "-O0")
+	if set := key(); kept == before || set == before || set == kept {
+		t.Errorf("the keys are %s, %s and %s", before, kept, set)
+	}
+}
+
+// TestBuild_TheProgramNamesNoPlace: the same source in two places gives the same program (D-STORE-6).
+func TestBuild_TheProgramNamesNoPlace(t *testing.T) {
+	built := make([]string, 0, 2)
+	for range 2 {
+		isolate(t)
+		res, err := Build(t.Context(), Request{SrcDir: testModule(t, t.TempDir()), Name: "plugin-test"})
+		if err != nil || res.Hit {
+			t.Fatalf("hit %v, %v", res.Hit, err)
+		}
+		built = append(built, res.Digest)
+	}
+	if built[0] != built[1] {
+		t.Errorf("the programs are %v", built)
 	}
 }
 
 // TestKey_GOFLAGSIsMechanical — the GOFLAGS axis: the rule must be a RULE, not a list.
 func TestKey_GOFLAGSIsMechanical(t *testing.T) {
-	// GOFLAGS is the SAME problem and gets the SAME rule: a path-valued input contributes its CONTENT,
-	// never its location — applied mechanically to ANY `-flag=<existing path>`, not to a list of the
-	// flags we happen to know. Proved by composition with an EXPLICIT environment, like GOWORK (a
-	// direct call to the helper would not exercise the wiring the claim is about — the false green
-	// this block's GOWORK sibling was corrected for).
+	// An absolute path contributes its CONTENT,
+	// never its location — applied mechanically to ANY `-flag=<existing absolute path>`, not to a list of the
+	// flags we happen to know. Proved by composition with an EXPLICIT environment.
 	flagA, flagB := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(flagA, "modfile"), "module m\n")
 	write(t, filepath.Join(flagB, "modfile"), "module m\n")
 	composedFlags := func(goflags string) string {
-		return envComponents([]string{"GOFLAGS=" + goflags})["GOFLAGS"]
+		return envComponents(flagA, map[string]string{"GOFLAGS": goflags})["GOFLAGS"]
 	}
 	fa := composedFlags("-modfile=" + filepath.Join(flagA, "modfile") + " -trimpath")
 	fb := composedFlags("-modfile=" + filepath.Join(flagB, "modfile") + " -trimpath")
@@ -625,6 +954,30 @@ func TestKey_GOFLAGSIsMechanical(t *testing.T) {
 	}
 	if !strings.Contains(fa, "-trimpath") {
 		t.Fatalf("a non-path flag was dropped from the identity (%q) — GOFLAGS is an input and must be kept", fa)
+	}
+	// go build runs in the source directory, so a relative path is one from there.
+	rel := composedFlags("-modfile=modfile")
+	write(t, filepath.Join(flagA, "modfile"), "module other\n")
+	if composedFlags("-modfile=modfile") == rel {
+		t.Fatal("a relative path composed the same for another content")
+	}
+	write(t, filepath.Join(flagA, "modfile"), "module m\n")
+	// A word stays that word, also when directories there have such names.
+	write(t, filepath.Join(flagA, "alpha", "a.go"), "package p\n")
+	write(t, filepath.Join(flagA, "beta", "a.go"), "package p\n")
+	if composedFlags("-tags=alpha") == composedFlags("-tags=beta") {
+		t.Fatal("two build tags composed the same")
+	}
+	// A flag in quotes may have spaces, and each of them counts.
+	spaced := filepath.Join(flagA, "with space")
+	write(t, spaced, "one")
+	quoted := composedFlags("'-overlay=" + spaced + "'")
+	write(t, spaced, "two")
+	if composedFlags("'-overlay="+spaced+"'") == quoted || strings.Contains(quoted, flagA) {
+		t.Fatalf("the content of a path with a space is not in the key: %q", quoted)
+	}
+	if composedFlags(`"-ldflags=-X 'main.v=a b'"`) == composedFlags(`"-ldflags=-X 'main.v=a  b'"`) || composedFlags(`"-a -b"`) == composedFlags("-a -b") {
+		t.Fatal("two values that differ in their spaces composed the same")
 	}
 	// The rule is mechanical, so a flag nobody listed behaves the same way.
 	write(t, filepath.Join(flagA, "overlay.json"), "{}\n")
@@ -661,8 +1014,7 @@ func TestKey_GOFLAGSIsMechanical(t *testing.T) {
 	}
 	// The THIRD axis, and the one the identity's shape can silently leave open: the NAME must not
 	// participate. Identical trees under DIFFERENT basenames must compose identically — otherwise a
-	// name, which is location and not content, is in the key, and `goworkIdentity` (content-only) and
-	// this rule would disagree on whether a non-content name may enter the identity.
+	// name, which is location and not content, is in the key.
 	nameX, nameY := filepath.Join(t.TempDir(), "foo"), filepath.Join(t.TempDir(), "bar")
 	write(t, filepath.Join(nameX, "example.com", "dep", "dep.a"), "same")
 	write(t, filepath.Join(nameY, "example.com", "dep", "dep.a"), "same")
@@ -678,11 +1030,11 @@ func TestKey_GOFLAGSIsMechanical(t *testing.T) {
 	if composedFlags("-modfile="+filepath.Join(flagA, "modfile")) == composedFlags("-modfile="+filepath.Join(flagB, "modfile")) {
 		t.Fatal("DIFFERENT modfile content composed identically — a real change would serve a stale binary")
 	}
-	// A path that does not exist is left verbatim (it cannot differ by location), and an empty value
+	// A path that does not exist is left verbatim, as there is no content to name, and an empty value
 	// composes empty rather than inventing a component.
 	missing := filepath.Join(flagA, "does-not-exist")
 	if got := composedFlags("-modfile=" + missing); !strings.Contains(got, missing) {
-		t.Fatalf("a non-existent path value was rewritten (%q) — it is not a location-dependent input", got)
+		t.Fatalf("a non-existent path value was rewritten (%q)", got)
 	}
 	if composedFlags("") != "" {
 		t.Fatal("an empty GOFLAGS composed to something — the component must stay empty")

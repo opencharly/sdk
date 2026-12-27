@@ -4,10 +4,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// project_deploy.go — the ONE loader-result method that could NOT travel to spec with UnifiedFile:
-// spec is types-only and must never import a mechanism kit, but this projection returns a
-// *deploykit.DeployConfig. So it is a deploykit FREE FUNCTION (was uf.ProjectDeployConfig() in
-// loaderkit). Every caller uses deploykit.ProjectDeployConfig(uf).
+// project_deploy.go — the projection of a loaded file onto a *DeployConfig. It is a function here and no method of
+// spec.UnifiedFile, because spec imports no mechanism kit.
 
 // ProjectDeployConfig returns the *DeployConfig equivalent (the deployments: section of the authored
 // file, independent of any per-machine ~/.config/charly/charly.yml, which remains loaded separately

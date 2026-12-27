@@ -1,63 +1,26 @@
-// Package storekit owns charly's content-addressed STORE, and re-exports the ROOTS it lives
-// under.
+// Package storekit is charly's one store of cached items, and names the directories charly keeps things in.
 //
-// THE ROOTS ARE THE CONTRACT MODULE'S, and this package re-exports them rather than keeping a
-// second computation. D-CORE-1 has core build "the store instance (built on the sdk store,
-// §17)" — the module graph is core → sdk for the store — but core may import only permitted
-// contract surfaces and never an sdk mechanism kit, so a root resolved ONLY here was a root the
-// host could not reach: it hand-built `$XDG_CACHE_HOME/charly` and `$XDG_RUNTIME_DIR/charly` and
-// therefore could not see `CHARLY_CACHE_DIR`, which is exactly the defect
-// opencharly/charly#1119 records. `github.com/opencharly/spec/storeroot` now owns the roots,
-// their charly-only overrides and the `CHARLY_CACHE_DIR` compatibility override; `Dir` and
-// `CacheDir` below delegate to it, so every plugin that imports this package gets the same
-// roots and the same strings as before, and the host reaches the SAME implementation through a
-// surface it may import.
+// The store is an OCI image layout below the cache root (D-STORE-3). Every item is one entry: an image manifest whose
+// layers are the files and whose config blob is the record, the key and every time (D-STORE-6). An item that is an image
+// has its own manifest and config, so it has no record: the name it was built as and the time are in an entry
+// beside it. A blob is a file
+// named by its digest, so content that two entries have is there once. Writers replace the index in one step and take
+// turns; readers take no lock.
 //
-// The roots are configuration, data, cache, state and runtime. An artifact lives in the CACHE
-// root like every other cached item: D-STORE-3's store holds "every cached item … including
-// artifacts", and the cache root's overrides — `CHARLY_CACHE_HOME` for charly alone, then the
-// kept `CHARLY_CACHE_DIR` — are what relocate it. The DATA root is durable user data that
-// cannot be re-derived (D-STORE-12); `charly clean` never evicts it, and it is not a second
-// cache layout.
+// Three things below the cache root are neither in the store nor views of it: what is still being written, below
+// StagingRoot, the state of the BuildKit daemon that `buildkitdrive` starts, and the lock files of running builds.
 //
-// A roots or store implementation living anywhere else is still the deviation this package exists
-// to end: before it, the cache root was resolved inside `spec/cache` (under the CONFIG root,
-// contrary to D-STORE-1 — opencharly/spec#233) and other packages built their own `.cache`
-// paths by hand.
+// A program that needs real files gets a view: hard links to the blobs, in a directory beside the store. A view
+// takes no space of its own, and deleting it loses nothing.
 //
-// BUILDING THIS PACKAGE BEFORE `spec`'S TAG EXISTS — the same-module trap: a `go.work` cannot
-// list one module twice, so two worktrees of THIS module (`github.com/opencharly/sdk`) cannot be
-// bridged by a workspace; the error is that a workspace module is listed more than once. A
-// workspace CAN list this module's worktree together with a `spec` worktree (two DIFFERENT
-// modules), which is the legal pre-tag route; the durable route is a branch commit of this
-// package that a caller fetches by path. The pushed form carries a real `require` on the spec
-// tag — never a `replace`, and never a committed `go.work`.
-//
-// TWO LAYERS, NEVER CONFUSED (the operator's one-store mandate):
-//
-//   - THE STORE is one OCI Image Layout per named store, under the ONE cache root. Every
-//     cached item is ONE OCI image manifest: its config blob carries the entry's validity
-//     metadata, its layers carry the payload, its annotations carry the cache key
-//     (`ai.opencharly.cache.key`) and the tag (`org.opencontainers.image.ref.name`). Blobs are
-//     content-addressed by digest, publication is atomic (tmp + rename), and reads take no
-//     lock.
-//   - A VIEW is a materialization a consumer actually reads — a tree a loader scans, a binary
-//     a loader execs, a disk a hypervisor opens. Views are HARD-LINKED out of the store's own
-//     blobs and live INSIDE the store tree, so they are on one filesystem by construction,
-//     they add bytes exactly once, and deleting a view never orphans a blob.
-//
-// D-STORE-6, and the one place it must not be misread: PAYLOAD layers carry no timestamps and
-// no absolute paths; the validity metadata — which necessarily contains a resolution time —
-// lives in the CONFIG blob, and the config blob is deliberately NOT part of the payload
-// digest. Do not "fix" this by stripping the validity record or by putting a timestamp in a
-// payload.
+// The directories come from `github.com/opencharly/spec/storeroot`, which core reads too, so every part of charly
+// has the same ones (D-STORE-1).
 package storekit
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/opencharly/spec/storeroot"
@@ -74,7 +37,7 @@ const (
 	// RootData — `$XDG_DATA_HOME/charly`: durable user data that cannot be re-derived.
 	RootData = storeroot.RootData
 	// RootCache — `$XDG_CACHE_HOME/charly`: everything content-addressed and re-derivable.
-	// The single `CHARLY_CACHE_DIR` override relocates this one and therefore every store.
+	// `CHARLY_CACHE_HOME`, or else `CHARLY_CACHE_DIR`, relocates this one and therefore the store.
 	RootCache = storeroot.RootCache
 	// RootState — `$XDG_STATE_HOME/charly`: durable state that is NOT cache — install
 	// ledgers, process locks, anything a restart must not lose and a `cache clear` must not
@@ -101,22 +64,20 @@ func Dirs(r Root) ([]string, error) { return storeroot.Dirs(r) }
 // Search finds a relative file across the root's search path.
 func Search(r Root, rel string) (string, bool, error) { return storeroot.Search(r, rel) }
 
-// CacheDir resolves the cache root: `$XDG_CACHE_HOME/charly`, or `CHARLY_CACHE_DIR` when set.
-// Every named store lives under it.
+// CacheDir resolves the cache root: `CHARLY_CACHE_HOME`, or else `CHARLY_CACHE_DIR`, or else `$XDG_CACHE_HOME/charly`.
 func CacheDir() (string, error) { return storeroot.CacheDir() }
 
 // DataDir resolves the durable data root (`$XDG_DATA_HOME/charly`).
 func DataDir() (string, error) { return storeroot.DataDir() }
 
-// StoreDir returns the directory of the named store `name` under the cache root. A store name
-// is a single path element: it may not contain a separator, so a store can never escape the
-// root.
-//
-// This is store ADDRESSING, not root resolution — it joins a name onto the ONE cache root — so
-// it stays beside the store it addresses, while the root itself comes from the contract module.
-func StoreDir(name string) (string, error) {
+// storeDirName is the directory of the store below the cache root.
+const storeDirName = "store"
+
+// CacheSubdir returns the path of a directory of the cache root: the store, the views of one kind, or what is still
+// being written. Its name is a single path element.
+func CacheSubdir(name string) (string, error) {
 	if name == "" || strings.ContainsRune(name, filepath.Separator) || name == "." || name == ".." {
-		return "", fmt.Errorf("invalid store name %q", name)
+		return "", fmt.Errorf("invalid name %q of a cache directory", name)
 	}
 	root, err := CacheDir()
 	if err != nil {
@@ -125,53 +86,22 @@ func StoreDir(name string) (string, error) {
 	return filepath.Join(root, name), nil
 }
 
-// StagingStoreName is the store under the cache root that holds transient staging trees.
-const StagingStoreName = "staging"
+// stagingDirName is the directory below the cache root for what is still being written.
+const stagingDirName = "staging"
 
-// StagingRoot returns the directory transient staging lives in, creating it: the `staging`
-// store under the cache root. Staging that can be large — a flattened disk, an image archive, a
+// StagingRoot returns the directory transient staging lives in, below the cache root, and creates it. Staging that can be large — a flattened disk, an image archive, a
 // builder's output or its tarball — goes here, on the cache root's disk-backed filesystem, and
 // never in $TMPDIR, which is commonly a RAM-backed tmpfs with a per-user quota shared by every
 // process of the user. A caller creates its own entry with os.MkdirTemp or os.CreateTemp inside
 // the returned directory and removes it when done; anything a crash leaves behind is cache,
 // which `charly clean` may evict.
 func StagingRoot() (string, error) {
-	dir, err := StoreDir(StagingStoreName)
+	dir, err := CacheSubdir(stagingDirName)
 	if err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("creating the staging store %s: %w", dir, err)
+		return "", fmt.Errorf("creating the staging directory %s: %w", dir, err)
 	}
 	return dir, nil
-}
-
-// NamedStores lists every named store under the cache root, sorted. A store is a directory
-// that LOOKS like an OCI image layout (it carries the `oci-layout` marker), so unrelated state
-// under the root — lock directories, transient trees — is never mistaken for a store. A
-// missing root is an empty list, never an error.
-func NamedStores() ([]string, error) {
-	root, err := CacheDir()
-	if err != nil {
-		return nil, err
-	}
-	ents, err := os.ReadDir(root)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var names []string
-	for _, e := range ents {
-		if !e.IsDir() {
-			continue
-		}
-		if _, lerr := os.Stat(filepath.Join(root, e.Name(), LayoutFile)); lerr != nil {
-			continue
-		}
-		names = append(names, e.Name())
-	}
-	sort.Strings(names)
-	return names, nil
 }
