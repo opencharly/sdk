@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
@@ -19,7 +20,16 @@ type DriverMethods struct {
 	Grant      func(context.Context, spec.GrantInput) (spec.GrantOutput, error)
 	Admit      func(context.Context, spec.AdmitInput) (spec.AdmitOutput, error)
 	Activate   func(context.Context, spec.ActivateInput) error
+
+	// The long-running ones hand on each arm of their stream as it comes (D-PROTO-10).
+	Realize func(context.Context, spec.RealizeInput, Arm) (spec.RealizeOutput, error)
+	Log     func(context.Context, spec.LogInput, Arm) error
+	Capture func(context.Context, spec.CaptureInput, Arm) (spec.CaptureOutput, error)
+	Restore func(context.Context, spec.RestoreInput, Arm) error
 }
+
+// Arm sends one arm of #Stream to core.
+type Arm func(spec.StreamWire) error
 
 // DriverRow serves the methods of one driver word. A plugin that serves other keys too embeds it beside *Meta
 // and their rows in its CharlyServer.
@@ -51,6 +61,7 @@ func (r *DriverRow) Method() map[string][]spec.Word {
 	}{
 		{"transition", r.serve.Transition != nil}, {"status", r.serve.Status != nil}, {"venue", r.serve.Venue != nil},
 		{"grant", r.serve.Grant != nil}, {"admit", r.serve.Admit != nil}, {"activate", r.serve.Activate != nil},
+		{"realize", r.serve.Realize != nil}, {"log", r.serve.Log != nil}, {"capture", r.serve.Capture != nil}, {"restore", r.serve.Restore != nil},
 	} {
 		if m.is {
 			served = append(served, m.word)
@@ -60,33 +71,97 @@ func (r *DriverRow) Method() map[string][]spec.Word {
 }
 
 func (r *DriverRow) Transition(ctx context.Context, in *pb.TransitionInput) (*pb.TransitionOutput, error) {
-	out, call, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetTransition(), "#TransitionInput", "#Done", done(r.serve.Transition))
-	return &pb.TransitionOutput{Transition: out, CallId: call}, err
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetTransition(), "#TransitionInput", "#Done", done(r.serve.Transition))
+	return &pb.TransitionOutput{Transition: out}, err
 }
 
 func (r *DriverRow) Status(ctx context.Context, in *pb.StatusInput) (*pb.StatusOutput, error) {
-	out, call, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetStatus(), "#NodeInput", "#StatusOutput", r.serve.Status)
-	return &pb.StatusOutput{Status: out, CallId: call}, err
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetStatus(), "#NodeInput", "#StatusOutput", r.serve.Status)
+	return &pb.StatusOutput{Status: out}, err
 }
 
 func (r *DriverRow) Venue(ctx context.Context, in *pb.VenueInput) (*pb.VenueOutput, error) {
-	out, call, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetVenue(), "#NodeInput", "#VenueOutput", r.serve.Venue)
-	return &pb.VenueOutput{Venue: out, CallId: call}, err
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetVenue(), "#NodeInput", "#VenueOutput", r.serve.Venue)
+	return &pb.VenueOutput{Venue: out}, err
 }
 
 func (r *DriverRow) Grant(ctx context.Context, in *pb.GrantInput) (*pb.GrantOutput, error) {
-	out, call, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetGrant(), "#GrantInput", "#GrantOutput", r.serve.Grant)
-	return &pb.GrantOutput{Grant: out, CallId: call}, err
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetGrant(), "#GrantInput", "#GrantOutput", r.serve.Grant)
+	return &pb.GrantOutput{Grant: out}, err
 }
 
 func (r *DriverRow) Admit(ctx context.Context, in *pb.AdmitInput) (*pb.AdmitOutput, error) {
-	out, call, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetAdmit(), "#AdmitInput", "#AdmitOutput", r.serve.Admit)
-	return &pb.AdmitOutput{Admit: out, CallId: call}, err
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetAdmit(), "#AdmitInput", "#AdmitOutput", r.serve.Admit)
+	return &pb.AdmitOutput{Admit: out}, err
 }
 
 func (r *DriverRow) Activate(ctx context.Context, in *pb.ActivateInput) (*pb.ActivateOutput, error) {
-	out, call, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetActivate(), "#ActivateInput", "#Done", done(r.serve.Activate))
-	return &pb.ActivateOutput{Activate: out, CallId: call}, err
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetActivate(), "#ActivateInput", "#Done", done(r.serve.Activate))
+	return &pb.ActivateOutput{Activate: out}, err
+}
+
+func (r *DriverRow) Realize(in *pb.RealizeInput, to pb.Charly_RealizeServer) error {
+	return driverStream(r, to, in.GetHeaderJson(), in.GetRealize(), "#RealizeInput", "#RealizeOutput", r.serve.Realize)
+}
+
+func (r *DriverRow) Log(in *pb.LogInput, to pb.Charly_LogServer) error {
+	return driverStream(r, to, in.GetHeaderJson(), in.GetLog(), "#LogInput", "#Done", doneStream(r.serve.Log))
+}
+
+func (r *DriverRow) Capture(in *pb.CaptureInput, to pb.Charly_CaptureServer) error {
+	return driverStream(r, to, in.GetHeaderJson(), in.GetCapture(), "#CaptureInput", "#CaptureOutput", r.serve.Capture)
+}
+
+func (r *DriverRow) Restore(in *pb.RestoreInput, to pb.Charly_RestoreServer) error {
+	return driverStream(r, to, in.GetHeaderJson(), in.GetRestore(), "#RestoreInput", "#Done", doneStream(r.serve.Restore))
+}
+
+func doneStream[In any](f func(context.Context, In, Arm) error) func(context.Context, In, Arm) (spec.Done, error) {
+	if f == nil {
+		return nil
+	}
+	return func(ctx context.Context, in In, arm Arm) (spec.Done, error) { return spec.Done{}, f(ctx, in, arm) }
+}
+
+// driverStream is driverCall for a long-running method: each arm goes out in a frame of its own, and the answer
+// in the last one, alone. A call that fails has no answer, so it ends with its error.
+func driverStream[In, Out any](r *DriverRow, to interface {
+	Context() context.Context
+	Send(*pb.StreamFrame) error
+}, headerJSON, payload []byte, takes, answers string, serve func(context.Context, In, Arm) (Out, error)) error {
+	var call func(context.Context, In) (Out, error)
+	if serve != nil {
+		var one sync.Mutex // a method may send its output and its errors at once, and a stream takes one frame at a time
+		over := false
+		call = func(ctx context.Context, in In) (Out, error) {
+			defer func() {
+				one.Lock()
+				over = true // the answer is the last frame, whatever the method left running
+				one.Unlock()
+			}()
+			return serve(ctx, in, func(arm spec.StreamWire) error {
+				raw, err := json.Marshal(arm)
+				if err != nil {
+					return err
+				}
+				var held any
+				if err := readMessage("#Stream", raw, &held); err != nil {
+					return callerror.Errorf("internal", "driver:%s sends no arm of #Stream: %s", r.word, err)
+				}
+				one.Lock()
+				defer one.Unlock()
+				if over {
+					return callerror.Errorf("internal", "driver:%s sends an arm after its method returned", r.word)
+				}
+				return to.Send(&pb.StreamFrame{StreamJson: raw})
+			})
+		}
+	}
+	reply, err := driverCall(to.Context(), r, headerJSON, payload, takes, answers, call)
+	if err != nil {
+		return err
+	}
+	return to.Send(&pb.StreamFrame{ReplyJson: reply})
 }
 
 func done[In any](f func(context.Context, In) error) func(context.Context, In) (spec.Done, error) {
@@ -98,12 +173,11 @@ func done[In any](f func(context.Context, In) error) func(context.Context, In) (
 
 // driverCall holds one call to the contract: its header, its input and its answer under their definitions
 // (D-PROTO-6).
-func driverCall[In, Out any](ctx context.Context, r *DriverRow, headerJSON, payload []byte, takes, answers string, serve func(context.Context, In) (Out, error)) ([]byte, string, error) {
+func driverCall[In, Out any](ctx context.Context, r *DriverRow, headerJSON, payload []byte, takes, answers string, serve func(context.Context, In) (Out, error)) ([]byte, error) {
 	var header spec.CallHeader
 	if err := readMessage("#CallHeader", headerJSON, &header); err != nil {
-		return nil, "", ofNode(err, "")
+		return nil, ofNode(err, "")
 	}
-	call := string(header.CallID)
 	var about struct {
 		Identity spec.Ref `json:"identity"`
 	}
@@ -116,11 +190,11 @@ func driverCall[In, Out any](ctx context.Context, r *DriverRow, headerJSON, payl
 		err = fmt.Errorf("driver:%s does not serve this method under the key %q", r.word, header.Key)
 	}
 	if err != nil {
-		return nil, call, ofNode(err, about.Identity)
+		return nil, ofNode(err, about.Identity)
 	}
 	out, err := serve(ContextWithCallHeader(ctx, headerJSON), in)
 	if err != nil {
-		return nil, call, ofNode(err, about.Identity)
+		return nil, ofNode(err, about.Identity)
 	}
 	raw, err := json.Marshal(out)
 	if err == nil {
@@ -128,7 +202,7 @@ func driverCall[In, Out any](ctx context.Context, r *DriverRow, headerJSON, payl
 		err = readMessage(answers, raw, &held)
 	}
 	if err != nil {
-		return nil, call, ofNode(callerror.Errorf("internal", "the answer of driver:%s: %s", r.word, err), about.Identity)
+		return nil, ofNode(callerror.Errorf("internal", "the answer of driver:%s: %s", r.word, err), about.Identity)
 	}
-	return raw, call, nil
+	return raw, nil
 }
