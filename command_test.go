@@ -24,9 +24,13 @@ import (
 // from two goroutines at once, and asks the header for its call.
 type echoServer struct {
 	pb.UnimplementedCharlyServer
+	defined func(pb.Charly_RunServer) error // another command in its place
 }
 
-func (echoServer) Run(stream pb.Charly_RunServer) error {
+func (s echoServer) Run(stream pb.Charly_RunServer) error {
+	if s.defined != nil {
+		return s.defined(stream)
+	}
 	return ServeCommand(stream, "echo", func(ctx context.Context, c Command) error {
 		if len(c.Args) > 0 && c.Args[0] == "fail" {
 			return errors.New("it went wrong")
@@ -40,6 +44,21 @@ func (echoServer) Run(stream pb.Charly_RunServer) error {
 		if len(c.Args) > 0 && c.Args[0] == "where" {
 			_, err := fmt.Fprintf(c.Stdout, "%s|%s", c.Directory, c.RepoRoot)
 			return err
+		}
+		if len(c.Args) > 0 && c.Args[0] == "form" {
+			_, err := io.WriteString(c.Stdout, c.Format)
+			return err
+		}
+		if len(c.Args) > 0 && c.Args[0] == "read" {
+			typed, err := io.ReadAll(c.Stdin)
+			size := <-c.Resize
+			_, more := <-c.Resize
+			fmt.Fprintf(c.Stdout, "%s|%dx%d|%t", typed, size.Width, size.Height, more)
+			return err
+		}
+		if len(c.Args) > 0 && c.Args[0] == "leave" {
+			left <- c
+			return nil
 		}
 		if _, ok := CallHeaderFromContext(ctx); !ok {
 			return errors.New("the context has no call header")
@@ -60,6 +79,9 @@ func (echoServer) Run(stream pb.Charly_RunServer) error {
 	})
 }
 
+// left is a command whose call has returned, for one that leaves something running.
+var left = make(chan Command, 1)
+
 // runResult is what a caller of the row sees.
 type runResult struct {
 	stdout, stderr string
@@ -67,12 +89,17 @@ type runResult struct {
 	err            error
 }
 
-// commandClient serves echoServer over gRPC and returns a function that calls its row.
-func commandClient(t *testing.T) func(key, input string) runResult {
+// commandClient serves echoServer over gRPC and returns a function that calls its row and then sends the arms of
+// #Stream in `then`.
+func commandClient(t *testing.T) func(key, input string, then ...string) runResult {
+	return clientOf(t, echoServer{})
+}
+
+func echoClient(t *testing.T, server echoServer) pb.CharlyClient {
 	t.Helper()
 	l := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	pb.RegisterCharlyServer(srv, echoServer{})
+	pb.RegisterCharlyServer(srv, server)
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("passthrough:///echo", grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -81,9 +108,13 @@ func commandClient(t *testing.T) func(key, input string) runResult {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	client := pb.NewCharlyClient(conn)
+	return pb.NewCharlyClient(conn)
+}
 
-	return func(key, input string) (r runResult) {
+func clientOf(t *testing.T, server echoServer) func(key, input string, then ...string) runResult {
+	t.Helper()
+	client := echoClient(t, server)
+	return func(key, input string, then ...string) (r runResult) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		stream, err := client.Run(ctx)
@@ -94,6 +125,11 @@ func commandClient(t *testing.T) func(key, input string) runResult {
 		header := `{"call_id":"` + id + `","key":"` + key + `","project":"sha256:` + strings.Repeat("b", 64) + `","deadline":"1m"}`
 		if err := stream.Send(&pb.TerminalFrame{HeaderJson: []byte(header), CallId: id, InputJson: []byte(input)}); err != nil {
 			return runResult{err: err}
+		}
+		for _, arm := range then {
+			if err := stream.Send(&pb.TerminalFrame{StreamJson: []byte(arm)}); err != nil {
+				return runResult{err: err}
+			}
 		}
 		if err := stream.CloseSend(); err != nil {
 			return runResult{err: err}
@@ -190,6 +226,65 @@ func TestServeCommandSaysWhereTheCommandRuns(t *testing.T) {
 	}
 }
 
+// TestServeCommandSaysWhichFormWasAskedFor (D-CLI-4): a call that names none asks for text.
+func TestServeCommandSaysWhichFormWasAskedFor(t *testing.T) {
+	call := commandClient(t)
+	for asked, want := range map[string]string{``: "text", `,"format":"text"`: "text", `,"format":"json"`: "json"} {
+		if r := call("subcommand:echo", `{"config":{"args":["form"]},"directory":"/srv"`+asked+`}`); r.err != nil || r.stdout != want {
+			t.Errorf("%q: got %+v, want %q", asked, r, want)
+		}
+	}
+	if r := call("subcommand:echo", `{"config":{"args":["form"]},"directory":"/srv","format":"xml"}`); status.Code(r.err) != codes.InvalidArgument {
+		t.Errorf("a form there is none of: %+v", r)
+	}
+}
+
+// TestACommandGetsItsArgumentsByName (D-CLI-8): directly for one command, and under the path for one of several.
+func TestACommandGetsItsArgumentsByName(t *testing.T) {
+	type build struct {
+		Box string   `json:"box"`
+		Tag []string `json:"tag,omitempty"`
+		Dry bool     `json:"dry_run"`
+		Job int64    `json:"job,omitempty"`
+	}
+	one := clientOf(t, echoServer{defined: func(stream pb.Charly_RunServer) error {
+		return ServeCommandOf(stream, "build", func(_ context.Context, c Command, a build) error {
+			_, err := fmt.Fprintf(c.Stdout, "%s %v %t %d %s %s %d", a.Box, a.Tag, a.Dry, a.Job, c.Format, c.Directory, len(c.Args))
+			return err
+		})
+	}})
+	several := clientOf(t, echoServer{defined: func(stream pb.Charly_RunServer) error {
+		return ServeCommandTable(stream, "box", func(_ context.Context, c Command, a struct {
+			Build *build    `json:"build"`
+			Prune *struct{} `json:"cache prune"`
+		}) error {
+			_, err := fmt.Fprintf(c.Stdout, "%t %t", a.Build != nil && a.Build.Box == "web", a.Prune != nil)
+			return err
+		})
+	}})
+	for name, c := range map[string]struct {
+		call        func(key, input string, then ...string) runResult
+		key, config string
+		want        string // empty: the call is refused
+	}{
+		"one command":               {one, "build", `{"box":"web","tag":["a","b"],"dry_run":true,"job":9007199254740993}`, "web [a b] true 9007199254740993 json /srv 0"},
+		"an argument there is none": {one, "build", `{"box":"web","args":["a"]}`, ""},
+		"a value of another type":   {one, "build", `{"box":"web","dry_run":"yes"}`, ""},
+		"a path":                    {several, "box", `{"build":{"box":"web"}}`, "true false"},
+		"a path of two words":       {several, "box", `{"cache prune":{}}`, "false true"},
+		"a path there is none":      {several, "box", `{"load":{}}`, ""},
+		"no path":                   {several, "box", `{}`, ""},
+		"two paths":                 {several, "box", `{"build":{"box":"web"},"cache prune":{}}`, ""},
+		"a path without arguments":  {several, "box", `{"build":null}`, ""},
+		"an argument beside a path": {several, "box", `{"build":{"box":"web","all":true}}`, ""},
+	} {
+		r := c.call("subcommand:"+c.key, `{"config":`+c.config+`,"directory":"/srv","format":"json"}`)
+		if c.want == "" && (status.Code(r.err) != codes.InvalidArgument || len(r.exits) != 0) || c.want != "" && (r.err != nil || r.stdout != c.want) {
+			t.Errorf("%s: got %+v, want %q", name, r, c.want)
+		}
+	}
+}
+
 // Two calls in one process keep their output apart, as the copy of a plugin that core carries needs.
 func TestServeCommandKeepsConcurrentCallsApart(t *testing.T) {
 	call := commandClient(t)
@@ -207,4 +302,45 @@ func TestServeCommandKeepsConcurrentCallsApart(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// A command reads what the person types and the size of their window, the last one when there are several, and
+// learns when its input is not whole (D-PROTO-10).
+func TestServeCommandReadsItsInput(t *testing.T) {
+	call := commandClient(t)
+	const small, large = `{"resize":{"width":80,"height":24}}`, `{"resize":{"width":132,"height":43}}`
+	for name, c := range map[string]struct {
+		then   []string
+		stdout string
+		stderr string
+	}{
+		"text and sizes": {[]string{small, `{"chunk":{"stream":"stdin","data":"bG9n"}}`, large, `{"chunk":{"stream":"stdin","data":"aW4="}}`}, "login|132x43|false", ""},
+		"nothing":        {nil, "|0x0|false", ""},
+		"an output":      {[]string{small, `{"chunk":{"stream":"stdout","data":"bG9n"}}`}, "|80x24|false", "stdin and sizes only"},
+		"no base64":      {[]string{small, `{"chunk":{"stream":"stdin","data":"Y"}}`}, "|80x24|false", "a chunk of the input"},
+		"no such letter": {[]string{small, `{"chunk":{"stream":"stdin","data":"%"}}`}, "|80x24|false", "chunk.data"},
+		"no message":     {[]string{small, `[]`}, "|80x24|false", "#Stream: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := call("subcommand:echo", `{"config":{"args":["read"]},"directory":"/srv"}`, c.then...)
+			if r.err != nil || r.stdout != c.stdout || !strings.Contains(r.stderr, c.stderr) || (r.stderr == "") != (c.stderr == "") {
+				t.Fatalf("got %+v, want stdout %q, stderr %q", r, c.stdout, c.stderr)
+			}
+		})
+	}
+}
+
+// What a command leaves running neither writes into a call that is over nor waits for its input.
+func TestNothingPassesAfterTheCall(t *testing.T) {
+	r := commandClient(t)("subcommand:echo", `{"config":{"args":["leave"]},"directory":"/srv"}`, `{"chunk":{"stream":"stdin","data":"bG9n"}}`)
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	c := <-left
+	if _, err := io.WriteString(c.Stdout, "late"); !errors.Is(err, errCallOver) {
+		t.Errorf("a late write ends with %v", err)
+	}
+	if n, err := c.Stdin.Read(make([]byte, 8)); n != 0 || !errors.Is(err, errCallOver) {
+		t.Errorf("a late read gets %d bytes and %v", n, err)
+	}
 }
