@@ -51,11 +51,12 @@ so it fails on an ordinary candy whose plan carries a builtin step.
 The generated Containerfile follows this order:
 
 1. **Multi-stage build stages** — scratch stages per layer, builder stages resolved via the builder plugins' `OpResolve` leg (pixi, npm, aur, cargo — `kit.BuilderResolve`, C10), init system config assembly (driven by the embedded `init:` vocabulary), traefik routes
-2. **`FROM ${BASE_IMAGE}`** — external bases get bootstrap from the embedded `distro:` vocabulary (install cmd, cache mounts, workarounds); internal bases get `USER root`, and the box's account when the base runs as another one
-3. **Image metadata** — consolidated `ENV` directives, `EXPOSE` ports, `ai.opencharly.*` labels
+2. **`FROM ${BASE_IMAGE}`** — external bases get bootstrap from the embedded `distro:` vocabulary (install cmd, cache mounts, workarounds); internal bases get `USER root`, because the base has the account
+3. **What the steps run with** — consolidated `ENV` directives, `EXPOSE` ports
 4. **COPY build artifacts** — from each builder plugin's `OpResolve` reply (`CopyArtifacts` + the once-per-builder `CopyBinary`)
 5. **The install steps of each candy** — see "Task emission pipeline" below. The candies come in the order `require:` lists them, each after what it requires itself. Last come the `run:` steps the box writes itself, as a candy named `<box>-own-<digest of those steps>` (D-CANDY-2). A step runs as root, as the box's account with `scope: user`, or as the account `run_as:` names (D-IR-8); a `USER` line stands where that changes.
-6. **Final assembly** — init system config assembly, traefik routes COPY, `USER <UID>`, `RUN bootc container lint` (bootc images only)
+6. **Final assembly** — init system config assembly (with `RUN bootc container lint` for a bootc image), traefik routes COPY, `USER <UID>` unless the image's init needs root, a box's own `ENTRYPOINT` and `CMD`
+7. **The `ai.opencharly.*` labels**, always last, so that a changed label rebuilds no step (`references/labels-and-caching.md`)
 
 **Config-driven generation:** Format-specific install commands, cache mounts, repo setup, and init fragments are defined in the embedded build vocabulary (`charly/charly.yml`, `//go:embed`) as Go `text/template` strings — three top-level sections: `distro:`, `builder:`, `init:`. Each distro entry contains both bootstrap config and its package format definitions. The `builder:` section retains each builder's DETECTION (`detect_file`; a manager declaration under a candy's `distro.<tag>` section, selected by the image's tag chain, triggers its builder too), cache mounts, the deploy-time host phase, and (pixi) the runtime-env contract + `install_command`/`manylinux_fix`/`build_script` context inputs — but the build-time multi-stage TEMPLATE moved out to the builder plugins' `kit.BuilderResolve` (C10). The embedded vocabulary is parsed by the same unified loader as any project `charly.yml`. Adding a new format (e.g., `apk` for Alpine) requires only YAML changes — zero Go code modifications.
 

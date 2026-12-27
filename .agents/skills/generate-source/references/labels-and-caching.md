@@ -82,14 +82,16 @@ Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making
 | `ai.opencharly.endpoint` | JSON | `{"web":{"port":18789,"transport":"tcp","protocol":"http"}}` — the box's endpoints by name (D-CAP-8); publishing them is a deployment's `publish:` (D-PUB-1) |
 | `ai.opencharly.volume` | JSON | `[{"name":"data","path":"/home/user/.openclaw"}]` |
 | `ai.opencharly.alias` | JSON | `[{"name":"openclaw","command":"openclaw"}]` |
+| `ai.opencharly.description` | JSON | the descriptions of the box and its candies, with their checks |
 | `ai.opencharly.security` | JSON | `{"privileged":false,"cap_add":["SYS_PTRACE"]}` |
 | `ai.opencharly.network` | string | `"host"` (omitted if default) |
-| `ai.opencharly.env` | JSON | `["KEY=VALUE"]` runtime env vars |
+| `ai.opencharly.env` | JSON | `{"KEY":"VALUE"}` runtime env vars |
 | `ai.opencharly.hook` | JSON | lifecycle hooks config |
 | `ai.opencharly.route` | JSON | `[{"host":"app.localhost","port":8080}]` |
 | `ai.opencharly.init` | string | active init system name |
 | `ai.opencharly.init_def` | JSON | build-resolved init contract — `{entrypoint, fallback_entrypoint, management_tool, management_commands}` — read label-first at deploy for the entrypoint + in-container service-management surface |
-| `ai.opencharly.service.<init>` | JSON | service names per init system |
+| `ai.opencharly.service` | JSON | the services with all their settings |
+| `ai.opencharly.service.<init>` | JSON | the names of the services of that init system |
 | `ai.opencharly.env_candy` | JSON | candy-level env vars (merged) |
 | `ai.opencharly.path_append` | JSON | PATH append entries |
 | `ai.opencharly.platform.distro` | JSON | `["arch"]` distro identity (first match picks bootstrap/format templates) |
@@ -99,7 +101,7 @@ Built images embed runtime metadata as labels (prefix: `ai.opencharly.`), making
 | `ai.opencharly.status` | string | Effective status: `working`, `testing`, or `broken` (always emitted) |
 | `ai.opencharly.info` | string | Aggregated status info from image + non-working layers (omitted if empty) |
 | `ai.opencharly.candy_version` | JSON | `{"chrome":"2026.83.1430"}` candy name → its git tag (only candies that have a version) |
-| `ai.opencharly.skill` | string | Skill documentation URL (omitted if no skill exists) |
+| `ai.opencharly.skill` | JSON | `[{"family":"f","name":"s","content":"…"}]` the skills its candies carry (omitted without one) |
 
 Tunnel configuration is NOT an OCI label — it is a deploy-time concern carried in `charly.yml` only.
 
@@ -109,7 +111,7 @@ Source: `sdk/deploykit/write_labels.go` (`WriteLabels`, emission), `spec/contain
 
 ## Runtime-Only Features
 
-Security configuration (`security:` in charly.yml) and environment variable injection (`env:`, `env_file:`) are **runtime-only** features. They affect container run arguments (`--privileged`, `--cap-add`, `-e`) but do not appear in generated Containerfiles.
+Security configuration (`security:` in charly.yml) and environment variable injection (`env:`, `env_file:`) are **runtime-only** features. They affect container run arguments (`--privileged`, `--cap-add`, `-e`). In a generated Containerfile `security:` and `env:` stand only as the labels `ai.opencharly.security` and `ai.opencharly.env`, from which a deployment reads them; `env_file:` does not stand there.
 
 ## Cache Mounts
 
