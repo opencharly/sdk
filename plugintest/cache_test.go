@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // cacheCaseTest is the test of the module the cache case runs. It starts the plugin beside it and
@@ -161,6 +162,12 @@ func makeCacheCase(t *testing.T) string {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// The go command caches a test result only when every file the test opened had its last
+		// change at least two seconds ago, and these were just written.
+		old := time.Now().Add(-time.Minute)
+		if err := os.Chtimes(path, old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
