@@ -248,8 +248,12 @@ func TestAStepEndsAtItsTimeout(t *testing.T) {
 func TestAWrittenTimeoutIsTheOneInForce(t *testing.T) {
 	for written, want := range map[string]time.Duration{"": 60 * time.Second, "2s": 2 * time.Second, "10m": 10 * time.Minute, "soon": 0, "0s": 0, "-1s": 0} {
 		step := &spec.Step{Run: "act", Command: "true", Timeout: written}
-		if got, err := timeoutOf(step); got != want || (err == nil) != (want > 0) {
+		got, err := timeoutOf(step)
+		if got != want || (err == nil) != (want > 0) {
 			t.Errorf("the timeout %q is %s, error %v, want %s", written, got, err, want)
+		}
+		if written == "soon" && !strings.Contains(err.Error(), "invalid duration") {
+			t.Errorf("the timeout %q: %v, which does not say that it is no duration", written, err)
 		}
 		if want == 0 {
 			if r := RunOne(context.Background(), &fakePlanContext{env: map[string]string{}}, step); r.Status != spec.StatusFail || !strings.Contains(r.Message, "invalid timeout") {
