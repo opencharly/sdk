@@ -3,7 +3,11 @@
 package plugintest
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -23,6 +27,7 @@ import (
 // process ends with the test, which fails when it does not end by itself after `shutdown`.
 func Start(t testing.TB, pkg string, host pb.CharlyServer) pb.CharlyClient {
 	t.Helper()
+	recordPluginFiles(t, pkg)
 	bin := filepath.Join(t.TempDir(), "plugin")
 	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, pkg).CombinedOutput(); err != nil {
 		t.Fatalf("go build %s: %v\n%s", pkg, err, out)
@@ -67,6 +72,72 @@ func Start(t testing.TB, pkg string, host pb.CharlyServer) pb.CharlyClient {
 		}
 	})
 	return plugin.Charly
+}
+
+// recordPluginFiles opens every file of the plugin's own module that its build reads: the source
+// and embedded files of the packages the command is built from, and the module's go.mod. The build
+// is a process of its own and the test never imports the plugin, so the go command sees no change
+// when the plugin's code changes and reuses the pass it cached. A file the test opens is a file the
+// go command watches, so the test runs again when one of them changes.
+func recordPluginFiles(t testing.TB, pkg string) {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "-json", pkg).Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			t.Fatalf("go list -deps %s: %v\n%s", pkg, err, exit.Stderr)
+		}
+		t.Fatalf("go list -deps %s: %v", pkg, err)
+	}
+	type listed struct {
+		Dir        string
+		GoFiles    []string
+		CgoFiles   []string
+		CFiles     []string
+		CXXFiles   []string
+		MFiles     []string
+		HFiles     []string
+		FFiles     []string
+		SFiles     []string
+		EmbedFiles []string
+		Module     *struct{ Dir string }
+	}
+	var pkgs []listed
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for {
+		var p listed
+		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatalf("go list -deps %s: %v", pkg, err)
+		}
+		pkgs = append(pkgs, p)
+	}
+	// go list visits the named packages last: the plugin's own module is the one of the last.
+	if len(pkgs) == 0 || pkgs[len(pkgs)-1].Module == nil {
+		return
+	}
+	modDir := pkgs[len(pkgs)-1].Module.Dir
+	paths := map[string]bool{filepath.Join(modDir, "go.mod"): true}
+	for _, p := range pkgs {
+		if p.Module == nil || p.Module.Dir != modDir {
+			continue
+		}
+		for _, names := range [][]string{p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.EmbedFiles} {
+			for _, name := range names {
+				paths[filepath.Join(p.Dir, name)] = true
+			}
+		}
+	}
+	for path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatalf("record the plugin's file %s: %v", path, err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatalf("close %s: %v", path, err)
+		}
+	}
 }
 
 func pair(t testing.TB, name string) (ours, theirs *os.File) {
