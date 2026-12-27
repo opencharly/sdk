@@ -139,3 +139,27 @@ func TestACommandIsStartedInACallOnly(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// TestACommandThatCannotStartIsAnError: arguments that are no JSON, and a call that has ended.
+func TestACommandThatCannotStartIsAnError(t *testing.T) {
+	ended, end := context.WithCancel(t.Context())
+	end()
+	for name, c := range map[string]struct {
+		ctx    context.Context
+		config spec.Opaque
+		want   string
+	}{
+		"no JSON":          {t.Context(), spec.Opaque{"deep": make(chan int)}, "marshal input"},
+		"a call that ends": {ended, spec.Opaque{}, "context canceled"},
+	} {
+		ctx := ContextWithCallHeader(c.ctx, []byte(`{"call_id":"`+strings.Repeat("a", 32)+`","key":"subcommand:ask","project":"sha256:`+strings.Repeat("b", 64)+`","deadline":"1m"}`))
+		host := NewInProcExecutor(echoClient(t, echoServer{defined: func(pb.Charly_RunServer) error {
+			t.Errorf("%s: the command starts", name)
+			return nil
+		}}), "")
+		err := host.RunCommand(ctx, "subcommand:strata.status", spec.RunInput{Config: c.config}, CommandIO{})
+		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "subcommand:strata.status") {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}

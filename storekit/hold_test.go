@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -70,6 +72,35 @@ func TestASweepLeavesWhatSomebodyHolds(t *testing.T) {
 	}
 }
 
+// TestABlobNobodyCanAskAboutStays: a sweep that cannot see whether somebody holds a blob takes nothing, and nobody holds
+// a blob in what is no store.
+func TestABlobNobodyCanAskAboutStays(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	s := OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	dgst, err := s.PutBlob([]byte("nobody may read it"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := s.BlobPath(dgst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.UnreferencedBlobs(); !errors.Is(err, fs.ErrPermission) || list != nil {
+		t.Errorf("a sweep may take %v, %v", list, err)
+	}
+	if err := s.RemoveBlob(dgst); !errors.Is(err, fs.ErrPermission) || !s.HasBlob(dgst) {
+		t.Errorf("removing it: %v", err)
+	}
+	if _, err := OpenStoreDir(path).HoldBlob(dgst); err == nil {
+		t.Error("a file is no store, and something in it is held")
+	}
+}
+
 // TestTheHoldOfAProcessEndsWithIt (D-STORE-7): also when it is killed.
 func TestTheHoldOfAProcessEndsWithIt(t *testing.T) {
 	if dir := os.Getenv(holding); dir != "" {
@@ -78,9 +109,11 @@ func TestTheHoldOfAProcessEndsWithIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.HoldBlob(dgst); err != nil {
+		release, err := s.HoldBlob(dgst)
+		if err != nil {
 			t.Fatal(err)
 		}
+		defer runtime.KeepAlive(release) // a file nobody refers to is closed, and its lock ends
 		_, _ = os.Stdout.WriteString(dgst + "\n")
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		return
