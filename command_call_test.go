@@ -105,25 +105,26 @@ func TestAStartedCommandThatDoesNotEndWellIsAnError(t *testing.T) {
 		serve func(pb.Charly_RunServer) error
 		stdio CommandIO
 		want  string
+		code  codes.Code
 	}{
-		"no exit":       {func(stream pb.Charly_RunServer) error { return says(stream) }, CommandIO{}, "without an exit status"},
-		"no such frame": {func(stream pb.Charly_RunServer) error { _ = says(stream, `{"exit":{}}`); return waits(stream) }, CommandIO{}, "exit_status"},
+		"no exit":       {func(stream pb.Charly_RunServer) error { return says(stream) }, CommandIO{}, "without an exit status", codes.Internal},
+		"no such frame": {func(stream pb.Charly_RunServer) error { _ = says(stream, `{"exit":{}}`); return waits(stream) }, CommandIO{}, "exit_status", codes.InvalidArgument},
 		"no base64": {func(stream pb.Charly_RunServer) error {
 			return says(stream, `{"chunk":{"stream":"stdout","data":"b"}}`)
-		}, CommandIO{Stdout: io.Discard}, "data"},
+		}, CommandIO{Stdout: io.Discard}, "data", codes.InvalidArgument},
 		"a full disk": {func(stream pb.Charly_RunServer) error {
 			_ = says(stream, `{"chunk":{"stream":"stdout","data":"b3V0"}}`)
 			return waits(stream)
-		}, CommandIO{Stdout: brokenWriter{}}, "the disk is full"},
-		"an unread input":  {waits, CommandIO{Stdin: iotest.ErrReader(errors.New("the file is gone"))}, "the file is gone"},
-		"a denied request": {func(pb.Charly_RunServer) error { return callerror.Errorf("denied", "it lists no run") }, CommandIO{}, "it lists no run"},
+		}, CommandIO{Stdout: brokenWriter{}}, "the disk is full", codes.Internal},
+		"an unread input":  {waits, CommandIO{Stdin: iotest.ErrReader(errors.New("the file is gone"))}, "the file is gone", codes.Internal},
+		"a denied request": {func(pb.Charly_RunServer) error { return callerror.Errorf("denied", "it lists no run") }, CommandIO{}, "it lists no run", codes.PermissionDenied},
 	} {
 		err := startsOn(t, c.serve, c.stdio)
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "subcommand:strata.status") {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
-		if name == "a denied request" && status.Code(callerror.Answer(err)) != codes.PermissionDenied {
-			t.Errorf("%s: the code is %s", name, status.Code(callerror.Answer(err)))
+		if code := status.Code(callerror.Answer(err)); code != c.code {
+			t.Errorf("%s: the code is %s, want %s", name, code, c.code)
 		}
 	}
 }
