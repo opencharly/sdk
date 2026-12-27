@@ -90,7 +90,7 @@ repositories' copy of charly. Three rules hold on this path, and the deploy comp
 |---|---|
 | Task emission pipeline — per-verb emitters, `Task` struct, emitter helpers, shell-quoting, inline-content staging, user resolution, variable substitution, adjacent-coalescing, parent-dir auto-insertion, tag-section install emission | `references/task-emission.md` |
 | Multi-stage build stages (pixi/npm/AUR/OpResolve builders, scratch context and the command/plugin stage-consumer rule), auto-intermediate grouping by base and account, intermediate images, container user resolution (adopt vs create) | `references/multistage-and-intermediates.md` |
-| LABEL placement + cache efficiency, OCI label reference table, runtime-only features, cache mounts | `references/labels-and-caching.md` |
+| LABEL placement + cache efficiency, the contract of the OCI labels, runtime-only features, cache mounts | `references/labels-and-caching.md` |
 
 ## Common Workflows
 
