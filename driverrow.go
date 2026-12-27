@@ -10,6 +10,7 @@ import (
 	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
+	"google.golang.org/grpc"
 )
 
 // DriverMethods are the methods a driver serves (D-DRV-3). A method it leaves nil is no part of its reply to
@@ -34,6 +35,10 @@ type DriverMethods struct {
 	Log     func(context.Context, spec.LogInput, Arm) error
 	Capture func(context.Context, spec.CaptureInput, Arm) (spec.CaptureOutput, error)
 	Restore func(context.Context, spec.RestoreInput, Arm) error
+
+	// These two take input as well. The archive of a copy is the Input for `into` and goes to the Output for `from`.
+	Copy    func(context.Context, spec.CopyInput, Terminal) error
+	Console func(context.Context, spec.NodeInput, Terminal) error
 }
 
 // Arm sends one arm of #Stream to core.
@@ -71,6 +76,7 @@ func (r *DriverRow) Method() map[string][]spec.Word {
 		{"grant", r.serve.Grant != nil}, {"admit", r.serve.Admit != nil}, {"activate", r.serve.Activate != nil},
 		{"read", r.serve.Read != nil}, {"write", r.serve.Write != nil}, {"enumerate", r.serve.Enumerate != nil}, {"erase", r.serve.Erase != nil},
 		{"realize", r.serve.Realize != nil}, {"log", r.serve.Log != nil}, {"capture", r.serve.Capture != nil}, {"restore", r.serve.Restore != nil},
+		{"copy", r.serve.Copy != nil}, {"console", r.serve.Console != nil},
 	} {
 		if m.is {
 			served = append(served, m.word)
@@ -143,6 +149,38 @@ func (r *DriverRow) Capture(in *pb.CaptureInput, to pb.Charly_CaptureServer) err
 
 func (r *DriverRow) Restore(in *pb.RestoreInput, to pb.Charly_RestoreServer) error {
 	return driverStream(r, to, in.GetHeaderJson(), in.GetRestore(), "#RestoreInput", "#Done", doneStream(r.serve.Restore))
+}
+
+func (r *DriverRow) Copy(call pb.Charly_CopyServer) error {
+	return driverTerminal(r, call, "#CopyInput", r.serve.Copy)
+}
+
+func (r *DriverRow) Console(call pb.Charly_ConsoleServer) error {
+	return driverTerminal(r, call, "#NodeInput", r.serve.Console)
+}
+
+// driverTerminal is driverCall for a method that streams both ways: the end of the call is its answer.
+func driverTerminal[In any](r *DriverRow, to grpc.BidiStreamingServer[pb.TerminalFrame, pb.TerminalFrame], takes string, serve func(context.Context, In, Terminal) error) error {
+	call, err := ReceiveTerminalCall(to)
+	if err != nil {
+		return err
+	}
+	header, err := json.Marshal(call.Header())
+	if err != nil {
+		return err
+	}
+	var method func(context.Context, In) error
+	if serve != nil {
+		method = func(ctx context.Context, in In) error {
+			input, resize, end := call.received()
+			defer end()
+			send, over := frameSender(to)
+			defer over()
+			return serve(ctx, in, Terminal{Input: input, Output: chunkWriter{"stdout", send}, Resize: resize})
+		}
+	}
+	_, err = driverCall(call.Context(), r, header, call.Input(), takes, "#Done", done(method))
+	return err
 }
 
 func doneStream[In any](f func(context.Context, In, Arm) error) func(context.Context, In, Arm) (spec.Done, error) {
