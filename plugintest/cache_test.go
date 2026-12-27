@@ -44,6 +44,56 @@ func TestStartRerunsTheTestWhenThePluginIsAFile(t *testing.T) {
 	rerunAfterBreak(t, makeCacheCase(t), "TestStartedPluginFromAFile")
 }
 
+// TestStartRerunsTheTestWhenTheModulesGoModChanges proves Start records the go.mod of the plugin's
+// module: its requirements decide the build too, so the go command must run the test again when it
+// changes.
+func TestStartRerunsTheTestWhenTheModulesGoModChanges(t *testing.T) {
+	dir := makeCacheCase(t)
+	if out, err := runGoTest(t, dir, "TestStartedPlugin"); err != nil {
+		t.Fatalf("the plugin as it stands: %v\n%s", err, out)
+	}
+	mod := filepath.Join(dir, "go.mod")
+	src, err := os.ReadFile(mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mod, append(src, []byte("\n// changed\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runGoTest(t, dir, "TestStartedPlugin")
+	if err != nil {
+		t.Fatalf("the plugin with its go.mod changed: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "(cached)") {
+		t.Fatalf("the go command reused its cached pass after the plugin's go.mod changed:\n%s", out)
+	}
+}
+
+// TestStartRecordsOnlyThePluginsModule proves the module filter: a file of another module the plugin
+// is built from is not recorded, so changing it alone leaves the go command its cached pass. A
+// dependency changes for a build through the plugin's go.mod, which Start records.
+func TestStartRecordsOnlyThePluginsModule(t *testing.T) {
+	dir := makeCacheCase(t)
+	if out, err := runGoTest(t, dir, "TestStartedPlugin"); err != nil {
+		t.Fatalf("the plugin as it stands: %v\n%s", err, out)
+	}
+	dep := filepath.Join(dir, "dep", "dep.go")
+	src, err := os.ReadFile(dep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dep, append(src, []byte("\n// changed\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runGoTest(t, dir, "TestStartedPlugin")
+	if err != nil {
+		t.Fatalf("the plugin with a changed dependency: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "(cached)") {
+		t.Fatalf("the go command ran the test again after a file of another module changed: only the plugin's own module is recorded\n%s", out)
+	}
+}
+
 // rerunAfterBreak runs the named test over the module of dir once, breaks the plugin's code, and
 // requires the second run to run again and fail on the build: a cached pass after the change is the
 // defect.
@@ -93,13 +143,18 @@ func makeCacheCase(t *testing.T) string {
 		t.Fatalf("the sdk's go.mod has no %q line", sdkModule)
 	}
 	mod = strings.Replace(mod, sdkModule, "module example.com/cachecase", 1) +
-		"\nrequire github.com/opencharly/sdk v0.0.0\n\nreplace github.com/opencharly/sdk => " + root + "\n"
+		"\nrequire github.com/opencharly/sdk v0.0.0\n\nrequire example.com/dep v0.0.0\n\n" +
+		"replace github.com/opencharly/sdk => " + root + "\n\nreplace example.com/dep => ./dep\n"
+	// The plugin is built from a module of its own, example.com/dep, beside the module of the test.
+	plugin := strings.Replace(string(read("plugintest", "testdata", "probe", "main.go")), "import (\n", "import (\n\t_ \"example.com/dep\"\n", 1)
 	dir := t.TempDir()
 	for name, body := range map[string][]byte{
 		"go.mod":                           []byte(mod),
 		"go.sum":                           read("go.sum"),
 		"cachecase_test.go":                []byte(cacheCaseTest),
-		filepath.Join("plugin", "main.go"): read("plugintest", "testdata", "probe", "main.go"),
+		filepath.Join("plugin", "main.go"): []byte(plugin),
+		filepath.Join("dep", "go.mod"):     []byte("module example.com/dep\n\ngo 1.27.5\n"),
+		filepath.Join("dep", "dep.go"):     []byte("// Package dep is another module the plugin is built from.\npackage dep\n\n// Name is the plugin's module.\nconst Name = \"example.com/probe\"\n"),
 	} {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
