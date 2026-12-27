@@ -49,7 +49,7 @@ func (echoServer) Run(stream pb.Charly_RunServer) error {
 			return err
 		}
 		if len(c.Args) > 0 && c.Args[0] == "leave" {
-			left <- c.Stdout
+			left <- c
 			return nil
 		}
 		if _, ok := CallHeaderFromContext(ctx); !ok {
@@ -71,8 +71,8 @@ func (echoServer) Run(stream pb.Charly_RunServer) error {
 	})
 }
 
-// left is the output of a call that has returned, for a command that goes on writing.
-var left = make(chan io.Writer, 1)
+// left is a command whose call has returned, for one that leaves something running.
+var left = make(chan Command, 1)
 
 // runResult is what a caller of the row sees.
 type runResult struct {
@@ -254,12 +254,17 @@ func TestServeCommandReadsItsInput(t *testing.T) {
 	}
 }
 
-// What a command leaves running cannot write into a call that is over.
-func TestNothingIsSentAfterTheCall(t *testing.T) {
-	if r := commandClient(t)("subcommand:echo", `{"config":{"args":["leave"]},"directory":"/srv"}`); r.err != nil {
+// What a command leaves running neither writes into a call that is over nor waits for its input.
+func TestNothingPassesAfterTheCall(t *testing.T) {
+	r := commandClient(t)("subcommand:echo", `{"config":{"args":["leave"]},"directory":"/srv"}`, `{"chunk":{"stream":"stdin","data":"bG9n"}}`)
+	if r.err != nil {
 		t.Fatal(r.err)
 	}
-	if _, err := io.WriteString(<-left, "late"); !errors.Is(err, errCallOver) {
+	c := <-left
+	if _, err := io.WriteString(c.Stdout, "late"); !errors.Is(err, errCallOver) {
 		t.Errorf("a late write ends with %v", err)
+	}
+	if n, err := c.Stdin.Read(make([]byte, 8)); n != 0 || !errors.Is(err, errCallOver) {
+		t.Errorf("a late read gets %d bytes and %v", n, err)
 	}
 }

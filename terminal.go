@@ -27,7 +27,7 @@ type Terminal struct {
 // errCallOver answers whatever still reads or writes after its method returned.
 var errCallOver = errors.New("the call is over")
 
-// received gives the input of a served call as it comes. end stops it, and what still reads gets an error.
+// received gives the input of a served call as it comes. end stops it, and what still reads gets errCallOver.
 func (c *TerminalCall) received() (in io.Reader, resize <-chan spec.StreamResize, end func()) {
 	from, to := io.Pipe()
 	sizes := make(chan spec.StreamResize, 1)
@@ -35,7 +35,7 @@ func (c *TerminalCall) received() (in io.Reader, resize <-chan spec.StreamResize
 		defer close(sizes)
 		_ = to.CloseWithError(c.pump(to, sizes)) // it never fails
 	}()
-	return from, sizes, func() { _ = from.CloseWithError(errCallOver) } // it never fails
+	return from, sizes, func() { _ = to.CloseWithError(errCallOver) } // it never fails, and an end that came first stays
 }
 
 func (c *TerminalCall) pump(to io.Writer, sizes chan spec.StreamResize) error {

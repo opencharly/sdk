@@ -50,7 +50,9 @@ func (s *coreStream) Send(f *pb.TerminalFrame) error {
 
 func caller(t *testing.T) (context.Context, *sdk.Executor) {
 	plugin := Start(t, "./testdata/driver", nil)
-	return sdk.ContextWithCallHeader(t.Context(), header("subcommand:cp")), sdk.NewInProcExecutor(core{plugin}, "")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute) // a side that waits for nothing fails the test
+	t.Cleanup(cancel)
+	return sdk.ContextWithCallHeader(ctx, header("subcommand:cp")), sdk.NewInProcExecutor(core{plugin}, "")
 }
 
 // lacks says which of the words an error does not have.
@@ -122,7 +124,9 @@ func TestAConsoleIsATerminal(t *testing.T) {
 			sizes := make(chan spec.StreamResize)
 			ended := make(chan error, 1)
 			go func() {
-				ended <- host.Console(ctx, "kind:box", spec.NodeRequest{Identity: "web"}, sdk.Terminal{Input: in, Output: out, Resize: sizes})
+				err := host.Console(ctx, "kind:box", spec.NodeRequest{Identity: "web"}, sdk.Terminal{Input: in, Output: out, Resize: sizes})
+				_, _ = in.Close(), out.Close() // neither fails; whoever still types or looks learns of the end
+				ended <- err
 			}()
 			screen := bufio.NewReader(shown)
 			say := func(line, want string) {
@@ -135,16 +139,15 @@ func TestAConsoleIsATerminal(t *testing.T) {
 				}
 			}
 			say("login", "LOGIN")
-			sizes <- spec.StreamResize{Width: 132, Height: 43}
+			select {
+			case sizes <- spec.StreamResize{Width: 132, Height: 43}:
+			case <-ctx.Done():
+				t.Fatal("nothing takes the size of the window")
+			}
 			say("size", "132x43")
 			leave(typed, cancel)
-			select {
-			case err := <-ended:
-				if (err != nil) != (name == "the call ends") {
-					t.Errorf("it ends with %v", err)
-				}
-			case <-time.After(30 * time.Second):
-				t.Fatal("the call does not end")
+			if err := <-ended; (err != nil) != (name == "the call ends") {
+				t.Errorf("it ends with %v", err)
 			}
 		})
 	}
