@@ -49,6 +49,17 @@ func (s echoServer) Run(stream pb.Charly_RunServer) error {
 			_, err := io.WriteString(c.Stdout, c.Format)
 			return err
 		}
+		if len(c.Args) > 0 && c.Args[0] == "read" {
+			typed, err := io.ReadAll(c.Stdin)
+			size := <-c.Resize
+			_, more := <-c.Resize
+			fmt.Fprintf(c.Stdout, "%s|%dx%d|%t", typed, size.Width, size.Height, more)
+			return err
+		}
+		if len(c.Args) > 0 && c.Args[0] == "leave" {
+			left <- c
+			return nil
+		}
 		if _, ok := CallHeaderFromContext(ctx); !ok {
 			return errors.New("the context has no call header")
 		}
@@ -68,6 +79,9 @@ func (s echoServer) Run(stream pb.Charly_RunServer) error {
 	})
 }
 
+// left is a command whose call has returned, for one that leaves something running.
+var left = make(chan Command, 1)
+
 // runResult is what a caller of the row sees.
 type runResult struct {
 	stdout, stderr string
@@ -75,8 +89,9 @@ type runResult struct {
 	err            error
 }
 
-// commandClient serves echoServer over gRPC and returns a function that calls its row.
-func commandClient(t *testing.T) func(key, input string) runResult {
+// commandClient serves echoServer over gRPC and returns a function that calls its row and then sends the arms of
+// #Stream in `then`.
+func commandClient(t *testing.T) func(key, input string, then ...string) runResult {
 	return clientOf(t, echoServer{})
 }
 
@@ -96,10 +111,10 @@ func echoClient(t *testing.T, server echoServer) pb.CharlyClient {
 	return pb.NewCharlyClient(conn)
 }
 
-func clientOf(t *testing.T, server echoServer) func(key, input string) runResult {
+func clientOf(t *testing.T, server echoServer) func(key, input string, then ...string) runResult {
 	t.Helper()
 	client := echoClient(t, server)
-	return func(key, input string) (r runResult) {
+	return func(key, input string, then ...string) (r runResult) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		stream, err := client.Run(ctx)
@@ -110,6 +125,11 @@ func clientOf(t *testing.T, server echoServer) func(key, input string) runResult
 		header := `{"call_id":"` + id + `","key":"` + key + `","project":"sha256:` + strings.Repeat("b", 64) + `","deadline":"1m"}`
 		if err := stream.Send(&pb.TerminalFrame{HeaderJson: []byte(header), CallId: id, InputJson: []byte(input)}); err != nil {
 			return runResult{err: err}
+		}
+		for _, arm := range then {
+			if err := stream.Send(&pb.TerminalFrame{StreamJson: []byte(arm)}); err != nil {
+				return runResult{err: err}
+			}
 		}
 		if err := stream.CloseSend(); err != nil {
 			return runResult{err: err}
@@ -243,7 +263,7 @@ func TestACommandGetsItsArgumentsByName(t *testing.T) {
 		})
 	}})
 	for name, c := range map[string]struct {
-		call        func(key, input string) runResult
+		call        func(key, input string, then ...string) runResult
 		key, config string
 		want        string // empty: the call is refused
 	}{
@@ -282,4 +302,45 @@ func TestServeCommandKeepsConcurrentCallsApart(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// A command reads what the person types and the size of their window, the last one when there are several, and
+// learns when its input is not whole (D-PROTO-10).
+func TestServeCommandReadsItsInput(t *testing.T) {
+	call := commandClient(t)
+	const small, large = `{"resize":{"width":80,"height":24}}`, `{"resize":{"width":132,"height":43}}`
+	for name, c := range map[string]struct {
+		then   []string
+		stdout string
+		stderr string
+	}{
+		"text and sizes": {[]string{small, `{"chunk":{"stream":"stdin","data":"bG9n"}}`, large, `{"chunk":{"stream":"stdin","data":"aW4="}}`}, "login|132x43|false", ""},
+		"nothing":        {nil, "|0x0|false", ""},
+		"an output":      {[]string{small, `{"chunk":{"stream":"stdout","data":"bG9n"}}`}, "|80x24|false", "stdin and sizes only"},
+		"no base64":      {[]string{small, `{"chunk":{"stream":"stdin","data":"Y"}}`}, "|80x24|false", "a chunk of the input"},
+		"no such letter": {[]string{small, `{"chunk":{"stream":"stdin","data":"%"}}`}, "|80x24|false", "chunk.data"},
+		"no message":     {[]string{small, `[]`}, "|80x24|false", "#Stream: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := call("subcommand:echo", `{"config":{"args":["read"]},"directory":"/srv"}`, c.then...)
+			if r.err != nil || r.stdout != c.stdout || !strings.Contains(r.stderr, c.stderr) || (r.stderr == "") != (c.stderr == "") {
+				t.Fatalf("got %+v, want stdout %q, stderr %q", r, c.stdout, c.stderr)
+			}
+		})
+	}
+}
+
+// What a command leaves running neither writes into a call that is over nor waits for its input.
+func TestNothingPassesAfterTheCall(t *testing.T) {
+	r := commandClient(t)("subcommand:echo", `{"config":{"args":["leave"]},"directory":"/srv"}`, `{"chunk":{"stream":"stdin","data":"bG9n"}}`)
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	c := <-left
+	if _, err := io.WriteString(c.Stdout, "late"); !errors.Is(err, errCallOver) {
+		t.Errorf("a late write ends with %v", err)
+	}
+	if n, err := c.Stdin.Read(make([]byte, 8)); n != 0 || !errors.Is(err, errCallOver) {
+		t.Errorf("a late read gets %d bytes and %v", n, err)
+	}
 }

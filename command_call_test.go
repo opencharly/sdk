@@ -94,6 +94,33 @@ func TestACommandWithoutInputSeesItsEnd(t *testing.T) {
 	}
 }
 
+// TestAStartedCommandSeesTheWindow (D-PROTO-10): its size goes with the input, here before the input ends.
+func TestAStartedCommandSeesTheWindow(t *testing.T) {
+	sizes := make(chan spec.StreamResize, 1)
+	sizes <- spec.StreamResize{Width: 120, Height: 40}
+	typed, ends := io.Pipe()
+	err := startsOn(t, func(stream pb.Charly_RunServer) error {
+		if _, err := stream.Recv(); err != nil {
+			return err
+		}
+		frame, err := stream.Recv()
+		if err != nil {
+			return err
+		}
+		if got := string(frame.GetStreamJson()); got != `{"resize":{"height":40,"width":120}}` {
+			t.Errorf("the window: %s", got)
+		}
+		_ = ends.Close()
+		if _, err := stream.Recv(); !errors.Is(err, io.EOF) {
+			t.Errorf("after the input: %v, want its end", err)
+		}
+		return says(stream, `{"exit":{"exit_status":0}}`)
+	}, CommandIO{Stdin: typed, Resize: sizes})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
 type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("the disk is full") }

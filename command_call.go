@@ -9,15 +9,15 @@ import (
 	"io"
 
 	"github.com/opencharly/spec/callerror"
-	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
 
-// CommandIO is what a command that a plugin starts reads and writes. Without a Stdin it reads nothing; what it writes to
-// a nil writer is dropped.
+// CommandIO is what a command that a plugin starts reads and writes, and the size of the window it writes to. Without a
+// Stdin it reads nothing; what it writes to a nil writer is dropped.
 type CommandIO struct {
 	Stdin          io.Reader
+	Resize         <-chan spec.StreamResize
 	Stdout, Stderr io.Writer
 }
 
@@ -44,11 +44,7 @@ func (e *Executor) RunCommand(ctx context.Context, key string, in spec.RunInput,
 	if err := stream.Send(&pb.TerminalFrame{InputJson: payload, HeaderJson: header, CallId: string(made.CallID)}); err != nil && !errors.Is(err, io.EOF) {
 		return rowError("run", key, err)
 	}
-	if stdio.Stdin == nil {
-		_ = stream.CloseSend()
-	} else {
-		go sendStdin(stream, stdio.Stdin, cancel)
-	}
+	go sendInput(ctx, stream, Terminal{Input: stdio.Stdin, Resize: stdio.Resize}, cancel)
 	for {
 		frame, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
@@ -60,9 +56,9 @@ func (e *Executor) RunCommand(ctx context.Context, key string, in spec.RunInput,
 			}
 			return rowError("run", key, err)
 		}
-		var m spec.StreamWire
-		if err := climodel.DecodeReceivedJSON("#Stream", frame.GetStreamJson(), &m); err != nil {
-			return fmt.Errorf("sdk: run %s: %w", key, callerror.Errorf("invalid", "%v", err))
+		m, err := readArm(frame)
+		if err != nil {
+			return fmt.Errorf("sdk: run %s: %w", key, err)
 		}
 		switch {
 		case m.Exit != nil && m.Exit.Exit_status != 0:
@@ -92,28 +88,4 @@ func (o CommandIO) write(chunk *spec.StreamChunk) error {
 	}
 	_, err = to.Write(data)
 	return err
-}
-
-// sendStdin sends what in has, and its end. An input that cannot be read ends the command, which would take what it has
-// for the whole input.
-func sendStdin(stream pb.Charly_RunClient, in io.Reader, cancel context.CancelCauseFunc) {
-	buf := make([]byte, 32<<10)
-	for {
-		n, unread := in.Read(buf)
-		if n > 0 {
-			data := spec.Base64(base64.StdEncoding.EncodeToString(buf[:n]))
-			raw, err := json.Marshal(spec.StreamWire{Chunk: &spec.StreamChunk{Stream: "stdin", Data: data}})
-			if err != nil || stream.Send(&pb.TerminalFrame{StreamJson: raw}) != nil {
-				return // the receiving side says why
-			}
-		}
-		if errors.Is(unread, io.EOF) {
-			_ = stream.CloseSend()
-			return
-		}
-		if unread != nil {
-			cancel(fmt.Errorf("read the input of the command: %w", unread))
-			return
-		}
-	}
 }

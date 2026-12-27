@@ -20,10 +20,12 @@ import (
 // call (D-CORE-4), a fetched one runs in a directory core chose (D-PROTO-16), and a plugin's stdout
 // is not part of the protocol (D-PROTO-10).
 type Command struct {
-	Args      []string // the words, of a command whose definition is a list `args`
-	Format    string   // the form of its output somebody asked for, "text" or "json" (D-CLI-4)
-	Directory string   // a relative path in Args is relative to it
-	RepoRoot  string   // the root of the call's project; empty when the command runs outside one
+	Args      []string                 // the words, of a command whose definition is a list `args`
+	Format    string                   // the form of its output somebody asked for, "text" or "json" (D-CLI-4)
+	Directory string                   // a relative path in Args is relative to it
+	RepoRoot  string                   // the root of the call's project; empty when the command runs outside one
+	Stdin     io.Reader                // what the person types or pipes in; it ends with io.EOF
+	Resize    <-chan spec.StreamResize // the size of their window and each change of it; closed with Stdin
 	Stdout    io.Writer
 	Stderr    io.Writer
 }
@@ -80,16 +82,11 @@ func serveCommand[A any](stream pb.Charly_RunServer, word string, check func(spe
 		return callerror.Errorf("invalid", "%s: %v", word, err)
 	}
 
-	var mu sync.Mutex // a stream takes one message at a time, and a command may write from several goroutines
-	send := func(v any) error {
-		raw, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		return stream.Send(&pb.TerminalFrame{StreamJson: raw})
-	}
+	send, over := frameSender(stream)
+	defer over()
+	var end func()
+	c.Stdin, c.Resize, end = call.received()
+	defer end()
 	c.Stdout, c.Stderr = chunkWriter{name: "stdout", send: send}, chunkWriter{name: "stderr", send: send}
 	runErr := run(call.Context(), c, arguments)
 
@@ -107,6 +104,31 @@ func serveCommand[A any](stream pb.Charly_RunServer, word string, check func(spe
 		}
 	}
 	return send(map[string]any{"exit": map[string]any{"exit_status": code}})
+}
+
+// frameSender sends arms of #Stream from any number of goroutines, because a stream takes one message at a time.
+// After over, a send fails: a stream takes nothing once its call has returned.
+func frameSender(to interface {
+	Send(*pb.TerminalFrame) error
+}) (send func(any) error, over func()) {
+	var mu sync.Mutex
+	ended := false
+	return func(v any) error {
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if ended {
+				return errCallOver
+			}
+			return to.Send(&pb.TerminalFrame{StreamJson: raw})
+		}, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			ended = true
+		}
 }
 
 // readCommand reads the request core sends under `#RunInput`, and the command's own `config` in it
