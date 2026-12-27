@@ -137,10 +137,9 @@ func TestImageStoreLiveAnnotationControl(t *testing.T) {
 				t.Fatalf("NewImageStore: %v", err)
 			}
 
-			// Start clean so a leftover image cannot satisfy the control.
-			if err := store.Remove(ctx, ref, tag); err != nil {
-				t.Fatalf("cleanup before the arm: %v", err)
-			}
+			// Start clean so a leftover image of this run (the podman import of the
+			// fixture) cannot satisfy the control.
+			removeLiveImages(t, store, ids)
 			t.Cleanup(func() { removeLiveImages(t, store, ids) })
 
 			// The CONTROL runs FIRST and doubles as the capability probe: it is
