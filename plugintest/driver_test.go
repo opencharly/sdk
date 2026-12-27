@@ -22,7 +22,7 @@ func TestADriverServesOnlyTheMethodsItHas(t *testing.T) {
 	if err := json.Unmarshal(out.GetDescribe(), &d); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.Method.Driver["box"]; len(d.Method.Driver) != 1 || !slices.Equal(got, []spec.Word{"transition", "status", "admit", "realize", "log"}) {
+	if got := d.Method.Driver["box"]; len(d.Method.Driver) != 1 || !slices.Equal(got, []spec.Word{"transition", "status", "admit", "realize", "log", "copy", "console"}) {
 		t.Errorf("describe names %v", d.Method.Driver)
 	}
 	const node = `{"identity":"web","body":{"state":"running"},"reference":{}}`

@@ -1,9 +1,13 @@
-// Command driver serves the driver `box` with five methods.
+// Command driver serves the driver `box` with seven methods.
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"strings"
 	"sync"
 
 	"github.com/opencharly/sdk"
@@ -11,6 +15,8 @@ import (
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/transport"
 )
+
+var files sync.Map // what a copy put into the box, by its path
 
 func main() {
 	transport.Main(sdk.NewDriverServer("example.com/driver", "box", sdk.DriverMethods{
@@ -57,5 +63,36 @@ func main() {
 			return spec.RealizeOutput{Volume: &spec.VolumePlace{Directory: "/srv/box"}}, nil
 		},
 		Log: func(context.Context, spec.LogInput, sdk.Arm) error { return nil },
+		Copy: func(_ context.Context, in spec.CopyInput, t sdk.Terminal) error {
+			if in.Into != "" {
+				archive, err := io.ReadAll(t.Input)
+				if err != nil {
+					return callerror.Errorf("unavailable", "the archive broke off: %v", err)
+				}
+				files.Store(string(in.Into), archive)
+				return nil
+			}
+			if archive, ok := files.Load(string(in.From)); ok {
+				_, err := t.Output.Write(archive.([]byte))
+				return err
+			}
+			_, err := io.WriteString(t.Output, "a part")
+			return errors.Join(err, callerror.Errorf("not_found", "%s is not there", in.From))
+		},
+		// The console repeats each line in capitals; to `size` it answers with the size of the window.
+		Console: func(_ context.Context, _ spec.NodeInput, t sdk.Terminal) error {
+			lines := bufio.NewScanner(t.Input)
+			for lines.Scan() {
+				said := strings.ToUpper(lines.Text())
+				if said == "SIZE" {
+					size := <-t.Resize
+					said = fmt.Sprint(size.Width, "x", size.Height)
+				}
+				if _, err := fmt.Fprintln(t.Output, said); err != nil {
+					return err
+				}
+			}
+			return lines.Err()
+		},
 	}), func([]string) int { return 2 })
 }
