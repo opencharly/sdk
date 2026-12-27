@@ -42,7 +42,7 @@ func (s *Store) ReachableBlobs() (map[string]bool, error) {
 	return live, nil
 }
 
-// UnreferencedBlobs lists the store's blobs that no entry reaches, with sizes, sorted by digest.
+// UnreferencedBlobs lists the store's blobs that no entry reaches and nobody holds (HoldBlob), with sizes, sorted by digest.
 //
 // READ-ONLY. It removes nothing — see the header. The caller decides what to do with the list,
 // and RemoveBlob is how it does it.
@@ -64,6 +64,13 @@ func (s *Store) UnreferencedBlobs() ([]UnreferencedBlob, error) {
 		if live[dgst] {
 			continue
 		}
+		held, err := s.held(dgst)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			continue
+		}
 		p, err := s.blobPath(dgst)
 		if err != nil {
 			return nil, err
@@ -83,12 +90,12 @@ func (s *Store) UnreferencedBlobs() ([]UnreferencedBlob, error) {
 	return out, nil
 }
 
-// ErrInUse is the error of a blob that an entry has.
-var ErrInUse = errors.New("an entry still reaches it")
+// ErrInUse is the error of a blob that an entry has or that somebody holds.
+var ErrInUse = errors.New("it is still in use")
 
 // RemoveBlob deletes ONE blob by digest. It is the caller's destructive half, never implicit.
 //
-// It REFUSES, with ErrInUse, a digest an entry still reaches: a sweep that has not re-read the store since it
+// It REFUSES, with ErrInUse, a digest an entry still reaches or somebody holds: a sweep that has not re-read the store since it
 // listed candidates must not be able to free live bytes on a second call. It refuses with ErrBusy when another process
 // stores content for long.
 func (s *Store) RemoveBlob(dgst string) error {
@@ -109,7 +116,11 @@ func (s *Store) RemoveBlob(dgst string) error {
 	if err != nil {
 		return err
 	}
-	if live[dgst] {
+	held, err := s.held(dgst)
+	if err != nil {
+		return err
+	}
+	if live[dgst] || held {
 		return fmt.Errorf("refusing to remove %s: %w", dgst, ErrInUse)
 	}
 	p, err := s.blobPath(dgst)
