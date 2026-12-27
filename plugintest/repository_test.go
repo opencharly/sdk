@@ -123,3 +123,22 @@ func TestSchemaReportsEachValueTakenWrongly(t *testing.T) {
 		})
 	}
 }
+
+// TestSchemaRefusesASchemaThatCoreDoesNotTake: a field no value sets refers to a definition spec does not have,
+// and one names a placeholder of spec, which core gives its shape (D-SCH-12).
+func TestSchemaRefusesASchemaThatCoreDoesNotTake(t *testing.T) {
+	for name, c := range map[string]struct{ field, want string }{
+		"a definition of spec":  {"schema.#Name", ""},
+		"a placeholder of spec": {"schema.#DriverWord", ""},
+		"nothing":               {"schema.#NoSuch", "github.com/opencharly/spec/schema declares no #NoSuch"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			write(t, "cue.mod/module.cue", "module: \"example.com/kind@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.2026361.404\"\n")
+			write(t, "schema/plain.cue", "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#Plain: {\n\tdescription!: schema.#Text\n\tother?: "+c.field+"\n}\n")
+			r := &recorder{TB: t}
+			plugintest.Schema(r, map[string]map[string]bool{"#Plain": {`{"description":"d"}`: true}})
+			expect(t, r.said, c.want)
+		})
+	}
+}
