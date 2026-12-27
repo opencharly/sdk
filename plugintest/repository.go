@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"reflect"
 	"regexp"
@@ -12,10 +13,14 @@ import (
 	"testing"
 
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/parser"
+	"cuelang.org/go/mod/modfile"
 	"go.yaml.in/yaml/v4"
 
 	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/schema"
 	"github.com/opencharly/spec/schemacompose"
 	"github.com/opencharly/spec/schemaparams"
 )
@@ -39,9 +44,15 @@ func Repository(t testing.TB, plugin pb.CharlyClient) {
 }
 
 // Schema checks which values each definition of the plugin's schema takes. A value is JSON or CUE, and says
-// true when its definition takes it. It runs in the repository's root, beside cue.mod and schema.
+// true when its definition takes it. It also checks that core takes the schema, because CUE says nothing of
+// a reference to a definition spec does not have while no value uses it. It runs in the repository's root,
+// beside cue.mod and schema.
 func Schema(t testing.TB, taken map[string]map[string]bool) {
 	t.Helper()
+	if err := composes(os.DirFS(".")); err != nil {
+		t.Error(err)
+		return
+	}
 	ctx := cuecontext.New()
 	module, err := schemacompose.ServedSchema(ctx, os.DirFS("."), "schema")
 	if err != nil {
@@ -62,6 +73,39 @@ func Schema(t testing.TB, taken map[string]map[string]bool) {
 			}
 		}
 	}
+}
+
+// composes makes one document schema of spec and the module in tree, as core does with the modules of all
+// plugins (D-SCH-8). Core gives each placeholder of spec a shape (D-SCH-12); here each takes any value.
+func composes(tree fs.FS) error {
+	data, err := fs.ReadFile(tree, "cue.mod/module.cue")
+	if err != nil {
+		return err
+	}
+	module, err := modfile.ParseNonStrict(data, "cue.mod/module.cue")
+	if err != nil {
+		return err
+	}
+	placeholders, err := schema.FS.ReadFile("placeholder.cue")
+	if err != nil {
+		return err
+	}
+	file, err := parser.ParseFile("placeholder.cue", placeholders)
+	if err != nil {
+		return err
+	}
+	document := "package document\n"
+	for _, decl := range file.Decls {
+		if field, ok := decl.(*ast.Field); ok {
+			name, _, err := ast.LabelName(field.Label)
+			if err != nil {
+				return err
+			}
+			document += name + ": _\n"
+		}
+	}
+	_, err = schemacompose.ComposeDocument(nil, document, map[string]fs.FS{ast.ParseImportPath(module.Module).Path: tree})
+	return err
 }
 
 // Params checks that the Go types in file are what the CUE package in the directory schema generates,

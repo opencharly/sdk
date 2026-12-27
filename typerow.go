@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -39,11 +40,11 @@ type typeServer struct {
 // Bind answers the binding of the pairing that the request holds.
 func (s *typeServer) Bind(ctx context.Context, request *pb.BindInput) (*pb.BindOutput, error) {
 	var header spec.CallHeader
-	if err := readMessage("#CallHeader", request.GetHeaderJson(), &header); err != nil {
+	if err := climodel.DecodeReceivedJSON("#CallHeader", request.GetHeaderJson(), &header); err != nil {
 		return nil, ofNode(err, "")
 	}
 	var in spec.BindInput
-	err := readMessage("#BindInput", request.GetBind(), &in)
+	err := climodel.DecodeReceivedJSON("#BindInput", request.GetBind(), &in)
 	if err == nil && string(header.Key) != "type:"+s.word {
 		err = fmt.Errorf("the key %q is not the type this plugin serves", header.Key)
 	}

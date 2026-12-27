@@ -102,7 +102,7 @@ func converse[S grpc.BidiStreamingClient[pb.TerminalFrame, pb.TerminalFrame]](ct
 		return fmt.Errorf("sdk: %s %s: marshal request: %w", method, key, err)
 	}
 	var held any
-	if err := readMessage(takes, payload, &held); err != nil {
+	if err := climodel.DecodeReceivedJSON(takes, payload, &held); err != nil {
 		return fmt.Errorf("sdk: %s %s: %w", method, key, err)
 	}
 	header, err := relayHeader(ctx, key)

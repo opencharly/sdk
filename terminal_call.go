@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -55,7 +56,7 @@ func ReceiveTerminalCall(stream terminalReceiver) (*TerminalCall, error) {
 		return nil, callerror.Errorf("invalid", "terminal call: first frame requires header, call ID and JSON input only")
 	}
 	var header spec.CallHeader
-	if err := readMessage("#CallHeader", frame.GetHeaderJson(), &header); err != nil {
+	if err := climodel.DecodeReceivedJSON("#CallHeader", frame.GetHeaderJson(), &header); err != nil {
 		return nil, callerror.Errorf("invalid", "terminal call: %v", err)
 	}
 	if string(header.CallID) != frame.GetCallId() {

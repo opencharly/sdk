@@ -51,7 +51,7 @@ func TestATypeWithBindNameBindsItsName(t *testing.T) {
 	if err := raw("kind:badge", ""); err == nil {
 		t.Error("a key of another role was served")
 	}
-	if err := raw("type:badge", `,"later":1`); err == nil || !strings.Contains(err.Error(), "#BindInput.later") {
+	if err := raw("type:badge", `,"later":1`); err == nil || !strings.Contains(err.Error(), "#BindInput: later") {
 		t.Errorf("a request with a field its definition does not have: %v", err)
 	}
 }

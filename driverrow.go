@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"google.golang.org/grpc"
@@ -21,6 +22,13 @@ type DriverMethods struct {
 	Grant      func(context.Context, spec.GrantInput) (spec.GrantOutput, error)
 	Admit      func(context.Context, spec.AdmitInput) (spec.AdmitOutput, error)
 	Activate   func(context.Context, spec.ActivateInput) error
+
+	// Those of the subsystem `secret` (D-PROTO-20). A read or an erase of a name the driver keeps no secret under
+	// ends with `not_found`, and a store that is locked or does not answer with `unavailable`. No error quotes a value.
+	Read      func(context.Context, spec.SecretKey) (spec.SecretValue, error)
+	Write     func(context.Context, spec.SecretWrite) error
+	Enumerate func(context.Context, spec.EnumerateInput) (spec.NameList, error)
+	Erase     func(context.Context, spec.SecretKey) error
 
 	// The long-running ones hand on each arm of their stream as it comes (D-PROTO-10).
 	Realize func(context.Context, spec.RealizeInput, Arm) (spec.RealizeOutput, error)
@@ -66,6 +74,7 @@ func (r *DriverRow) Method() map[string][]spec.Word {
 	}{
 		{"transition", r.serve.Transition != nil}, {"status", r.serve.Status != nil}, {"venue", r.serve.Venue != nil},
 		{"grant", r.serve.Grant != nil}, {"admit", r.serve.Admit != nil}, {"activate", r.serve.Activate != nil},
+		{"read", r.serve.Read != nil}, {"write", r.serve.Write != nil}, {"enumerate", r.serve.Enumerate != nil}, {"erase", r.serve.Erase != nil},
 		{"realize", r.serve.Realize != nil}, {"log", r.serve.Log != nil}, {"capture", r.serve.Capture != nil}, {"restore", r.serve.Restore != nil},
 		{"copy", r.serve.Copy != nil}, {"console", r.serve.Console != nil},
 	} {
@@ -104,6 +113,26 @@ func (r *DriverRow) Admit(ctx context.Context, in *pb.AdmitInput) (*pb.AdmitOutp
 func (r *DriverRow) Activate(ctx context.Context, in *pb.ActivateInput) (*pb.ActivateOutput, error) {
 	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetActivate(), "#ActivateInput", "#Done", done(r.serve.Activate))
 	return &pb.ActivateOutput{Activate: out}, err
+}
+
+func (r *DriverRow) Read(ctx context.Context, in *pb.ReadInput) (*pb.ReadOutput, error) {
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetRead(), "#SecretKey", "#SecretValue", r.serve.Read)
+	return &pb.ReadOutput{Read: out}, err
+}
+
+func (r *DriverRow) Write(ctx context.Context, in *pb.WriteInput) (*pb.WriteOutput, error) {
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetWrite(), "#SecretWrite", "#Done", done(r.serve.Write))
+	return &pb.WriteOutput{Write: out}, err
+}
+
+func (r *DriverRow) Enumerate(ctx context.Context, in *pb.EnumerateInput) (*pb.EnumerateOutput, error) {
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetEnumerate(), "#EnumerateInput", "#NameList", r.serve.Enumerate)
+	return &pb.EnumerateOutput{Enumerate: out}, err
+}
+
+func (r *DriverRow) Erase(ctx context.Context, in *pb.EraseInput) (*pb.EraseOutput, error) {
+	out, err := driverCall(ctx, r, in.GetHeaderJson(), in.GetErase(), "#SecretKey", "#Done", done(r.serve.Erase))
+	return &pb.EraseOutput{Erase: out}, err
 }
 
 func (r *DriverRow) Realize(in *pb.RealizeInput, to pb.Charly_RealizeServer) error {
@@ -183,7 +212,7 @@ func driverStream[In, Out any](r *DriverRow, to interface {
 					return err
 				}
 				var held any
-				if err := readMessage("#Stream", raw, &held); err != nil {
+				if err := climodel.DecodeReceivedJSON("#Stream", raw, &held); err != nil {
 					return callerror.Errorf("internal", "driver:%s sends no arm of #Stream: %s", r.word, err)
 				}
 				one.Lock()
@@ -213,14 +242,14 @@ func done[In any](f func(context.Context, In) error) func(context.Context, In) (
 // (D-PROTO-6).
 func driverCall[In, Out any](ctx context.Context, r *DriverRow, headerJSON, payload []byte, takes, answers string, serve func(context.Context, In) (Out, error)) ([]byte, error) {
 	var header spec.CallHeader
-	if err := readMessage("#CallHeader", headerJSON, &header); err != nil {
+	if err := climodel.DecodeReceivedJSON("#CallHeader", headerJSON, &header); err != nil {
 		return nil, ofNode(err, "")
 	}
 	var about struct {
 		Identity spec.Ref `json:"identity"`
 	}
 	var in In
-	err := readMessage(takes, payload, &in)
+	err := climodel.DecodeReceivedJSON(takes, payload, &in)
 	if err == nil {
 		err = json.Unmarshal(payload, &about)
 	}
@@ -237,7 +266,7 @@ func driverCall[In, Out any](ctx context.Context, r *DriverRow, headerJSON, payl
 	raw, err := json.Marshal(out)
 	if err == nil {
 		var held any
-		err = readMessage(answers, raw, &held)
+		err = climodel.DecodeReceivedJSON(answers, raw, &held)
 	}
 	if err != nil {
 		return nil, ofNode(callerror.Errorf("internal", "the answer of driver:%s: %s", r.word, err), about.Identity)

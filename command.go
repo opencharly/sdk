@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -135,7 +136,7 @@ func frameSender(to interface {
 // (D-PROTO-6).
 func readCommand[A any](raw json.RawMessage, check func(spec.Opaque) error) (c Command, arguments A, err error) {
 	var in spec.RunInput
-	if err := readMessage("#RunInput", raw, &in); err != nil {
+	if err := climodel.DecodeReceivedJSON("#RunInput", raw, &in); err != nil {
 		return c, arguments, err
 	}
 	if err := check(in.Config); err != nil {

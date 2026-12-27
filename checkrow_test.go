@@ -454,8 +454,8 @@ func TestCheckRowRefusesMissingHeaderOrKey(t *testing.T) {
 	}{
 		{"absent_header", nil, "#CallHeader"},
 		{"empty_header", []byte(`{}`), "#CallHeader"},
-		{"header_without_key", []byte(`{"call_id":"` + callID + `","project":"sha256:` + strings.Repeat("a", 64) + `","deadline":"60s"}`), "#CallHeader.key"},
-		{"header_with_a_field_it_does_not_have", append(bytes.TrimSuffix(probeHeader(t, "verb:probe"), []byte("}")), `,"later":1}`...), "#CallHeader.later"},
+		{"header_without_key", []byte(`{"call_id":"` + callID + `","project":"sha256:` + strings.Repeat("a", 64) + `","deadline":"60s"}`), "#CallHeader: key"},
+		{"header_with_a_field_it_does_not_have", append(bytes.TrimSuffix(probeHeader(t, "verb:probe"), []byte("}")), `,"later":1}`...), "#CallHeader: later"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
