@@ -66,22 +66,22 @@ func TestASecretDriverServesItsFourMethods(t *testing.T) {
 // TestNoErrorQuotesASecret sends wrong messages with a value in them, and has the driver answer one (D-SEC-1).
 func TestNoErrorQuotesASecret(t *testing.T) {
 	plugin := Start(t, "./testdata/secret", nil)
-	quiet := func(name string, err error, want string) {
+	quiet := func(name string, err error, starts string) {
 		t.Helper()
 		raw, _ := json.Marshal(err)
-		if err == nil || err.Error() != want || strings.Contains(string(raw), "hunter2") {
-			t.Errorf("%s: %v, %s, want %q", name, err, raw, want)
+		if err == nil || !strings.HasPrefix(err.Error(), starts) || strings.Contains(string(raw), "hunter2") {
+			t.Errorf("%s: %v, %s, want %q and no value", name, err, raw, starts)
 		}
 	}
-	for name, in := range map[string]string{
-		"a value that is no Base64": `{"name":"token","value":"hunter2!"}`,
-		"a value that is no text":   `{"name":"token","value":{"hunter2":1}}`,
-		"a wrong name":              `{"name":"Token","value":"hunter2"}`,
-		"no JSON":                   `{"name":"token","value":"hunter2`,
+	for name, c := range map[string]struct{ in, starts string }{
+		"a value that is no Base64": {`{"name":"token","value":"hunter2!"}`, "invalid: #SecretWrite: value: "},
+		"a value that is no text":   {`{"name":"token","value":{"hunter2":1}}`, "invalid: #SecretWrite: value: "},
+		"a wrong name":              {`{"name":"Token","value":"hunter2"}`, "invalid: #SecretWrite: name: "},
+		"no JSON":                   {`{"name":"token","value":"hunter2`, "invalid: #SecretWrite: "},
 	} {
-		out, err := plugin.Write(t.Context(), &pb.WriteInput{Write: []byte(in), HeaderJson: header("driver:drawer")})
-		quiet(name, callerror.Received(err, out.GetErrorJson()), "invalid: the message is no #SecretWrite")
+		out, err := plugin.Write(t.Context(), &pb.WriteInput{Write: []byte(c.in), HeaderJson: header("driver:drawer")})
+		quiet(name, callerror.Received(err, out.GetErrorJson()), c.starts)
 	}
 	out, err := plugin.Read(t.Context(), &pb.ReadInput{Read: []byte(`{"name":"spoiled"}`), HeaderJson: header("driver:drawer")})
-	quiet("an answer that is no Base64", callerror.Received(err, out.GetErrorJson()), "internal: the answer of driver:drawer: the message is no #SecretValue")
+	quiet("an answer that is no Base64", callerror.Received(err, out.GetErrorJson()), "internal: the answer of driver:drawer: #SecretValue: value: ")
 }

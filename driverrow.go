@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -173,7 +174,7 @@ func driverStream[In, Out any](r *DriverRow, to interface {
 					return err
 				}
 				var held any
-				if err := readMessage("#Stream", raw, &held); err != nil {
+				if err := climodel.DecodeReceivedJSON("#Stream", raw, &held); err != nil {
 					return callerror.Errorf("internal", "driver:%s sends no arm of #Stream: %s", r.word, err)
 				}
 				one.Lock()
@@ -203,14 +204,14 @@ func done[In any](f func(context.Context, In) error) func(context.Context, In) (
 // (D-PROTO-6).
 func driverCall[In, Out any](ctx context.Context, r *DriverRow, headerJSON, payload []byte, takes, answers string, serve func(context.Context, In) (Out, error)) ([]byte, error) {
 	var header spec.CallHeader
-	if err := readMessage("#CallHeader", headerJSON, &header); err != nil {
+	if err := climodel.DecodeReceivedJSON("#CallHeader", headerJSON, &header); err != nil {
 		return nil, ofNode(err, "")
 	}
 	var about struct {
 		Identity spec.Ref `json:"identity"`
 	}
 	var in In
-	err := readMessage(takes, payload, &in)
+	err := climodel.DecodeReceivedJSON(takes, payload, &in)
 	if err == nil {
 		err = json.Unmarshal(payload, &about)
 	}
@@ -227,7 +228,7 @@ func driverCall[In, Out any](ctx context.Context, r *DriverRow, headerJSON, payl
 	raw, err := json.Marshal(out)
 	if err == nil {
 		var held any
-		err = readMessage(answers, raw, &held)
+		err = climodel.DecodeReceivedJSON(answers, raw, &held)
 	}
 	if err != nil {
 		return nil, ofNode(callerror.Errorf("internal", "the answer of driver:%s: %s", r.word, err), about.Identity)

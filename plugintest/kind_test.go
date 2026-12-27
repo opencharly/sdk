@@ -75,15 +75,15 @@ func TestAKindResolvesToItsBody(t *testing.T) {
 	if err := raw("kind:plain", ""); err != nil {
 		t.Errorf("a request without the optional grace: %v", err)
 	}
-	if err := raw("kind:plain", `,"later":1`); err == nil || !strings.Contains(err.Error(), "#NodeInput.later") {
+	if err := raw("kind:plain", `,"later":1`); err == nil || !strings.Contains(err.Error(), "#NodeInput: later") {
 		t.Errorf("a request with a field its definition does not have: %v", err)
 	}
 	longer := request("kind:plain", `{"description":"d"}`, "")
 	longer.HeaderJson = bytes.Replace(longer.HeaderJson, []byte("{"), []byte(`{"later":1,`), 1)
-	if _, err := plugin.Resolve(t.Context(), longer); err == nil || !strings.Contains(err.Error(), "#CallHeader.later") {
+	if _, err := plugin.Resolve(t.Context(), longer); err == nil || !strings.Contains(err.Error(), "#CallHeader: later") {
 		t.Errorf("a header with a field its definition does not have: %v", err)
 	}
-	if seen, failed := plugintest.Resolve(t.Context(), t, plugin, "plain", spec.NodeInput{Identity: "no name", Body: spec.Opaque{"description": "d"}}); !strings.Contains(failed, "invalid: #NodeInput.identity") {
+	if seen, failed := plugintest.Resolve(t.Context(), t, plugin, "plain", spec.NodeInput{Identity: "no name", Body: spec.Opaque{"description": "d"}}); !strings.Contains(failed, "invalid: #NodeInput: identity") {
 		t.Errorf("a node without a proper name: answered %+v, error %q", seen, failed)
 	}
 	if err := raw("verb:plain", ""); err == nil {

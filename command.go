@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -77,7 +78,7 @@ func ServeCommand(stream pb.Charly_RunServer, word string, run func(context.Cont
 // (D-PROTO-6).
 func readCommand(raw json.RawMessage) (Command, error) {
 	var in spec.RunInput
-	if err := readMessage("#RunInput", raw, &in); err != nil {
+	if err := climodel.DecodeReceivedJSON("#RunInput", raw, &in); err != nil {
 		return Command{}, err
 	}
 	config, err := json.Marshal(in.Config)

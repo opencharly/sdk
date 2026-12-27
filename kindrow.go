@@ -13,6 +13,7 @@ import (
 
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -112,11 +113,11 @@ func (r *KindRow) Validate(ctx context.Context, in *pb.ValidateInput) (*pb.Valid
 // kind's word.
 func (r *KindRow) receive(headerJSON []byte, definition string, payload []byte, node any, body *spec.Opaque) (call, word string, err error) {
 	var header spec.CallHeader
-	if err := readMessage("#CallHeader", headerJSON, &header); err != nil {
+	if err := climodel.DecodeReceivedJSON("#CallHeader", headerJSON, &header); err != nil {
 		return "", "", err
 	}
 	call = string(header.CallID)
-	if err := readMessage(definition, payload, node); err != nil {
+	if err := climodel.DecodeReceivedJSON(definition, payload, node); err != nil {
 		return call, "", err
 	}
 	word, ok := strings.CutPrefix(string(header.Key), "kind:")
