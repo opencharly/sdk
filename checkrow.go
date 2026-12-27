@@ -203,7 +203,7 @@ type venueExecutor struct{ c *checkContext }
 func (v venueExecutor) RunCapture(ctx context.Context, script string) (stdout, stderr string, exit int, err error) {
 	h, err := host(ctx)
 	if err == nil {
-		stdout, stderr, exit, err = h.RunCaptureAs(ctx, script, v.c.in.Run_as)
+		stdout, stderr, exit, err = h.RunCaptureAs(ctx, script, spec.Name(v.c.in.Run_as))
 	}
 	return stdout, stderr, exit, v.c.served(err)
 }
