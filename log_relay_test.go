@@ -81,6 +81,7 @@ func TestLogTakesNoOtherAnswer(t *testing.T) {
 		"no result":        {logCore{frames: []*pb.StreamFrame{chunkFrame("stdout", "x")}}, io.Discard, "without the output"},
 		"a result of data": {logCore{frames: []*pb.StreamFrame{{ReplyJson: []byte(`{"lines":1}`)}}}, io.Discard, "#Done"},
 		"a chunk of stdin": {logCore{frames: []*pb.StreamFrame{chunkFrame("stdin", "x"), doneFrame}}, io.Discard, "does not take"},
+		"a resize":         {logCore{frames: []*pb.StreamFrame{{StreamJson: []byte(`{"resize":{"width":80,"height":24}}`)}, doneFrame}}, io.Discard, "does not take"},
 		"a write fails":    {logCore{frames: []*pb.StreamFrame{chunkFrame("stdout", "x"), doneFrame}}, refusingWriter{}, "the pipe is closed"},
 	} {
 		err := NewInProcExecutor(&c.core, "").Log(relayTestCtx(), "kind:pod", spec.LogRequest{Identity: "web"}, c.out, io.Discard)
