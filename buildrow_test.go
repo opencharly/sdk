@@ -12,7 +12,7 @@ import (
 
 func TestABuildRowAnswersTheArtifactOfItsBuilder(t *testing.T) {
 	const digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	const input = `{"identity":"web","start":{"form":"image","digest":"` + digest + `"},"form":"image","ir":[{"env":{"name":"A","value":"b","append":false}}]}`
+	const input = `{"identity":"web","start":{"form":"image","digest":"` + digest + `"},"form":"image","ir":[{"env":{"name":"A","value":"b","append":false}}],"os":{},"init":{},"label":{"box":"web","os":"debian"}}`
 	header := func(key string) string {
 		return `{"call_id":"` + strings.Repeat("0", 32) + `","key":"` + key + `","project":"` + digest + `","deadline":"60s"}`
 	}
