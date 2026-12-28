@@ -43,7 +43,7 @@ type AgentGrader struct {
 	Agent    *spec.Harness // the resolved kind:agent harness (how to launch the CLI)
 	Target   string        // the deployment name the agent probes (e.g. "check-pod")
 	Instance string        // optional deploy instance
-	Timeout  string        // optional Go-duration override (from --timeout)
+	Timeout  string        // an earlier end for a call than the step's own timeout (from --timeout)
 }
 
 // Grade builds the grader prompt, runs the AI once, and parses its verdict.
@@ -59,8 +59,9 @@ func (g *AgentGrader) Grade(ctx context.Context, req stepkit.GraderRequest) step
 		src = strings.TrimSpace(g.Agent.Timeout)
 	}
 	if src != "" {
-		if d, err := time.ParseDuration(src); err == nil && d > 0 {
-			timeout = d
+		var err error
+		if timeout, err = stepkit.Timeout(src); err != nil {
+			return stepkit.CheckResult{CheckResult: spec.CheckResult{Status: StatusFail, Verb: "agent", Message: "agent grader: " + err.Error()}}
 		}
 	}
 

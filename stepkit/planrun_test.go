@@ -218,7 +218,7 @@ func TestRunOne_ActDispatch(t *testing.T) {
 	}
 }
 
-// TestAStepEndsAtItsTimeout: the timeout decides the verdict (D-PROTO-8). An in-process verb whose context is cancelled
+// TestAStepPastItsTimeoutFails: the timeout decides the verdict (D-PROTO-8). An in-process verb whose context is cancelled
 // returns whatever it computed, which is no evidence, so a step past its timeout fails whatever its verb answered.
 func TestAStepPastItsTimeoutFails(t *testing.T) {
 	for _, c := range []struct {
@@ -420,6 +420,45 @@ func TestAStepThatItsCallerEndsFailsAndSaysSo(t *testing.T) {
 	}
 }
 
+// nestedVerb runs a step of its own, as long as the context of the outer one lets it.
+type nestedVerb struct{ inner *CheckResult }
+
+func (v nestedVerb) RunVerb(ctx context.Context, _ *spec.Step) (spec.CheckOutput, bool, error) {
+	step := pluginOp()
+	step.Timeout = "30s"
+	*v.inner = RunOne(ctx, &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: true, delay: 60 * time.Millisecond}}, step)
+	return spec.CheckOutput{}, true, nil
+}
+
+// TestAStepInsideAStepNamesWhoEndedIt: the timeout of the outer step is not the one of the step it runs.
+func TestAStepInsideAStepNamesWhoEndedIt(t *testing.T) {
+	var inner CheckResult
+	step := pluginOp()
+	step.Timeout = "30ms"
+	outer := RunOne(t.Context(), &fakePlanContext{env: map[string]string{}, verbs: nestedVerb{&inner}}, step)
+	if !outer.DeadlineExceeded || !strings.Contains(outer.Message, "ran into its timeout of 30ms") {
+		t.Errorf("the outer step: deadline exceeded %v: %q", outer.DeadlineExceeded, outer.Message)
+	}
+	if inner.Status != spec.StatusFail || inner.DeadlineExceeded || !strings.Contains(inner.Message, "cancelled before it ended: a step's timeout of 30ms") {
+		t.Errorf("the inner step: %v, deadline exceeded %v: %q", inner.Status, inner.DeadlineExceeded, inner.Message)
+	}
+}
+
+// TestAStepOfACandyActsAsRoot: a plan's walk knows whose a step is by its origin (D-IR-8).
+func TestAStepOfACandyActsAsRoot(t *testing.T) {
+	for origin, account := range map[string]spec.Account{"candy:db": "root", "pod:db": ""} {
+		got, want := &asVenue{}, &asVenue{}
+		step := spec.Step{Run: "act", Command: "id -un"}
+		result := RunPlan(t.Context(), NewRunner(RunnerConfig{Exec: got}), &spec.LabelDescriptionSet{Candy: []spec.LabeledDescription{{Origin: origin, Step: []spec.Step{step}}}}, false)[0].Result
+		if _, _, _, err := specexec.RunCaptureAs(t.Context(), want, RenderRunCommand(&step, "", nil), account); err != nil {
+			t.Fatal(err)
+		}
+		if result.Status != spec.StatusPass || !reflect.DeepEqual(got.scripts, want.scripts) {
+			t.Errorf("%s: %v %q ran %q, want %q", origin, result.Status, result.Message, got.scripts, want.scripts)
+		}
+	}
+}
+
 // slowGrader passes once its context has ended, or fails after ten seconds.
 type slowGrader struct{}
 
@@ -461,9 +500,13 @@ func TestARunStepActsAsTheAccountItNames(t *testing.T) {
 		{spec.Step{Scope: "system"}, "root"},
 		{spec.Step{RunAs: "postgres"}, "postgres"},
 		{spec.Step{RunAs: "postgres", Scope: "system"}, "postgres"},
+		{spec.Step{Origin: "candy:db"}, "root"},
+		{spec.Step{Origin: "candy:db", Scope: "user"}, ""},
+		{spec.Step{Origin: "candy:db", RunAs: "postgres"}, "postgres"},
+		{spec.Step{Origin: "pod:db"}, ""},
 	} {
 		if got := accountOf(&c.step); got != c.want {
-			t.Errorf("run_as %q, scope %q: %q, want %q", c.step.RunAs, c.step.Scope, got, c.want)
+			t.Errorf("%q, run_as %q, scope %q: %q, want %q", c.step.Origin, c.step.RunAs, c.step.Scope, got, c.want)
 		}
 	}
 }

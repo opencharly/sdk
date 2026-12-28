@@ -392,21 +392,19 @@ func Timeout(written string) (time.Duration, error) {
 	return timeout, nil
 }
 
-// errStepTimeout is the cause of a context that a step's own timeout ended.
-var errStepTimeout = errors.New("the step's timeout")
-
 // attempt is one try of a step under its timeout (D-PROTO-8). A try whose context ended did not finish, so what it
 // returned is no evidence: a verb of this process whose context is cancelled returns whatever it computed. The message
-// says whether the step's own timeout ended it or its caller did.
+// says whether the step's own timeout ended it or its caller did, which may be a step that runs this one.
 func attempt(ctx context.Context, timeout time.Duration, try func(context.Context) CheckResult) CheckResult {
-	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errStepTimeout)
+	own := fmt.Errorf("a step's timeout of %s", timeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, timeout, own)
 	defer cancel()
 	result := try(ctx)
 	if ctx.Err() == nil {
 		return result
 	}
 	why := fmt.Sprintf("the step was cancelled before it ended: %v", context.Cause(ctx))
-	if errors.Is(context.Cause(ctx), errStepTimeout) {
+	if errors.Is(context.Cause(ctx), own) {
 		result.DeadlineExceeded = true
 		why = fmt.Sprintf("the step ran into its timeout of %s: it did not crash. One that needs longer declares a longer `timeout:`.", timeout)
 	}
@@ -415,10 +413,11 @@ func attempt(ctx context.Context, timeout time.Duration, try func(context.Contex
 	return result
 }
 
-// accountOf is the account a run step names (D-IR-8): its run_as, else root for the scope `system`. An empty one is the
-// venue's user.
+// accountOf is the account a run step acts as (D-IR-8): its run_as, else the one of its scope, which is `system` for a
+// step of a candy that writes none. An empty one is the venue's user.
 func accountOf(step *spec.Step) spec.Account {
-	if step.RunAs == "" && step.Scope == "system" {
+	system := step.Scope == "system" || step.Scope == "" && strings.HasPrefix(step.Origin, "candy:")
+	if step.RunAs == "" && system {
 		return "root"
 	}
 	return spec.Account(step.RunAs)

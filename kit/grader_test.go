@@ -123,6 +123,18 @@ func TestAgentGrader_GradeFail(t *testing.T) {
 	}
 }
 
+// TestAGraderRefusesATimeoutThatIsNone: neither the one of the call nor the one of the harness is passed over.
+func TestAGraderRefusesATimeoutThatIsNone(t *testing.T) {
+	for name, g := range map[string]*AgentGrader{
+		"the call":    {Timeout: "soon", Agent: &spec.Harness{Argv: []spec.Text{"true"}}},
+		"the harness": {Agent: &spec.Harness{Argv: []spec.Text{"true"}, Timeout: "soon"}},
+	} {
+		if r := g.Grade(t.Context(), stepkit.GraderRequest{Text: "x"}); r.Status != spec.StatusFail || !strings.Contains(r.Message, `invalid timeout "soon"`) {
+			t.Errorf("%s: %v %q", name, r.Status, r.Message)
+		}
+	}
+}
+
 func TestAgentGrader_UnparseableIsFail(t *testing.T) {
 	ai := &spec.Harness{Argv: []spec.Text{"sh", "-c", `echo "I have no idea"`}}
 	g := &AgentGrader{Agent: ai, Target: "check-pod"}
