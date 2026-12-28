@@ -26,7 +26,7 @@ type Command struct {
 	Directory string                   // a relative path in Args is relative to it
 	RepoRoot  string                   // the root of the call's project; empty when the command runs outside one
 	Stdin     io.Reader                // what the person types or pipes in; it ends with io.EOF
-	Resize    <-chan spec.StreamResize // the size of their window and each change of it; closed with Stdin
+	Resize    <-chan spec.StreamResize // the size of their terminal, there with the first message, and each change of it; closed with Stdin, and at once where there is no terminal (D-PROTO-26)
 	Stdout    io.Writer
 	Stderr    io.Writer
 }
@@ -86,7 +86,7 @@ func serveCommand[A any](stream pb.Charly_RunServer, word string, check func(spe
 	send, over := frameSender(stream)
 	defer over()
 	var end func()
-	c.Stdin, c.Resize, end = call.received()
+	c.Stdin, c.Resize, end = call.received(true)
 	defer end()
 	c.Stdout, c.Stderr = chunkWriter{name: "stdout", send: send}, chunkWriter{name: "stderr", send: send}
 	runErr := run(call.Context(), c, arguments)

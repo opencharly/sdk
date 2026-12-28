@@ -16,7 +16,7 @@ import (
 // (both the resolved verb word and the full *spec.Step, e.g. for asserting Origin-stamping or
 // post-expansion Input values).
 //
-// delay makes the verb take that long BEFORE it returns its canned result. It models the
+// outlives makes the verb return its canned result only when its context has ended. It models the
 // in-process verb that runs PAST its step's timeout: the context is cancelled while the
 // verb keeps working, and the verb returns whatever it computed.
 type fakeVerbResolver struct {
@@ -24,31 +24,35 @@ type fakeVerbResolver struct {
 	known    bool
 	lastVerb string
 	lastOp   *spec.Step
-	delay    time.Duration
+	outlives bool
 }
 
-func (f *fakeVerbResolver) RunVerb(_ context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
+func (f *fakeVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.CheckOutput, bool, error) {
 	f.lastVerb = VerbOf(op)
 	f.lastOp = op
-	time.Sleep(f.delay)
+	if f.outlives {
+		<-ctx.Done()
+	}
 	return f.result, f.known, nil
 }
 
-// fakeVenue answers every command with "acted", after delay.
-type fakeVenue struct{ delay time.Duration }
+// fakeVenue answers every command with "acted", with outlives only when its context has ended.
+type fakeVenue struct{ outlives bool }
 
-func (v fakeVenue) RunCapture(context.Context, string) (string, string, int, error) {
-	time.Sleep(v.delay)
+func (v fakeVenue) RunCapture(ctx context.Context, _ string) (string, string, int, error) {
+	if v.outlives {
+		<-ctx.Done()
+	}
 	return "acted", "", 0, nil
 }
 
 func (fakeVenue) Kind() string { return "container" }
 
-// Exec is the fake's venue, as slow as its verb resolver.
+// Exec is the fake's venue, which outlives its context when the verb resolver does.
 func (c *fakePlanContext) Exec() spec.CheckExecutor {
 	v := fakeVenue{}
 	if r, ok := c.verbs.(*fakeVerbResolver); ok {
-		v.delay = r.delay
+		v.outlives = r.outlives
 	}
 	return v
 }
@@ -224,16 +228,15 @@ func TestAStepPastItsTimeoutFails(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		timeout string
-		delay   time.Duration
 		pass    bool
 	}{
-		{"past its timeout", "30ms", 300 * time.Millisecond, false},
-		{"inside its timeout", "5s", 5 * time.Millisecond, true},
-		{"with no timeout written", "", 5 * time.Millisecond, true},
+		{"past its timeout", "30ms", false},
+		{"inside its timeout", "5s", true},
+		{"with no timeout written", "", true},
 	} {
 		for keyword, step := range map[string]*spec.Step{"check": pluginOp(), "run": runOp()} {
 			step.Timeout = c.timeout
-			pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: true, result: spec.CheckOutput{Stdout: "ok"}, delay: c.delay}}
+			pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: true, result: spec.CheckOutput{Stdout: "ok"}, outlives: !c.pass}}
 			r := RunOne(context.Background(), pc, step)
 			if (r.Status == spec.StatusPass) != c.pass || r.DeadlineExceeded == c.pass {
 				t.Errorf("a %s step %s: %v, deadline exceeded %v: %q", keyword, c.name, r.Status, r.DeadlineExceeded, r.Message)
@@ -412,7 +415,7 @@ func TestAStepThatItsCallerEndsFailsAndSaysSo(t *testing.T) {
 	for want, ctx := range map[string]context.Context{"cancelled before it ended: context deadline exceeded": deadline, "cancelled before it ended: a sibling failed": cancelled} {
 		for _, step := range []*spec.Step{pluginOp(), runOp()} {
 			step.Timeout = "30s"
-			pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: true, result: spec.CheckOutput{Stdout: "ok"}, delay: 60 * time.Millisecond}}
+			pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: true, result: spec.CheckOutput{Stdout: "ok"}, outlives: true}}
 			if r := RunOne(ctx, pc, step); r.Status != spec.StatusFail || r.DeadlineExceeded || !strings.Contains(r.Message, want) || strings.Contains(r.Message, "its timeout") {
 				t.Errorf("%v, deadline exceeded %v: %q, want %q", r.Status, r.DeadlineExceeded, r.Message, want)
 			}
@@ -426,7 +429,7 @@ type nestedVerb struct{ inner *CheckResult }
 func (v nestedVerb) RunVerb(ctx context.Context, _ *spec.Step) (spec.CheckOutput, bool, error) {
 	step := pluginOp()
 	step.Timeout = "30s"
-	*v.inner = RunOne(ctx, &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: true, delay: 60 * time.Millisecond}}, step)
+	*v.inner = RunOne(ctx, &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: true, outlives: true}}, step)
 	return spec.CheckOutput{}, true, nil
 }
 
