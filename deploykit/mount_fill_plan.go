@@ -12,6 +12,7 @@ import (
 	"github.com/opencharly/spec/spec"
 
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
 )
 
 // mount_fill_plan.go — the persisted fill plan (#MountFillPlan): what `charly config` writes for a
@@ -71,9 +72,9 @@ func MountFillTimeout(plan spec.MountFillPlan) (time.Duration, error) {
 			if arm != PullCommand || alt.Command.Background {
 				continue
 			}
-			d, err := time.ParseDuration(alt.Command.Timeout)
+			d, err := stepkit.Timeout(alt.Command.Timeout)
 			if err != nil {
-				return 0, fmt.Errorf("volume %q: timeout %q: %w", mount.Volume, alt.Command.Timeout, err)
+				return 0, fmt.Errorf("volume %q: %w", mount.Volume, err)
 			}
 			total += d
 		}

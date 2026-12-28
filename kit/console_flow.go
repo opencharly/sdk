@@ -151,10 +151,9 @@ type ConsoleFlow struct {
 	PromptAnchors []string
 	// Deadline, when non-zero, is a WALL-CLOCK budget for the whole flow. It is
 	// checked between nodes (and bounds each node's wait to the remaining time),
-	// so a flow that would exceed the host's per-step never-hang kill instead
-	// returns its collected evidence CLEANLY, naming where it stopped — rather
-	// than being SIGKILLed mid-node with no result (RCA: a long login+install
-	// flow was killed at the 2m bound with only "context deadline exceeded").
+	// so a flow that would run past the timeout of its step returns its collected
+	// evidence CLEANLY and names where it stopped, and is not ended mid-node with
+	// nothing but "context deadline exceeded".
 	Deadline time.Time
 	// Logger, when set, receives one line per node (evidence).
 	Logger func(format string, args ...any)

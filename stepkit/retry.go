@@ -28,7 +28,7 @@ var killedProbeRetryInterval = 3 * time.Second
 // exec.RunCaptureCmd (spec/exec/deploy_executor.go) stamps into the signal-kill error.
 func probeWasKilled(r CheckResult) bool {
 	// A probe killed by hitting its OWN per-attempt deadline (DeadlineExceeded, set in
-	// runOne's dispatch closure) is an authoritative "too slow" failure, NOT an infra
+	// attempt) is an authoritative "too slow" failure, NOT an infra
 	// interruption — re-running it just re-hangs to the same deadline. Only an EXTERNAL
 	// signal-kill (host OOM/load, ctx not deadline-exceeded) is a retryable interruption.
 	return r.Status == spec.StatusFail && strings.Contains(r.Message, specexec.SignalKillErrMarker) && !r.DeadlineExceeded

@@ -6,13 +6,10 @@ package kit
 
 import (
 	"context"
-	"fmt"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 
-	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/spec/proc"
 )
 
@@ -20,30 +17,8 @@ import (
 // (proc.Bind): at the bound the command's process group is asked to stop, gets the grace, and is
 // ended, and the output drain is bounded by the same grace, so a descendant holding the output
 // pipe cannot keep the call past its bound plus its grace.
-//
-// The bound is also where the kill can be DIAGNOSED: a local engine command has a pid, so when
-// the bound fires the message names what was absent — the process was still alive and had
-// produced no output, or it was already gone — instead of reporting only that a bound fired (see
-// stepkit/never_hang_evidence.go). Liveness is read in OnStop, which runs when the bound fires and before
-// the first signal, so the datum is about the command and not about the stop sequence.
 func runEngineCommand(ctx context.Context, engineBin string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, engineBin, args...)
-	start := time.Now()
-	var killedPid int
-	var killedAlive bool
-	stop := proc.Bind(cmd, proc.CallGrace)
-	stop.OnStop(func(pid int) {
-		killedPid = pid
-		killedAlive = syscall.Kill(pid, 0) == nil
-	})
-	out, err := stop.Output()
-	if err != nil && ctx.Err() == context.DeadlineExceeded {
-		ev := stepkit.ObserveLocalKill(killedPid, start, time.Now(), func(int) bool { return killedAlive })
-		if dl, ok := ctx.Deadline(); ok {
-			ev.Bound = dl.Sub(start)
-		}
-		return string(out), fmt.Errorf("%s", stepkit.AnnotateNeverHangKillWithEvidence(err.Error(), ev))
-	}
+	out, err := proc.Bind(exec.CommandContext(ctx, engineBin, args...), proc.CallGrace).Output()
 	return string(out), err
 }
 
