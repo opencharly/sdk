@@ -2,6 +2,7 @@ package kit
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -82,8 +83,23 @@ func TestRunAIOnce_SubstitutesPrompt(t *testing.T) {
 func TestRunAIOnce_Timeout(t *testing.T) {
 	ai := &spec.Harness{Argv: []spec.Text{"sleep", "10"}}
 	_, _, err := RunAgentOnce(context.Background(), ai, "x", 150*time.Millisecond)
-	if err == nil {
-		t.Fatal("expected a timeout error")
+	if err == nil || err.Error() != "grader timed out after 150ms" {
+		t.Fatalf("got %v, want the grader's own timeout", err)
+	}
+}
+
+// D-PROTO-8: a grader without a timeout of its own ends with its step, and nothing it leaves behind holds the step.
+func TestTheGraderEndsWithItsStep(t *testing.T) {
+	ctx, cancel := context.WithTimeoutCause(t.Context(), 150*time.Millisecond, errors.New("the step ended"))
+	defer cancel()
+	g := &AgentGrader{Agent: &spec.Harness{Argv: []spec.Text{"sh", "-c", "sleep 60 & sleep 60"}}}
+	started := time.Now()
+	r := g.Grade(ctx, stepkit.GraderRequest{Text: "it works"})
+	if r.Status != StatusFail || !strings.Contains(r.Message, "the step ended") {
+		t.Errorf("%v %q, want a failure that says why it ended", r.Status, r.Message)
+	}
+	if took := time.Since(started); took > 30*time.Second {
+		t.Errorf("the grader's child held it for %v", took)
 	}
 }
 

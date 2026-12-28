@@ -2,6 +2,7 @@ package stepkit
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -219,7 +220,7 @@ func TestRunOne_ActDispatch(t *testing.T) {
 
 // TestAStepEndsAtItsTimeout: the timeout decides the verdict (D-PROTO-8). An in-process verb whose context is cancelled
 // returns whatever it computed, which is no evidence, so a step past its timeout fails whatever its verb answered.
-func TestAStepEndsAtItsTimeout(t *testing.T) {
+func TestAStepPastItsTimeoutFails(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		timeout string
@@ -248,7 +249,7 @@ func TestAStepEndsAtItsTimeout(t *testing.T) {
 func TestAWrittenTimeoutIsTheOneInForce(t *testing.T) {
 	for written, want := range map[string]time.Duration{"": 60 * time.Second, "2s": 2 * time.Second, "10m": 10 * time.Minute, "soon": 0, "0s": 0, "-1s": 0} {
 		step := &spec.Step{Run: "act", Command: "true", Timeout: written}
-		got, err := timeoutOf(step)
+		got, err := Timeout(step.Timeout)
 		if got != want || (err == nil) != (want > 0) {
 			t.Errorf("the timeout %q is %s, error %v, want %s", written, got, err, want)
 		}
@@ -275,19 +276,23 @@ func (*asVenue) Kind() string { return "host" }
 // TestARunStepActsAsItsUserLikeACheck: a run step changes to its run_as user the way a check does, by RunCaptureAs of
 // the contract, which ends that user's processes with the step and hands the venue's variables along.
 func TestARunStepActsAsItsUserLikeACheck(t *testing.T) {
-	for _, background := range []bool{false, true} {
-		step := &spec.Step{Run: "act", Command: "id -un", RunAs: "postgres", Background: background}
+	for _, step := range []*spec.Step{
+		{Run: "act", Command: "id -un", RunAs: "postgres"},
+		{Run: "act", Command: "id -un", RunAs: "postgres", Background: true},
+		{Run: "act", Command: "id -un", Scope: "system"},
+		{Run: "act", Command: "id -un", Scope: "user"},
+	} {
 		script := RenderRunCommand(step, "", nil)
-		if background {
+		if step.Background {
 			script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
 		}
 		want, got := &asVenue{}, &asVenue{}
-		if _, _, _, err := specexec.RunCaptureAs(t.Context(), want, script, "postgres"); err != nil {
+		if _, _, _, err := specexec.RunCaptureAs(t.Context(), want, script, accountOf(step)); err != nil {
 			t.Fatal(err)
 		}
 		r := RunOne(t.Context(), NewRunner(RunnerConfig{Exec: got}), step)
 		if r.Status != spec.StatusPass || !reflect.DeepEqual(got.scripts, want.scripts) {
-			t.Errorf("background %v: %v %q ran %q, want %q", background, r.Status, r.Message, got.scripts, want.scripts)
+			t.Errorf("%+v: %v %q ran %q, want %q", step, r.Status, r.Message, got.scripts, want.scripts)
 		}
 	}
 }
@@ -395,5 +400,70 @@ func TestRunPlan_HarnessStepNoGrader_StrictFails(t *testing.T) {
 	lax := RunPlan(context.Background(), pc, set, false)
 	if lax[0].Result.Status != spec.StatusSkip {
 		t.Errorf("lax + no grader → %v, want spec.StatusSkip", lax[0].Result.Status)
+	}
+}
+
+// D-PROTO-8: a try whose caller ended first did not run into its own timeout, and passes nothing either.
+func TestAStepThatItsCallerEndsFailsAndSaysSo(t *testing.T) {
+	deadline, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer cancel()
+	cancelled, stop := context.WithCancelCause(t.Context())
+	stop(errors.New("a sibling failed"))
+	for want, ctx := range map[string]context.Context{"cancelled before it ended: context deadline exceeded": deadline, "cancelled before it ended: a sibling failed": cancelled} {
+		for _, step := range []*spec.Step{pluginOp(), runOp()} {
+			step.Timeout = "30s"
+			pc := &fakePlanContext{env: map[string]string{}, verbs: &fakeVerbResolver{known: true, result: spec.CheckOutput{Stdout: "ok"}, delay: 60 * time.Millisecond}}
+			if r := RunOne(ctx, pc, step); r.Status != spec.StatusFail || r.DeadlineExceeded || !strings.Contains(r.Message, want) || strings.Contains(r.Message, "its timeout") {
+				t.Errorf("%v, deadline exceeded %v: %q, want %q", r.Status, r.DeadlineExceeded, r.Message, want)
+			}
+		}
+	}
+}
+
+// slowGrader passes once its context has ended, or fails after ten seconds.
+type slowGrader struct{}
+
+func (slowGrader) Grade(ctx context.Context, _ GraderRequest) CheckResult {
+	select {
+	case <-ctx.Done():
+		return CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusPass, Message: "graded"}}
+	case <-time.After(10 * time.Second):
+		return CheckResult{CheckResult: spec.CheckResult{Status: spec.StatusFail, Message: "the grader has no deadline"}}
+	}
+}
+
+// D-VERB-3: every step takes `timeout`, a harness step too.
+func TestAHarnessStepHasItsTimeout(t *testing.T) {
+	grade := func(step spec.Step, g StepGrader) spec.StepResult {
+		pc := &fakePlanContext{env: map[string]string{}, grader: g}
+		return RunPlan(t.Context(), pc, &spec.LabelDescriptionSet{Deploy: []spec.LabeledDescription{{Origin: "pod:x", Step: []spec.Step{step}}}}, false)[0]
+	}
+	for _, c := range []struct{ timeout, want string }{{"30ms", "ran into its timeout of 30ms"}, {"soon", `invalid timeout "soon"`}} {
+		for _, step := range []spec.Step{{HarnessCheck: "it works", Timeout: c.timeout}, {HarnessRun: "make it work", Timeout: c.timeout}} {
+			if r := grade(step, slowGrader{}).Result; r.Status != spec.StatusFail || !strings.Contains(r.Message, c.want) {
+				t.Errorf("timeout %q: %v %q, want %q", c.timeout, r.Status, r.Message, c.want)
+			}
+		}
+	}
+	if r := grade(spec.Step{HarnessCheck: "it works"}, &stubGrader{}).Result; r.Status != spec.StatusPass || r.Message != "graded" {
+		t.Errorf("a harness step that ends in time: %v %q", r.Status, r.Message)
+	}
+}
+
+// D-IR-8: a run step acts as its run_as, else as root for the scope `system`, else as the venue's user.
+func TestARunStepActsAsTheAccountItNames(t *testing.T) {
+	for _, c := range []struct {
+		step spec.Step
+		want spec.Account
+	}{
+		{spec.Step{}, ""},
+		{spec.Step{Scope: "user"}, ""},
+		{spec.Step{Scope: "system"}, "root"},
+		{spec.Step{RunAs: "postgres"}, "postgres"},
+		{spec.Step{RunAs: "postgres", Scope: "system"}, "postgres"},
+	} {
+		if got := accountOf(&c.step); got != c.want {
+			t.Errorf("run_as %q, scope %q: %q, want %q", c.step.RunAs, c.step.Scope, got, c.want)
+		}
 	}
 }

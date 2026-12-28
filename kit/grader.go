@@ -37,12 +37,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// GraderDefaultTimeout bounds a single grader invocation when neither the
-// `charly check feature run --timeout` flag nor the AI entry's own `timeout:` is
-// set. Unlike the plateau-bounded harness loop, a grader call MUST be
-// wall-clock-bounded so one stuck prose step can't hang an acceptance run.
-const GraderDefaultTimeout = 5 * time.Minute
-
 // AgentGrader is the production StepGrader: it drives the configured
 // `kind: agent` CLI against a live deployment.
 type AgentGrader struct {
@@ -59,7 +53,7 @@ func (g *AgentGrader) Grade(ctx context.Context, req stepkit.GraderRequest) step
 	}
 	prompt := buildGraderPrompt(req, g.Target, g.Instance)
 
-	timeout := GraderDefaultTimeout
+	var timeout time.Duration // none beside the step's own, which ctx carries
 	src := strings.TrimSpace(g.Timeout)
 	if src == "" {
 		src = strings.TrimSpace(g.Agent.Timeout)
@@ -160,7 +154,8 @@ func buildGraderPrompt(req stepkit.GraderRequest, target, instance string) strin
 }
 
 // RunAgentOnce launches the configured AI CLI exactly once with the given
-// prompt and returns its stdout/stderr. It is the bounded, single-shot
+// prompt and returns its stdout/stderr. It ends with ctx, or after timeout
+// when that is above zero. It is the single-shot
 // sibling of the harness loop's iteration launcher (candy/plugin-check/harness_loop.go)
 // and of LocalCaptureVersion (candy/plugin-check/agent.go) — same host-exec shape, no iteration
 // directories, no plateau state. ${PROMPT} in the AI's command argv (and a
@@ -195,13 +190,13 @@ func RunAgentOnce(ctx context.Context, ai *spec.Harness, prompt string, timeout 
 		}
 	}
 
-	if timeout <= 0 {
-		timeout = GraderDefaultTimeout
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(ctx, timeout, fmt.Errorf("grader timed out after %s", timeout))
+		defer cancel()
 	}
-	cctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 
-	cmd := exec.CommandContext(cctx, argv[0], argv[1:]...)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	if len(ai.Env) > 0 {
 		env := os.Environ()
 		for k, v := range ai.Env {
@@ -212,9 +207,9 @@ func RunAgentOnce(ctx context.Context, ai *spec.Harness, prompt string, timeout 
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if cctx.Err() == context.DeadlineExceeded {
-		return stdout.String(), stderr.String(), fmt.Errorf("grader timed out after %s", timeout)
+	err := proc.Bind(cmd, proc.CallGrace).Run()
+	if ctx.Err() != nil {
+		err = context.Cause(ctx)
 	}
 	return stdout.String(), stderr.String(), err
 }

@@ -34,6 +34,7 @@ type GraderRequest struct {
 // StepGrader judges a harness step. The host impl runs the harness the step names against
 // the live target; nil when none is bound (the step is then skipped, or fails under strict).
 type StepGrader interface {
+	// Grade returns once ctx, which carries the step's timeout, has ended.
 	Grade(ctx context.Context, req GraderRequest) CheckResult
 }
 
@@ -48,7 +49,7 @@ type StepGrader interface {
 type VerbResolver interface {
 	// RunVerb resolves the step's verb word and runs it once, returning what it observed; the
 	// walk judges it. (_, false, nil) means no such verb is registered, and an error that the
-	// verb could not be called.
+	// verb could not be called. It returns once ctx has ended: core bounds a call and its grace (D-PROTO-8).
 	RunVerb(ctx context.Context, step *spec.Step) (spec.CheckOutput, bool, error)
 }
 
@@ -206,21 +207,19 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 		return settle()
 	}
 
-	timeout, err := timeoutOf(&expanded)
+	timeout, err := Timeout(expanded.Timeout)
 	if err != nil {
 		result.Status, result.Message = spec.StatusFail, err.Error()
 		return settle()
 	}
 	// Verb dispatch, wrapped in the `retry:` loop when requested.
 	dispatch := func() CheckResult {
-		// Each attempt has the step's timeout (D-PROTO-8), so a wedged one is cancelled and the pass continues.
-		ctx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		var dr CheckResult
-		// A run step acts on its venue (D-VERB-5); a check's verb observes.
-		if expanded.Run != "" {
-			dr.CheckResult = runAct(ctx, pc, &expanded)
-		} else {
+		return attempt(ctx, timeout, func(ctx context.Context) CheckResult {
+			// A run step acts on its venue (D-VERB-5); a check's verb observes.
+			if expanded.Run != "" {
+				return CheckResult{CheckResult: runAct(ctx, pc, &expanded)}
+			}
+			var dr CheckResult
 			switch out, ok, err := pc.Verbs().RunVerb(ctx, &expanded); {
 			case err != nil:
 				dr.Status, dr.Message = spec.StatusFail, err.Error()
@@ -229,16 +228,8 @@ func runOne(ctx context.Context, pc PlanContext, c *spec.Step, candyVars map[str
 			default:
 				dr.CheckResult = Judge(&expanded, out)
 			}
-		}
-		// The attempt did not finish, so its verdict is not evidence: an in-process verb whose context is cancelled
-		// returns whatever it computed. The retry of a killed probe leaves it alone, because it would run into the
-		// same deadline again.
-		if ctx.Err() == context.DeadlineExceeded {
-			dr.DeadlineExceeded = true
-			dr.Status = spec.StatusFail
-			dr.Message = strings.TrimSpace(fmt.Sprintf("%s\nthe step ran into its timeout of %s: it did not crash. One that needs longer declares a longer `timeout:`.", dr.Message, timeout))
-		}
-		return dr
+			return dr
+		})
 	}
 
 	result = RunWithRetry(ctx, &expanded, dispatch)
@@ -296,13 +287,20 @@ func runUnit(ctx context.Context, pc PlanContext, fs flatStep, stepCtx *Scenario
 	// Harness steps route to the grader (read-only for harness_check:).
 	if step.IsHarness() {
 		if g := pc.Grader(); g != nil {
-			// g.Grade returns the engine CheckResult (with the DeadlineExceeded flag the retry
-			// loop reads); the spec.StepResult wire field carries the embedded spec.CheckResult only.
-			sr.Result = g.Grade(ctx, GraderRequest{
-				Description: fs.desc,
-				Keyword:     string(KeywordOf(&step)),
-				Text:        step.KeywordText(),
-				ReadOnly:    !step.Mutates(),
+			timeout, err := Timeout(step.Timeout)
+			if err != nil {
+				sr.Result = spec.CheckResult{Status: spec.StatusFail, Message: err.Error(), Verb: "harness"}
+				return sr
+			}
+			// The engine CheckResult carries the DeadlineExceeded flag the retry loop reads; the
+			// spec.StepResult wire field carries the embedded spec.CheckResult only.
+			sr.Result = attempt(ctx, timeout, func(ctx context.Context) CheckResult {
+				return g.Grade(ctx, GraderRequest{
+					Description: fs.desc,
+					Keyword:     string(KeywordOf(&step)),
+					Text:        step.KeywordText(),
+					ReadOnly:    !step.Mutates(),
+				})
 			}).CheckResult
 			return sr
 		}
@@ -376,24 +374,57 @@ type RenderSeam interface {
 	RenderStep(ctx context.Context, step *spec.Step) ([]byte, error)
 }
 
-// defaultTimeout is the `timeout` of a step that writes none (#StepFields, D-VERB-3).
+// defaultTimeout is the `timeout` of a step or a pull command that writes none (#StepFields, #PullAlt).
 const defaultTimeout = 60 * time.Second
 
-func timeoutOf(step *spec.Step) (time.Duration, error) {
-	if step.Timeout == "" {
+// Timeout is the duration a written `timeout` gives, and the default for an empty one.
+func Timeout(written string) (time.Duration, error) {
+	if written == "" {
 		return defaultTimeout, nil
 	}
-	timeout, err := time.ParseDuration(step.Timeout)
+	timeout, err := time.ParseDuration(written)
 	if err == nil && timeout <= 0 {
 		err = errors.New("it is not above zero")
 	}
 	if err != nil {
-		return 0, fmt.Errorf("invalid timeout %q: %w", step.Timeout, err)
+		return 0, fmt.Errorf("invalid timeout %q: %w", written, err)
 	}
 	return timeout, nil
 }
 
-// runAct runs a run step's command on its venue, as its run_as user, under its guard. A
+// errStepTimeout is the cause of a context that a step's own timeout ended.
+var errStepTimeout = errors.New("the step's timeout")
+
+// attempt is one try of a step under its timeout (D-PROTO-8). A try whose context ended did not finish, so what it
+// returned is no evidence: a verb of this process whose context is cancelled returns whatever it computed. The message
+// says whether the step's own timeout ended it or its caller did.
+func attempt(ctx context.Context, timeout time.Duration, try func(context.Context) CheckResult) CheckResult {
+	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errStepTimeout)
+	defer cancel()
+	result := try(ctx)
+	if ctx.Err() == nil {
+		return result
+	}
+	why := fmt.Sprintf("the step was cancelled before it ended: %v", context.Cause(ctx))
+	if context.Cause(ctx) == errStepTimeout {
+		result.DeadlineExceeded = true
+		why = fmt.Sprintf("the step ran into its timeout of %s: it did not crash. One that needs longer declares a longer `timeout:`.", timeout)
+	}
+	result.Status = spec.StatusFail
+	result.Message = strings.TrimSpace(result.Message + "\n" + why)
+	return result
+}
+
+// accountOf is the account a run step names (D-IR-8): its run_as, else root for the scope `system`. An empty one is the
+// venue's user.
+func accountOf(step *spec.Step) spec.Account {
+	if step.RunAs == "" && step.Scope == "system" {
+		return "root"
+	}
+	return spec.Account(step.RunAs)
+}
+
+// runAct runs a run step's command on its venue, as the account it names, under its guard. A
 // `background: true` step starts its command detached and returns at once; a `render:` step
 // writes the document the host's RenderSeam produced to its `out:` path.
 func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResult {
@@ -407,7 +438,7 @@ func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResu
 		if err != nil {
 			return spec.CheckResult{Status: spec.StatusFail, Message: "render: " + err.Error()}
 		}
-		_, stderr, exit, rerr := specexec.RunCaptureAs(ctx, exec, RenderWriteScript(step.Render.Out, body), spec.Account(step.RunAs))
+		_, stderr, exit, rerr := specexec.RunCaptureAs(ctx, exec, RenderWriteScript(step.Render.Out, body), accountOf(step))
 		if rerr != nil {
 			return spec.CheckResult{Status: spec.StatusFail, Message: "render: " + rerr.Error()}
 		}
@@ -423,7 +454,7 @@ func runAct(ctx context.Context, pc PlanContext, step *spec.Step) spec.CheckResu
 	if step.Background {
 		script = "( " + script + " ) </dev/null >/dev/null 2>&1 &"
 	}
-	stdout, stderr, exit, err := specexec.RunCaptureAs(ctx, exec, script, spec.Account(step.RunAs))
+	stdout, stderr, exit, err := specexec.RunCaptureAs(ctx, exec, script, accountOf(step))
 	if err != nil {
 		return spec.CheckResult{Status: spec.StatusFail, Message: "run: " + err.Error()}
 	}

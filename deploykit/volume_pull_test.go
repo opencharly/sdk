@@ -102,8 +102,8 @@ func TestDecodePull_Arms(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodePull(command): %v", err)
 	}
-	if arm != PullCommand || alt.Command.Timeout != "60s" {
-		t.Fatalf("command decode = arm %q timeout %q", arm, alt.Command.Timeout)
+	if arm != PullCommand || alt.Command.Command != "echo hi" {
+		t.Fatalf("command decode = arm %q alt %+v", arm, alt)
 	}
 
 	alt, arm, err = DecodePull(sourcePull("models", "models"))
