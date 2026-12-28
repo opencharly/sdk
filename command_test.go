@@ -337,8 +337,8 @@ func TestServeCommandReadsItsInput(t *testing.T) {
 // What a command leaves running neither writes into a call that is over nor waits for its input.
 func TestNothingPassesAfterTheCall(t *testing.T) {
 	r := commandClient(t)("subcommand:echo", `{"config":{"args":["leave"]},"directory":"/srv"}`, `{"chunk":{"stream":"stdin","data":"bG9n"}}`)
-	if r.err != nil {
-		t.Fatal(r.err)
+	if r.err != nil || len(r.exits) != 1 || r.exits[0] != 0 {
+		t.Fatalf("the call ended with %+v, want the exit status 0", r)
 	}
 	c := <-left
 	if _, err := io.WriteString(c.Stdout, "late"); !errors.Is(err, errCallOver) {
