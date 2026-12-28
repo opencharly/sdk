@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openai/openai-go/v3"
@@ -331,43 +332,51 @@ func TestChat_IdleWatchdogBoundsAStall(t *testing.T) {
 	}
 }
 
+// silentAfter is a provider that streams its text and then nothing until the call ends.
+type silentAfter string
+
+func (s silentAfter) RoundTrip(req *http.Request) (*http.Response, error) {
+	body, stream := io.Pipe()
+	go func() {
+		_, _ = io.WriteString(stream, string(s))
+		<-req.Context().Done()
+		_ = stream.CloseWithError(req.Context().Err())
+	}()
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body, Request: req}, nil
+}
+
 // TestChat_StallErrorCarriesReasoningText: the stall path must carry the FULL
 // reasoning text produced before the silence, not only its byte count — a byte
-// count cannot tell a loop from a long deliberation (the runaway RCA). Mutation-
-// verified: dropping the field fails this assertion.
+// count cannot tell a loop from a long deliberation. The clock of the bubble moves
+// only when everything waits, so the watchdog never trips before the text is read.
 func TestChat_StallErrorCarriesReasoningText(t *testing.T) {
-	release := make(chan struct{})
-	const think = "step one; step two; step three;"
-	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-		rw.Header().Set("Content-Type", "text/event-stream")
-		rw.WriteHeader(http.StatusOK)
-		// Emit reasoning deltas, THEN go silent so the watchdog trips.
-		b, _ := json.Marshal(sseChunk(map[string]any{"role": "assistant", "reasoning": think}))
-		_, _ = rw.Write([]byte("data: " + string(b) + "\n\n"))
-		if f, ok := rw.(http.Flusher); ok {
-			f.Flush()
+	synctest.Test(t, func(t *testing.T) {
+		const think = "step one; step two; step three;"
+		chunk, err := json.Marshal(sseChunk(map[string]any{"role": "assistant", "reasoning": think}))
+		if err != nil {
+			t.Fatal(err)
 		}
-		<-release
-	}))
-	defer srv.Close()
-	defer close(release)
-	cfg := Default()
-	cfg.BaseURL = srv.URL
-	cfg.IdleTimeout = 300 * time.Millisecond
-	_, err := Chat(t.Context(), cfg, []openai.ChatCompletionMessageParamUnion{Text("hi")}, nil)
-	if err == nil {
-		t.Fatal("a stalled stream must error")
-	}
-	var stall *StallError
-	if !errors.As(err, &stall) {
-		t.Fatalf("stall must be *StallError, got %T: %v", err, err)
-	}
-	if stall.Reasoning != think {
-		t.Fatalf("StallError.Reasoning = %q, want %q (the full text must be carried)", stall.Reasoning, think)
-	}
-	if stall.ReasoningBytes != len(think) {
-		t.Fatalf("StallError.ReasoningBytes = %d, want %d", stall.ReasoningBytes, len(think))
-	}
+		was := http.DefaultTransport
+		http.DefaultTransport = silentAfter("data: " + string(chunk) + "\n\n")
+		defer func() { http.DefaultTransport = was }()
+		cfg := Default()
+		cfg.BaseURL = "http://provider.invalid"
+		cfg.IdleTimeout = 300 * time.Millisecond
+		_, err = Chat(t.Context(), cfg, []openai.ChatCompletionMessageParamUnion{Text("hi")}, nil)
+		if err == nil {
+			t.Fatal("a stalled stream must error")
+		}
+		var stall *StallError
+		if !errors.As(err, &stall) {
+			t.Fatalf("stall must be *StallError, got %T: %v", err, err)
+		}
+		if stall.Reasoning != think {
+			t.Fatalf("StallError.Reasoning = %q, want %q (the full text must be carried)", stall.Reasoning, think)
+		}
+		if stall.ReasoningBytes != len(think) {
+			t.Fatalf("StallError.ReasoningBytes = %d, want %d", stall.ReasoningBytes, len(think))
+		}
+	})
 }
 
 // TestChat_NoOpenAIEnvBleed: a stray operator OPENAI_API_KEY / OPENAI_BASE_URL
