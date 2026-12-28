@@ -18,7 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// coreCall is core at the other end of a copy. It keeps what it is sent, takes at most `takes` frames, and answers
+// coreCall is core at the other end of a copy or a command. It keeps what it is sent, takes at most `takes` frames, and answers
 // with `answer` until that is closed and then with `end`.
 type coreCall struct {
 	pb.CharlyClient
@@ -38,6 +38,11 @@ func (c *coreCall) Copy(ctx context.Context, _ ...grpc.CallOption) (pb.Charly_Co
 	if c.refuses != nil {
 		return nil, c.refuses
 	}
+	c.ctx = ctx
+	return c, nil
+}
+
+func (c *coreCall) Run(ctx context.Context, _ ...grpc.CallOption) (pb.Charly_RunClient, error) {
 	c.ctx = ctx
 	return c, nil
 }

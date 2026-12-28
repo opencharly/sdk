@@ -50,11 +50,31 @@ func (s echoServer) Run(stream pb.Charly_RunServer) error {
 			return err
 		}
 		if len(c.Args) > 0 && c.Args[0] == "read" {
-			typed, err := io.ReadAll(c.Stdin)
+			typed := make([]byte, 1)
+			n, err := c.Stdin.Read(typed)
+			if n == 0 && err == nil {
+				return errors.New("a read that gives nothing")
+			}
+			if err == nil {
+				var rest []byte
+				rest, err = io.ReadAll(c.Stdin)
+				typed = append(typed, rest...)
+			}
+			if errors.Is(err, io.EOF) {
+				err = nil
+			}
+			if n == 0 {
+				typed = nil
+			}
 			size := <-c.Resize
 			_, more := <-c.Resize
 			fmt.Fprintf(c.Stdout, "%s|%dx%d|%t", typed, size.Width, size.Height, more)
 			return err
+		}
+		if len(c.Args) > 0 && c.Args[0] == "window" { // before any input is read
+			size, more := <-c.Resize
+			fmt.Fprintf(c.Stdout, "%dx%d|%t", size.Width, size.Height, more)
+			return nil
 		}
 		if len(c.Args) > 0 && c.Args[0] == "leave" {
 			left <- c
@@ -309,10 +329,10 @@ func TestServeCommandKeepsConcurrentCallsApart(t *testing.T) {
 }
 
 // A command reads what the person types and the size of their window, the last one when there are several, and
-// learns when its input is not whole (D-PROTO-10).
+// learns when its input is not whole (D-PROTO-10). It has a terminal only when a size comes first (D-PROTO-26).
 func TestServeCommandReadsItsInput(t *testing.T) {
 	call := commandClient(t)
-	const small, large = `{"resize":{"width":80,"height":24}}`, `{"resize":{"width":132,"height":43}}`
+	const small, large, none = `{"resize":{"width":80,"height":24}}`, `{"resize":{"width":132,"height":43}}`, `{"chunk":{"stream":"stdin","data":""}}`
 	for name, c := range map[string]struct {
 		then   []string
 		stdout string
@@ -320,6 +340,8 @@ func TestServeCommandReadsItsInput(t *testing.T) {
 	}{
 		"text and sizes": {[]string{small, `{"chunk":{"stream":"stdin","data":"bG9n"}}`, large, `{"chunk":{"stream":"stdin","data":"aW4="}}`}, "login|132x43|false", ""},
 		"nothing":        {nil, "|0x0|false", ""},
+		"no terminal":    {[]string{none, `{"chunk":{"stream":"stdin","data":"aW4="}}`}, "in|0x0|false", ""},
+		"a late size":    {[]string{none, small}, "|0x0|false", "a size comes first or not at all"},
 		"an output":      {[]string{small, `{"chunk":{"stream":"stdout","data":"bG9n"}}`}, "|80x24|false", "stdin and sizes only"},
 		"no base64":      {[]string{small, `{"chunk":{"stream":"stdin","data":"Y"}}`}, "|80x24|false", "a chunk of the input"},
 		"no such letter": {[]string{small, `{"chunk":{"stream":"stdin","data":"%"}}`}, "|80x24|false", "chunk.data"},
@@ -331,6 +353,35 @@ func TestServeCommandReadsItsInput(t *testing.T) {
 				t.Fatalf("got %+v, want stdout %q, stderr %q", r, c.stdout, c.stderr)
 			}
 		})
+	}
+}
+
+// A command learns at once whether it has a terminal, while the person types nothing (D-PROTO-26).
+func TestACommandLearnsWhetherItHasATerminal(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	client := echoClient(t, echoServer{})
+	id := strings.Repeat("a", 32)
+	header := `{"call_id":"` + id + `","key":"subcommand:echo","project":"sha256:` + strings.Repeat("b", 64) + `","deadline":"1m"}`
+	for first, want := range map[string]string{
+		`{"resize":{"width":80,"height":24}}`:        `{"chunk":{"data":"ODB4MjR8dHJ1ZQ==","stream":"stdout"}}`, // 80x24|true
+		`{"chunk":{"stream":"stdin","data":""}}`:     `{"chunk":{"data":"MHgwfGZhbHNl","stream":"stdout"}}`,     // 0x0|false
+		`{"chunk":{"stream":"stdin","data":"bG9n"}}`: `{"chunk":{"data":"MHgwfGZhbHNl","stream":"stdout"}}`,
+	} {
+		stream, err := client.Run(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, frame := range []*pb.TerminalFrame{
+			{HeaderJson: []byte(header), CallId: id, InputJson: []byte(`{"config":{"args":["window"]},"directory":"/srv"}`)}, {StreamJson: []byte(first)},
+		} {
+			if err := stream.Send(frame); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if frame, err := stream.Recv(); err != nil || string(frame.GetStreamJson()) != want {
+			t.Errorf("after %s it writes %s, %v, want %s", first, frame.GetStreamJson(), err, want)
+		}
 	}
 }
 

@@ -172,7 +172,7 @@ func driverTerminal[In any](r *DriverRow, to grpc.BidiStreamingServer[pb.Termina
 	var method func(context.Context, In) error
 	if serve != nil {
 		method = func(ctx context.Context, in In) error {
-			input, resize, end := call.received()
+			input, resize, end := call.received(false)
 			defer end()
 			send, over := frameSender(to)
 			defer over()

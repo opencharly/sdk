@@ -13,8 +13,10 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// CommandIO is what a command that a plugin starts reads and writes, and the size of the window it writes to. Without a
-// Stdin it reads nothing; what it writes to a nil writer is dropped.
+// CommandIO is what a command that a plugin starts reads and writes. Without a Stdin it reads nothing; what it writes to a
+// nil writer is dropped. Without a Resize it has no terminal. With one, its first size goes out before any input
+// (D-PROTO-26), and no input goes out before that. Closing it without a size says that there is no terminal, so a command
+// can hand on the Resize it has itself.
 type CommandIO struct {
 	Stdin          io.Reader
 	Resize         <-chan spec.StreamResize
@@ -44,7 +46,11 @@ func (e *Executor) RunCommand(ctx context.Context, key string, in spec.RunInput,
 	if err := stream.Send(&pb.TerminalFrame{InputJson: payload, HeaderJson: header, CallId: string(made.CallID)}); err != nil && !errors.Is(err, io.EOF) {
 		return rowError("run", key, err)
 	}
-	go sendInput(ctx, stream, Terminal{Input: stdio.Stdin, Resize: stdio.Resize}, cancel)
+	go func() {
+		if announceTerminal(ctx, stream, stdio.Resize) == nil { // it fails only when the call is over
+			sendInput(ctx, stream, Terminal{Input: stdio.Stdin, Resize: stdio.Resize}, cancel)
+		}
+	}()
 	for {
 		frame, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
@@ -71,6 +77,23 @@ func (e *Executor) RunCommand(ctx context.Context, key string, in spec.RunInput,
 			}
 		}
 	}
+}
+
+// announceTerminal sends the first message of a command: the first of sizes, or an empty chunk of input where there is
+// none, and so no terminal (D-PROTO-26).
+func announceTerminal(ctx context.Context, stream pb.Charly_RunClient, sizes <-chan spec.StreamResize) error {
+	first := spec.StreamWire{Chunk: &spec.StreamChunk{Stream: "stdin"}}
+	if sizes != nil {
+		select {
+		case size, ok := <-sizes:
+			if ok {
+				first = spec.StreamWire{Resize: &size}
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return sendArm(stream, first)
 }
 
 // write writes a chunk of the output where it belongs.
