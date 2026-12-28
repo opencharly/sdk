@@ -52,10 +52,7 @@ func (e *opsRecExec) PutFile(context.Context, string, string, uint32, bool, Emit
 func (e *opsRecExec) GetFile(context.Context, string, bool, EmitOpts) ([]byte, error) {
 	return nil, nil
 }
-func (e *opsRecExec) RunInteractive(context.Context, string) (int, error) {
-	return -1, spec.ErrNotSupported
-}
-func (e *opsRecExec) RunStream(context.Context, string) (int, error) {
+func (e *opsRecExec) RunWith(context.Context, string, spec.Stdio) (int, error) {
 	return -1, spec.ErrNotSupported
 }
 func (e *opsRecExec) Kind() string { return "venueops-rec" }

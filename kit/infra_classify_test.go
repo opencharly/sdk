@@ -2,6 +2,7 @@ package kit
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 
@@ -65,16 +66,17 @@ func TestClassifyContainerInfraFailure(t *testing.T) {
 	}
 }
 
-// infraStubParent is a parent executor whose RunCapture returns canned (stdout,stderr,exit)
-// — simulating a podman container-setup infra failure without a real container.
+// infraStubParent is a parent executor whose commands say stderr and end with exit, as podman does when it cannot
+// start the command, without a real container.
 type infraStubParent struct {
 	ShellExecutor
-	stdout, stderr string
-	exit           int
+	stderr string
+	exit   int
 }
 
-func (p *infraStubParent) RunCapture(_ context.Context, _ string) (string, string, int, error) {
-	return p.stdout, p.stderr, p.exit, nil
+func (p *infraStubParent) RunWith(_ context.Context, _ string, stdio spec.Stdio) (int, error) {
+	_, err := io.WriteString(stdio.Err, p.stderr)
+	return p.exit, err
 }
 
 // TestNestedExecutorRunCapture_ClassifiesContainerInfra proves the executor SEAM: for a
