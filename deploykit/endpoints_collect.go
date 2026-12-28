@@ -13,8 +13,8 @@ import (
 
 // endpoints_collect.go — the box-ENDPOINTS aggregator. A box's endpoints are the endpoints its
 // candies provide (`provide: {endpoint: …}`, DESIGN D-CAP-8), walked over the box's full candy
-// chain. The one collected set feeds the ai.opencharly.endpoint label, the Containerfile EXPOSE
-// directives and the publication resolver (D-PUB-1), so none of them can diverge.
+// chain. The one collected set feeds the ai.opencharly.endpoint label and the Containerfile EXPOSE
+// directives, so the two cannot diverge.
 
 // EndpointConflictError is two endpoints of one box that cannot both be served: one name with two
 // definitions, or two names with one address (D-VAL-15). It is an authoring error every consumer

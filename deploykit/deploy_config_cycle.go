@@ -33,10 +33,9 @@ import (
 // expressed as a FUNCTION OVER FRESH STATE rather than a pre-computed config to write back.
 //
 // COROLLARY FOR AUTHORS: anything the mutation's outcome depends on must be COMPUTED INSIDE the
-// closure, not before it. The motivating case is port leasing — `ResolveDeployPublications` picks a
-// free host port against every other deployment's publication record, so computing it outside the lock against a
-// stale dc can hand two concurrent deploys the same host port even though the file write itself is
-// serialized.
+// closure, not before it. A value chosen against what the other deployments
+// have recorded is the clear case: chosen outside the lock, against a stale dc, two concurrent deploys
+// can choose the same one, though the file write itself is serialized.
 //
 // R3: this is the SINGLE cycle shell. SaveDeployState, CleanDeployEntry, SaveVmDeployState,
 // RemoveVmDeployEntry, candy/plugin-deploy-pod's config-setup writes and candy/plugin-fleet's
