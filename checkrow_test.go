@@ -291,8 +291,12 @@ func TestCheckRowAnswersAnErrorWhenNothingWasObserved(t *testing.T) {
 	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
 	for code, h := range map[string]*venueHost{"invalid": {refuse: "venue shell does not serve exec"}, "deadline": {}} {
 		t.Run(code, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(hostContext(t, h), 300*time.Millisecond)
-			defer cancel()
+			ctx := hostContext(t, h)
+			if code == "deadline" {
+				ended, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+				defer cancel()
+				ctx = ended
+			}
 			out, err := probeRow(verb).Check(ctx, &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
 			if got, msg := checkErrorCode(t, out, err); got != code {
 				t.Errorf("error = %s %q, want the code %s", got, msg, code)
@@ -343,6 +347,9 @@ func (h *venueHost) Exec(stream pb.Charly_ExecServer) error {
 		argv[i] = string(a)
 	}
 	out, err := exec.CommandContext(stream.Context(), argv[0], argv[1:]...).Output()
+	if err := stream.Context().Err(); err != nil {
+		return err // as core does: a command that the end of the call killed has no exit status
+	}
 	exit := 0
 	if e := (*exec.ExitError)(nil); errors.As(err, &e) {
 		exit = e.ExitCode()
