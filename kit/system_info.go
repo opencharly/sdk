@@ -3,12 +3,12 @@ package kit
 // system_info.go — the `system:` section populator for the per-host charly.yml.
 //
 // The per-host charly.yml (~/.config/charly/charly.yml) is the SINGLE home for
-// local system state — deployments (`deploy:`), install records (`ledger:`),
-// local system info (`system:`), and cache status (`cache:`). This file
-// populates the `system:` section (spec#66 schema/system.cue #SystemInfo) with
-// the host identity snapshot: hostname, distro, kernel, arch, GPU,
-// virtualization, podman. A command can then answer "what is this host?" from
-// the unified local config instead of re-probing the host on every invocation.
+// local system state — deployments (`deploy:`), install records (`ledger:`)
+// and local system info (`system:`). This file populates the `system:` section
+// (schema/system.cue #SystemInfo of spec) with the host identity snapshot:
+// hostname, distro, kernel, arch, GPU, virtualization, podman. A command can
+// then answer "what is this host?" from the unified local config instead of
+// re-probing the host on every invocation.
 
 import (
 	"os"
@@ -92,7 +92,7 @@ func detectGPU() string {
 
 // PopulateSystemInfo detects the host identity and writes it into the `system:`
 // section of the per-host charly.yml, preserving every other key (deploy:,
-// provides:, cache:, ledger:). It is the "refresh the local system snapshot"
+// provides:, ledger:). It is the "refresh the local system snapshot"
 // operation — called by `charly status` (and available to any command that
 // needs the host identity persisted).
 func PopulateSystemInfo() error {

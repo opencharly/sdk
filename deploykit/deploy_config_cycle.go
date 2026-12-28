@@ -61,7 +61,7 @@ type DeployConfigMutator func(dc *DeployConfig) (changed bool, err error)
 // and this shell stays kind-blind.
 //
 // The lock is perhost.Lock — the SAME `<path>.lock`, bound and holder-naming timeout that
-// perhost.Update takes for the cache, the ledger and the system section. It is BLOCKING with a short
+// perhost.Update takes for the ledger and the system section. It is BLOCKING with a short
 // bound: a config read-modify-write hold is milliseconds, so a concurrent writer normally QUEUES and
 // proceeds; a holder that outlives the bound — a cross-bed overlay collision or a stuck writer —
 // fails FAST with the holder named rather than reading as a legitimate slow build for the

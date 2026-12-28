@@ -93,15 +93,15 @@ func TestAddCandyDeploymentVia_WritesLedgerSection(t *testing.T) {
 }
 
 // TestAddCandyDeploymentVia_PreservesExistingKeys proves the executor-routed
-// variant preserves the substrate's existing charly.yml keys (deploy:, cache:)
+// variant preserves the substrate's existing charly.yml keys (deploy:, section:)
 // when updating the ledger section.
 func TestAddCandyDeploymentVia_PreservesExistingKeys(t *testing.T) {
-	exec := &fakeRemoteExec{existing: "version: 2026.240.1943\ncache:\n    git:\n        latest_tags: {}\nweb-local:\n    pod:\n        image: web\n"}
+	exec := &fakeRemoteExec{existing: "version: 2026.240.1943\nsection:\n    build:\n        concurrency: 2\nweb-local:\n    pod:\n        image: web\n"}
 	paths := &LedgerPaths{ConfigFile: "/tmp/fake/charly.yml", LockFile: "/tmp/fake/charly.yml.lock"}
 	if err := AddCandyDeploymentVia(exec, paths, "socat", "deploy-1", nil); err != nil {
 		t.Fatalf("AddCandyDeploymentVia: %v", err)
 	}
-	for _, want := range []string{"version: 2026.240.1943", "cache:", "web-local:", "image: web", "ledger:", "socat:"} {
+	for _, want := range []string{"version: 2026.240.1943", "concurrency: 2", "web-local:", "image: web", "ledger:", "socat:"} {
 		if !strings.Contains(exec.written, want) {
 			t.Fatalf("written charly.yml lost %q:\n%s", want, exec.written)
 		}

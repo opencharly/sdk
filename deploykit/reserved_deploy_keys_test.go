@@ -12,7 +12,7 @@ import (
 // directive. This FAILS on the hand-kept list it replaces, which still named `defaults` and named
 // neither `default`, `section` nor `clean`.
 func TestReservedDeployKeysAreTheContractDirectives(t *testing.T) {
-	for _, k := range []string{"default", "section", "clean", "cache", "ledger", "system", "provides", "sidecar", "version"} {
+	for _, k := range []string{"default", "section", "clean", "ledger", "system", "provides", "sidecar", "version"} {
 		if !reservedDeployKeys[k] {
 			t.Errorf("%q must be reserved, not read as a deploy entry", k)
 		}

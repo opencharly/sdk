@@ -11,13 +11,13 @@ import (
 
 // system_info_test.go — the `system:` section populator for the per-host
 // charly.yml. The populator must (1) write the host identity into the `system:`
-// section and (2) preserve every other key (deploy:, provides:, cache:, ledger:).
+// section and (2) preserve every other key (deploy:, provides:, section:, ledger:).
 
 func TestWriteSystemInfoPreservesOtherKeys(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "charly.yml")
-	// Pre-existing per-host config with deploy + cache sections.
-	existing := "version: 2026.240.1943\nweb-local:\n    pod:\n        image: web\ncache:\n    git:\n        latest_tags:\n            https://github.com/opencharly/example:\n                value: v1\n                resolved: 2026-08-29T10:00:00Z\n"
+	// Pre-existing per-host config with a deployment and a plugin's section.
+	existing := "version: 2026.240.1943\nweb-local:\n    pod:\n        image: web\nsection:\n    build:\n        concurrency: 2\n"
 	if err := os.WriteFile(cfg, []byte(existing), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -45,14 +45,8 @@ func TestWriteSystemInfoPreservesOtherKeys(t *testing.T) {
 				Image string `yaml:"image"`
 			} `yaml:"pod"`
 		} `yaml:"web-local"`
-		Cache *struct {
-			Git *struct {
-				LatestTags map[string]struct {
-					Value string `yaml:"value"`
-				} `yaml:"latest_tags"`
-			} `yaml:"git"`
-		} `yaml:"cache"`
-		System *struct {
+		Section map[string]map[string]int `yaml:"section"`
+		System  *struct {
 			Hostname string `yaml:"hostname"`
 			DistroID string `yaml:"distro_id"`
 		} `yaml:"system"`
@@ -66,11 +60,8 @@ func TestWriteSystemInfoPreservesOtherKeys(t *testing.T) {
 	if doc.WebLocal == nil || doc.WebLocal.Pod == nil || doc.WebLocal.Pod.Image != "web" {
 		t.Fatal("deploy node lost or corrupted")
 	}
-	if doc.Cache == nil || doc.Cache.Git == nil {
-		t.Fatal("cache section lost")
-	}
-	if _, ok := doc.Cache.Git.LatestTags["https://github.com/opencharly/example"]; !ok {
-		t.Fatal("cache entry lost")
+	if doc.Section["build"]["concurrency"] != 2 {
+		t.Fatal("the section of a plugin is lost")
 	}
 	if doc.System == nil || doc.System.Hostname != "testhost" || doc.System.DistroID != "fedora" {
 		t.Fatalf("system section wrong: %+v", doc.System)

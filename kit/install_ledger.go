@@ -7,9 +7,8 @@ package kit
 // lives in the `ledger:` section of the PER-HOST charly.yml
 // (~/.config/charly/charly.yml) — the single home for local system state
 // (deployments under `deploy:`, install records under `ledger:`, local system
-// info under `system:`, cache status under `cache:`). There is one file, one
-// schema, one validation path — no per-deploy JSON files under
-// ~/.config/charly/installed/.
+// info under `system:`). There is one file, one schema, one validation path — no
+// per-deploy JSON files under ~/.config/charly/installed/.
 //
 // Refcounting lives in the candy records: `deployed_by` is the set of deploy IDs
 // that include this candy. Uninstalling one deploy decrements the set; only when
@@ -74,25 +73,18 @@ type LedgerLock struct {
 }
 
 // LedgerTxLockPath returns the LEDGER TRANSACTION lock path for one LedgerPaths: the
-// config path + ".ledger.lock". This is NOT paths.LockFile, and the separation is load-bearing
-// (the deploy-del self-deadlock, RCA 2026-09-07): paths.LockFile guards the per-host charly.yml
-// read-modify-write — the SAME brief exclusion every writer of that FILE shares (mutateLedger here,
-// deploykit.MutateDeployConfig/SaveDeployConfig, spec/refs GitClient.save's cache section), all of
-// them now through spec/perhost's one lock, read and atomic write.
+// config path + ".ledger.lock". This is NOT paths.LockFile, and the separation is load-bearing:
+// paths.LockFile guards the per-host charly.yml read-modify-write — the SAME brief exclusion every
+// writer of that FILE shares (mutateLedger here, deploykit.MutateDeployConfig/SaveDeployConfig),
+// all of them through spec/perhost's one lock, read and atomic write.
 // The ledger TRANSACTION lock is a different logical resource: the deploy-del/add transaction
 // bracket (resolve → members-down → node-del-dispatch) holds it for the WHOLE operation —
-// minutes, network fetches included. Collapsing both onto charly.yml.lock made every in-process
-// nested config RMW under a transaction hold contend with the holder's own fd (flock is
-// per-open-file-description; two acquires of one path in ONE process conflict): the del's
-// resolve-phase GitClient.save and teardown-phase MutateDeployConfig each stalled the full
-// lockTimeout against the del's own transaction hold, silently dropping their writes — the cache
-// never persisted, so the next run re-stalled. Deterministic, 7/7-reproducible deploy-del hang.
+// minutes, network fetches included. flock is per-open-file-description, so two acquires of one
+// path in ONE process conflict: with charly.yml.lock for both, every config write inside a
+// transaction would wait for the transaction's own lock until perhost.LockWait, and fail.
 //
-// The dedicated file restores the genesis semantics (the pre-sdk ledger lock was a dedicated
-// ~/.config/charly/installed/.lock — NEVER the config lock): the transaction lock orders
-// deploy flows against EACH OTHER; brief config-file writers stay ordered by charly.yml.lock and
-// legitimately interleave inside a transaction (each RMW re-reads the current file under the
-// config lock and preserves the other sections).
+// The transaction lock orders whole transactions, the config lock the writes of the file; a
+// transaction takes the config lock only inside its own, never the other way round.
 func LedgerTxLockPath(paths *LedgerPaths) string {
 	return paths.ConfigFile + ".ledger.lock"
 }
@@ -567,7 +559,7 @@ func AddCandyDeploymentVia(exec spec.DeployExecutor, paths *LedgerPaths, candyNa
 		return err
 	}
 	// Read-modify-write the substrate's charly.yml: preserve every other key
-	// (deploy:, provides:, cache:, system:), update only the ledger: section.
+	// (deploy:, provides:, system:), update only the ledger: section.
 	out, err := mutateRemoteLedger(data, func(deploys map[string]DeployRecord, candies map[string]CandyRecord) (map[string]DeployRecord, map[string]CandyRecord, error) {
 		rec, ok := candies[candyName]
 		if !ok {

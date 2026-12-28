@@ -224,10 +224,8 @@ func collectEntitiesWithRemote(roots []Root, resolve RemoteResolver, scope RefSc
 			// Progress BEFORE the work, not after. The line names the ref about to be
 			// resolved, so a slow or stalled resolve is attributable to a specific repo
 			// rather than appearing as silence — and the caller can see the frontier
-			// shrinking. The download half already prints one line per repo (spec/refs'
-			// "Downloading %s:%s..."); without a matching line here, a corpus walk over
-			// a thousand refs reports nothing for its entire duration, which is what
-			// made a 20-35 minute walk read as a hang (opencharly/docs#162).
+			// shrinking. Without it, a corpus walk over a thousand refs reports nothing
+			// for its entire duration and reads as a hang.
 			fmt.Fprintf(os.Stderr, "charly: resolving %s (%d resolved, %d queued)\n", key, resolved, len(queue))
 			resolved++
 

@@ -127,8 +127,8 @@ func PruneEmptyProvides() DeployConfigSaveOption {
 // file. Follows the marshalNode-param precedent: the host-coupled leg is injected, not hard-wired.
 //
 // THE LOCK: this is the lock-held writer of the per-host config, not a bare one. Its runtime caller
-// is MutateDeployConfig (deploy_config_cycle.go), which holds deploykit's cycle lock — perhost.Lock, the SAME
-// `<path>.lock` every other per-host writer takes (the git-ref cache, the install ledger, the system
+// is MutateDeployConfig (deploy_config_cycle.go), which holds deploykit's cycle lock — perhost.Lock,
+// the SAME `<path>.lock` every other per-host writer takes (the install ledger, the system
 // populator). It therefore writes through perhost.Apply, the shared atomic mechanics, and does NOT
 // acquire the lock again: flock is per-open-file-description, so a second acquire in the same
 // process would wait for the first and fail at perhost.LockWait.
@@ -179,11 +179,10 @@ func SaveDeployConfig(dc *DeployConfig, marshalNode func(name string, node *Depl
 	// marshalNode callback.
 	//
 	// The per-host charly.yml is the SINGLE home for local system state: the deploy entries
-	// (`deploy:`), the git metadata cache (`cache:`), the install ledger (`ledger:`), and the
-	// local system info (`system:`). A deploy write must PRESERVE the other sections — the
-	// GitClient, the ledger, and the system populator write their own sections to the same file
-	// — so it updates only the provides/deploy keys of the CURRENT document, never clobbering
-	// cache/ledger/system. The file carries no schema stamp, only the authored/provides/deploy keys.
+	// (`deploy:`), the install ledger (`ledger:`) and the local system info (`system:`). A deploy
+	// write must PRESERVE the other sections — the ledger and the system populator write their
+	// own to the same file — so it updates only the provides/deploy keys of the CURRENT document, never clobbering
+	// ledger/system. The file carries no schema stamp, only the authored/provides/deploy keys.
 	return perhost.Apply(path, func(root *yaml.Node) (bool, error) {
 		// The fail-safe re-read runs INSIDE the locked section, so the check and the write see
 		// the same bytes: a config that passes here cannot have been replaced before the rename.

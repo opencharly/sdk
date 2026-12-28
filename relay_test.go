@@ -122,7 +122,7 @@ func TestResolveSendsDesignNodeInput(t *testing.T) {
 		return &pb.ResolveOutput{Resolve: []byte(`{"value":{"dir":"/cache/x"}}`)}, nil
 	}}
 	ex := NewInProcExecutor(client, "test")
-	in, err := NewNodeInput("web-node", testRefs(), spec.RefsDownloadInput{RepoPath: "github.com/o/r", Version: "v1"})
+	in, err := NewNodeInput("web-node", testRefs(), spec.PluginArtifactTransferRequest{Dir: "/layout", Ref: "github.com/o/r"})
 	if err != nil {
 		t.Fatalf("NewNodeInput: %v", err)
 	}

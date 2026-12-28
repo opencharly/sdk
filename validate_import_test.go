@@ -10,8 +10,6 @@ func TestSchemaValidatorComposesImportedSchema(t *testing.T) {
  #OciProbeAlt: {
     merge: {request!: {merge!: schema.#MergeRequest}}
     inspect_user: {request!: {inspect_user!: schema.#ImageUserInput}}
-    cache_push: {request!: {cache_push!: schema.#CacheTransferRequest}}
-    cache_pull: {request!: {cache_pull!: schema.#CacheTransferRequest}}
     plugin_push: {request!: {plugin_push!: schema.#PluginArtifactTransferRequest}}
     plugin_pull: {request!: {plugin_pull!: schema.#PluginArtifactTransferRequest}}
  }
@@ -28,9 +26,8 @@ func TestSchemaValidatorComposesImportedSchema(t *testing.T) {
 	}{
 		{"typed-inspect", `{"request":{"inspect_user":{"ref":"example.invalid/fixture:latest","uid":1000}}}`, true},
 		{"typed-merge", `{"request":{"merge":{"image_ref":"example.invalid/fixture:latest","max_mb":128,"max_total_mb":256,"engine":"fixture","dry_run":true}}}`, true},
-		{"typed-cache-pull", `{"request":{"cache_pull":{"dir":"/fixture/layout","ref":"example.invalid/fixture:latest"}}}`, true},
 		{"typed-plugin-push", `{"request":{"plugin_push":{"dir":"/fixture/layout","ref":"example.invalid/fixture:latest","platform":"linux/amd64"}}}`, true},
-		{"two-ops", `{"request":{"inspect_user":{"ref":"fixture","uid":1000},"cache_pull":{"dir":"/fixture/layout","ref":"fixture"}}}`, false},
+		{"two-ops", `{"request":{"inspect_user":{"ref":"fixture","uid":1000},"plugin_pull":{"dir":"/fixture/layout","ref":"fixture"}}}`, false},
 		{"legacy-env", `{"oci_op":"inspect-user","params":{"ref":"fixture","uid":1000}}`, false},
 		{"bad-uid", `{"request":{"inspect_user":{"ref":"fixture","uid":"1000"}}}`, false},
 	} {

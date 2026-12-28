@@ -70,13 +70,12 @@ deploy:
 }
 
 // TestLoadDeployFileFailsLoudlyWhenNothingParses pins the other half: a file that contributes no
-// deploy entry is an ERROR, never a silent success — the host-file keys (provides/cache/ledger/
+// deploy entry is an ERROR, never a silent success — the host-file keys (provides/ledger/
 // system/sidecar) are not deploy entries.
 func TestLoadDeployFileFailsLoudlyWhenNothingParses(t *testing.T) {
 	p := writeTemp(t, `
 system:
   hostname: a
-cache: {}
 `)
 	dc, err := LoadDeployFile(p)
 	if err == nil {
@@ -107,7 +106,7 @@ func TestLoadDeployFileAgreesWithTheWriterOnDeployKeys(t *testing.T) {
 default: {pod: {image: not-a-deploy}}
 section: {pod: {image: not-a-deploy}}
 clean: {pod: {image: not-a-deploy}}
-cache: {pod: {image: not-a-deploy}}
+ledger: {pod: {image: not-a-deploy}}
 web:
   pod: {image: web-image}
 `
