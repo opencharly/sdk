@@ -406,7 +406,7 @@ func attempt(ctx context.Context, timeout time.Duration, try func(context.Contex
 		return result
 	}
 	why := fmt.Sprintf("the step was cancelled before it ended: %v", context.Cause(ctx))
-	if context.Cause(ctx) == errStepTimeout {
+	if errors.Is(context.Cause(ctx), errStepTimeout) {
 		result.DeadlineExceeded = true
 		why = fmt.Sprintf("the step ran into its timeout of %s: it did not crash. One that needs longer declares a longer `timeout:`.", timeout)
 	}
