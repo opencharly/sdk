@@ -111,19 +111,31 @@ For `copy:` and `write:` tasks, if the destination's parent directory isn't alre
 Distro-version tag sections (`debian:13:`, `ubuntu:24.04:`, etc.) are resolved via first-match-wins on the image's `distro:` priority list. Tag sections use the primary format's **full** install template — so they can carry `repos:`, `keys:`, `options:`, and `package:`, not just packages alone. The generator reads each tag section's full YAML map via `sdk/deploykit/layer_model.go`'s `TagPkgConfig` (an alias of `spec.TagPkgConfig`) and its `Raw` map — `charly/layers.go` no longer holds that type.
 
 
-## Rendering a standalone native repository action
+## A `package_repo` action
 
-Render a validated `spec.ActionPackageRepo` with `deploykit.RenderHostPackageRepoCommand`
-at its position in the build plan. Do not turn it into a package install or set the
-check-bed `build_under_test` marker. The helper uses the selected format's existing
-`phase.install.host` cell and carries only the selected repository, its URL and its
-optional signing key. The selection bit is a private render input, never a candy field.
+A plugin that applies the IR calls `ospackage.Repository(manager, repo, key)` for a `spec.ActionPackageRepo`. It answers
+`file` and `command` actions for that package manager, which the plugin applies in their order like any other action
+(D-IR-1), or an error that names the entry. The function fetches nothing. The plugin gives it as `key` the bytes that the
+`gpgkey` address holds, armored or binary, and `nil` for an entry without a `gpgkey`. D-STORE-5 says how a download
+resolves.
 
-Use a Charly bundle whose native host cell implements the typed action. A nonempty
-result from an older bundle does not prove the action worked: verify the Debian
-key download and `signed-by`, and the selected RPM entry for both direct and vendor
-repository definitions, with existing signature checks unchanged. Compare an
-unselected repo and the existing check-bed and production package-render paths.
-No host cell, malformed template or empty output is an error for the typed action.
-A render-only regression neither executes the package manager nor proves installed
-image build and deployment.
+`<name>` is the key of the entry in `package_repo:`.
+
+| Manager | The repository | Its key | What trusts the key |
+|---|---|---|---|
+| `apt` | `/etc/apt/sources.list.d/charly-<name>.sources` | inside that file | this repository alone |
+| `dnf` | `/etc/yum.repos.d/charly-<name>.repo` | `/etc/pki/rpm-gpg/charly-<name>.asc` | the whole system, from the first install with `-y` that needs it |
+| `zypper` | `/etc/zypp/repos.d/charly-<name>.repo` | `/etc/pki/rpm-gpg/charly-<name>.asc` | the whole system: a `command` action imports it with `rpm --import` |
+| `pacman` | `/etc/pacman.d/charly-<name>.conf`, and an `Include` line for it in `/etc/pacman.conf` | `/etc/pacman.d/charly-<name>.asc` | the whole system: a `command` action adds it and signs it with `pacman-key --lsign-key` |
+
+- An apt address names the directory of a component, `<base>/dists/<suite>/<component>`, such as
+  `https://deb.nodesource.com/node_22.x/dists/nodistro/main`. An address without a suite or a component is refused, so a
+  flat repository cannot be written.
+- A dnf or zypper address of a `.repo` file is refused. Open that file and write the `baseurl` and the `gpgkey` of the
+  section you need.
+- The packages of an entry without a `gpgkey` are checked too, against the keys the system has. Where none of them fits,
+  the package manager refuses the repository or its packages.
+- Run `apt-get update` with `-o APT::Update::Error-Mode=any`. Without it, `update` ends with 0 when a repository cannot be
+  reached, and the install takes the distribution's package of the same name.
+- A plugin that removes a pacman repository deletes the `Include` line before the file: every pacman command fails while
+  the line names a file that is missing.
