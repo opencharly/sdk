@@ -56,7 +56,19 @@ Each record is **egress-validated** (`ValidateEgressValue` against `#DeployRecor
 
 ## The local document holds more than deployments
 
-The local `charly.yml` also carries `provides:`, `volume` nodes, `cache:`, `ledger:` and `system:`. A writer changes only the keys it owns, and `deploykit.CleanDeployEntry` removes the file only when the removed entry and `provides:` are all it held. A test of a writer or a cleaner starts from a document that also holds another writer's key and asserts that key survives.
+Besides the deployments, the local `charly.yml` holds keys that other code writes. Each writer changes its own keys only:
+
+| Writer | Its keys |
+|---|---|
+| `deploykit`, the deployments | each deployment by its name, and `provides:` |
+| the install ledger, `kit/install_ledger.go` | `ledger:` |
+| the host snapshot, `kit/system_info.go` | `system:` |
+
+A node of another kind, such as a `volume`, belongs to none of them, and each writer leaves it as it is.
+
+A test of a writer starts from a document that also holds a key of another writer, and asserts that this key survives.
+
+`deploykit.CleanDeployEntry` takes one deployment out. It deletes the file only if nothing but that deployment and `provides:` was in it.
 
 ## A volume fill does not wait when it has nothing to write
 

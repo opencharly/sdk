@@ -9,15 +9,11 @@ import (
 	"testing"
 )
 
-// TestCollectEntitiesRemote_ReportsResolutionProgress pins the diagnosability contract added for
-// opencharly/docs#162 and opencharly/spec#258.
+// TestCollectEntitiesRemote_ReportsResolutionProgress pins that a corpus walk says what it resolves.
 //
 // The corpus walk resolves the transitive closure of every @github ref it discovers — roughly a
-// thousand refs for the docs corpus — and each resolve is a network round trip. Before this line
-// existed the resolution half printed NOTHING, so the phase was indistinguishable from a hang: the
-// docs deploy step sat silent for tens of minutes, and characterising it took a SIGQUIT goroutine
-// dump rather than a log. The download half already printed one line per repo (spec/refs'
-// "Downloading %s:%s..."); this is the matching line for the resolve half.
+// thousand refs for the docs corpus — and each resolve is a network round trip. Without a line for
+// each, the phase cannot be told from a hang.
 //
 // The line is emitted BEFORE the resolve, which is the property that matters: the last line in the
 // log names the ref currently being worked on, so a stall is attributable to a specific repo. A
