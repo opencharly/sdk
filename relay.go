@@ -20,6 +20,7 @@ import (
 	"github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/transport"
 )
 
 // callHeaderCtxKey keys the served call's header on the call context.
@@ -534,6 +535,37 @@ func (e *Executor) Transition(ctx context.Context, key string, in spec.Transitio
 		return fmt.Errorf("sdk: transition %s: the reply carries more than one #Done", key)
 	}
 	return nil
+}
+
+// Realize asks core to realize a deployment (D-ROLE-7): core gets what the machine grants it, binds and claims it, and
+// has the driver of the node bring it to life. key is the key of the node's kind (`kind:pod`): a caller never selects
+// the driver. arm gets what the driver sends meanwhile (D-PROTO-10); an error of arm ends the call.
+func (e *Executor) Realize(ctx context.Context, key string, in spec.NodeRequest, arm Arm) (spec.RealizeOutput, error) {
+	payload, hdr, err := callerRequest(ctx, "realize", key, in.Identity, in)
+	if err != nil {
+		return spec.RealizeOutput{}, err
+	}
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	stream, err := e.client.Realize(ctx, &pb.RealizeInput{Realize: payload, HeaderJson: hdr})
+	if err := rowError("realize", key, err); err != nil {
+		return spec.RealizeOutput{}, err
+	}
+	answer, err := transport.StreamReply(stream, func(raw []byte) error {
+		var said spec.StreamWire
+		if err := climodel.DecodeReceivedJSON("#Stream", raw, &said); err != nil {
+			return fmt.Errorf("what core sends: %w", err)
+		}
+		return arm(said)
+	})
+	if err := rowError("realize", key, err); err != nil {
+		return spec.RealizeOutput{}, err
+	}
+	var realized spec.RealizeOutput
+	if err := climodel.DecodeReceivedJSON("#RealizeOutput", answer, &realized); err != nil {
+		return spec.RealizeOutput{}, fmt.Errorf("sdk: realize %s: the answer of core: %w", key, err)
+	}
+	return realized, nil
 }
 
 // Status asks core for the status of a deployment (D-ROLE-7): core asks the driver of the node, which reports its
