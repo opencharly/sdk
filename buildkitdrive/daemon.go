@@ -77,10 +77,14 @@ func Ensure(ctx context.Context, r Runner, opts DaemonOptions) (*Daemon, error) 
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := ConfigPath()
-	if err != nil {
-		return nil, err
-	}
+	return ensure(ctx, r, sock, stateRoot, opts, func(ctx context.Context, logPath string, args []string) error {
+		return startDaemon(ctx, logPath, args)
+	})
+}
+
+// ensure is Ensure for a daemon on this socket and state root, which start starts.
+func ensure(ctx context.Context, r Runner, sock, stateRoot string, opts DaemonOptions, start func(context.Context, string, []string) error) (*Daemon, error) {
+	cfg := filepath.Join(stateRoot, ConfigName)
 	d := &Daemon{Socket: sock, StateRoot: stateRoot, Config: cfg, MaxParallelism: opts.MaxParallelism}
 	// ⚑ ONE decision at a time per state root. Without this, two callers that both see no
 	// daemon both write the record and both start one; the loser dies on the daemon's own
@@ -131,7 +135,7 @@ func Ensure(ctx context.Context, r Runner, opts DaemonOptions) (*Daemon, error) 
 	// in a log beside its state root, which is also where a reader looks for the daemon's
 	// own startup diagnostics.
 	logPath := filepath.Join(stateRoot, LogName)
-	if err := startDaemon(ctx, logPath, args); err != nil {
+	if err := start(ctx, logPath, args); err != nil {
 		return nil, err
 	}
 	d.Started = true
@@ -255,19 +259,24 @@ func daemonEnv(environ []string) []string {
 // daemon (a unit test that needed rootlesskit, a user namespace and a socket would be a bed,
 // not a gate). The production value is the measured one.
 var startDaemon = func(ctx context.Context, logPath string, args []string) error {
+	return launch(ctx, RootlesskitBinary, daemonEnv(os.Environ()), logPath, args)
+}
+
+// launch starts a daemon that outlives the call, with this environment.
+func launch(ctx context.Context, binary string, env []string, logPath string, args []string) error {
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return fmt.Errorf("buildkitdrive: daemon log %s: %w", logPath, err)
 	}
 	defer func() { _ = logFile.Close() }() // the child keeps its own descriptor
-	cmd := exec.CommandContext(ctx, RootlesskitBinary, args...)
+	cmd := exec.CommandContext(ctx, binary, args...)
 	// The daemon outlives its caller, so it must not inherit the caller's identity:
 	// a CI runner kills every process that still carries the job's RUNNER_TRACKING_ID
 	// at job end.
-	cmd.Env = daemonEnv(os.Environ())
+	cmd.Env = env
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("buildkitdrive: start %s: %w", RootlesskitBinary, err)
+		return fmt.Errorf("buildkitdrive: start %s: %w", binary, err)
 	}
 	// Release rather than Wait: the daemon outlives this call by design, and releasing
 	// hands its reaping to init instead of leaving a zombie behind.
