@@ -329,9 +329,9 @@ func MergeEnvVars(existing, newVars map[string]string) map[string]string {
 // DeployConfig represents per-machine deployment overrides (~/.config/charly/charly.yml).
 // The value type IS spec.DeployConfig (spec/spec/deploy_config.go): every field is a spec.*
 // type, so it carries zero deploykit-only content. This is a zero-churn alias; the two pure
-// methods (Lookup/LookupKey) live with it. The three methods that reach sdk/kit
-// (DeployedContainerNames/HeldPublications/GlobalEnvForImage) stay
-// below as free functions (deploy_derive.go) — spec can never import sdk/kit.
+// methods (Lookup/LookupKey) live with it. What reaches sdk/kit
+// (DeployedContainerNames, GlobalEnvForImage) is a function of deploy_derive.go, because spec
+// cannot import sdk/kit.
 type DeployConfig = spec.DeployConfig
 
 // MergeDeployConfigs merges multiple DeployConfigs left-to-right. Later
