@@ -19,6 +19,8 @@ import (
 // real files, stands beside the store.
 type Store struct {
 	dir string
+	// runtime is the runtime root of the locks, empty for that of this host.
+	runtime string
 }
 
 // LayoutFile is the marker that makes a directory an OCI image layout, and therefore a store.
@@ -37,6 +39,12 @@ const indexFile = "index.json"
 // OpenStoreDir opens the store rooted at dir (an existing layout, or a path that becomes one with the
 // first write).
 func OpenStoreDir(dir string) *Store { return &Store{dir: dir} }
+
+// OpenIn opens the store that lives under a cache root, with its locks below a runtime root. It reads no root of
+// the environment, so it serves a caller that has none and asks core for both (D-PROTO-24).
+func OpenIn(cacheRoot, runtimeRoot string) *Store {
+	return &Store{dir: filepath.Join(cacheRoot, storeDirName), runtime: runtimeRoot}
+}
 
 // Open opens the store of this host.
 func Open() (*Store, error) {
@@ -93,9 +101,9 @@ func (s *Store) blobPath(dgst string) (string, error) {
 	return filepath.Join(s.dir, blobDir, alg, hexPart), nil
 }
 
-// staging returns the directory beside the store for what has not its place yet, and creates it. For the store of this
+// Staging returns the directory beside the store for what has not its place yet, and creates it. For the store of this
 // host it is StagingRoot. What a killed process leaves there is no part of the store, and `charly clean` may evict it.
-func (s *Store) staging() (string, error) {
+func (s *Store) Staging() (string, error) {
 	dir := filepath.Join(filepath.Dir(s.dir), stagingDirName)
 	return dir, os.MkdirAll(dir, privateDirMode)
 }
@@ -118,7 +126,7 @@ func (s *Store) replaceFile(dest string, data []byte) error {
 // layer or a disk is often gigabytes, so nothing is held in memory. With durable, the file is on the disk before it
 // has its place.
 func (s *Store) writeTemp(src io.Reader, mode os.FileMode, durable bool) (string, error) {
-	dir, err := s.staging()
+	dir, err := s.Staging()
 	if err != nil {
 		return "", err
 	}
@@ -411,7 +419,7 @@ func (s *Store) LinkBlob(dgst, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), privateDirMode); err != nil {
 		return err
 	}
-	staging, err := s.staging()
+	staging, err := s.Staging()
 	if err != nil {
 		return err
 	}

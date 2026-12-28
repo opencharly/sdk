@@ -184,6 +184,11 @@ type PullEnv struct {
 	LockRoot string
 	// LockWait bounds the wait for the volume node lock; zero uses the shared lock's default.
 	LockWait time.Duration
+	// CacheRoot is the cache root whose store a url arm downloads into. The caller asks core for it, as for
+	// LockRoot: a plugin starts without an environment (D-PROTO-24).
+	CacheRoot string
+	// RuntimeRoot is the runtime root the lock of a downloaded URL lives under, asked from core likewise.
+	RuntimeRoot string
 	// Refresh asks the server again for a url arm that no digest pins, and downloads a file again that is
 	// damaged in the store (D-STORE-5). It does nothing for a file the volume already
 	// has, except for an archive to extract.
@@ -437,10 +442,10 @@ func (e *pullExecutor) pullURL(ctx context.Context, alt spec.PullAlt) error {
 
 // download has the file of a url arm in the store and returns the path of its content there.
 func (e *pullExecutor) download(ctx context.Context, alt spec.PullAlt, secret string) (string, error) {
-	store, err := storekit.Open()
-	if err != nil {
-		return "", err
+	if e.env.CacheRoot == "" || e.env.RuntimeRoot == "" {
+		return "", fmt.Errorf("pull url %q: CacheRoot or RuntimeRoot is empty", alt.Url.Url)
 	}
+	store := storekit.OpenIn(e.env.CacheRoot, e.env.RuntimeRoot)
 	dgst, err := download.Get(ctx, store, download.Request{URL: string(alt.Url.Url), SHA256: string(alt.Url.Sha256),
 		Secret: secret, Refresh: e.env.Refresh, Logf: e.env.Logf})
 	if err != nil {

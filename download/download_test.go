@@ -229,7 +229,11 @@ func TestAFileTheServerDoesNotNameIsNotContinued(t *testing.T) {
 
 func TestAFileThatWasCompleteIsOnlyStored(t *testing.T) {
 	u := serve(t, "0123456789")
-	part, err := findPartial(u.URL + "/disk.qcow2")
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := findPartial(store, u.URL+"/disk.qcow2")
 	if err != nil {
 		t.Fatal(err)
 	}

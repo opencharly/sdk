@@ -67,7 +67,7 @@ func Get(ctx context.Context, store *storekit.Store, req Request) (string, error
 	if dgst, ok, err := stored(store, req); ok || err != nil {
 		return dgst, err
 	}
-	release, err := storekit.LockKey(Key(req.URL), lockWait)
+	release, err := store.LockKey(Key(req.URL), lockWait)
 	if err != nil {
 		return "", err
 	}
@@ -169,7 +169,7 @@ func record(store *storekit.Store, address, dgst, validator string) error {
 }
 
 func fetch(ctx context.Context, store *storekit.Store, req Request) (string, error) {
-	part, err := findPartial(req.URL)
+	part, err := findPartial(store, req.URL)
 	if err != nil {
 		return "", err
 	}
@@ -323,8 +323,8 @@ type partial struct {
 const partialSuffix = ".part"
 
 // findPartial returns what a download that ended early left of the file, if nobody else continues it.
-func findPartial(address string) (*partial, error) {
-	staging, err := storekit.StagingRoot()
+func findPartial(store *storekit.Store, address string) (*partial, error) {
+	staging, err := store.Staging()
 	if err != nil {
 		return nil, err
 	}
