@@ -442,10 +442,10 @@ func (e *pullExecutor) pullURL(ctx context.Context, alt spec.PullAlt) error {
 
 // download has the file of a url arm in the store and returns the path of its content there.
 func (e *pullExecutor) download(ctx context.Context, alt spec.PullAlt, secret string) (string, error) {
-	if e.env.CacheRoot == "" || e.env.RuntimeRoot == "" {
-		return "", fmt.Errorf("pull url %q: CacheRoot or RuntimeRoot is empty", alt.Url.Url)
+	store, err := storekit.OpenIn(e.env.CacheRoot, e.env.RuntimeRoot)
+	if err != nil {
+		return "", fmt.Errorf("pull url %q: %w", alt.Url.Url, err)
 	}
-	store := storekit.OpenIn(e.env.CacheRoot, e.env.RuntimeRoot)
 	dgst, err := download.Get(ctx, store, download.Request{URL: string(alt.Url.Url), SHA256: string(alt.Url.Sha256),
 		Secret: secret, Refresh: e.env.Refresh, Logf: e.env.Logf})
 	if err != nil {

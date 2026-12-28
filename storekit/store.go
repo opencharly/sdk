@@ -41,9 +41,12 @@ const indexFile = "index.json"
 func OpenStoreDir(dir string) *Store { return &Store{dir: dir} }
 
 // OpenIn opens the store that lives under a cache root, with its locks below a runtime root. It reads no root of
-// the environment, so it serves a caller that has none and asks core for both (D-PROTO-24).
-func OpenIn(cacheRoot, runtimeRoot string) *Store {
-	return &Store{dir: filepath.Join(cacheRoot, storeDirName), runtime: runtimeRoot}
+// the environment, so it serves a caller that has none and asks core for both (D-PROTO-24). Both are absolute.
+func OpenIn(cacheRoot, runtimeRoot string) (*Store, error) {
+	if !filepath.IsAbs(cacheRoot) || !filepath.IsAbs(runtimeRoot) {
+		return nil, fmt.Errorf("open a store: the cache root %q and the runtime root %q are not both absolute", cacheRoot, runtimeRoot)
+	}
+	return &Store{dir: filepath.Join(cacheRoot, storeDirName), runtime: runtimeRoot}, nil
 }
 
 // Open opens the store of this host.

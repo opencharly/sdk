@@ -368,7 +368,11 @@ func TestRunVolumePull_ADamagedStoredFileIsNotCopied(t *testing.T) {
 	if err := pull(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	blob, err := storekit.OpenIn(cache, t.TempDir()).BlobPath("sha256:" + sha256Hex(content))
+	store, err := storekit.OpenIn(cache, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := store.BlobPath("sha256:" + sha256Hex(content))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -855,13 +859,18 @@ func TestAPullCommandHasItsTimeout(t *testing.T) {
 	}
 }
 
-// TestRunVolumePull_AURLRowWithoutItsRootsFails: the executor reads no root from its environment (D-PROTO-24).
-func TestRunVolumePull_AURLRowWithoutAStoreFails(t *testing.T) {
-	env := testPullEnv(t.TempDir(), t.TempDir(), "/data")
-	env.CacheRoot = ""
-	_, err := RunVolumePull(t.Context(), VolumePullRequest{VolumeName: "v", Entries: []spec.Pull{urlPull("https://example.invalid/f", "", "")}, Env: env})
-	if err == nil || !strings.Contains(err.Error(), "RuntimeRoot is empty") {
-		t.Errorf("the pull answers %v", err)
+// TestRunVolumePull_AURLRowWithoutItsRootsFails: a url row fails when either root is missing.
+func TestRunVolumePull_AURLRowWithoutItsRootsFails(t *testing.T) {
+	for name, drop := range map[string]func(*PullEnv){
+		"cache":   func(e *PullEnv) { e.CacheRoot = "" },
+		"runtime": func(e *PullEnv) { e.RuntimeRoot = "" },
+	} {
+		env := testPullEnv(t.TempDir(), t.TempDir(), "/data")
+		drop(&env)
+		_, err := RunVolumePull(t.Context(), VolumePullRequest{VolumeName: "v", Entries: []spec.Pull{urlPull("https://example.invalid/f", "", "")}, Env: env})
+		if err == nil || !strings.Contains(err.Error(), "are not both absolute") {
+			t.Errorf("without the %s root the pull answers %v", name, err)
+		}
 	}
 }
 
