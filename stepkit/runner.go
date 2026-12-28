@@ -28,21 +28,13 @@ import (
 // VerifyOnly/…) would collide with same-named data fields (which is why the host-side plan and check contexts wrap a Runner), so the host builds it via NewRunner(cfg)
 // and reaches its state through methods — the genuinely-library-shaped API a plugin gets too.
 
-// runnerProbeNeverHangFallback is the defensive per-probe-attempt ceiling used only when the
-// host leaves cfg.ProbeTimeout zero. The host ALWAYS sets it from its readiness config
-// (loadedReadiness().PerAttemptFor), so this fallback is never hit on the real paths; it exists
-// so a bare NewRunner (a test / a plugin) still bounds a wedged probe. It is a constant of
-// this package, not a reference to core's, so stepkit stays standalone (the host owns its
-// own readiness table).
-const runnerProbeNeverHangFallback = 90 * time.Second
-
 // VenueResolver retargets a per-step venue (the `on:` modifier / venue swap) to a host executor,
 // its resolved variable env, and whether that env carries runtime state. venue→executor is the
 // host check_venue atom and the env is host var resolution — both stay core; Runner drives the
 // swap through this seam. An unknown venue returns a non-nil err.
 type VenueResolver func(venue string) (exec spec.CheckExecutor, env map[string]string, hasRuntime bool, err error)
 
-// RunnerConfig carries every field a Runner is built with. The host fills it in one literal; zero DialTimeout/ProbeTimeout/
+// RunnerConfig carries every field a Runner is built with. The host fills it in one literal; zero DialTimeout and
 // HTTPClient fall back to sensible defaults in NewRunner.
 type RunnerConfig struct {
 	Exec spec.CheckExecutor
@@ -88,9 +80,8 @@ type RunnerConfig struct {
 	TargetResolver VenueResolver
 
 	// Optional overrides — zero values take the NewRunner defaults.
-	DialTimeout  time.Duration
-	ProbeTimeout time.Duration
-	HTTPClient   *http.Client
+	DialTimeout time.Duration
+	HTTPClient  *http.Client
 }
 
 // Runner implements PlanContext — locked at compile time (the host also passes it, wrapped in a
@@ -129,14 +120,12 @@ type Runner struct {
 	// derive it. nil means every unresolved name is treated as UnresolvedConditional (a skip).
 	classifyUnresolved func(op *spec.Step, name string) UnresolvedClass
 
-	httpClient   *http.Client
-	dialTimeout  time.Duration
-	probeTimeout time.Duration
+	httpClient  *http.Client
+	dialTimeout time.Duration
 }
 
-// NewRunner constructs a Runner from cfg, applying defaults for a zero HTTPClient (10s),
-// DialTimeout (3s), and ProbeTimeout (the fallback ceiling; the host normally supplies its
-// readiness-derived value).
+// NewRunner constructs a Runner from cfg, applying defaults for a zero HTTPClient (10s)
+// and DialTimeout (3s).
 func NewRunner(cfg RunnerConfig) *Runner {
 	r := &Runner{
 		exec:                 cfg.Exec,
@@ -160,16 +149,12 @@ func NewRunner(cfg RunnerConfig) *Runner {
 		targetResolver:       cfg.TargetResolver,
 		httpClient:           cfg.HTTPClient,
 		dialTimeout:          cfg.DialTimeout,
-		probeTimeout:         cfg.ProbeTimeout,
 	}
 	if r.httpClient == nil {
 		r.httpClient = &http.Client{Timeout: 10 * time.Second}
 	}
 	if r.dialTimeout <= 0 {
 		r.dialTimeout = 3 * time.Second
-	}
-	if r.probeTimeout <= 0 {
-		r.probeTimeout = runnerProbeNeverHangFallback
 	}
 	return r
 }
@@ -231,23 +216,6 @@ func (r *Runner) ClassifyUnresolved(op *spec.Step, name string) UnresolvedClass 
 		return UnresolvedConditional
 	}
 	return r.classifyUnresolved(op, name)
-}
-
-// ProbeNeverHang is the per-probe-attempt never-hang ceiling for op. It is NOT the probe's
-// semantic timeout (the http client, dial timeout, a verb's own timeout:, and the retry: loop
-// all operate INSIDE it) — it is the kill-switch for a probe that wedges in its data phase.
-// A longer author-declared timeout: is honored over the floor so a slow probe is never cut short.
-func (r *Runner) ProbeNeverHang(op *spec.Step) time.Duration {
-	floor := r.probeTimeout
-	if floor <= 0 {
-		floor = runnerProbeNeverHangFallback
-	}
-	if op != nil && op.Timeout != "" {
-		if d, err := time.ParseDuration(op.Timeout); err == nil && d+30*time.Second > floor {
-			return d + 30*time.Second
-		}
-	}
-	return floor
 }
 
 // SwapVenue retargets the executor + env + image to op's per-step venue for the duration of one
@@ -322,15 +290,4 @@ func (r *Runner) Run(ctx context.Context, checks []spec.Step) []CheckResult {
 		results = append(results, RunOne(ctx, r, &checks[i]))
 	}
 	return results
-}
-
-// AnnotateNeverHangKill names the per-attempt never-hang bound in a step's failure
-// message. The exec layer reports only "process terminated by signal (signal: killed)",
-// which describes the mechanism of death and not its cause. The bound is known at the
-// moment the deadline fires, so the message states it.
-//
-// A legitimately slow step raises the ceiling with `timeout:`, which ProbeNeverHang
-// honours over the floor — the mechanism's own parameter, not a workaround.
-func AnnotateNeverHangKill(msg string, bound time.Duration) string {
-	return AnnotateNeverHangKillWithEvidence(msg, KillEvidence{Bound: bound})
 }
