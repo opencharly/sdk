@@ -1,8 +1,10 @@
 package llmkit
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -595,5 +597,72 @@ func TestChat_NonStringReasoningFails(t *testing.T) {
 	_, err := Chat(t.Context(), cfg, []openai.ChatCompletionMessageParamUnion{Text("hi")}, nil)
 	if err == nil || !strings.Contains(err.Error(), "reasoning_content") {
 		t.Fatalf("a non-string reasoning delta must fail naming its field, got: %v", err)
+	}
+}
+
+// thoughts are lines of reasoning of which no two are equal.
+func thoughts(size int) string {
+	var b strings.Builder
+	for i := 0; b.Len() < size; i++ {
+		fmt.Fprintf(&b, "Step %d: file %x changes line %d, and the rule asks for %x there.\n", i, sha256.Sum256([]byte{byte(i), byte(i >> 8)}), i*7919%1009, i*104729)
+	}
+	return b.String()
+}
+
+// reasons streams a reasoning in pieces, then the answer.
+func reasons(t *testing.T, text string) Config {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.Header().Set("Content-Type", "text/event-stream")
+		piece := func(delta map[string]any) error {
+			b, err := json.Marshal(sseChunk(delta))
+			if err != nil {
+				return err
+			}
+			if _, err := fmt.Fprintf(rw, "data: %s\n\n", b); err != nil {
+				return err
+			}
+			return http.NewResponseController(rw).Flush()
+		}
+		for from := 0; from < len(text); from += 1000 {
+			if piece(map[string]any{"reasoning": text[from:min(from+1000, len(text))]}) != nil {
+				return // the client ended the call
+			}
+		}
+		_ = piece(map[string]any{"content": "Verdict: PASS"})
+		_, _ = fmt.Fprint(rw, "data: [DONE]\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	cfg := Default()
+	cfg.BaseURL = srv.URL
+	return cfg
+}
+
+func TestChat_AModelThatRepeatsItselfIsStopped(t *testing.T) {
+	start := thoughts(50_000)
+	for what, loop := range map[string]string{
+		"a few lines": "The first way is not open.\nThe exception says only this.\nThe head stays the same.\n",
+		"one word":    "review ",
+	} {
+		cfg := reasons(t, start+strings.Repeat(loop, 20_000_000/len(loop)))
+		_, err := Chat(t.Context(), cfg, []openai.ChatCompletionMessageParamUnion{Text("hi")}, nil)
+		var repeated *RepetitionError
+		if !errors.As(err, &repeated) {
+			t.Fatalf("%s: the error is %T %v, want a *RepetitionError", what, err, err)
+		}
+		if n := len(repeated.Reasoning); !strings.HasPrefix(repeated.Reasoning, start) || n > len(start)+2*repetitionWindow {
+			t.Errorf("%s: the call ended after %d bytes of reasoning, %d of them before the loop", what, n, len(start))
+		}
+	}
+}
+
+func TestChat_AReasoningThatGoesOnIsNotStopped(t *testing.T) {
+	text := thoughts(300_000)
+	answer, err := Chat(t.Context(), reasons(t, text), []openai.ChatCompletionMessageParamUnion{Text("hi")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer.Reasoning != text || answer.Content == nil || *answer.Content != "Verdict: PASS" {
+		t.Errorf("%d of %d bytes of reasoning and the answer %v", len(answer.Reasoning), len(text), answer.Content)
 	}
 }
