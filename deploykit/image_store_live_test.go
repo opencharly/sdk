@@ -16,7 +16,10 @@ package deploykit
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -108,7 +111,7 @@ func TestImageStoreLiveAnnotationControl(t *testing.T) {
 	}
 
 	tag := fmt.Sprintf("2026.296.%d", time.Now().UnixNano()%10000)
-	ref, annotated, control := buildLiveArchive(t, ctx, t.TempDir(), tag)
+	ref, annotated, control, ids := buildLiveArchive(t, ctx, t.TempDir(), tag)
 
 	engines := []struct {
 		name   string
@@ -134,13 +137,10 @@ func TestImageStoreLiveAnnotationControl(t *testing.T) {
 				t.Fatalf("NewImageStore: %v", err)
 			}
 
-			// Start clean so a leftover image cannot satisfy the control.
-			if err := store.Remove(ctx, ref, tag); err != nil {
-				t.Fatalf("cleanup before the arm: %v", err)
-			}
-			t.Cleanup(func() {
-				_ = store.Remove(context.Background(), ref, tag)
-			})
+			// Start clean so a leftover image of this run (the podman import of the
+			// fixture) cannot satisfy the control.
+			removeLiveImages(t, store, ids)
+			t.Cleanup(func() { removeLiveImages(t, store, ids) })
 
 			// The CONTROL runs FIRST and doubles as the capability probe: it is
 			// the same image with a tag-only annotation. Two outcomes are
@@ -161,9 +161,7 @@ func TestImageStoreLiveAnnotationControl(t *testing.T) {
 			default:
 				t.Fatalf("control import failed for an unexpected reason: %v", controlErr)
 			}
-			if err := store.Remove(ctx, ref, tag); err != nil {
-				t.Fatalf("cleanup after the control: %v", err)
-			}
+			removeLiveImages(t, store, ids)
 
 			if err := store.Import(ctx, annotated, ref); err != nil {
 				t.Fatalf("annotated import: %v", err)
@@ -212,15 +210,21 @@ func TestIsUnsupportedOCILayout(t *testing.T) {
 }
 
 // buildLiveArchive creates the tiny source image locally (no registry, no
-// network) and returns the full ref plus the annotated and control archives.
-func buildLiveArchive(t *testing.T, ctx context.Context, dir, tag string) (ref, annotated, control string) {
+// network) and returns the full ref, the annotated and control archives, and
+// every id an engine can know them by (removeLiveImages).
+func buildLiveArchive(t *testing.T, ctx context.Context, dir, tag string) (ref, annotated, control string, ids []string) {
 	t.Helper()
 	ref = "localhost/w37-live:" + tag
 	base := dir + "/base.tar"
-	if err := os.WriteFile(dir+"/empty.tar", nil, 0o600); err != nil {
-		t.Fatalf("write empty rootfs tar: %v", err)
+	// Each run has content of its own: runs that import the same content at once
+	// get the same image id, and one would remove the image of another.
+	var rootfs bytes.Buffer
+	tw := tar.NewWriter(&rootfs)
+	header := tar.Header{Name: "run-" + rand.Text(), Typeflag: tar.TypeDir, Mode: 0o755}
+	if err := errors.Join(tw.WriteHeader(&header), tw.Close(), os.WriteFile(dir+"/rootfs.tar", rootfs.Bytes(), 0o600)); err != nil {
+		t.Fatalf("write rootfs tar: %v", err)
 	}
-	if _, code, stderr := hostRun(t, ctx, "podman", "import", dir+"/empty.tar", ref); code != 0 {
+	if _, code, stderr := hostRun(t, ctx, "podman", "import", dir+"/rootfs.tar", ref); code != 0 {
 		t.Fatalf("podman import: exit %d: %s", code, stderr)
 	}
 	t.Cleanup(func() {
@@ -229,17 +233,39 @@ func buildLiveArchive(t *testing.T, ctx context.Context, dir, tag string) (ref, 
 	if _, code, stderr := hostRun(t, ctx, "podman", "save", "--format", "oci-archive", "-o", base, ref); code != 0 {
 		t.Fatalf("podman save: exit %d: %s", code, stderr)
 	}
+	config, code, stderr := hostRun(t, ctx, "podman", "image", "inspect", "--format", "{{.Id}}", ref)
+	if code != 0 {
+		t.Fatalf("podman image inspect: exit %d: %s", code, stderr)
+	}
 	annotated = dir + "/annotated.tar"
 	control = dir + "/control.tar"
-	rewriteArchiveIndex(t, base, annotated, ref, tag)
-	rewriteArchiveIndex(t, base, control, "", tag)
-	return ref, annotated, control
+	manifest, annotatedIndex := rewriteArchiveIndex(t, base, annotated, ref, tag)
+	_, controlIndex := rewriteArchiveIndex(t, base, control, "", tag)
+	return ref, annotated, control, []string{strings.TrimSpace(config), manifest, annotatedIndex, controlIndex}
+}
+
+// removeLiveImages removes the images of this run from the store and fails when
+// one is left. It goes by id: containerd gives an archive that names no image
+// names of its own (`import:<tag>`, `import-<date>:<tag>`) and keeps the index of
+// every archive as an image too, so no name the test knows finds them.
+func removeLiveImages(t *testing.T, store ImageStore, ids []string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := store.Remove(ctx, ids...); err != nil {
+		t.Errorf("remove the images of this run: %v", err)
+	}
+	for _, id := range ids {
+		if left, err := store.Has(ctx, id); err != nil || left {
+			t.Errorf("image %s of this run after its removal: present=%v, err=%v", id, left, err)
+		}
+	}
 }
 
 // rewriteArchiveIndex copies src to dst, replacing every manifest's annotations
 // with the W3.7 pair. An empty imageName omits `io.containerd.image.name`, which
-// is the unannotated control.
-func rewriteArchiveIndex(t *testing.T, src, dst, imageName, tagOnly string) {
+// is the unannotated control. It returns the ids of the manifest and of the index.
+func rewriteArchiveIndex(t *testing.T, src, dst, imageName, tagOnly string) (manifest, index string) {
 	t.Helper()
 	in, err := os.Open(src)
 	if err != nil {
@@ -286,6 +312,8 @@ func rewriteArchiveIndex(t *testing.T, src, dst, imageName, tagOnly string) {
 			}
 			body = append(body, []byte("}}]}")...)
 			hdr.Size = int64(len(body))
+			manifest = strings.TrimPrefix(manifestDigest(t, body), "sha256:")
+			index = fmt.Sprintf("%x", sha256.Sum256(body))
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
 			t.Fatalf("write %s/%s header: %v", dst, hdr.Name, err)
@@ -294,6 +322,7 @@ func rewriteArchiveIndex(t *testing.T, src, dst, imageName, tagOnly string) {
 			t.Fatalf("write %s/%s: %v", dst, hdr.Name, err)
 		}
 	}
+	return manifest, index
 }
 
 // manifestDigest / manifestSize read the single descriptor podman wrote, so the
@@ -394,7 +423,7 @@ func TestImageStoreLiveRootfulIdentity(t *testing.T) {
 		if _, err := exec.LookPath("podman"); err != nil {
 			t.Skipf("rootful import arm: podman is absent (%v), so the archive fixture cannot be produced", err)
 		}
-		ref, annotated, _ := buildLiveArchive(t, ctx, t.TempDir(), fmt.Sprintf("2026.296.%d", time.Now().UnixNano()%10000))
+		ref, annotated, _, ids := buildLiveArchive(t, ctx, t.TempDir(), fmt.Sprintf("2026.296.%d", time.Now().UnixNano()%10000))
 		if err := store.Import(ctx, annotated, ref); err != nil {
 			t.Fatalf("rootful import: %v", err)
 		}
@@ -405,9 +434,7 @@ func TestImageStoreLiveRootfulIdentity(t *testing.T) {
 		if !present {
 			t.Fatalf("rootful import landed without addressing %q", ref)
 		}
-		if err := store.Remove(ctx, ref); err != nil {
-			t.Fatalf("rootful remove: %v", err)
-		}
+		removeLiveImages(t, store, ids)
 	} else {
 		t.Log("rootful import arm SKIPPED: the system daemon is a shared, non-disposable store (R6); set W37_LIVE_ROOTFUL_IMPORT=1 to prove the mutating leg")
 	}
