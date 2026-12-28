@@ -518,21 +518,25 @@ func (e *Executor) Transition(ctx context.Context, key string, in spec.Transitio
 	if err := rowError("transition", key, err); err != nil {
 		return err
 	}
-	raw := out.GetTransition()
+	return readDone("transition", key, out.GetTransition())
+}
+
+// readDone holds the answer of a method that results in nothing to #Done, an object with no field.
+func readDone(method, key string, raw []byte) error {
 	if len(raw) == 0 {
-		return fmt.Errorf("sdk: transition %s: the reply carries no #Done; core owes the result of the transition (D-ROLE-7)", key)
+		return fmt.Errorf("sdk: %s %s: the reply carries no #Done; core owes the result of the %s (D-ROLE-7)", method, key, method)
 	}
 	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '{' {
-		return fmt.Errorf("sdk: transition %s: the reply is not a #Done: an object with no field", key)
+		return fmt.Errorf("sdk: %s %s: the reply is not a #Done: an object with no field", method, key)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var done spec.Done
 	if err := dec.Decode(&done); err != nil {
-		return fmt.Errorf("sdk: transition %s: the reply is not a #Done: %w", key, err)
+		return fmt.Errorf("sdk: %s %s: the reply is not a #Done: %w", method, key, err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("sdk: transition %s: the reply carries more than one #Done", key)
+		return fmt.Errorf("sdk: %s %s: the reply carries more than one #Done", method, key)
 	}
 	return nil
 }
