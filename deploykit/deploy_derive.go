@@ -9,9 +9,10 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// deploy_derive.go — facts derived from a DeployConfig: the container names, what a deployment
-// publishes and the environment it gets. They are functions and no methods, because spec, which owns the type, cannot import
-// sdk/kit.
+// deploy_derive.go — what follows from the values of a deployment: its container name, what it
+// publishes, and the environment it gets. DeployedContainerNames and GlobalEnvForImage take the
+// DeployConfig as an argument and are no methods of it, because they need sdk/kit, and spec, which
+// owns the type, cannot import that.
 
 // DeployedContainerNames returns the sorted, de-duplicated container names for
 // every deploy entry.
