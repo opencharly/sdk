@@ -127,7 +127,11 @@ func clientOf(t *testing.T, server echoServer) func(key, input string, then ...s
 			return runResult{err: err}
 		}
 		for _, arm := range then {
-			if err := stream.Send(&pb.TerminalFrame{StreamJson: []byte(arm)}); err != nil {
+			err := stream.Send(&pb.TerminalFrame{StreamJson: []byte(arm)})
+			if errors.Is(err, io.EOF) {
+				break // the call has ended already, and Recv says how
+			}
+			if err != nil {
 				return runResult{err: err}
 			}
 		}
