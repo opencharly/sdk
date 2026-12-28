@@ -466,12 +466,12 @@ func callerRequest(ctx context.Context, method, key string, identity spec.Ref, i
 // answer (`invalid` for a form it does not name), so the sdk carries no second table of them. A
 // reply that is not the `build` reply for the form asked for is a protocol error, never an artifact.
 func (e *Executor) Build(ctx context.Context, key string, in spec.BuildRequest) (spec.BuildOutput, error) {
-	if !wordPattern.MatchString(in.Form) {
-		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: form %q is not a #Word", key, in.Form)
-	}
 	payload, hdr, err := callerRequest(ctx, "build", key, in.Identity, in)
 	if err != nil {
 		return spec.BuildOutput{}, err
+	}
+	if !wordPattern.MatchString(in.Form) {
+		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: form %q is not a #Word", key, in.Form)
 	}
 	out, err := e.client.Build(ctx, &pb.BuildInput{Build: payload, HeaderJson: hdr})
 	if err := rowError("build", key, err); err != nil {
@@ -506,12 +506,12 @@ func (e *Executor) Build(ctx context.Context, key string, in spec.BuildRequest) 
 // the state is a #Word; the closed set of target states is core's to answer (`invalid`), so the sdk
 // carries no second table of them.
 func (e *Executor) Transition(ctx context.Context, key string, in spec.TransitionRequest) error {
-	if !wordPattern.MatchString(in.To) {
-		return fmt.Errorf("sdk: transition %s: target state %q is not a #Word", key, in.To)
-	}
 	payload, hdr, err := callerRequest(ctx, "transition", key, in.Identity, in)
 	if err != nil {
 		return err
+	}
+	if !wordPattern.MatchString(in.To) {
+		return fmt.Errorf("sdk: transition %s: target state %q is not a #Word", key, in.To)
 	}
 	out, err := e.client.Transition(ctx, &pb.TransitionInput{Transition: payload, HeaderJson: hdr})
 	if err := rowError("transition", key, err); err != nil {

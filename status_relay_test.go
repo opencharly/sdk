@@ -57,15 +57,40 @@ func TestStatusTakesNoOtherAnswer(t *testing.T) {
 	}
 }
 
-// TestACallerRequestNamesANodeUnderItsKind: core is not asked anything else, for any method that starts one.
+// TestACallerRequestNamesANodeUnderItsKind: core is asked nothing else by any method that starts one, and only for a
+// call that is served. That is what the error says first, whatever else is wrong with the request.
 func TestACallerRequestNamesANodeUnderItsKind(t *testing.T) {
 	core := &statusCore{answer: `{"state":"running"}`}
-	for _, c := range []struct {
+	host := NewInProcExecutor(core, "")
+	starts := map[string]func(ctx context.Context, key string, identity spec.Ref) error{
+		"status": func(ctx context.Context, key string, identity spec.Ref) error {
+			_, err := host.Status(ctx, key, spec.NodeRequest{Identity: identity})
+			return err
+		},
+		"build": func(ctx context.Context, key string, identity spec.Ref) error {
+			_, err := host.Build(ctx, key, spec.BuildRequest{Identity: identity, Form: "No Word"})
+			return err
+		},
+		"transition": func(ctx context.Context, key string, identity spec.Ref) error {
+			return host.Transition(ctx, key, spec.TransitionRequest{Identity: identity, To: "No Word"})
+		},
+	}
+	for name, c := range map[string]struct {
+		ctx      context.Context
 		key      string
 		identity spec.Ref
-	}{{"driver:podman", "web"}, {"pod", "web"}, {"", "web"}, {"kind:pod", ""}, {"kind:pod", "kind:pod"}, {"kind:pod", "/tmp/web"}} {
-		if status, err := NewInProcExecutor(core, "").Status(relayTestCtx(), c.key, spec.NodeRequest{Identity: c.identity}); err == nil {
-			t.Errorf("%q of %q: %+v, want an error", c.key, c.identity, status)
+		want     string
+	}{
+		"the key of a driver": {relayTestCtx(), "driver:podman", "web", "call-header key"},
+		"no key at all":       {relayTestCtx(), "pod", "web", "call-header key"},
+		"no node":             {relayTestCtx(), "kind:pod", "", "identity"},
+		"a path for a node":   {relayTestCtx(), "kind:pod", "/tmp/web", "identity"},
+		"a call nobody made":  {t.Context(), "kind:pod", "web", "D-PROTO-12"},
+	} {
+		for method, start := range starts {
+			if err := start(c.ctx, c.key, c.identity); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s with %s: %v, want an error with %q", method, name, err, c.want)
+			}
 		}
 	}
 	if len(core.asked) != 0 {
