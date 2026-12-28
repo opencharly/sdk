@@ -36,6 +36,8 @@ type OCILayout struct {
 	ID string
 	// Dir is the layout root — the directory holding `oci-layout` and `index.json`.
 	Dir string
+	// Digest is the image of the layout that a Containerfile reaches as `FROM <ID>`; empty, it reaches none so.
+	Digest string
 }
 
 // ParseOCILayoutSpec parses an `id=path/to/layout` specification, the form buildctl's
