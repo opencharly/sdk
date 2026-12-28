@@ -26,7 +26,7 @@ Canonical files:
 - `sdk.go`, `describe.go`, `verb.go`, `executor.go`, `relay.go` — the root-package
   serve surface, the `describe` answer, the host-descriptor executor client and the
   streaming primitives.
-- `kit/`, `deploykit/`, `buildkit/`, `enginekit/`, `agentkit/`,
+- `kit/`, `yamledit/`, `deploykit/`, `buildkit/`, `enginekit/`, `agentkit/`,
   `vmshared/` — the per-surface mechanism packages.
 - `.github/workflows/ci.yml` — the Go gates (gofmt, vet, test, cross-compile
   matrix for `amd64`, `arm64`, `arm`, `386`).

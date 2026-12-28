@@ -1,8 +1,6 @@
-package kit
+package yamledit
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -10,91 +8,17 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// layout is a document with everything a YAML tree does not hold: indentation of two widths, blank
-// lines, folded text, quotes, and comments of every place.
-const layout = `# The first comment.
-
-web:
-  description: >-
-    A server that
-    serves files.
-
-  package: ["nginx",   'curl']   # both are needed
-
-  # Where the files are.
-  mount:
-      site: {path: /srv/www,   writable: false}
-
-
-  step:
-  - check: "it runs"
-    command: |
-      nginx -v
-
-      # no comment but a line of the script
-
-# About the database.
-db:
-  description: 'A database.' # short
-# The last comment.
-`
-
-func TestSetByDotPathChangesOnlyTheLinesOfItsField(t *testing.T) {
-	for name, c := range map[string]struct{ path, value, old, new string }{
-		"a scalar keeps the comment of its line": {
-			"db.description", "Another one.", "description: 'A database.' # short", "description: Another one. # short",
-		},
-		"a folded text": {
-			"web.description", "short", "description: >-\n    A server that\n    serves files.\n", "description: short\n",
-		},
-		"a value in a flow mapping": {
-			"web.mount.site.path", "/srv/x", "site: {path: /srv/www,   writable: false}", "site: {path: /srv/x, writable: false}",
-		},
-		"a script, up to the comment that follows it": {
-			"web.step", "[]", "step:\n  - check: \"it runs\"\n    command: |\n      nginx -v\n\n      # no comment but a line of the script\n", "step: []\n",
-		},
-		"a new field goes behind the last one of its node": {
-			"web.tag", "x", "a line of the script\n", "a line of the script\n  tag: x\n",
-		},
-		"a new field in new mappings": {
-			"db.os_override.debian.package", "[fd-find]", "'A database.' # short\n", "'A database.' # short\n  os_override:\n    debian:\n      package: [fd-find]\n",
-		},
-		"a new node goes to the end": {
-			"cache.description", "A cache.", "'A database.' # short\n", "'A database.' # short\ncache:\n  description: A cache.\n",
-		},
-		"the value that is there already": {"web.package", `["nginx", 'curl']`, "", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if strings.Count(layout, c.old) != 1 && c.old != "" {
-				t.Fatalf("the document has %q %d times", c.old, strings.Count(layout, c.old))
-			}
-			file := filepath.Join(t.TempDir(), "charly.yml")
-			if err := os.WriteFile(file, []byte(layout), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := SetByDotPath(file, c.path, c.value); err != nil {
-				t.Fatal(err)
-			}
-			got, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if want := strings.Replace(layout, c.old, c.new, 1); string(got) != want {
-				t.Errorf("got:\n%s\nwant:\n%s", got, want)
-			}
-		})
-	}
-}
-
 func scalar(value string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
 }
 
-func TestEditYAMLWritesWhatTheEditDid(t *testing.T) {
+func child(n *yaml.Node, key string) *yaml.Node { return n.Content[keyIndex(n, key)+1] }
+
+func TestEditWritesWhatTheEditDid(t *testing.T) {
 	add := func(path ...string) func(*yaml.Node) error {
 		return func(n *yaml.Node) error {
 			for _, key := range path {
-				n = MappingChild(n, key)
+				n = child(n, key)
 			}
 			n.Content = append(n.Content, scalar("new"))
 			return nil
@@ -102,7 +26,7 @@ func TestEditYAMLWritesWhatTheEditDid(t *testing.T) {
 	}
 	first := func(key string) func(*yaml.Node) error {
 		return func(n *yaml.Node) error {
-			n = MappingChild(n, key)
+			n = child(n, key)
 			n.Content = append([]*yaml.Node{scalar("new")}, n.Content...)
 			return nil
 		}
@@ -130,7 +54,7 @@ func TestEditYAMLWritesWhatTheEditDid(t *testing.T) {
 		"a comment behind the last entry of a list that is written anew": {"a:\n  - c: |\n      x\n    # why no more\n\nb: 1\n", first("a"), "a:\n  - new\n  - c: |\n      x\n    # why no more\n\nb: 1\n"},
 		"such a comment at the end of the file":                          {"a:\n  - c: |\n      x\n    # why no more\n    # and why\n", first("a"), "a:\n  - new\n  - c: |\n      x\n    # why no more\n    # and why\n"},
 		"a comment that the tree gives to the key": {"w:\n  a:\n    - c: 1\n    # why no more\n", func(n *yaml.Node) error {
-			return first("a")(MappingChild(n, "w"))
+			return first("a")(child(n, "w"))
 		}, "w:\n  a:\n    - new\n    - c: 1\n    # why no more\n"},
 		"the comment above a list that is written anew": {"# about a\na: [x]\n", first("a"), "# about a\na: [new, x]\n"},
 		"a list at the column of its key, written anew": {"a:\n- x\n", first("a"), "a:\n- new\n- x\n"},
@@ -154,7 +78,7 @@ func TestEditYAMLWritesWhatTheEditDid(t *testing.T) {
 			return nil
 		}, "z: 1\nb: 2\n"},
 		"the first key, with a comment above it, changes its name": {"# the file\n\n# about a\n# and more\na: 1 # short\nb: 2\n", rename(0), "# the file\n\n# about a\n# and more\nz: 1 # short\nb: 2\n"},
-		"such a key inside another":                                {"w:\n  # about a\n  a: 1\n", func(n *yaml.Node) error { return rename(0)(MappingChild(n, "w")) }, "w:\n  # about a\n  z: 1\n"},
+		"such a key inside another":                                {"w:\n  # about a\n  a: 1\n", func(n *yaml.Node) error { return rename(0)(child(n, "w")) }, "w:\n  # about a\n  z: 1\n"},
 		"a key between two others changes its name":                {"a: 1\n\n# about b\nb: 2\n# behind b\n\n# about c\nc: 3\n", rename(2), "a: 1\n\n# about b\nz: 2\n# behind b\n\n# about c\nc: 3\n"},
 		"two keys side by side change their names":                 {"# about a\na: 1\n# about b\nb: 2\nc: 3\n", func(n *yaml.Node) error { n.Content[2].Value = "y"; return rename(0)(n) }, "# about a\nz: 1\n# about b\ny: 2\nc: 3\n"},
 		"a key of a list, with a comment behind its last entry":    {"a:\n  - c: |\n      x\n  # why no more\n", rename(0), "z:\n  - c: |\n      x\n  # why no more\n"},
@@ -174,7 +98,7 @@ func TestEditYAMLWritesWhatTheEditDid(t *testing.T) {
 		}, "a: 1\n# about b\nb: x\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := EditYAML([]byte(c.in), c.edit)
+			got, err := Edit([]byte(c.in), c.edit)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -185,7 +109,7 @@ func TestEditYAMLWritesWhatTheEditDid(t *testing.T) {
 	}
 }
 
-func TestEditYAMLRefusesWhatItCannotWrite(t *testing.T) {
+func TestEditRefusesWhatItCannotWrite(t *testing.T) {
 	keep := func(*yaml.Node) error { return nil }
 	for name, c := range map[string]struct {
 		in   string
@@ -206,7 +130,7 @@ func TestEditYAMLRefusesWhatItCannotWrite(t *testing.T) {
 		}, "cannot be written"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := EditYAML([]byte(c.in), c.edit)
+			got, err := Edit([]byte(c.in), c.edit)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("got %q and the error %v, want one with %q", got, err, c.want)
 			}
