@@ -160,26 +160,6 @@ func NewNodeInput(identity spec.Ref, reference map[string]spec.Resolved, body an
 	return spec.NodeInput{Identity: identity, Body: b, Reference: reference}, nil
 }
 
-// MigrateInput is DESIGN's #MigrateInput: the identity of the authored node being migrated and its
-// body under the kind's schema.
-type MigrateInput struct {
-	Identity spec.Ref    `json:"identity"`
-	Body     spec.Opaque `json:"body"`
-}
-
-// NewMigrateInput builds DESIGN's #MigrateInput from the caller's authored node identity and the
-// migration body.
-func NewMigrateInput(identity spec.Ref, body any) (MigrateInput, error) {
-	if err := validateIdentity(identity); err != nil {
-		return MigrateInput{}, err
-	}
-	b, err := opaqueBody("migrate input", body)
-	if err != nil {
-		return MigrateInput{}, err
-	}
-	return MigrateInput{Identity: identity, Body: b}, nil
-}
-
 // CallInput is DESIGN's #CallInput: an api method's request payload. The api `call` row is not a
 // kind row, so its input carries no node identity.
 type CallInput struct {
@@ -287,38 +267,6 @@ func (e *Executor) Check(ctx context.Context, key string, in spec.CheckInput) (s
 	return reply, nil
 }
 
-// Venue asks core to relay the method table's `venue` row to key and returns the resolved venue
-// output (DESIGN #VenueOutput: the venue and its accesses, with the typed display endpoint
-// D-VENUE-5 carries). Its payload is DESIGN's #NodeInput and the reply is the row's #VenueOutput;
-// the request is authorized by core from the call header and socket, never by the header key
-// alone (D-PROTO-12).
-func (e *Executor) Venue(ctx context.Context, key string, in spec.NodeInput) (spec.VenueOutput, error) {
-	if err := validateNodeInput(in); err != nil {
-		return nil, err
-	}
-	payload, err := json.Marshal(in)
-	if err != nil {
-		return nil, fmt.Errorf("sdk: venue %s: marshal node input: %w", key, err)
-	}
-	hdr, err := relayHeader(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	out, err := e.client.Venue(ctx, &pb.VenueInput{Venue: payload, HeaderJson: hdr})
-	if err := rowError("venue", key, err); err != nil {
-		return nil, err
-	}
-	raw := out.GetVenue()
-	if len(raw) == 0 {
-		return nil, fmt.Errorf("sdk: venue %s: empty #VenueOutput reply (the row must carry the resolved venue)", key)
-	}
-	var reply spec.VenueOutput
-	if err := json.Unmarshal(raw, &reply); err != nil {
-		return nil, fmt.Errorf("sdk: venue %s: decode reply: %w", key, err)
-	}
-	return reply, nil
-}
-
 // Call asks core to relay the `call` row to an api key (D-API-1, §5) and returns the api's reply
 // as JSON. Its payload is DESIGN's #CallInput.
 func (e *Executor) Call(ctx context.Context, key string, in CallInput) ([]byte, error) {
@@ -346,38 +294,6 @@ func (e *Executor) Call(ctx context.Context, key string, in CallInput) ([]byte, 
 		}
 	}
 	return reply.Reply, nil
-}
-
-// Migrate asks core to relay the `migrate` row to key and returns the migrated body as JSON. Its
-// payload is DESIGN's #MigrateInput: the caller's authored node identity and the node body.
-func (e *Executor) Migrate(ctx context.Context, key string, in MigrateInput) ([]byte, error) {
-	if err := validateIdentity(in.Identity); err != nil {
-		return nil, err
-	}
-	if in.Body == nil {
-		return nil, fmt.Errorf("sdk: migrate %s: node %q: body is required (#Opaque)", key, in.Identity)
-	}
-	payload, err := json.Marshal(in)
-	if err != nil {
-		return nil, fmt.Errorf("sdk: migrate %s: marshal input: %w", key, err)
-	}
-	hdr, err := relayHeader(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	out, err := e.client.Migrate(ctx, &pb.MigrateInput{Migrate: payload, HeaderJson: hdr})
-	if err := rowError("migrate", key, err); err != nil {
-		return nil, err
-	}
-	var reply struct {
-		Body json.RawMessage `json:"body"`
-	}
-	if raw := out.GetMigrate(); len(raw) > 0 {
-		if err := json.Unmarshal(raw, &reply); err != nil {
-			return nil, fmt.Errorf("sdk: migrate %s: decode reply: %w", key, err)
-		}
-	}
-	return reply.Body, nil
 }
 
 // Project asks core for the `project` host row: the resolved project for an identity (D-PROTO-13).
@@ -572,23 +488,48 @@ func (e *Executor) Realize(ctx context.Context, key string, in spec.NodeRequest,
 	return realized, nil
 }
 
-// Status asks core for the status of a deployment (D-ROLE-7): core asks the driver of the node, which reports its
-// state, and the revision that is active or admitted. key is the key of the node's kind (`kind:pod`): a caller never
-// selects the driver. An answer that is no #StatusOutput is an error, never a state.
+// Status asks core for the status of a deployment (D-ROLE-10): core asks the driver of the node, which reports its
+// state, and the revision that is active or admitted. An answer that is no #StatusOutput is an error, never a state.
 func (e *Executor) Status(ctx context.Context, key string, in spec.NodeRequest) (spec.StatusOutput, error) {
-	payload, hdr, err := callerRequest(ctx, "status", key, in.Identity, in)
+	return askNode[spec.StatusOutput](ctx, "status", key, in, func(payload, header []byte) ([]byte, error) {
+		out, err := e.client.Status(ctx, &pb.StatusInput{Status: payload, HeaderJson: header})
+		return out.GetStatus(), err
+	})
+}
+
+// Venue asks core for the venue of a deployment and what gives access to it (D-ROLE-10, D-VENUE-2).
+func (e *Executor) Venue(ctx context.Context, key string, in spec.NodeRequest) (spec.VenueOutput, error) {
+	return askNode[spec.VenueOutput](ctx, "venue", key, in, func(payload, header []byte) ([]byte, error) {
+		out, err := e.client.Venue(ctx, &pb.VenueInput{Venue: payload, HeaderJson: header})
+		return out.GetVenue(), err
+	})
+}
+
+// Migrate asks core to have the newest release of the kind's plugin rewrite a node, and to write what it answers
+// (D-ROLE-10, D-SCH-5). The answer says what changed.
+func (e *Executor) Migrate(ctx context.Context, key string, in spec.NodeRequest) (spec.MigrateOutput, error) {
+	return askNode[spec.MigrateOutput](ctx, "migrate", key, in, func(payload, header []byte) ([]byte, error) {
+		out, err := e.client.Migrate(ctx, &pb.MigrateInput{Migrate: payload, HeaderJson: header})
+		return out.GetMigrate(), err
+	})
+}
+
+// askNode sends core a request that names nothing but a node, and holds the answer to the method's output. key is the
+// key of the node's kind (`kind:pod`): a caller never selects the driver.
+func askNode[Output any](ctx context.Context, method, key string, in spec.NodeRequest, send func(payload, header []byte) ([]byte, error)) (Output, error) {
+	var none, output Output
+	payload, header, err := callerRequest(ctx, method, key, in.Identity, in)
 	if err != nil {
-		return spec.StatusOutput{}, err
+		return none, err
 	}
-	out, err := e.client.Status(ctx, &pb.StatusInput{Status: payload, HeaderJson: hdr})
-	if err := rowError("status", key, err); err != nil {
-		return spec.StatusOutput{}, err
+	raw, err := send(payload, header)
+	if err := rowError(method, key, err); err != nil {
+		return none, err
 	}
-	var status spec.StatusOutput
-	if err := climodel.DecodeReceivedJSON("#StatusOutput", out.GetStatus(), &status); err != nil {
-		return spec.StatusOutput{}, fmt.Errorf("sdk: status %s: the answer of core: %w", key, err)
+	if err := climodel.DecodeReceivedJSON("#"+strings.ToUpper(method[:1])+method[1:]+"Output", raw, &output); err != nil {
+		return none, fmt.Errorf("sdk: %s %s: the answer of core: %w", method, key, err)
 	}
-	return status, nil
+	return output, nil
 }
 
 // Step asks core for the `step` host row: core runs a command's authored steps against a node of

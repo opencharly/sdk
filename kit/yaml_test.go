@@ -110,3 +110,79 @@ func TestSetByDotPath_RejectsScalarDescend(t *testing.T) {
 		t.Errorf("expected 'expected mapping' error; got: %v", err)
 	}
 }
+
+// layout is a document with everything a YAML tree does not hold: indentation of two widths, blank
+// lines, folded text, quotes, and comments of every place.
+const layout = `# The first comment.
+
+web:
+  description: >-
+    A server that
+    serves files.
+
+  package: ["nginx",   'curl']   # both are needed
+
+  # Where the files are.
+  mount:
+      site: {path: /srv/www,   writable: false}
+
+
+  step:
+  - check: "it runs"
+    command: |
+      nginx -v
+
+      # no comment but a line of the script
+
+# About the database.
+db:
+  description: 'A database.' # short
+# The last comment.
+`
+
+func TestSetByDotPathChangesOnlyTheLinesOfItsField(t *testing.T) {
+	for name, c := range map[string]struct{ path, value, old, new string }{
+		"a scalar keeps the comment of its line": {
+			"db.description", "Another one.", "description: 'A database.' # short", "description: Another one. # short",
+		},
+		"a folded text": {
+			"web.description", "short", "description: >-\n    A server that\n    serves files.\n", "description: short\n",
+		},
+		"a value in a flow mapping": {
+			"web.mount.site.path", "/srv/x", "site: {path: /srv/www,   writable: false}", "site: {path: /srv/x, writable: false}",
+		},
+		"a script, up to the comment that follows it": {
+			"web.step", "[]", "step:\n  - check: \"it runs\"\n    command: |\n      nginx -v\n\n      # no comment but a line of the script\n", "step: []\n",
+		},
+		"a new field goes behind the last one of its node": {
+			"web.tag", "x", "a line of the script\n", "a line of the script\n  tag: x\n",
+		},
+		"a new field in new mappings": {
+			"db.os_override.debian.package", "[fd-find]", "'A database.' # short\n", "'A database.' # short\n  os_override:\n    debian:\n      package: [fd-find]\n",
+		},
+		"a new node goes to the end": {
+			"cache.description", "A cache.", "'A database.' # short\n", "'A database.' # short\ncache:\n  description: A cache.\n",
+		},
+		"the value that is there already": {"web.package", `["nginx", 'curl']`, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if strings.Count(layout, c.old) != 1 && c.old != "" {
+				t.Fatalf("the document has %q %d times", c.old, strings.Count(layout, c.old))
+			}
+			file := filepath.Join(t.TempDir(), "charly.yml")
+			if err := os.WriteFile(file, []byte(layout), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := SetByDotPath(file, c.path, c.value); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := strings.Replace(layout, c.old, c.new, 1); string(got) != want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
