@@ -105,16 +105,12 @@ func DeploymentVolumeIdentity(box, instance string) string {
 }
 
 // RealizedVolumeName returns the D-VOL-3 realized name of the volume a deployment mount targets.
-// A mount naming a top-level node uses that node's foreign name; a mount with no name realizes
+// A mount that names a volume node uses that node's foreign name; a mount with no name realizes
 // the implicit inner node `<deployment>.<mountKey>` (DESIGN §17.8). deploymentIdentity is the
 // dotted node identity; the D-NEST-4 foreign name replaces each dot with "--".
 func RealizedVolumeName(deploymentIdentity, mountKey string, mount spec.Mount) (string, error) {
-	if mount.Name != nil {
-		name, ok := mount.Name.(string)
-		if !ok || name == "" {
-			return "", fmt.Errorf("mount %q: name must be a non-empty string or null, got %T", mountKey, mount.Name)
-		}
-		return foreignName(name), nil
+	if mount.Name != "" {
+		return foreignName(string(mount.Name)), nil
 	}
 	if deploymentIdentity == "" {
 		return "", fmt.Errorf("mount %q: the implicit volume needs the deployment identity", mountKey)
