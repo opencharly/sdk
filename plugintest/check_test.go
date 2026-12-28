@@ -45,8 +45,8 @@ func TestAVerbObservesInTheVenue(t *testing.T) {
 func TestAVenueWithoutTheAccessRunsNothing(t *testing.T) {
 	plugin := plugintest.Start(t, "./testdata/verb", plugintest.NewVenue("venue shell does not serve exec"))
 	seen, failed := plugintest.Check(t.Context(), t, plugin, "script", map[string]any{"script": "true"}, nil)
-	if !strings.HasPrefix(failed, "denied: ") || seen.ExitStatus != 0 || seen.Stdout != "" {
-		t.Errorf("observed %+v, error %q; want denied", seen, failed)
+	if !strings.HasPrefix(failed, "invalid: ") || seen.ExitStatus != 0 || seen.Stdout != "" {
+		t.Errorf("observed %+v, error %q; want invalid", seen, failed)
 	}
 }
 
@@ -68,7 +68,7 @@ func TestAVerbReachesAnEndpointOfTheStack(t *testing.T) {
 	}
 
 	closed := plugintest.Start(t, "./testdata/verb", plugintest.NewVenue("venue shell does not serve forward"))
-	if seen, failed := plugintest.Check(t.Context(), t, closed, "script", map[string]any{"endpoint": "db"}, with); !strings.HasPrefix(failed, "denied: ") {
+	if seen, failed := plugintest.Check(t.Context(), t, closed, "script", map[string]any{"endpoint": "db"}, with); !strings.HasPrefix(failed, "invalid: ") {
 		t.Errorf("a venue without forward: observed %+v, error %q", seen, failed)
 	}
 }

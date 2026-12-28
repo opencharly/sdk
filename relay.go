@@ -433,7 +433,7 @@ func (e *Executor) Closure(ctx context.Context) (spec.ClosureOutput, error) {
 
 // validateKindKey refuses a call-header key that is not the key of the node's kind (`kind:<word>`):
 // D-ROLE-7 permits a caller request only under that key, and answers a `driver:` key, a bare word
-// or an identity `denied`.
+// or an identity `invalid`.
 func validateKindKey(method, key string) error {
 	if kind, ok := strings.CutPrefix(key, "kind:"); !ok || !wordPattern.MatchString(kind) {
 		return fmt.Errorf("sdk: %s %q: the call-header key is the key of the node's kind (`kind:<word>`), never a driver key or an identity (D-ROLE-7)", method, key)
@@ -462,7 +462,7 @@ func callerRequest(ctx context.Context, method, key string, identity spec.Ref, i
 // returns the artifact core's stage sequencer built. It never sends the #BuildInput core derives
 // for the kind's owner (`start`, `ir`): no call on this type takes one, so a plain request for
 // `build` cannot be sent. key is the call-header target, the key of the node's kind (`kind:pod`),
-// never the identity and never a `driver:` key, which core answers `denied`. The sdk checks that the
+// never the identity and never a `driver:` key, which core answers `invalid`. The sdk checks that the
 // key is a kind key, the identity a #Ref and the form a #Word; the closed set of forms is core's to
 // answer (`invalid` for a form it does not name), so the sdk carries no second table of them. A
 // reply that is not the `build` reply for the form asked for is a protocol error, never an artifact.
@@ -503,7 +503,7 @@ func (e *Executor) Build(ctx context.Context, key string, in spec.BuildRequest) 
 // #TransitionInput core derives for the driver's owner, and no call on this type takes one, so a
 // plain request for `transition` cannot be sent. key is the call-header target, the key of the
 // node's kind (`kind:pod`), never the identity and never a `driver:` key, which core answers
-// `denied`: a caller never selects the driver. The sdk checks the key, the identity (#Ref) and that
+// `invalid`: a caller never selects the driver. The sdk checks the key, the identity (#Ref) and that
 // the state is a #Word; the closed set of target states is core's to answer (`invalid`), so the sdk
 // carries no second table of them.
 func (e *Executor) Transition(ctx context.Context, key string, in spec.TransitionRequest) error {
@@ -591,42 +591,11 @@ func (e *Executor) Status(ctx context.Context, key string, in spec.NodeRequest) 
 	return status, nil
 }
 
-// Lease asks core for the `lease` host row: the lease records core holds, recovered or ended by
-// name (D-HW-4, D-HW-13, D-HW-14, §4.6). The request is one key of spec.LeaseInput: `recover`
-// runs recovery and answers for every record, `end` is the named end of the one claimant it
-// names and answers for that claimant's records. The answer carries the records that remain, the
-// holders the call resumed and every holder it reported without touching. A reply with no payload
-// is a protocol error, never an empty answer: DESIGN writes the three lists without `!`, so a
-// payload of `{}` is the answer of a call with nothing to report.
-func (e *Executor) Lease(ctx context.Context, in spec.LeaseInput) (spec.LeaseOutput, error) {
-	payload, err := json.Marshal(in)
-	if err != nil {
-		return spec.LeaseOutput{}, err
-	}
-	hdr, err := relayHeader(ctx, "host:lease")
-	if err != nil {
-		return spec.LeaseOutput{}, err
-	}
-	out, err := e.client.Lease(ctx, &pb.LeaseInput{Lease: payload, HeaderJson: hdr})
-	if err := rowError("lease", "host:lease", err); err != nil {
-		return spec.LeaseOutput{}, err
-	}
-	raw := out.GetLease()
-	if len(raw) == 0 {
-		return spec.LeaseOutput{}, fmt.Errorf("sdk: lease: the reply carries no answer; core owes one (D-HW-4)")
-	}
-	var answer spec.LeaseOutput
-	if err := json.Unmarshal(raw, &answer); err != nil {
-		return spec.LeaseOutput{}, fmt.Errorf("sdk: lease: decode reply: %w", err)
-	}
-	return answer, nil
-}
-
 // Step asks core for the `step` host row: core runs a command's authored steps against a node of
 // the call's project and returns one verdict per step (D-PROTO-15). The request carries the node
 // and the steps only — core resolves the venue, the phase and every #CheckInput, calls the owners
 // and applies the modifiers and matchers once (D-ROLE-5) — and core permits it only on the `run`
-// of a subcommand (D-PROTO-12), answering any other call `denied`.
+// of a subcommand (D-PROTO-12), answering any other call `invalid`.
 func (e *Executor) Step(ctx context.Context, in spec.StepInput) (spec.StepOutput, error) {
 	payload, err := json.Marshal(in)
 	if err != nil {

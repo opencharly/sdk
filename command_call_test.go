@@ -190,8 +190,8 @@ func TestAStartedCommandThatDoesNotEndWellIsAnError(t *testing.T) {
 			_ = says(stream, `{"chunk":{"stream":"stdout","data":"b3V0"}}`)
 			return waits(stream)
 		}, CommandIO{Stdout: brokenWriter{}}, "the disk is full", codes.Internal},
-		"an unread input":  {waits, CommandIO{Stdin: iotest.ErrReader(errors.New("the file is gone"))}, "the file is gone", codes.Internal},
-		"a denied request": {func(pb.Charly_RunServer) error { return callerror.Errorf("denied", "it lists no run") }, CommandIO{}, "it lists no run", codes.PermissionDenied},
+		"an unread input":   {waits, CommandIO{Stdin: iotest.ErrReader(errors.New("the file is gone"))}, "the file is gone", codes.Internal},
+		"a refused request": {func(pb.Charly_RunServer) error { return callerror.Errorf("invalid", "it lists no run") }, CommandIO{}, "it lists no run", codes.InvalidArgument},
 	} {
 		err := startsOn(t, c.serve, c.stdio)
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "subcommand:strata.status") {

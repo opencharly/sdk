@@ -77,7 +77,7 @@ func TestLogTakesNoOtherAnswer(t *testing.T) {
 		out  io.Writer
 		want string
 	}{
-		"core denies it":   {logCore{err: callerror.Errorf("denied", "no node of the call")}, io.Discard, "denied: no node of the call"},
+		"core refuses it":  {logCore{err: callerror.Errorf("not_found", "no node of the call")}, io.Discard, "not_found: no node of the call"},
 		"no result":        {logCore{frames: []*pb.StreamFrame{chunkFrame("stdout", "x")}}, io.Discard, "without the output"},
 		"a result of data": {logCore{frames: []*pb.StreamFrame{{ReplyJson: []byte(`{"lines":1}`)}}}, io.Discard, "#Done"},
 		"a chunk of stdin": {logCore{frames: []*pb.StreamFrame{chunkFrame("stdin", "x"), doneFrame}}, io.Discard, "does not take"},

@@ -44,11 +44,11 @@ func TestStatusTakesNoOtherAnswer(t *testing.T) {
 		core statusCore
 		want string
 	}{
-		"nothing":            {statusCore{}, "no valid JSON"},
-		"no state":           {statusCore{answer: `{}`}, "state"},
-		"an unknown state":   {statusCore{answer: `{"state":"up"}`}, "state"},
-		"a field of its own": {statusCore{answer: `{"state":"running","port":80}`}, "port"},
-		"core denies it":     {statusCore{err: callerror.Errorf("denied", "no node of the call")}, "denied: no node of the call"},
+		"nothing":             {statusCore{}, "no valid JSON"},
+		"no state":            {statusCore{answer: `{}`}, "state"},
+		"an unknown state":    {statusCore{answer: `{"state":"up"}`}, "state"},
+		"a field of its own":  {statusCore{answer: `{"state":"running","port":80}`}, "port"},
+		"no node of the call": {statusCore{err: callerror.Errorf("not_found", "no node of the call")}, "not_found: no node of the call"},
 	} {
 		status, err := NewInProcExecutor(&c.core, "").Status(relayTestCtx(), "kind:pod", spec.NodeRequest{Identity: "web"})
 		if err == nil || !strings.Contains(err.Error(), c.want) || status != (spec.StatusOutput{}) {

@@ -69,7 +69,7 @@ func TestBuildRefusesWhatIsNotTheBuildReplyAsked(t *testing.T) {
 		{"another form", &pb.BuildOutput{Build: []byte(`{"artifact":{"form":"disk","digest":"` + buildTestDigest + `"}}`)}, nil, `not the "image" asked for`},
 		{"not a digest", &pb.BuildOutput{Build: []byte(`{"artifact":{"form":"image","digest":"latest"}}`)}, nil, "is not a #Digest"},
 		{"not json", &pb.BuildOutput{Build: []byte(`not json`)}, nil, "decode reply"},
-		{"core denies", nil, callerror.Errorf("denied", "the identity is not a node of the project"), "denied: the identity is not a node of the project"},
+		{"core refuses", nil, callerror.Errorf("not_found", "the identity is not a node of the project"), "not_found: the identity is not a node of the project"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
