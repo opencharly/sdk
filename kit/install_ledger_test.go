@@ -61,8 +61,7 @@ func (e *fakeRemoteExec) RunHostStep(_ context.Context, _ spec.InstallStepView, 
 func (e *fakeRemoteExec) RunBuilder(_ context.Context, _ spec.BuilderRunOpts) ([]byte, error) {
 	return nil, nil
 }
-func (e *fakeRemoteExec) RunInteractive(_ context.Context, _ string) (int, error) { return 0, nil }
-func (e *fakeRemoteExec) RunStream(_ context.Context, _ string) (int, error)      { return 0, nil }
+func (e *fakeRemoteExec) RunWith(context.Context, string, spec.Stdio) (int, error) { return 0, nil }
 
 // TestAddCandyDeploymentVia_WritesLedgerSection proves the executor-routed
 // variant writes the candy record into the `ledger:` section of the substrate's

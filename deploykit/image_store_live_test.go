@@ -67,10 +67,7 @@ func (localStoreExec) PutFile(context.Context, string, string, uint32, bool, Emi
 func (localStoreExec) GetFile(context.Context, string, bool, EmitOpts) ([]byte, error) {
 	return nil, spec.ErrNotSupported
 }
-func (localStoreExec) RunInteractive(context.Context, string) (int, error) {
-	return -1, spec.ErrNotSupported
-}
-func (localStoreExec) RunStream(context.Context, string) (int, error) {
+func (localStoreExec) RunWith(context.Context, string, spec.Stdio) (int, error) {
 	return -1, spec.ErrNotSupported
 }
 func (localStoreExec) Kind() string { return "local-store-test" }
