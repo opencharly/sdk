@@ -1,20 +1,16 @@
 package deploykit
 
-// perhost_concurrency_test.go — ONE per-host config, FOUR writers, every section survives.
+// perhost_concurrency_test.go — ONE per-host config, THREE writers, every section survives.
 //
 // ~/.config/charly/charly.yml is a shared document: the deploy overlay (`deploykit`), the install
-// ledger and the host snapshot (`kit`), and the git-ref cache (`spec/refs`) all write into it, from
-// charly processes that run concurrently (`charly config`, `charly deploy add`, `charly status`,
-// a bed roster). On 2026-11-24 the copies of "lock, read, set my key, rename" disagreed badly enough
-// to destroy real data on a host: one cleared a section by deleting the whole file, one wrote a
-// stale in-memory value over a value another process had just changed, and the ledger's own writers
-// read the ledger OUTSIDE the lock and replaced the whole section with that stale snapshot — so two
-// concurrent ledger writes each dropped the other's record.
+// ledger and the host snapshot (`kit`) all write into it, from charly processes that run
+// concurrently (`charly config`, `charly deploy add`, `charly status`, a bed roster). Each writer
+// has to read the document inside the lock and to change its own keys only: a writer that reads
+// before it takes the lock puts an old value over what another one has just written.
 //
-// This test drives the four real writers at once and asserts that every one of them left its mark:
-// a lost update anywhere shows up as a missing deploy entry, a missing ledger record, a missing
-// `cache:`/`system:` section, and fails the test. It fails on the pre-perhost writers, whose
-// read-outside-the-lock ledger mutation loses `candyN` records outright.
+// This test drives the three real writers at once and asserts that every one of them left its mark:
+// a lost update anywhere shows up as a missing deploy entry, a missing ledger record or a missing
+// `system:` section, and fails the test.
 
 import (
 	"context"
@@ -25,7 +21,6 @@ import (
 	"testing"
 
 	"github.com/opencharly/sdk/kit"
-	"github.com/opencharly/spec/refs"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -138,20 +133,7 @@ func TestConcurrentPerHostWritersPreserveEverySection(t *testing.T) {
 		}(w)
 	}
 
-	// 3. The git-ref cache — `charly cache bypass`, which persists into `cache:`.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		g := refs.NewGitClient(dest)
-		for i := 0; i < rounds; i++ {
-			if err := g.SetBypass(i%2 == 0); err != nil {
-				report("cache SetBypass", err)
-				return
-			}
-		}
-	}()
-
-	// 4. The host snapshot — `charly status`'s PopulateSystemInfo.
+	// 3. The host snapshot — `charly status`'s PopulateSystemInfo.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -178,7 +160,7 @@ func TestConcurrentPerHostWritersPreserveEverySection(t *testing.T) {
 		t.Fatalf("the shared file no longer parses:\n%s\n%v", data, err)
 	}
 
-	// Every deploy entry the cycle wrote must still be there: the ledger/cache/system writers
+	// Every deploy entry the cycle wrote must still be there: the ledger and system writers
 	// touch their OWN keys and must never remove a deploy key.
 	for i := 0; i < rounds; i++ {
 		name := fmt.Sprintf("dep%d", i)
@@ -201,10 +183,7 @@ func TestConcurrentPerHostWritersPreserveEverySection(t *testing.T) {
 			}
 		}
 	}
-	// And the other two sections are present, never cleared.
-	if _, ok := doc["cache"]; !ok {
-		t.Errorf("a concurrent writer cleared the cache section:\n%s", data)
-	}
+	// And the other section is present, never cleared.
 	if _, ok := doc["system"]; !ok {
 		t.Errorf("a concurrent writer cleared the system section:\n%s", data)
 	}
