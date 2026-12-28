@@ -20,6 +20,7 @@ import (
 
 	"github.com/opencharly/sdk/download"
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/spec"
@@ -143,11 +144,8 @@ func DecodePull(p spec.Pull) (spec.PullAlt, PullArm, error) {
 			err := fmt.Errorf("guard names exactly one of creates or unless (D-IR-2)")
 			return spec.PullAlt{}, "", fmt.Errorf("pull command %q: %w", alt.Command.Command, err)
 		}
-		if alt.Command.Timeout == "" {
-			alt.Command.Timeout = "60s" // #PullAlt's schema default
-		}
-		if d, err := time.ParseDuration(alt.Command.Timeout); err != nil || d <= 0 {
-			return spec.PullAlt{}, "", fmt.Errorf("pull command %q: timeout %q is not a positive duration", alt.Command.Command, alt.Command.Timeout)
+		if _, err := stepkit.Timeout(alt.Command.Timeout); err != nil {
+			return spec.PullAlt{}, "", fmt.Errorf("pull command %q: %w", alt.Command.Command, err)
 		}
 	case PullSource:
 		if alt.Source.Source == "" {
@@ -498,9 +496,9 @@ func (e *pullExecutor) pullSource(ctx context.Context, alt spec.PullAlt) error {
 
 func (e *pullExecutor) pullCommand(ctx context.Context, alt spec.PullAlt) error {
 	creates, unless := alt.Command.Guard.Creates, alt.Command.Guard.Unless
-	timeout, err := time.ParseDuration(alt.Command.Timeout)
+	timeout, err := stepkit.Timeout(alt.Command.Timeout)
 	if err != nil {
-		return fmt.Errorf("pull command %q: timeout %q: %w", alt.Command.Command, alt.Command.Timeout, err)
+		return fmt.Errorf("pull command %q: %w", alt.Command.Command, err)
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
