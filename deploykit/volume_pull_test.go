@@ -693,8 +693,12 @@ func TestRunVolumePull_BackgroundHoldsTheVolumeLock(t *testing.T) {
 	}
 
 	// After completion the fill is satisfied and the lock is free.
-	if _, err := RunVolumePull(context.Background(), req); err != nil {
+	run, err = RunVolumePull(context.Background(), req)
+	if err != nil {
 		t.Fatalf("fill after the background completed: %v", err)
+	}
+	if err := run.Wait(context.Background()); err != nil {
+		t.Fatalf("Wait() after the background completed: %v", err)
 	}
 }
 

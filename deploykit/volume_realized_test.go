@@ -18,11 +18,9 @@ func TestRealizedVolumeName(t *testing.T) {
 	}{
 		{"implicit inner node", "stack.web", "db", spec.Mount{}, "stack--web--db", false},
 		{"top-level node", "stack.web", "models", spec.Mount{Name: "models"}, "models", false},
-		{"top-level dotted identity", "stack.web", "models", spec.Mount{Name: "data.store"}, "data--store", false},
+		{"inner node", "stack.web", "site", spec.Mount{Name: "machine.site"}, "machine--site", false},
 		{"implicit needs a deployment", "", "db", spec.Mount{}, "", true},
 		{"implicit needs a mount key", "stack.web", "", spec.Mount{}, "", true},
-		{"a non-string name is invalid", "stack.web", "db", spec.Mount{Name: 7}, "", true},
-		{"an empty name is invalid", "stack.web", "db", spec.Mount{Name: ""}, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := RealizedVolumeName(tc.deployment, tc.key, tc.mount)

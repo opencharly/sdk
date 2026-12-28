@@ -127,7 +127,11 @@ func clientOf(t *testing.T, server echoServer) func(key, input string, then ...s
 			return runResult{err: err}
 		}
 		for _, arm := range then {
-			if err := stream.Send(&pb.TerminalFrame{StreamJson: []byte(arm)}); err != nil {
+			err := stream.Send(&pb.TerminalFrame{StreamJson: []byte(arm)})
+			if errors.Is(err, io.EOF) {
+				break // the call has ended already, and Recv says how
+			}
+			if err != nil {
 				return runResult{err: err}
 			}
 		}
@@ -333,8 +337,8 @@ func TestServeCommandReadsItsInput(t *testing.T) {
 // What a command leaves running neither writes into a call that is over nor waits for its input.
 func TestNothingPassesAfterTheCall(t *testing.T) {
 	r := commandClient(t)("subcommand:echo", `{"config":{"args":["leave"]},"directory":"/srv"}`, `{"chunk":{"stream":"stdin","data":"bG9n"}}`)
-	if r.err != nil {
-		t.Fatal(r.err)
+	if r.err != nil || len(r.exits) != 1 || r.exits[0] != 0 {
+		t.Fatalf("the call ended with %+v, want the exit status 0", r)
 	}
 	c := <-left
 	if _, err := io.WriteString(c.Stdout, "late"); !errors.Is(err, errCallOver) {
