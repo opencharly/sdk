@@ -18,7 +18,7 @@ type callHeaderCaptureClient struct {
 
 func (c *callHeaderCaptureClient) Get(_ context.Context, in *pb.GetInput, _ ...grpc.CallOption) (*pb.GetOutput, error) {
 	c.get = append([]byte(nil), in.GetHeaderJson()...)
-	return &pb.GetOutput{Get: []byte(`{}`)}, nil
+	return &pb.GetOutput{Get: []byte(`{"config":{}}`)}, nil
 }
 
 func (c *callHeaderCaptureClient) Put(_ context.Context, in *pb.PutInput, _ ...grpc.CallOption) (*pb.PutOutput, error) {
