@@ -3,6 +3,7 @@ package kit
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,6 +107,12 @@ func TestEditYAMLWritesWhatTheEditDid(t *testing.T) {
 			return nil
 		}
 	}
+	rename := func(i int) func(*yaml.Node) error {
+		return func(n *yaml.Node) error {
+			n.Content[i].Value = "z"
+			return nil
+		}
+	}
 	remove := func(i int) func(*yaml.Node) error {
 		return func(n *yaml.Node) error {
 			n.Content = append(n.Content[:i:i], n.Content[i+2:]...)
@@ -146,6 +153,25 @@ func TestEditYAMLWritesWhatTheEditDid(t *testing.T) {
 			n.Content[0].Value = "z"
 			return nil
 		}, "z: 1\nb: 2\n"},
+		"the first key, with a comment above it, changes its name": {"# the file\n\n# about a\n# and more\na: 1 # short\nb: 2\n", rename(0), "# the file\n\n# about a\n# and more\nz: 1 # short\nb: 2\n"},
+		"such a key inside another":                                {"w:\n  # about a\n  a: 1\n", func(n *yaml.Node) error { return rename(0)(MappingChild(n, "w")) }, "w:\n  # about a\n  z: 1\n"},
+		"a key between two others changes its name":                {"a: 1\n\n# about b\nb: 2\n# behind b\n\n# about c\nc: 3\n", rename(2), "a: 1\n\n# about b\nz: 2\n# behind b\n\n# about c\nc: 3\n"},
+		"two keys side by side change their names":                 {"# about a\na: 1\n# about b\nb: 2\nc: 3\n", func(n *yaml.Node) error { n.Content[2].Value = "y"; return rename(0)(n) }, "# about a\nz: 1\n# about b\ny: 2\nc: 3\n"},
+		"a key of a list, with a comment behind its last entry":    {"a:\n  - c: |\n      x\n  # why no more\n", rename(0), "z:\n  - c: |\n      x\n  # why no more\n"},
+		"two new entries in place of one": {"a: 1\n# about b\nb: 2\nc: 3\n", func(n *yaml.Node) error {
+			n.Content = slices.Concat(n.Content[:2:2], []*yaml.Node{scalar("x"), scalar("new"), scalar("y"), scalar("new")}, n.Content[4:])
+			return nil
+		}, "a: 1\nx: new\ny: new\nc: 3\n"},
+		"a new entry before the first, which has a comment": {"# about a\na: 1\n", func(n *yaml.Node) error {
+			n.Content = append([]*yaml.Node{scalar("new"), scalar("x")}, n.Content...)
+			return nil
+		}, "new: x\n# about a\na: 1\n"},
+		"a new entry that has a comment": {"a: 1\n", func(n *yaml.Node) error {
+			key := scalar("b")
+			key.HeadComment = "# about b"
+			n.Content = append(n.Content, key, scalar("x"))
+			return nil
+		}, "a: 1\n# about b\nb: x\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := EditYAML([]byte(c.in), c.edit)

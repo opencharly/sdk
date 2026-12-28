@@ -14,7 +14,8 @@ import (
 // EditYAML applies edit to the root mapping of one YAML document and returns the document with only
 // the changed entries written anew: every other byte, blank lines, comments, quotes and indentation
 // included, stays as it was. What it returns has exactly the values edit made, or it is an error. A
-// comment around a key stays as it is in the document, whatever edit does to it.
+// comment around a key that stays is left as it is in the document, whatever edit does to it. The comment above a key
+// goes with the key, and that of a new one is written.
 func EditYAML(data []byte, edit func(root *yaml.Node) error) ([]byte, error) {
 	before, err := yamlRoot(data)
 	if err != nil {
@@ -126,15 +127,22 @@ func newYAMLSplicer(data []byte, root *yaml.Node) *yamlSplicer {
 // mapping's lines end at.
 func (s *yamlSplicer) mapping(before, after *yaml.Node, end int) error {
 	column := before.Content[0].Column
-	insert := s.start(before.Content[0]) // where the next new entry goes
+	insert := s.head(before.Content[0]) // where the next new entry goes
 	b := 0
 	for a := 0; a+1 < len(after.Content); a += 2 {
 		key, value := after.Content[a], after.Content[a+1]
 		at := yamlKeyIndex(before, key.Value)
 		if at < 0 {
-			text, err := s.entry(key, value, column)
+			text, err := s.entry(key, value, key.HeadComment, column)
 			if err != nil {
 				return err
+			}
+			if b < len(before.Content) && yamlKeyIndex(after, before.Content[b].Value) < 0 { // it takes the place of one that goes
+				from, to := s.head(before.Content[b]), s.valueEnd(before.Content[b], s.next(before, b, end))
+				s.put(from, s.beforeLostComments(before.Content[b+1], from, to), text)
+				insert = to
+				b += 2
+				continue
 			}
 			s.put(insert, insert, text)
 			continue
@@ -178,7 +186,7 @@ func (s *yamlSplicer) value(oldKey, before, key, after *yaml.Node, from, to, nex
 		s.put(to, to, text)
 		return nil
 	}
-	text, err := s.entry(key, after, oldKey.Column)
+	text, err := s.entry(key, after, "", oldKey.Column)
 	if err != nil {
 		return err
 	}
@@ -188,11 +196,16 @@ func (s *yamlSplicer) value(oldKey, before, key, after *yaml.Node, from, to, nex
 
 func (s *yamlSplicer) remove(m *yaml.Node, i, end int) {
 	key := m.Content[i]
+	s.put(s.head(key), s.valueEnd(key, s.next(m, i, end)), "")
+}
+
+// head is the offset of the first line of an entry: the comment above a key is about its entry.
+func (s *yamlSplicer) head(key *yaml.Node) int {
 	first := key.Line
 	for first > 1 && key.HeadComment != "" && s.isComment(first-1) {
-		first-- // the comment above an entry is about the entry
+		first--
 	}
-	s.put(s.line[first-1], s.valueEnd(key, s.next(m, i, end)), "")
+	return s.line[first-1]
 }
 
 func (s *yamlSplicer) isComment(line int) bool {
@@ -268,10 +281,10 @@ func (s *yamlSplicer) lineEnd(l int) int {
 	return len(s.data)
 }
 
-// entry renders `key: value` at column, without the comments around the key, which stay in the document.
-func (s *yamlSplicer) entry(key, value *yaml.Node, column int) (string, error) {
+// entry renders `key: value` at column with the comment above it. Any other comment around the key stays in the document.
+func (s *yamlSplicer) entry(key, value *yaml.Node, above string, column int) (string, error) {
 	k := *key
-	k.HeadComment, k.FootComment = "", ""
+	k.HeadComment, k.FootComment = above, ""
 	return s.render(&yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{&k, value}}, column)
 }
 
