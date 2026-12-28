@@ -46,6 +46,17 @@ type Build struct {
 // default: a relative Containerfile path or an empty Ref would build something the
 // caller cannot then name.
 func (b Build) Validate() error {
+	if err := b.inputs(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(b.Ref) == "" {
+		return fmt.Errorf("buildkitdrive: build: no Ref — the image would be unaddressable")
+	}
+	return nil
+}
+
+// inputs reports whether the build names what it reads.
+func (b Build) inputs() error {
 	if strings.TrimSpace(b.Containerfile) == "" {
 		return fmt.Errorf("buildkitdrive: build: no Containerfile")
 	}
@@ -57,9 +68,6 @@ func (b Build) Validate() error {
 	}
 	if !filepath.IsAbs(b.Context) {
 		return fmt.Errorf("buildkitdrive: build: context %q must be absolute", b.Context)
-	}
-	if strings.TrimSpace(b.Ref) == "" {
-		return fmt.Errorf("buildkitdrive: build: no Ref — the image would be unaddressable")
 	}
 	return nil
 }
@@ -73,6 +81,19 @@ func (b Build) Validate() error {
 // cannot see is not a build the drive can hand back.
 func (b Build) Args(dest string) ([]string, error) {
 	if err := b.Validate(); err != nil {
+		return nil, err
+	}
+	return b.args("type=oci,dest=", dest)
+}
+
+// DirArgs renders the `buildctl build` invocation whose output is the directory dest, an OCI Image Layout with the
+// one image: what the `artifact` store takes (D-PROTO-22). The image has no name there, so Ref may be empty.
+func (b Build) DirArgs(dest string) ([]string, error) {
+	return b.args("type=oci,tar=false,dest=", dest)
+}
+
+func (b Build) args(output, dest string) ([]string, error) {
+	if err := b.inputs(); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(dest) == "" {
@@ -109,8 +130,11 @@ func (b Build) Args(dest string) ([]string, error) {
 			return nil, err
 		}
 		args = append(args, "--oci-layout", l.ID+"="+l.Dir)
+		if l.Digest != "" {
+			args = append(args, "--opt", "context:"+l.ID+"=oci-layout://"+l.ID+"@"+l.Digest)
+		}
 	}
-	return append(args, "--output", "type=oci,dest="+dest), nil
+	return append(args, "--output", output+dest), nil
 }
 
 // ExportFile is the layout archive's path inside a stage directory.

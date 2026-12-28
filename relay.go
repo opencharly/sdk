@@ -16,9 +16,11 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/transport"
 )
 
 // callHeaderCtxKey keys the served call's header on the call context.
@@ -439,6 +441,22 @@ func validateKindKey(method, key string) error {
 	return nil
 }
 
+// callerRequest is a request in which a plugin starts a method on a node (D-ROLE-7), and its call header: key is the
+// key of the node's kind. What cannot be one is refused here.
+func callerRequest(ctx context.Context, method, key string, identity spec.Ref, in any) (payload, header []byte, err error) {
+	if err := validateKindKey(method, key); err != nil {
+		return nil, nil, err
+	}
+	if err := validateIdentity(identity); err != nil {
+		return nil, nil, err
+	}
+	if payload, err = json.Marshal(in); err != nil {
+		return nil, nil, fmt.Errorf("sdk: %s %s: marshal request: %w", method, key, err)
+	}
+	header, err = relayHeader(ctx, key)
+	return payload, header, err
+}
+
 // Build starts a stage-driven build: it sends core the `build` caller request (D-ROLE-7), the node
 // and the form of DESIGN's #BuildRequest, under the one `build` key of the #Request envelope, and
 // returns the artifact core's stage sequencer built. It never sends the #BuildInput core derives
@@ -449,22 +467,12 @@ func validateKindKey(method, key string) error {
 // answer (`invalid` for a form it does not name), so the sdk carries no second table of them. A
 // reply that is not the `build` reply for the form asked for is a protocol error, never an artifact.
 func (e *Executor) Build(ctx context.Context, key string, in spec.BuildRequest) (spec.BuildOutput, error) {
-	if err := validateKindKey("build", key); err != nil {
-		return spec.BuildOutput{}, err
-	}
-	if err := validateIdentity(in.Identity); err != nil {
+	payload, hdr, err := callerRequest(ctx, "build", key, in.Identity, in)
+	if err != nil {
 		return spec.BuildOutput{}, err
 	}
 	if !wordPattern.MatchString(in.Form) {
 		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: form %q is not a #Word", key, in.Form)
-	}
-	payload, err := json.Marshal(in)
-	if err != nil {
-		return spec.BuildOutput{}, fmt.Errorf("sdk: build %s: marshal request: %w", key, err)
-	}
-	hdr, err := relayHeader(ctx, key)
-	if err != nil {
-		return spec.BuildOutput{}, err
 	}
 	out, err := e.client.Build(ctx, &pb.BuildInput{Build: payload, HeaderJson: hdr})
 	if err := rowError("build", key, err); err != nil {
@@ -499,22 +507,12 @@ func (e *Executor) Build(ctx context.Context, key string, in spec.BuildRequest) 
 // the state is a #Word; the closed set of target states is core's to answer (`invalid`), so the sdk
 // carries no second table of them.
 func (e *Executor) Transition(ctx context.Context, key string, in spec.TransitionRequest) error {
-	if err := validateKindKey("transition", key); err != nil {
-		return err
-	}
-	if err := validateIdentity(in.Identity); err != nil {
+	payload, hdr, err := callerRequest(ctx, "transition", key, in.Identity, in)
+	if err != nil {
 		return err
 	}
 	if !wordPattern.MatchString(in.To) {
 		return fmt.Errorf("sdk: transition %s: target state %q is not a #Word", key, in.To)
-	}
-	payload, err := json.Marshal(in)
-	if err != nil {
-		return fmt.Errorf("sdk: transition %s: marshal request: %w", key, err)
-	}
-	hdr, err := relayHeader(ctx, key)
-	if err != nil {
-		return err
 	}
 	out, err := e.client.Transition(ctx, &pb.TransitionInput{Transition: payload, HeaderJson: hdr})
 	if err := rowError("transition", key, err); err != nil {
@@ -537,6 +535,56 @@ func (e *Executor) Transition(ctx context.Context, key string, in spec.Transitio
 		return fmt.Errorf("sdk: transition %s: the reply carries more than one #Done", key)
 	}
 	return nil
+}
+
+// Realize asks core to realize a deployment (D-ROLE-7): core gets what the machine grants it, binds and claims it, and
+// has the driver of the node bring it to life. key is the key of the node's kind (`kind:pod`): a caller never selects
+// the driver. arm gets what the driver sends meanwhile (D-PROTO-10); an error of arm ends the call.
+func (e *Executor) Realize(ctx context.Context, key string, in spec.NodeRequest, arm Arm) (spec.RealizeOutput, error) {
+	payload, hdr, err := callerRequest(ctx, "realize", key, in.Identity, in)
+	if err != nil {
+		return spec.RealizeOutput{}, err
+	}
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	stream, err := e.client.Realize(ctx, &pb.RealizeInput{Realize: payload, HeaderJson: hdr})
+	if err := rowError("realize", key, err); err != nil {
+		return spec.RealizeOutput{}, err
+	}
+	answer, err := transport.StreamReply(stream, func(raw []byte) error {
+		var said spec.StreamWire
+		if err := climodel.DecodeReceivedJSON("#Stream", raw, &said); err != nil {
+			return fmt.Errorf("what core sends: %w", err)
+		}
+		return arm(said)
+	})
+	if err := rowError("realize", key, err); err != nil {
+		return spec.RealizeOutput{}, err
+	}
+	var realized spec.RealizeOutput
+	if err := climodel.DecodeReceivedJSON("#RealizeOutput", answer, &realized); err != nil {
+		return spec.RealizeOutput{}, fmt.Errorf("sdk: realize %s: the answer of core: %w", key, err)
+	}
+	return realized, nil
+}
+
+// Status asks core for the status of a deployment (D-ROLE-7): core asks the driver of the node, which reports its
+// state, and the revision that is active or admitted. key is the key of the node's kind (`kind:pod`): a caller never
+// selects the driver. An answer that is no #StatusOutput is an error, never a state.
+func (e *Executor) Status(ctx context.Context, key string, in spec.NodeRequest) (spec.StatusOutput, error) {
+	payload, hdr, err := callerRequest(ctx, "status", key, in.Identity, in)
+	if err != nil {
+		return spec.StatusOutput{}, err
+	}
+	out, err := e.client.Status(ctx, &pb.StatusInput{Status: payload, HeaderJson: hdr})
+	if err := rowError("status", key, err); err != nil {
+		return spec.StatusOutput{}, err
+	}
+	var status spec.StatusOutput
+	if err := climodel.DecodeReceivedJSON("#StatusOutput", out.GetStatus(), &status); err != nil {
+		return spec.StatusOutput{}, fmt.Errorf("sdk: status %s: the answer of core: %w", key, err)
+	}
+	return status, nil
 }
 
 // Lease asks core for the `lease` host row: the lease records core holds, recovered or ended by

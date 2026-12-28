@@ -102,8 +102,8 @@ func TestDecodePull_Arms(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodePull(command): %v", err)
 	}
-	if arm != PullCommand || alt.Command.Timeout != "60s" {
-		t.Fatalf("command decode = arm %q timeout %q", arm, alt.Command.Timeout)
+	if arm != PullCommand || alt.Command.Command != "echo hi" {
+		t.Fatalf("command decode = arm %q alt %+v", arm, alt)
 	}
 
 	alt, arm, err = DecodePull(sourcePull("models", "models"))
@@ -693,8 +693,12 @@ func TestRunVolumePull_BackgroundHoldsTheVolumeLock(t *testing.T) {
 	}
 
 	// After completion the fill is satisfied and the lock is free.
-	if _, err := RunVolumePull(context.Background(), req); err != nil {
+	run, err = RunVolumePull(context.Background(), req)
+	if err != nil {
 		t.Fatalf("fill after the background completed: %v", err)
+	}
+	if err := run.Wait(context.Background()); err != nil {
+		t.Fatalf("Wait() after the background completed: %v", err)
 	}
 }
 
@@ -821,4 +825,31 @@ func zipBytes(t *testing.T, files map[string]string) []byte {
 		t.Fatalf("zip close: %v", err)
 	}
 	return buf.Bytes()
+}
+
+// D-PULL-1, D-PROTO-8: a pull's command has the timeout it writes as its deadline, and 60s when it writes none.
+func TestAPullCommandHasItsTimeout(t *testing.T) {
+	for written, want := range map[string]time.Duration{"": time.Minute, "10m": 10 * time.Minute} {
+		env := testPullEnv(t.TempDir(), t.TempDir(), "/models")
+		var left time.Duration
+		env.RunCommand = func(ctx context.Context, _, _ string) (string, string, int, error) {
+			deadline, _ := ctx.Deadline()
+			left = time.Until(deadline)
+			return "", "", 0, os.WriteFile(filepath.Join(env.VolumeRoot, "ready"), nil, 0o600)
+		}
+		extra := map[string]any{}
+		if written != "" {
+			extra["timeout"] = written
+		}
+		run, err := RunVolumePull(t.Context(), VolumePullRequest{VolumeName: "charly-models", Entries: []spec.Pull{commandPull("fill", "creates", "/models/ready", extra)}, Env: env})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := run.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if left > want || left < want-30*time.Second {
+			t.Errorf("timeout %q: the command has %v left, want %v", written, left, want)
+		}
+	}
 }

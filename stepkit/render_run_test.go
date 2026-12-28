@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -34,6 +35,15 @@ func TestRunOne_RenderStepWritesTheHostsDocument(t *testing.T) {
 	}
 	if !strings.Contains(script, "version: v2026.311.0226") {
 		t.Fatalf("the walk did not write the rendered bytes:\n%s", script)
+	}
+	// With run_as it is written as that account, the way a command runs.
+	want := &asVenue{}
+	if _, _, _, err := specexec.RunCaptureAs(t.Context(), want, script, "postgres"); err != nil {
+		t.Fatal(err)
+	}
+	step.RunAs = "postgres"
+	if r := RunOne(t.Context(), pc, step); r.Status != spec.StatusPass || pc.lastScript != want.scripts[0] {
+		t.Errorf("as postgres: %v %q ran\n%s\nwant\n%s", r.Status, r.Message, pc.lastScript, want.scripts[0])
 	}
 }
 
