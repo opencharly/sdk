@@ -67,6 +67,10 @@ func TestACallerRequestNamesANodeUnderItsKind(t *testing.T) {
 			_, err := host.Status(ctx, key, spec.NodeRequest{Identity: identity})
 			return err
 		},
+		"realize": func(ctx context.Context, key string, identity spec.Ref) error {
+			_, err := host.Realize(ctx, key, spec.NodeRequest{Identity: identity}, nil)
+			return err
+		},
 		"build": func(ctx context.Context, key string, identity spec.Ref) error {
 			_, err := host.Build(ctx, key, spec.BuildRequest{Identity: identity, Form: "No Word"})
 			return err
