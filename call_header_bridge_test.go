@@ -23,7 +23,7 @@ func (c *callHeaderCaptureClient) Get(_ context.Context, in *pb.GetInput, _ ...g
 
 func (c *callHeaderCaptureClient) Put(_ context.Context, in *pb.PutInput, _ ...grpc.CallOption) (*pb.PutOutput, error) {
 	c.put = append([]byte(nil), in.GetHeaderJson()...)
-	return &pb.PutOutput{Put: []byte(`{}`)}, nil
+	return &pb.PutOutput{Put: []byte(`{"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}`)}, nil
 }
 
 func (c *callHeaderCaptureClient) Commit(_ context.Context, in *pb.CommitInput, _ ...grpc.CallOption) (*pb.CommitOutput, error) {
