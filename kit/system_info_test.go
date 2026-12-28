@@ -11,7 +11,7 @@ import (
 
 // system_info_test.go — the `system:` section populator for the per-host
 // charly.yml. The populator must (1) write the host identity into the `system:`
-// section and (2) preserve every other key (deploy:, provides:, section:, ledger:).
+// section and (2) preserve every other key (the deployments, provides:, section:, ledger:).
 
 func TestWriteSystemInfoPreservesOtherKeys(t *testing.T) {
 	dir := t.TempDir()

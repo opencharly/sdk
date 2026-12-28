@@ -99,8 +99,8 @@ func nodeKeys(m map[string]spec.DeployNode) []string {
 // TestLoadDeployFileAgreesWithTheWriterOnDeployKeys pins the ONE reserved set: LoadDeployFile's
 // name-first reader and the per-host writer (countDeployKeys/removeDeployKeys) read the same
 // keys as deploy entries. Every reserved key here carries a substrate body, so a reader with its
-// own narrower hand list — like the one it replaces, which lacked the D-DEF-2 `default:`, the
-// D-STORE-2 `section:` and the per-host `clean:` — would read it as a deploy.
+// own narrower list, without the D-DEF-2 `default:`, the D-STORE-2 `section:` or the per-host
+// `clean:`, would read it as a deploy.
 func TestLoadDeployFileAgreesWithTheWriterOnDeployKeys(t *testing.T) {
 	const doc = `
 default: {pod: {image: not-a-deploy}}

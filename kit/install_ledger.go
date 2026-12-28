@@ -6,7 +6,7 @@ package kit
 // later `charly deploy del host …` can reverse the exact operations. The ledger
 // lives in the `ledger:` section of the PER-HOST charly.yml
 // (~/.config/charly/charly.yml) — the single home for local system state
-// (deployments under `deploy:`, install records under `ledger:`, local system
+// (each deployment by its name, install records under `ledger:`, local system
 // info under `system:`). There is one file, one schema, one validation path — no
 // per-deploy JSON files under ~/.config/charly/installed/.
 //
@@ -559,7 +559,7 @@ func AddCandyDeploymentVia(exec spec.DeployExecutor, paths *LedgerPaths, candyNa
 		return err
 	}
 	// Read-modify-write the substrate's charly.yml: preserve every other key
-	// (deploy:, provides:, system:), update only the ledger: section.
+	// (the deployments, provides:, system:), update only the ledger: section.
 	out, err := mutateRemoteLedger(data, func(deploys map[string]DeployRecord, candies map[string]CandyRecord) (map[string]DeployRecord, map[string]CandyRecord, error) {
 		rec, ok := candies[candyName]
 		if !ok {

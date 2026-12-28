@@ -93,7 +93,7 @@ func TestAddCandyDeploymentVia_WritesLedgerSection(t *testing.T) {
 }
 
 // TestAddCandyDeploymentVia_PreservesExistingKeys proves the executor-routed
-// variant preserves the substrate's existing charly.yml keys (deploy:, section:)
+// variant preserves the substrate's existing charly.yml keys (a deployment, section:)
 // when updating the ledger section.
 func TestAddCandyDeploymentVia_PreservesExistingKeys(t *testing.T) {
 	exec := &fakeRemoteExec{existing: "version: 2026.240.1943\nsection:\n    build:\n        concurrency: 2\nweb-local:\n    pod:\n        image: web\n"}

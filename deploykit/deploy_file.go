@@ -178,11 +178,11 @@ func SaveDeployConfig(dc *DeployConfig, marshalNode func(name string, node *Depl
 	// shape the node-form loader accepts (the only authoring surface), produced by the caller's
 	// marshalNode callback.
 	//
-	// The per-host charly.yml is the SINGLE home for local system state: the deploy entries
-	// (`deploy:`), the install ledger (`ledger:`) and the local system info (`system:`). A deploy
+	// The per-host charly.yml is the SINGLE home for local system state: each deployment
+	// by its name, the install ledger (`ledger:`) and the local system info (`system:`). A deploy
 	// write must PRESERVE the other sections — the ledger and the system populator write their
-	// own to the same file — so it updates only the provides/deploy keys of the CURRENT document, never clobbering
-	// ledger/system. The file carries no schema stamp, only the authored/provides/deploy keys.
+	// own to the same file — so it updates only `provides:` and the deployments of the CURRENT
+	// document, never clobbering ledger/system.
 	return perhost.Apply(path, func(root *yaml.Node) (bool, error) {
 		// The fail-safe re-read runs INSIDE the locked section, so the check and the write see
 		// the same bytes: a config that passes here cannot have been replaced before the rename.
