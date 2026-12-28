@@ -292,7 +292,7 @@ func (c *checkContext) display(ctx context.Context) (spec.CheckGraphicsEndpoint,
 		return spec.CheckGraphicsEndpoint{}, err
 	}
 	if !slices.Contains(accesses, "display") {
-		return spec.CheckGraphicsEndpoint{}, callerror.Errorf("denied", "venue %s does not serve display (serves %v)", arm, accesses)
+		return spec.CheckGraphicsEndpoint{}, callerror.Errorf("invalid", "venue %s does not serve display (serves %v)", arm, accesses)
 	}
 	raw, ok := c.in.Venue["display"]
 	if !ok {

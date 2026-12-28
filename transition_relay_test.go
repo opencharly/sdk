@@ -64,7 +64,7 @@ func TestTransitionRefusesWhatIsNotTheDoneReply(t *testing.T) {
 		{"null", &pb.TransitionOutput{Transition: []byte(`null`)}, nil, "not a #Done"},
 		{"not json", &pb.TransitionOutput{Transition: []byte(`done`)}, nil, "not a #Done"},
 		{"two results", &pb.TransitionOutput{Transition: []byte(`{}{}`)}, nil, "more than one #Done"},
-		{"core denies", nil, callerror.Errorf("denied", "the key is not the node's kind"), "denied: the key is not the node's kind"},
+		{"core denies", nil, callerror.Errorf("invalid", "the key is not the node's kind"), "invalid: the key is not the node's kind"},
 		{"core finds the state invalid", nil, callerror.Errorf("invalid", "to: unknown state"), "invalid: to: unknown state"},
 	}
 	for _, tc := range cases {

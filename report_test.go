@@ -46,11 +46,11 @@ func TestReportSendsTheEventOfTheServedCall(t *testing.T) {
 // TestReportSurfacesHostDenial proves a refusal of the row comes back as the #Error it ended with.
 func TestReportSurfacesHostDenial(t *testing.T) {
 	executor := NewInProcExecutor(reportTestClient{report: func(*pb.ReportInput) error {
-		return callerror.Errorf("denied", "no")
+		return callerror.Errorf("invalid", "no")
 	}}, "test")
 	err := executor.Report(relayTestCtx(), spec.Event{Activity: "stop", Message: "x"})
 	var e *callerror.Error
-	if !errors.As(err, &e) || e.Said.Code != "denied" {
+	if !errors.As(err, &e) || e.Said.Code != "invalid" {
 		t.Fatalf("err = %v", err)
 	}
 }

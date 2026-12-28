@@ -28,7 +28,7 @@ type Venue struct {
 }
 
 // NewVenue is a venue that runs what it is asked to. With a refusal it runs nothing and answers
-// `denied` with that text, as core does for a venue without the access (D-VENUE-5).
+// `invalid` with that text, as core does for a venue without the access (D-VENUE-5).
 func NewVenue(refusal string) *Venue {
 	return &Venue{refuse: refusal, asked: make(chan spec.ExecInput, 64)}
 }
@@ -44,7 +44,7 @@ func (v *Venue) Forward(_ context.Context, request *pb.ForwardInput) (*pb.Forwar
 		return nil, callerror.Errorf("invalid", "%s", err)
 	}
 	if v.refuse != "" {
-		return nil, callerror.Errorf("denied", "%s", v.refuse)
+		return nil, callerror.Errorf("invalid", "%s", v.refuse)
 	}
 	address := net.JoinHostPort(cmp.Or(string(in.Host), "127.0.0.1"), strconv.Itoa(int(in.Port)))
 	if other, ok := v.port.Load(address); ok {
@@ -82,7 +82,7 @@ func (v *Venue) Exec(stream pb.Charly_ExecServer) error {
 		return callerror.Errorf("invalid", "the command is %q, want sh -c and one script", in.Command)
 	}
 	if v.refuse != "" {
-		return callerror.Errorf("denied", "%s", v.refuse)
+		return callerror.Errorf("invalid", "%s", v.refuse)
 	}
 	stdout, stderr, exit, err := exec.ShellExecutor{}.RunCapture(stream.Context(), string(in.Command[2]))
 	if err != nil {
