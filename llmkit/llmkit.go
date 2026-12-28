@@ -31,10 +31,12 @@
 package llmkit
 
 import (
+	"compress/flate"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strconv"
@@ -647,6 +649,7 @@ func Chat(ctx context.Context, cfg Config, msgs []openai.ChatCompletionMessagePa
 	// presence is tested via a non-empty Raw() — NOT Valid().
 	var reasoningSB strings.Builder
 	fields := reasoningFields()
+	judged := 0 // bytes of reasoning when it was last looked at for a repetition
 	for stream.Next() {
 		watchdog.Reset(idle) // progress
 		sawChunk = true
@@ -666,6 +669,12 @@ func Chat(ctx context.Context, cfg Config, msgs []openai.ChatCompletionMessagePa
 					return Message{}, fmt.Errorf("LLM: the %q delta is not a JSON string: %w", name, err)
 				}
 				reasoningSB.WriteString(s)
+			}
+		}
+		if reasoningSB.Len()-judged >= repetitionStep {
+			judged = reasoningSB.Len()
+			if repeats(reasoningSB.String()) {
+				return Message{}, &RepetitionError{Reasoning: reasoningSB.String()}
 			}
 		}
 		if !acc.AddChunk(chunk) {
@@ -741,6 +750,50 @@ type StallError struct {
 func (e *StallError) Error() string {
 	return fmt.Sprintf("LLM stream stalled: no chunk for %s after %d byte(s) of content, %d byte(s) of reasoning and %d tool call(s) (provider stopped streaming); raise the llm idle_timeout (or EVAL_LLM_IDLE_TIMEOUT) for an unusually slow endpoint",
 		e.Idle, e.ContentBytes, e.ReasoningBytes, e.ToolCalls)
+}
+
+// A model can fall into a loop and repeat a few lines or one word until its output limit. The idle
+// bound does not see it, because text keeps coming. The end of the reasoning is a loop when it
+// compresses to less than a tenth: reasoning that goes on compresses to a fifth at best, a loop to
+// almost nothing. It is looked at once in every step.
+const (
+	repetitionWindow = 16 << 10
+	repetitionStep   = 4 << 10
+	repetitionFactor = 10
+)
+
+func repeats(reasoning string) bool {
+	if len(reasoning) < repetitionWindow {
+		return false
+	}
+	var size counter
+	w, err := flate.NewWriter(&size, flate.DefaultCompression)
+	if err != nil {
+		panic(err) // the level is a constant of the package
+	}
+	// A counter takes every write, so neither call can fail.
+	_, _ = io.WriteString(w, reasoning[len(reasoning)-repetitionWindow:])
+	_ = w.Close()
+	return int(size)*repetitionFactor < repetitionWindow
+}
+
+// counter is a writer that keeps only how much was written.
+type counter int
+
+func (c *counter) Write(b []byte) (int, error) {
+	*c += counter(len(b))
+	return len(b), nil
+}
+
+// RepetitionError is the typed "the model repeats itself" failure. A larger output limit does not
+// help: it makes the loop longer.
+type RepetitionError struct {
+	// Reasoning is the full reasoning up to the point where the call was ended.
+	Reasoning string
+}
+
+func (e *RepetitionError) Error() string {
+	return fmt.Sprintf("LLM: the model repeats itself after %d byte(s) of reasoning; a larger output limit does not help", len(e.Reasoning))
 }
 
 // EmptyCompletionError is the DETERMINISTIC "the provider returned a completion
