@@ -329,7 +329,7 @@ func (c *checkContext) secret(ctx context.Context, name string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	raw, err := base64.StdEncoding.DecodeString(string(val.Secret))
+	raw, err := base64.StdEncoding.DecodeString(string(*val.Secret))
 	if err != nil {
 		return "", fmt.Errorf("decode secret value: %w", err)
 	}
