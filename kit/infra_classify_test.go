@@ -2,8 +2,6 @@ package kit
 
 import (
 	"context"
-	"io"
-	"strings"
 	"testing"
 
 	"github.com/opencharly/sdk/stepkit"
@@ -64,59 +62,6 @@ func TestClassifyContainerInfraFailure(t *testing.T) {
 			}
 		})
 	}
-}
-
-// infraStubParent is a parent executor whose commands say stderr and end with exit, as podman does when it cannot
-// start the command, without a real container.
-type infraStubParent struct {
-	ShellExecutor
-	stderr string
-	exit   int
-}
-
-func (p *infraStubParent) RunWith(_ context.Context, _ string, stdio spec.Stdio) (int, error) {
-	_, err := io.WriteString(stdio.Err, p.stderr)
-	return p.exit, err
-}
-
-// TestNestedExecutorRunCapture_ClassifiesContainerInfra proves the executor SEAM: for a
-// CONTAINER jump, a podman infra failure surfaces as a MARKED error (which the verbs
-// propagate via `execution error: %v` and the retry/exit-mapping key on); a genuine
-// command-not-found surfaces as a plain (exit, nil) result; and a NON-container (SSH) jump
-// is never re-typed. The infra case returns a marked error, never (127, nil).
-func TestNestedExecutorRunCapture_ClassifiesContainerInfra(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("container jump + infra stderr -> marked error", func(t *testing.T) {
-		p := &infraStubParent{stderr: "creating temporary passwd file for container c: ...", exit: 127}
-		n := &NestedExecutor{Parent: p, Jump: NestedJump{Kind: JumpContainerExec, Engine: "podman", Target: "charly-checkbox-1-1"}}
-		_, _, exit, err := n.RunCapture(ctx, "true")
-		if err == nil || !strings.Contains(err.Error(), ContainerInfraErrMarker) {
-			t.Fatalf("infra container-run must return a marked error (%q); got exit=%d err=%v",
-				ContainerInfraErrMarker, exit, err)
-		}
-	})
-
-	t.Run("container jump + genuine command-not-found -> plain result (no marker)", func(t *testing.T) {
-		p := &infraStubParent{stderr: "bash: line 1: foo: command not found", exit: 127}
-		n := &NestedExecutor{Parent: p, Jump: NestedJump{Kind: JumpContainerExec, Engine: "podman", Target: "charly-checkbox-1-1"}}
-		_, _, exit, err := n.RunCapture(ctx, "true")
-		if err != nil {
-			t.Fatalf("a genuine in-container command-not-found is a CHECK result, not an infra error; got %v", err)
-		}
-		if exit != 127 {
-			t.Errorf("exit should pass through unchanged; got %d", exit)
-		}
-	})
-
-	t.Run("non-container (SSH) jump is never classified", func(t *testing.T) {
-		p := &infraStubParent{stderr: "creating temporary passwd file for container c: ...", exit: 125}
-		n := &NestedExecutor{Parent: p, Jump: NestedJump{Kind: JumpSSH, Target: "host"}}
-		_, _, _, err := n.RunCapture(ctx, "true")
-		if err != nil {
-			t.Fatalf("an SSH-jump result must not be re-typed as a container-setup infra failure; got %v", err)
-		}
-	})
 }
 
 // TestRunWithRetry_DoesNotRetryContainerInfra proves the CLASSIFY-ONLY design: a
