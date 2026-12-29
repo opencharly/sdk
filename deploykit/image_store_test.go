@@ -58,10 +58,7 @@ func (e *storeRecExec) PutFile(context.Context, string, string, uint32, bool, Em
 func (e *storeRecExec) GetFile(context.Context, string, bool, EmitOpts) ([]byte, error) {
 	return nil, nil
 }
-func (e *storeRecExec) RunInteractive(context.Context, string) (int, error) {
-	return -1, spec.ErrNotSupported
-}
-func (e *storeRecExec) RunStream(context.Context, string) (int, error) {
+func (e *storeRecExec) RunWith(context.Context, string, spec.Stdio) (int, error) {
 	return -1, spec.ErrNotSupported
 }
 func (e *storeRecExec) Kind() string { return "store-rec" }

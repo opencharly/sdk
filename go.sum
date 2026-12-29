@@ -68,8 +68,8 @@ github.com/moby/sys/userns v0.2.1 h1:4OvdM7BcPkASbuouHsbW3aeMJSFlYDldBRnXVZhaRk8
 github.com/moby/sys/userns v0.2.1/go.mod h1:IHUYgu/kao6N8YZlp9Cf444ySSvCmDlmzUcYfDHOl28=
 github.com/openai/openai-go/v3 v3.61.0 h1:nMLuGFdKBF0sB3qFVNwE8kpBpenVN1ucYRoKcx7E1u0=
 github.com/openai/openai-go/v3 v3.61.0/go.mod h1:ufI1+K+t0ijRB3gk8eztiw1crcDpsBuxRQL4sbLIrts=
-github.com/opencharly/spec v0.2026363.1815 h1:CpDlw1Diu5Cnr1FniCBnpT4kV5AxfBAHLpoJe8JtmCI=
-github.com/opencharly/spec v0.2026363.1815/go.mod h1:HMqCLkde5U4jms4Ph7JrG3rXRcsNmBiFLoUXlvZGN6U=
+github.com/opencharly/spec v0.2026363.2116 h1:67Nz4M5iJBHnV8tD2IbmbAu/Aq2XEYAutQvxjAmgRnI=
+github.com/opencharly/spec v0.2026363.2116/go.mod h1:HMqCLkde5U4jms4Ph7JrG3rXRcsNmBiFLoUXlvZGN6U=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 h1:c50vdnxjrjIROnn9BNSSyW0Ip/yb7QTOSB9DCCtfP4s=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247/go.mod h1:RqnyioA3pIEZMkSbOIcrw32YSgETfn/VrLuEikEdPNU=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=
