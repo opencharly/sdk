@@ -8,6 +8,7 @@ package deploykit
 
 import (
 	"context"
+	"crypto/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,7 +42,7 @@ func TestEmitVmBoxAt_OverlayIsFlattenedIntoSelfContainedBox(t *testing.T) {
 		t.Fatalf("precondition: isQcow2Overlay(overlay)=(%v,%v), want (true,nil)", v, err)
 	}
 
-	ref := "localhost/oc-vmboxe2e:test"
+	ref := "localhost/oc-vmboxe2e:" + strings.ToLower(rand.Text())
 	defer exec.Command("podman", "rmi", "-f", ref).Run() //nolint:errcheck
 
 	if err := EmitVmBoxAt(context.Background(), "podman", ref, &spec.VmBoxMetadata{Description: "e2e"}, overlay, VmBoxDiskPath); err != nil {
@@ -133,7 +134,7 @@ func TestEmitVmBoxAt_StagesUnderTheCacheRootNotTMPDIR(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 
-	ref := "localhost/oc-vmboxstaging:test"
+	ref := "localhost/oc-vmboxstaging:" + strings.ToLower(rand.Text())
 	defer exec.Command("podman", "rmi", "-f", ref).Run() //nolint:errcheck
 	if err := EmitVmBoxAt(context.Background(), "podman", ref, &spec.VmBoxMetadata{Description: "staging"}, disk, VmBoxDiskPath); err != nil {
 		t.Fatalf("EmitVmBoxAt: %v", err)

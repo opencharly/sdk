@@ -23,6 +23,7 @@ func TestAPackageManagerThatFailsIsAnError(t *testing.T) {
 	}{
 		"it is not there":            {t.Context(), manager{command: []string{"/nowhere/pacman"}, read: read}, "/nowhere/pacman"},
 		"it complains":               {t.Context(), manager{command: []string{"/bin/sh", "-c", "echo no database >&2; exit 127"}, read: read}, "no database"},
+		"it complains and warns":     {t.Context(), manager{command: []string{"/bin/sh", "-c", "echo warning: old >&2; echo error: no database >&2; echo bash; exit 127"}, read: read}, "no database"},
 		"it is killed":               {t.Context(), manager{command: []string{"/bin/sh", "-c", "kill -9 $$"}, read: read}, "killed"},
 		"it ends with an odd status": {t.Context(), manager{command: []string{"/bin/sh", "-c", "exit 3"}, read: read}, "status 3"},
 		"nobody waits for it":        {ended, manager{command: []string{"/bin/sh", "-c", "exit 0"}, read: read}, context.Canceled.Error()},
@@ -35,6 +36,14 @@ func TestAPackageManagerThatFailsIsAnError(t *testing.T) {
 	defer stop()
 	if _, err := (manager{command: []string{"/bin/sh", "-c", "exec sleep 60"}, read: read}).lacks(short, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("a call that ends while it is asked: %v", err)
+	}
+}
+
+// TestAWarningIsNoFailure: pacman, on a host that never fetched an index, answers as it does on any other one.
+func TestAWarningIsNoFailure(t *testing.T) {
+	m := manager{command: []string{"/bin/sh", "-c", `echo "warning: database file for 'core' does not exist (use '-Sy' to download)" >&2; echo tree; exit 127`}, read: managers["pac"].read}
+	if lacks, err := m.lacks(t.Context(), nil); err != nil || !lacks("tree") || lacks("bash") {
+		t.Errorf("%v", err)
 	}
 }
 

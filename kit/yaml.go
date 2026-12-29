@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/opencharly/sdk/yamledit"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -13,7 +14,7 @@ import (
 
 // SetByDotPath sets the field at dotpath (dot-separated keys) of the file at path to valueYAML,
 // parsed as YAML so callers can pass scalars, lists, or maps. Only the lines of that field change
-// (EditYAML).
+// (yamledit.Edit).
 func SetByDotPath(path, dotpath, valueYAML string) error {
 	parts := strings.Split(dotpath, ".")
 	if parts[0] == "" {
@@ -31,7 +32,7 @@ func SetByDotPath(path, dotpath, valueYAML string) error {
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
-	out, err := EditYAML(data, func(root *yaml.Node) error { return setNodeByPath(root, parts, leaf) })
+	out, err := yamledit.Edit(data, func(root *yaml.Node) error { return setNodeByPath(root, parts, leaf) })
 	if err != nil {
 		return fmt.Errorf("setting %s in %s: %w", dotpath, path, err)
 	}
