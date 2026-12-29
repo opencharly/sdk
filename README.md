@@ -17,7 +17,10 @@ NOT own or generate them). What this repo owns:
 - **`kit/`** — pure helpers for plugin authors (check-verb contract, deploy
   walk, shell/render/calver utilities, the shared process launch/lifecycle
   helpers). Imports only stdlib (+ `x/sys/unix`) + the `spec` module + `vmshared`
-  + yaml.
+  + `yamledit` + yaml.
+- **`yamledit/`** — changes a YAML document and keeps the bytes of what does not
+  change (`Edit`), and gives a plain value the comments and the order of the YAML
+  it replaces (`Reshape`).
 - **`deploykit/`** — the InstallPlan step VOCABULARY: the concrete deploy/render
   steps (quadlet, volumes, VM addressing, artifact retrieval, candy adapters)
   plugins compose over the shared IR.

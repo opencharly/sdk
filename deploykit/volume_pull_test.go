@@ -64,7 +64,8 @@ func sourcePull(ref, to string) spec.Pull {
 }
 
 func testPullEnv(volumeRoot, lockRoot, mountPath string) PullEnv {
-	return PullEnv{VolumeRoot: volumeRoot, LockRoot: lockRoot, MountPath: mountPath, LockWait: 5 * time.Second}
+	return PullEnv{VolumeRoot: volumeRoot, LockRoot: lockRoot, MountPath: mountPath, LockWait: 5 * time.Second,
+		CacheRoot: filepath.Join(lockRoot, "cache"), RuntimeRoot: filepath.Join(lockRoot, "run")}
 }
 
 // shellRunner is a real venue command runner: it runs the command through `sh -c` and reports
@@ -102,8 +103,8 @@ func TestDecodePull_Arms(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodePull(command): %v", err)
 	}
-	if arm != PullCommand || alt.Command.Timeout != "60s" {
-		t.Fatalf("command decode = arm %q timeout %q", arm, alt.Command.Timeout)
+	if arm != PullCommand || alt.Command.Command != "echo hi" {
+		t.Fatalf("command decode = arm %q alt %+v", arm, alt)
 	}
 
 	alt, arm, err = DecodePull(sourcePull("models", "models"))
@@ -327,13 +328,14 @@ func TestRunVolumePull_ASecondVolumeDownloadsNothing(t *testing.T) {
 		_, _ = fmt.Fprintf(w, "answer %d", atomic.AddInt32(&hits, 1))
 	}))
 	defer server.Close()
+	cache := t.TempDir()
 	for _, tc := range []struct {
 		volume  string
 		refresh bool
 		want    string
 	}{{"first", false, "answer 1"}, {"second", false, "answer 1"}, {"third", true, "answer 2"}} {
 		env := testPullEnv(t.TempDir(), t.TempDir(), "/models")
-		env.Refresh = tc.refresh
+		env.Refresh, env.CacheRoot = tc.refresh, cache
 		if _, err := RunVolumePull(context.Background(), VolumePullRequest{
 			VolumeName: tc.volume, Entries: []spec.Pull{urlPull(server.URL+"/base.bin", "", "")}, Env: env,
 		}); err != nil {
@@ -356,14 +358,17 @@ func TestRunVolumePull_ADamagedStoredFileIsNotCopied(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := urlPull("file://"+src, "models/", sha256Hex(content))
+	cache := t.TempDir()
 	pull := func(root string) error {
-		_, err := RunVolumePull(t.Context(), VolumePullRequest{VolumeName: "models", Entries: []spec.Pull{row}, Env: testPullEnv(root, t.TempDir(), "/data")})
+		env := testPullEnv(root, t.TempDir(), "/data")
+		env.CacheRoot = cache
+		_, err := RunVolumePull(t.Context(), VolumePullRequest{VolumeName: "models", Entries: []spec.Pull{row}, Env: env})
 		return err
 	}
 	if err := pull(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	store, err := storekit.Open()
+	store, err := storekit.OpenIn(cache, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -825,4 +830,60 @@ func zipBytes(t *testing.T, files map[string]string) []byte {
 		t.Fatalf("zip close: %v", err)
 	}
 	return buf.Bytes()
+}
+
+// D-PULL-1, D-PROTO-8: a pull's command has the timeout it writes as its deadline, and 60s when it writes none.
+func TestAPullCommandHasItsTimeout(t *testing.T) {
+	for written, want := range map[string]time.Duration{"": time.Minute, "10m": 10 * time.Minute} {
+		env := testPullEnv(t.TempDir(), t.TempDir(), "/models")
+		var left time.Duration
+		env.RunCommand = func(ctx context.Context, _, _ string) (string, string, int, error) {
+			deadline, _ := ctx.Deadline()
+			left = time.Until(deadline)
+			return "", "", 0, os.WriteFile(filepath.Join(env.VolumeRoot, "ready"), nil, 0o600)
+		}
+		extra := map[string]any{}
+		if written != "" {
+			extra["timeout"] = written
+		}
+		run, err := RunVolumePull(t.Context(), VolumePullRequest{VolumeName: "charly-models", Entries: []spec.Pull{commandPull("fill", "creates", "/models/ready", extra)}, Env: env})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := run.Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if left > want || left < want-30*time.Second {
+			t.Errorf("timeout %q: the command has %v left, want %v", written, left, want)
+		}
+	}
+}
+
+// TestRunVolumePull_AURLRowWithoutItsRootsFails: a url row fails when either root is missing.
+func TestRunVolumePull_AURLRowWithoutItsRootsFails(t *testing.T) {
+	for name, drop := range map[string]func(*PullEnv){
+		"cache":   func(e *PullEnv) { e.CacheRoot = "" },
+		"runtime": func(e *PullEnv) { e.RuntimeRoot = "" },
+	} {
+		env := testPullEnv(t.TempDir(), t.TempDir(), "/data")
+		drop(&env)
+		_, err := RunVolumePull(t.Context(), VolumePullRequest{VolumeName: "v", Entries: []spec.Pull{urlPull("https://example.invalid/f", "", "")}, Env: env})
+		if err == nil || !strings.Contains(err.Error(), "are not both absolute") {
+			t.Errorf("without the %s root the pull answers %v", name, err)
+		}
+	}
+}
+
+// TestRunVolumePull_AURLRowReadsNoRootOfTheEnvironment (D-PROTO-24): a plugin starts without an environment, so the
+// roots it hands in are all a fill has.
+func TestRunVolumePull_AURLRowReadsNoRootOfTheEnvironment(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("x")) }))
+	defer server.Close()
+	env := testPullEnv(t.TempDir(), t.TempDir(), "/data")
+	for _, name := range []string{"HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "CHARLY_CACHE_HOME", "CHARLY_CACHE_DIR", "CHARLY_RUNTIME_DIR"} {
+		t.Setenv(name, "")
+	}
+	if _, err := RunVolumePull(t.Context(), VolumePullRequest{VolumeName: "v", Entries: []spec.Pull{urlPull(server.URL+"/f", "", "")}, Env: env}); err != nil {
+		t.Fatal(err)
+	}
 }

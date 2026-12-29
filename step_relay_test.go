@@ -61,10 +61,10 @@ func TestStepRelaysNodeAndStepsAndDecodesVerdicts(t *testing.T) {
 // error and an absent #StepOutput is a protocol error, never a pass with no verdicts.
 func TestStepSurfacesHostDenialAndRefusesEmptyReply(t *testing.T) {
 	denied := stepTestClient{step: func(*pb.StepInput) (*pb.StepOutput, error) {
-		return nil, callerror.Errorf("denied", "host:step is only for the run of a subcommand")
+		return nil, callerror.Errorf("invalid", "host:step is only for the run of a subcommand")
 	}}
 	in := spec.StepInput{Node: "web", Step: []spec.Step{{Check: "probe", Command: "true"}}}
-	if _, err := NewInProcExecutor(denied, "test").Step(relayTestCtx(), in); err == nil || !strings.Contains(err.Error(), "denied") || !strings.Contains(err.Error(), "only for the run") {
+	if _, err := NewInProcExecutor(denied, "test").Step(relayTestCtx(), in); err == nil || !strings.Contains(err.Error(), "invalid") || !strings.Contains(err.Error(), "only for the run") {
 		t.Fatalf("Step denial error = %v, want the host's denied row error surfaced", err)
 	}
 	empty := stepTestClient{step: func(*pb.StepInput) (*pb.StepOutput, error) { return &pb.StepOutput{}, nil }}

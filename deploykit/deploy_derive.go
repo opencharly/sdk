@@ -9,13 +9,10 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// deploy_derive.go — DeployConfig-derived facts (container names, held publications).
-// SPIKE (value-type relocation, #55 cluster 2): these were DeployConfig METHODS
-// before DeployConfig relocated to spec.DeployConfig — demoted to free functions
-// here (receiver → first parameter) because each reaches sdk/kit
-// (ContainerNameInstance/ResolvePublications), which spec can never import
-// (the method-set cycle the spike flagged). Call sites change from
-// `dc.DeployedContainerNames()` to `deploykit.DeployedContainerNames(dc)`.
+// deploy_derive.go — what follows from the values of a deployment: its container name, what it
+// publishes, and the environment it gets. DeployedContainerNames and GlobalEnvForImage take the
+// DeployConfig as an argument and are no methods of it, because they need sdk/kit, and spec, which
+// owns the type, cannot import that.
 
 // DeployedContainerNames returns the sorted, de-duplicated container names for
 // every deploy entry.
@@ -37,29 +34,6 @@ func DeployedContainerNames(dc *DeployConfig) []string {
 	return names
 }
 
-// HeldPublications returns the host ports other deployments' realized publications hold (each
-// with its holder, for D-PUB-2's refusal) and the subset that are pinned or derived — the
-// defaults an `auto` lease never takes (D-PUB-3). It reads state only: the publication record
-// every deployment carries, whatever its kind.
-func HeldPublications(dc *DeployConfig, excludeKey string) (held map[int]string, reserved map[int]bool) {
-	held, reserved = map[int]string{}, map[int]bool{}
-	if dc == nil {
-		return held, reserved
-	}
-	for key, entry := range dc.Deploy {
-		if key == excludeKey {
-			continue
-		}
-		for _, rec := range entry.Publication {
-			held[rec.Port] = key
-			if rec.Mode != "auto" {
-				reserved[rec.Port] = true
-			}
-		}
-	}
-	return held, reserved
-}
-
 // DeploymentPublish is what a deployment publishes (D-PUB-1): its authored `publish:` with the
 // CLI's `--publish` layer over it per entry (D-DEF-3 layer 1). An empty map publishes nothing;
 // "publish every provided endpoint" is the entry default `publish: {default: {}}`, which charly's
@@ -74,35 +48,6 @@ func DeploymentPublish(authored, cli map[string]spec.Publication) map[string]spe
 		out[name] = p
 	}
 	return out
-}
-
-// ResolveDeployPublications is the ONE way a deploy plugin realizes a deployment's publications
-// (D-PUB-1..3): its `publish:` over the endpoints its box provides, leased from the local
-// document's port_range against every other deployment's state, reusing its own prior record.
-func ResolveDeployPublications(dc *DeployConfig, key string, publish map[string]spec.Publication, endpoints map[string]spec.Endpoint) (map[string]spec.PublicationRecord, error) {
-	if len(publish) == 0 {
-		return nil, nil
-	}
-	// The local document's port_range, or DESIGN's default where it sets none (D-PUB-3).
-	portRange := dc.EffectivePortRange()
-	if err := portRange.Validate(); err != nil {
-		return nil, err
-	}
-	held, reserved := HeldPublications(dc, key)
-	var prior map[string]spec.PublicationRecord
-	if entry, ok := dc.LookupKey(key); ok {
-		prior = entry.Publication
-	}
-	return kit.ResolvePublications(kit.PublishInput{
-		Identity:  key,
-		Publish:   publish,
-		Endpoints: endpoints,
-		Prior:     prior,
-		Range:     portRange,
-		Held:      held,
-		Reserved:  reserved,
-		Free:      kit.FreeTCP,
-	})
 }
 
 // PodAwareEnvProvides rewrites same-deploy env values to localhost and dedups

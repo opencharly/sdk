@@ -210,7 +210,7 @@ type ConsoleFlowSpec struct {
 	// non-shell screen (a pager/menu/login).
 	PromptAnchors []string
 	// Deadline bounds the whole flow's wall clock so it returns clean evidence
-	// before the host's per-step never-hang kill.
+	// before its step runs into its timeout.
 	Deadline time.Time
 }
 

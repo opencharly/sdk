@@ -52,7 +52,7 @@ func TestRunVolumePull_StoreHoldsAndCommits(t *testing.T) {
 			{"url": "file:///nowhere", "to": "kept"},
 			{"url": "file://" + filepath.Join(src, "new"), "to": "models/new"},
 		},
-		Env: PullEnv{VolumeRoot: staging, Store: store, LockRoot: t.TempDir()},
+		Env: PullEnv{VolumeRoot: staging, Store: store, LockRoot: t.TempDir(), CacheRoot: t.TempDir(), RuntimeRoot: t.TempDir()},
 	})
 	if err != nil {
 		t.Fatalf("RunVolumePull: %v", err)

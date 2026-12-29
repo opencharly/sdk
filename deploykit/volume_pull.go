@@ -20,6 +20,7 @@ import (
 
 	"github.com/opencharly/sdk/download"
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/stepkit"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/spec"
@@ -143,11 +144,8 @@ func DecodePull(p spec.Pull) (spec.PullAlt, PullArm, error) {
 			err := fmt.Errorf("guard names exactly one of creates or unless (D-IR-2)")
 			return spec.PullAlt{}, "", fmt.Errorf("pull command %q: %w", alt.Command.Command, err)
 		}
-		if alt.Command.Timeout == "" {
-			alt.Command.Timeout = "60s" // #PullAlt's schema default
-		}
-		if d, err := time.ParseDuration(alt.Command.Timeout); err != nil || d <= 0 {
-			return spec.PullAlt{}, "", fmt.Errorf("pull command %q: timeout %q is not a positive duration", alt.Command.Command, alt.Command.Timeout)
+		if _, err := stepkit.Timeout(alt.Command.Timeout); err != nil {
+			return spec.PullAlt{}, "", fmt.Errorf("pull command %q: %w", alt.Command.Command, err)
 		}
 	case PullSource:
 		if alt.Source.Source == "" {
@@ -186,6 +184,11 @@ type PullEnv struct {
 	LockRoot string
 	// LockWait bounds the wait for the volume node lock; zero uses the shared lock's default.
 	LockWait time.Duration
+	// CacheRoot is the cache root whose store a url arm downloads into. The caller asks core for it, as for
+	// LockRoot: a plugin starts without an environment (D-PROTO-24).
+	CacheRoot string
+	// RuntimeRoot is the runtime root the lock of a downloaded URL lives under, asked from core likewise.
+	RuntimeRoot string
 	// Refresh asks the server again for a url arm that no digest pins, and downloads a file again that is
 	// damaged in the store (D-STORE-5). It does nothing for a file the volume already
 	// has, except for an archive to extract.
@@ -439,9 +442,9 @@ func (e *pullExecutor) pullURL(ctx context.Context, alt spec.PullAlt) error {
 
 // download has the file of a url arm in the store and returns the path of its content there.
 func (e *pullExecutor) download(ctx context.Context, alt spec.PullAlt, secret string) (string, error) {
-	store, err := storekit.Open()
+	store, err := storekit.OpenIn(e.env.CacheRoot, e.env.RuntimeRoot)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("pull url %q: %w", alt.Url.Url, err)
 	}
 	dgst, err := download.Get(ctx, store, download.Request{URL: string(alt.Url.Url), SHA256: string(alt.Url.Sha256),
 		Secret: secret, Refresh: e.env.Refresh, Logf: e.env.Logf})
@@ -498,9 +501,9 @@ func (e *pullExecutor) pullSource(ctx context.Context, alt spec.PullAlt) error {
 
 func (e *pullExecutor) pullCommand(ctx context.Context, alt spec.PullAlt) error {
 	creates, unless := alt.Command.Guard.Creates, alt.Command.Guard.Unless
-	timeout, err := time.ParseDuration(alt.Command.Timeout)
+	timeout, err := stepkit.Timeout(alt.Command.Timeout)
 	if err != nil {
-		return fmt.Errorf("pull command %q: timeout %q: %w", alt.Command.Command, alt.Command.Timeout, err)
+		return fmt.Errorf("pull command %q: %w", alt.Command.Command, err)
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

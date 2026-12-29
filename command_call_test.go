@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	"github.com/opencharly/spec/callerror"
@@ -78,11 +80,15 @@ func TestAPluginStartsACommand(t *testing.T) {
 	}
 }
 
-// TestACommandWithoutInputSeesItsEnd: and what nobody wants to read is dropped.
+// TestACommandWithoutInputSeesItsEnd: after the message that says it has no terminal (D-PROTO-26). What nobody wants to
+// read is dropped.
 func TestACommandWithoutInputSeesItsEnd(t *testing.T) {
 	err := startsOn(t, func(stream pb.Charly_RunServer) error {
 		if _, err := stream.Recv(); err != nil {
 			return err
+		}
+		if first, err := stream.Recv(); err != nil || string(first.GetStreamJson()) != `{"chunk":{"stream":"stdin","data":""}}` {
+			t.Errorf("the first message: %s, %v", first.GetStreamJson(), err)
 		}
 		if _, err := stream.Recv(); !errors.Is(err, io.EOF) {
 			t.Errorf("the input: %v, want its end", err)
@@ -121,6 +127,44 @@ func TestAStartedCommandSeesTheWindow(t *testing.T) {
 	}
 }
 
+// TestATerminalIsAnnouncedFirst (D-PROTO-26): input that is there waits for the first size, or for the end of the sizes,
+// which says that there is no terminal. A call that ends meanwhile leaves nothing behind.
+func TestATerminalIsAnnouncedFirst(t *testing.T) {
+	const size, none, input = `{"resize":{"height":24,"width":80}}`, `{"chunk":{"stream":"stdin","data":""}}`, `{"chunk":{"stream":"stdin","data":"bHM="}}`
+	for name, c := range map[string]struct {
+		then func(chan spec.StreamResize)
+		want []string
+	}{
+		"a terminal":  {func(sizes chan spec.StreamResize) { sizes <- spec.StreamResize{Height: 24, Width: 80} }, []string{size, input}},
+		"no terminal": {func(sizes chan spec.StreamResize) { close(sizes) }, []string{none, input}},
+		"it is over":  {func(chan spec.StreamResize) {}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				core := coreCall{takes: 1 << 10, answer: make(chan string), end: status.Error(codes.Unavailable, "it is gone")}
+				sizes := make(chan spec.StreamResize)
+				ended := make(chan error)
+				go func() {
+					ended <- NewInProcExecutor(&core, "").RunCommand(ContextWithCallHeader(t.Context(), []byte(copyHeader)), "subcommand:x", spec.RunInput{Directory: "/"}, CommandIO{Stdin: strings.NewReader("ls"), Resize: sizes})
+				}()
+				synctest.Wait()
+				if sent, _ := core.received(); len(sent) != 0 {
+					t.Errorf("sent before anybody knew whether there is a terminal: %v", sent)
+				}
+				c.then(sizes)
+				synctest.Wait()
+				if sent, over := core.received(); !slices.Equal(sent, c.want) || over != (c.want != nil) {
+					t.Errorf("sent %v, ended %t, want %v", sent, over, c.want)
+				}
+				close(core.answer)
+				if err := <-ended; err == nil || !strings.Contains(err.Error(), "it is gone") {
+					t.Errorf("it ends with %v", err)
+				}
+			})
+		})
+	}
+}
+
 type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("the disk is full") }
@@ -146,8 +190,8 @@ func TestAStartedCommandThatDoesNotEndWellIsAnError(t *testing.T) {
 			_ = says(stream, `{"chunk":{"stream":"stdout","data":"b3V0"}}`)
 			return waits(stream)
 		}, CommandIO{Stdout: brokenWriter{}}, "the disk is full", codes.Internal},
-		"an unread input":  {waits, CommandIO{Stdin: iotest.ErrReader(errors.New("the file is gone"))}, "the file is gone", codes.Internal},
-		"a denied request": {func(pb.Charly_RunServer) error { return callerror.Errorf("denied", "it lists no run") }, CommandIO{}, "it lists no run", codes.PermissionDenied},
+		"an unread input":   {waits, CommandIO{Stdin: iotest.ErrReader(errors.New("the file is gone"))}, "the file is gone", codes.Internal},
+		"a refused request": {func(pb.Charly_RunServer) error { return callerror.Errorf("invalid", "it lists no run") }, CommandIO{}, "it lists no run", codes.InvalidArgument},
 	} {
 		err := startsOn(t, c.serve, c.stdio)
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "subcommand:strata.status") {

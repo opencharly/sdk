@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
@@ -28,27 +29,38 @@ type Terminal struct {
 // errCallOver answers whatever still reads or writes after its method returned.
 var errCallOver = errors.New("the call is over")
 
-// received gives the input of a served call as it comes. end stops it, and what still reads gets errCallOver.
-func (c *TerminalCall) received() (in io.Reader, resize <-chan spec.StreamResize, end func()) {
+// received gives the input of a served call as it comes. end stops it, and what still reads gets errCallOver. announced is
+// for a call that has a terminal only when its first message is a size (D-PROTO-26): resize is closed at any other.
+func (c *TerminalCall) received(announced bool) (in io.Reader, resize <-chan spec.StreamResize, end func()) {
 	from, to := io.Pipe()
 	sizes := make(chan spec.StreamResize, 1)
 	go func() {
-		defer close(sizes)
-		_ = to.CloseWithError(c.pump(to, sizes)) // it never fails
+		none := sync.OnceFunc(func() { close(sizes) })
+		defer none()
+		_ = to.CloseWithError(c.pump(to, sizes, announced, none)) // it never fails
 	}()
 	return from, sizes, func() { _ = to.CloseWithError(errCallOver) } // it never fails, and an end that came first stays
 }
 
-func (c *TerminalCall) pump(to io.Writer, sizes chan spec.StreamResize) error {
-	for {
+func (c *TerminalCall) pump(to io.Writer, sizes chan spec.StreamResize, announced bool, none func()) error {
+	window := !announced
+	for first := true; ; first = false {
 		frame, err := c.Recv()
 		if err != nil {
 			return err // io.EOF at the end of the input
 		}
 		arm, err := readArm(frame)
-		switch {
-		case err != nil:
+		if err != nil {
 			return err
+		}
+		if first && arm.Resize != nil {
+			window = true
+		} else if !window {
+			none()
+		}
+		switch {
+		case arm.Resize != nil && !window:
+			return callerror.Errorf("invalid", "a size comes first or not at all")
 		case arm.Resize != nil:
 			select { // only the last size counts
 			case <-sizes:
@@ -59,6 +71,9 @@ func (c *TerminalCall) pump(to io.Writer, sizes chan spec.StreamResize) error {
 			data, err := base64.StdEncoding.DecodeString(string(arm.Chunk.Data))
 			if err != nil {
 				return callerror.Errorf("invalid", "a chunk of the input: %v", err)
+			}
+			if len(data) == 0 { // a reader would have to take it before anything else comes
+				continue
 			}
 			if _, err := to.Write(data); err != nil {
 				return err
@@ -149,6 +164,14 @@ func converse[S grpc.BidiStreamingClient[pb.TerminalFrame, pb.TerminalFrame]](ct
 	}
 }
 
+func sendArm(stream grpc.BidiStreamingClient[pb.TerminalFrame, pb.TerminalFrame], arm spec.StreamWire) error {
+	raw, err := json.Marshal(arm)
+	if err != nil {
+		return err
+	}
+	return stream.Send(&pb.TerminalFrame{StreamJson: raw})
+}
+
 // inputError ends a call whose input broke off, so that the other side never takes a part for the whole.
 type inputError struct{ err error }
 
@@ -157,13 +180,6 @@ func (e *inputError) Unwrap() error { return e.err }
 
 // sendInput sends the input and each size, one frame at a time, and then the end of the input.
 func sendInput(ctx context.Context, stream grpc.BidiStreamingClient[pb.TerminalFrame, pb.TerminalFrame], t Terminal, fail context.CancelCauseFunc) {
-	send := func(arm spec.StreamWire) error {
-		raw, err := json.Marshal(arm)
-		if err != nil {
-			return err
-		}
-		return stream.Send(&pb.TerminalFrame{StreamJson: raw})
-	}
 	chunks := make(chan []byte)
 	ended := make(chan error, 1)
 	go func() {
@@ -198,9 +214,9 @@ func sendInput(ctx context.Context, stream grpc.BidiStreamingClient[pb.TerminalF
 				sizes = nil
 				continue
 			}
-			err = send(spec.StreamWire{Resize: &size})
+			err = sendArm(stream, spec.StreamWire{Resize: &size})
 		case data := <-chunks:
-			err = send(spec.StreamWire{Chunk: &spec.StreamChunk{Stream: "stdin", Data: spec.Base64(base64.StdEncoding.EncodeToString(data))}})
+			err = sendArm(stream, spec.StreamWire{Chunk: &spec.StreamChunk{Stream: "stdin", Data: spec.Base64(base64.StdEncoding.EncodeToString(data))}})
 		case err := <-ended:
 			if errors.Is(err, io.EOF) {
 				_ = stream.CloseSend() // it never fails

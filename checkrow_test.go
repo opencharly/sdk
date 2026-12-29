@@ -211,15 +211,15 @@ func TestCheckRowRefusesWrongKey(t *testing.T) {
 }
 
 // A venue that does not list `display` refuses it: that is no failure to reach core.
-func TestAVenueWithoutADisplayIsDenied(t *testing.T) {
+func TestAVenueWithoutADisplayIsInvalid(t *testing.T) {
 	blind := probeVerb{run: func(ctx context.Context, cc spec.CheckContext, _ *spec.Step) spec.CheckOutput {
 		_, _ = cc.ResolveGraphicsEndpoint(ctx, "vnc")
 		return spec.CheckOutput{Stdout: "ok"}
 	}}
 	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["copy"]},"phase":"deployment"}`
 	out, err := probeRow(blind).Check(hostContext(t, &venueHost{}), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
-	if code, msg := checkErrorCode(t, out, err); code != "denied" || !strings.Contains(msg, "venue shell does not serve display") {
-		t.Fatalf("error = %s %q, want denied for a venue without a display", code, msg)
+	if code, msg := checkErrorCode(t, out, err); code != "invalid" || !strings.Contains(msg, "venue shell does not serve display") {
+		t.Fatalf("error = %s %q, want invalid for a venue without a display", code, msg)
 	}
 }
 
@@ -238,7 +238,7 @@ func TestCheckRowVenueRefusalsAndDisplay(t *testing.T) {
 	}}
 	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["copy"]},"phase":"deployment"}`
 	out, err := probeRow(verb).Check(hostContext(t, &venueHost{refuse: "venue shell does not serve exec"}), &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
-	if code, msg := checkErrorCode(t, out, err); code != "denied" || msg != "venue shell does not serve exec" {
+	if code, msg := checkErrorCode(t, out, err); code != "invalid" || msg != "venue shell does not serve exec" {
 		t.Fatalf("error = %s %q, want core's", code, msg)
 	}
 
@@ -289,10 +289,14 @@ func TestCheckRowAnswersAnErrorWhenNothingWasObserved(t *testing.T) {
 		return spec.CheckOutput{ExitStatus: exit}
 	}}
 	wire := `{"config":{"probe":{}},"venue":{"shell":{},"access":["exec"]},"phase":"deployment"}`
-	for code, h := range map[string]*venueHost{"denied": {refuse: "venue shell does not serve exec"}, "deadline": {}} {
+	for code, h := range map[string]*venueHost{"invalid": {refuse: "venue shell does not serve exec"}, "deadline": {}} {
 		t.Run(code, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(hostContext(t, h), 300*time.Millisecond)
-			defer cancel()
+			ctx := hostContext(t, h)
+			if code == "deadline" {
+				ended, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+				defer cancel()
+				ctx = ended
+			}
 			out, err := probeRow(verb).Check(ctx, &pb.CheckInput{Check: []byte(wire), HeaderJson: probeHeader(t, "verb:probe")})
 			if got, msg := checkErrorCode(t, out, err); got != code {
 				t.Errorf("error = %s %q, want the code %s", got, msg, code)
@@ -332,7 +336,7 @@ func (h *venueHost) Exec(stream pb.Charly_ExecServer) error {
 	}
 	h.record("exec", first.GetInputJson())
 	if h.refuse != "" {
-		return status.Error(codes.PermissionDenied, h.refuse)
+		return status.Error(codes.InvalidArgument, h.refuse)
 	}
 	var in spec.ExecInput
 	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
@@ -343,6 +347,9 @@ func (h *venueHost) Exec(stream pb.Charly_ExecServer) error {
 		argv[i] = string(a)
 	}
 	out, err := exec.CommandContext(stream.Context(), argv[0], argv[1:]...).Output()
+	if err := stream.Context().Err(); err != nil {
+		return err // as core does: a command that the end of the call killed has no exit status
+	}
 	exit := 0
 	if e := (*exec.ExitError)(nil); errors.As(err, &e) {
 		exit = e.ExitCode()
@@ -364,7 +371,7 @@ func (h *venueHost) Forward(_ context.Context, in *pb.ForwardInput) (*pb.Forward
 	}
 	addr, ok := h.forward[fmt.Sprintf("%s:%d", req.Host, req.Port)]
 	if !ok {
-		return nil, callerror.Errorf("denied", "venue shell does not serve forward")
+		return nil, callerror.Errorf("invalid", "venue shell does not serve forward")
 	}
 	out, err := json.Marshal(spec.ForwardOutput{Address: spec.Address(addr)})
 	return &pb.ForwardOutput{Forward: out}, err

@@ -28,7 +28,6 @@ type relayTestClient struct {
 	check    func(*pb.CheckInput) (*pb.CheckOutput, error)
 	venue    func(*pb.VenueInput) (*pb.VenueOutput, error)
 	closure  func(*pb.ClosureInput) (*pb.ClosureOutput, error)
-	lease    func(*pb.LeaseInput) (*pb.LeaseOutput, error)
 	project  func(*pb.ProjectInput) (*pb.ProjectOutput, error)
 }
 
@@ -88,13 +87,6 @@ func (c relayTestClient) Closure(_ context.Context, in *pb.ClosureInput, _ ...gr
 	return c.closure(in)
 }
 
-func (c relayTestClient) Lease(_ context.Context, in *pb.LeaseInput, _ ...grpc.CallOption) (*pb.LeaseOutput, error) {
-	if c.lease == nil {
-		return nil, &unexpectedRPCCall{name: "lease"}
-	}
-	return c.lease(in)
-}
-
 type unexpectedRPCCall struct{ name string }
 
 func (e *unexpectedRPCCall) Error() string { return "unexpected RPC: " + e.name }
@@ -122,7 +114,7 @@ func TestResolveSendsDesignNodeInput(t *testing.T) {
 		return &pb.ResolveOutput{Resolve: []byte(`{"value":{"dir":"/cache/x"}}`)}, nil
 	}}
 	ex := NewInProcExecutor(client, "test")
-	in, err := NewNodeInput("web-node", testRefs(), spec.RefsDownloadInput{RepoPath: "github.com/o/r", Version: "v1"})
+	in, err := NewNodeInput("web-node", testRefs(), spec.PluginArtifactTransferRequest{Dir: "/layout", Ref: "github.com/o/r"})
 	if err != nil {
 		t.Fatalf("NewNodeInput: %v", err)
 	}
@@ -186,10 +178,6 @@ func TestRelayRefusesInventedIdentity(t *testing.T) {
 			sent++
 			return &pb.ResolveOutput{}, nil
 		},
-		migrate: func(*pb.MigrateInput) (*pb.MigrateOutput, error) {
-			sent++
-			return &pb.MigrateOutput{}, nil
-		},
 	}
 	ex := NewInProcExecutor(client, "test")
 	body := spec.Opaque{"x": 1}
@@ -197,10 +185,6 @@ func TestRelayRefusesInventedIdentity(t *testing.T) {
 		in := spec.NodeInput{Identity: identity, Body: body, Reference: map[string]spec.Resolved{}}
 		if _, err := ex.Resolve(relayTestCtx(), "kind:local", in); err == nil || !strings.Contains(err.Error(), "#Ref") {
 			t.Errorf("Resolve identity %q: err = %v, want a #Ref refusal", identity, err)
-		}
-		mig := MigrateInput{Identity: identity, Body: body}
-		if _, err := ex.Migrate(relayTestCtx(), "kind:migrate", mig); err == nil || !strings.Contains(err.Error(), "#Ref") {
-			t.Errorf("Migrate identity %q: err = %v, want a #Ref refusal", identity, err)
 		}
 	}
 	if sent != 0 {
@@ -217,40 +201,6 @@ func TestNodeInputRequiresReferenceMapAndBody(t *testing.T) {
 	}
 	if _, err := NewNodeInput("web", map[string]spec.Resolved{}, []string{"not", "an", "object"}); err == nil {
 		t.Fatal("NewNodeInput accepted a non-object body; #Opaque is an object")
-	}
-}
-
-func TestMigrateSendsDesignMigrateInput(t *testing.T) {
-	var gotRaw []byte
-	client := relayTestClient{migrate: func(in *pb.MigrateInput) (*pb.MigrateOutput, error) {
-		gotRaw = in.GetMigrate()
-		return &pb.MigrateOutput{Migrate: []byte(`{"body":{"description":"after"}}`)}, nil
-	}}
-	ex := NewInProcExecutor(client, "test")
-	in, err := NewMigrateInput("cache-node", map[string]any{"args": []string{"--project-only"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := ex.Migrate(relayTestCtx(), "kind:migrate", in)
-	if err != nil {
-		t.Fatalf("Migrate: %v", err)
-	}
-	if string(body) != `{"description":"after"}` {
-		t.Fatalf("body = %s, want migrated body", body)
-	}
-	var got map[string]json.RawMessage
-	if err := json.Unmarshal(gotRaw, &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || got["identity"] == nil || got["body"] == nil {
-		t.Fatalf("migrate payload = %s, want exactly identity and body (#MigrateInput)", gotRaw)
-	}
-	var identity string
-	if err := json.Unmarshal(got["identity"], &identity); err != nil {
-		t.Fatal(err)
-	}
-	if identity != "cache-node" {
-		t.Fatalf("identity = %q, want authored cache-node, never the derived-view path", identity)
 	}
 }
 
@@ -345,7 +295,7 @@ func TestCheckSendsDesignCheckInput(t *testing.T) {
 // TestAPluginGetsTheWholeErrorOfARow: a refusal of core reaches the plugin with its code and everything else the
 // #Error says, and stays that #Error when the plugin adds words of its own and passes it on (D-PROTO-7).
 func TestAPluginGetsTheWholeErrorOfARow(t *testing.T) {
-	said := spec.Error{Code: "denied", Message: "not permitted for this caller", Identity: "web"}
+	said := spec.Error{Code: "invalid", Message: "not permitted for this caller", Identity: "web"}
 	core := relayTestClient{check: func(*pb.CheckInput) (*pb.CheckOutput, error) { return nil, &callerror.Error{Said: said} }}
 	_, err := NewInProcExecutor(core, "test").Check(relayTestCtx(), "verb:secret", spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{}}})
 	if err == nil || !strings.Contains(err.Error(), "check verb:secret") {
@@ -353,7 +303,7 @@ func TestAPluginGetsTheWholeErrorOfARow(t *testing.T) {
 	}
 	passed := callerror.Answer(fmt.Errorf("read the token: %w", err))
 	var got *callerror.Error
-	if status.Code(passed) != codes.PermissionDenied || !errors.As(callerror.Received(passed, nil), &got) || !reflect.DeepEqual(got.Said, said) {
+	if status.Code(passed) != codes.InvalidArgument || !errors.As(callerror.Received(passed, nil), &got) || !reflect.DeepEqual(got.Said, said) {
 		t.Errorf("passed on with the status %s and %+v, want %+v", status.Code(passed), got, said)
 	}
 }
@@ -374,77 +324,6 @@ func TestCheckRefusesEmptySuccessEnvelope(t *testing.T) {
 	}}
 	if out, err := NewInProcExecutor(explicit, "test").Check(relayTestCtx(), "verb:http", spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{}}}); err != nil || out.ExitStatus != 0 {
 		t.Fatalf("explicit zero-exit observation = %+v, err=%v; want accepted with ExitStatus 0", out, err)
-	}
-}
-
-// TestVenueRelaysNodeInputAndDecodesOutput proves the venue relay carries DESIGN's #NodeInput
-// under the call header's key and returns the decoded #VenueOutput — the typed display endpoint
-// of D-VENUE-5 included, with the secret's name and never its value.
-func TestVenueRelaysNodeInputAndDecodesOutput(t *testing.T) {
-	var got spec.NodeInput
-	var gotKey string
-	client := relayTestClient{venue: func(in *pb.VenueInput) (*pb.VenueOutput, error) {
-		gotKey = relayKeyOf(t, in.GetHeaderJson())
-		if err := json.Unmarshal(in.GetVenue(), &got); err != nil {
-			t.Fatal(err)
-		}
-		return &pb.VenueOutput{Venue: []byte(`{"ssh":{"host":"10.0.0.2","port":22},"access":["exec","display"],"display":{"address":"127.0.0.1:5900","secret":"vnc-ticket"}}`)}, nil
-	}}
-	ex := NewInProcExecutor(client, "test")
-	in, err := NewNodeInput("check-web-shell-vm", testRefs(), map[string]any{"kind": "vm", "from": "web-shell-vm"})
-	if err != nil {
-		t.Fatalf("NewNodeInput: %v", err)
-	}
-	venue, err := ex.Venue(relayTestCtx(), "kind:vm", in)
-	if err != nil {
-		t.Fatalf("Venue: %v", err)
-	}
-	if gotKey != "kind:vm" {
-		t.Fatalf("call-header key = %q, want kind:vm", gotKey)
-	}
-	if got.Identity != "check-web-shell-vm" || got.Reference == nil || got.Body["from"] != "web-shell-vm" {
-		t.Fatalf("venue payload = %+v, want authored identity, non-nil reference map and body", got)
-	}
-	display, ok := venue["display"].(map[string]any)
-	if !ok || display["address"] != "127.0.0.1:5900" || display["secret"] != "vnc-ticket" {
-		t.Fatalf("venue output = %+v, want the decoded #VenueOutput with the typed display endpoint", venue)
-	}
-	if len(display) != 2 {
-		t.Fatalf("display = %+v, want only address and the secret name", display)
-	}
-}
-
-// TestVenueRefusesInvalidNodeInput proves the relay never sends a bare identity or a path as a
-// node identity: an invalid #NodeInput is refused before any RPC.
-func TestVenueRefusesInvalidNodeInput(t *testing.T) {
-	ex := NewInProcExecutor(relayTestClient{}, "test")
-	if _, err := ex.Venue(relayTestCtx(), "kind:vm", spec.NodeInput{Identity: "kind:vm", Body: spec.Opaque{"a": 1}}); err == nil {
-		t.Fatal("Venue accepted a registry key as the node identity")
-	}
-	if _, err := ex.Venue(relayTestCtx(), "kind:vm", spec.NodeInput{Identity: "check-web", Body: spec.Opaque{"a": 1}}); err == nil {
-		t.Fatal("Venue accepted a #NodeInput with no reference map")
-	}
-}
-
-// TestVenueSurfacesHostDenialAndRefusesEmptyReply proves a denied venue reply is surfaced as the
-// row error and an absent #VenueOutput is a protocol error.
-func TestVenueSurfacesHostDenialAndRefusesEmptyReply(t *testing.T) {
-	denied := relayTestClient{venue: func(*pb.VenueInput) (*pb.VenueOutput, error) {
-		return nil, callerror.Errorf("denied", "kind:vm venue is not permitted for this caller")
-	}}
-	in, err := NewNodeInput("check-web-shell-vm", map[string]spec.Resolved{}, map[string]any{"kind": "vm"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ex := NewInProcExecutor(denied, "test")
-	if _, err := ex.Venue(relayTestCtx(), "kind:vm", in); err == nil || !strings.Contains(err.Error(), "denied") || !strings.Contains(err.Error(), "not permitted") {
-		t.Fatalf("Venue denial error = %v, want the host's denied row error surfaced", err)
-	}
-	empty := relayTestClient{venue: func(*pb.VenueInput) (*pb.VenueOutput, error) {
-		return &pb.VenueOutput{}, nil
-	}}
-	if _, err := NewInProcExecutor(empty, "test").Venue(relayTestCtx(), "kind:vm", in); err == nil || !strings.Contains(err.Error(), "empty #VenueOutput") {
-		t.Fatalf("empty reply error = %v, want a protocol error naming the empty #VenueOutput", err)
 	}
 }
 
@@ -496,7 +375,7 @@ func TestProjectAsksForTheIdentityAndDecodesTheReply(t *testing.T) {
 		t.Errorf("the resolved project = %+v, want the reply", out)
 	}
 	denied := relayTestClient{project: func(*pb.ProjectInput) (*pb.ProjectOutput, error) {
-		return nil, callerror.Errorf("denied", "host:project is not permitted for this caller")
+		return nil, callerror.Errorf("invalid", "host:project is not permitted for this caller")
 	}}
 	if _, err := NewInProcExecutor(denied, "test").Project(relayTestCtx(), "x"); err == nil || !strings.Contains(err.Error(), "not permitted") {
 		t.Errorf("the error of core = %v, want it handed on", err)
@@ -529,68 +408,9 @@ func TestClosureReportsAnEmptyProjectAsAnEmptyList(t *testing.T) {
 // call's error, not an empty closure.
 func TestClosureSurfacesHostDenial(t *testing.T) {
 	client := relayTestClient{closure: func(*pb.ClosureInput) (*pb.ClosureOutput, error) {
-		return nil, callerror.Errorf("denied", "no project")
+		return nil, callerror.Errorf("invalid", "no project")
 	}}
-	if _, err := NewInProcExecutor(client, "test").Closure(relayTestCtx()); err == nil || !strings.Contains(err.Error(), "denied") {
-		t.Fatalf("host denial error = %v, want the host's #Error surfaced", err)
-	}
-}
-
-// TestLeaseAsksTheLeaseRowAndDecodesTheAnswer proves Executor.Lease sends the request key under
-// the call header's `host:lease` key and decodes the answer into the typed spec.LeaseOutput
-// (D-HW-4, §4.6): a stranded record with its reason, a resumed holder and a left holder survive
-// the wire.
-func TestLeaseAsksTheLeaseRowAndDecodesTheAnswer(t *testing.T) {
-	var gotIn, gotHdr []byte
-	client := relayTestClient{lease: func(in *pb.LeaseInput) (*pb.LeaseOutput, error) {
-		gotIn, gotHdr = in.GetLease(), in.GetHeaderJson()
-		return &pb.LeaseOutput{Lease: []byte(`{"lease":[{"state":{"claimant":"check-web","resource":"gpu0","mode":"exclusive","process":{"id":4242,"started":"12345","boot":"boot-1"},"progress":"ending","holder":["pod.web"]},"stranded":"another claim holds gpu0"}],"resumed":["pod.api"],"left":[{"claimant":"check-web","holder":"pod.web","reason":"another claim holds gpu0"}]}`)}, nil
-	}}
-	out, err := NewInProcExecutor(client, "test").Lease(relayTestCtx(), spec.LeaseInput{"end": map[string]any{"claimant": "check-web"}})
-	if err != nil {
-		t.Fatalf("Lease: %v", err)
-	}
-	if string(gotIn) != `{"end":{"claimant":"check-web"}}` {
-		t.Errorf("lease payload = %s, want the end request", gotIn)
-	}
-	if !strings.Contains(string(gotHdr), `"key":"host:lease"`) {
-		t.Errorf("lease header = %s, want key host:lease", gotHdr)
-	}
-	if len(out.Lease) != 1 || out.Lease[0].State.Claimant != "check-web" || out.Lease[0].State.Progress != "ending" ||
-		out.Lease[0].State.Process.Id != 4242 || out.Lease[0].Stranded != "another claim holds gpu0" ||
-		len(out.Resumed) != 1 || out.Resumed[0] != "pod.api" || len(out.Left) != 1 || out.Left[0].Holder != "pod.web" || out.Left[0].Reason == "" {
-		t.Errorf("decoded answer = %+v, want every field of the reply", out)
-	}
-}
-
-// TestLeaseRefusesAnEmptyReplyAndAcceptsAnEmptyAnswer proves a reply with no payload at all is a
-// protocol error naming the lease row, while a payload of `{}` is the answer of a call with
-// nothing to report, as DESIGN writes the three lists without `!`.
-func TestLeaseRefusesAnEmptyReplyAndAcceptsAnEmptyAnswer(t *testing.T) {
-	ask := func(raw string) (spec.LeaseOutput, error) {
-		client := relayTestClient{lease: func(*pb.LeaseInput) (*pb.LeaseOutput, error) {
-			return &pb.LeaseOutput{Lease: []byte(raw)}, nil
-		}}
-		return NewInProcExecutor(client, "test").Lease(relayTestCtx(), spec.LeaseInput{"recover": map[string]any{}})
-	}
-	if _, err := ask(`{}`); err != nil {
-		t.Fatalf(`{} = err %v; want an answer with nothing to report`, err)
-	}
-	if _, err := ask(``); err == nil || !strings.Contains(err.Error(), "lease") {
-		t.Errorf("empty payload: err = %v, want an error naming the lease row", err)
-	}
-	if _, err := ask(`{"lease": 3}`); err == nil || !strings.Contains(err.Error(), "decode") {
-		t.Errorf("malformed payload: err = %v, want a decode error", err)
-	}
-}
-
-// TestLeaseSurfacesHostDenial proves a #Error the host returns on the lease row is the call's
-// error, not an empty answer: a call from any command but `charly preempt` is denied (D-ROLE-7).
-func TestLeaseSurfacesHostDenial(t *testing.T) {
-	client := relayTestClient{lease: func(*pb.LeaseInput) (*pb.LeaseOutput, error) {
-		return nil, callerror.Errorf("denied", "only charly preempt")
-	}}
-	if _, err := NewInProcExecutor(client, "test").Lease(relayTestCtx(), spec.LeaseInput{"recover": map[string]any{}}); err == nil || !strings.Contains(err.Error(), "denied") {
+	if _, err := NewInProcExecutor(client, "test").Closure(relayTestCtx()); err == nil || !strings.Contains(err.Error(), "invalid") {
 		t.Fatalf("host denial error = %v, want the host's #Error surfaced", err)
 	}
 }

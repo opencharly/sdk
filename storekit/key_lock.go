@@ -20,6 +20,18 @@ func LockKey(key string, wait time.Duration) (release func() error, err error) {
 	if err != nil {
 		return nil, err
 	}
+	return lockKeyIn(filepath.Join(root, "store"), key, wait)
+}
+
+// LockKey is LockKey for the content of this store, below the runtime root the store was opened with.
+func (s *Store) LockKey(key string, wait time.Duration) (release func() error, err error) {
+	if s.runtime == "" {
+		return LockKey(key, wait)
+	}
+	return lockKeyIn(filepath.Join(s.runtime, "store"), key, wait)
+}
+
+func lockKeyIn(dir, key string, wait time.Duration) (func() error, error) {
 	sum := sha256.Sum256([]byte(key))
-	return lock.AcquireFileLockWithin(filepath.Join(root, "store", hex.EncodeToString(sum[:])+".lock"), true, wait)
+	return lock.AcquireFileLockWithin(filepath.Join(dir, hex.EncodeToString(sum[:])+".lock"), true, wait)
 }

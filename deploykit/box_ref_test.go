@@ -5,20 +5,20 @@ package deploykit
 // arms that need no host state (image: / imported: / full-ref box: passthrough),
 // the snapshot-registry lookup under a temp CHARLY_VM_STATE_DIR, and the
 // short-name bootc arm (a deterministic stub-swap variant mirroring plugin-vm's
-// resolveBootcImageRef unit tests, plus a live variant against local container
-// storage that skips when no engine/image is available).
+// resolveBootcImageRef unit tests, plus a live variant against a
+// container store of its own).
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
-	"github.com/opencharly/sdk/kit"
 	"github.com/opencharly/sdk/vmshared"
 	"github.com/opencharly/spec/container"
 	"github.com/opencharly/spec/spec"
@@ -156,106 +156,35 @@ func TestResolveBoxRef_BoxShortNameCalVer(t *testing.T) {
 	}
 }
 
-// TestResolveBoxRef_BoxShortName proves a short box: name resolves against REAL
-// local container storage through kit.ResolveLocalImageRef (label-preferred:
-// a box built with `charly box build` carries ai.opencharly.box). Only a
-// box-labelled local image drives the test: a plain distro image pulled onto
-// the host (say `archlinux:latest` in a runner's storage) is not a box, and its
-// name says nothing about the box resolver's contract. Skips visibly when the
-// engine or a box-labelled local image is absent.
+// TestResolveBoxRef_BoxShortName reads the answer of podman itself: the short name is that of the one
+// image in a store of the test's own. The store of the host would give another result on every host, and
+// to list it takes minutes where it is large.
 func TestResolveBoxRef_BoxShortName(t *testing.T) {
-	engine := resolveEngine()
-	if _, err := exec.LookPath(engine); err != nil {
-		t.Skipf("engine %q not installed — skipping live short-name resolution", engine)
+	if _, err := exec.LookPath("podman"); err != nil {
+		t.Skip("podman is not installed")
 	}
-	infos, err := kit.ListLocalImages(engine)
+	own := t.TempDir()
+	t.Setenv("CHARLY_RUN_ENGINE", "podman")
+	t.Setenv("CHARLY_CACHE_HOME", filepath.Join(own, "cache")) // the list of images is kept there
+	t.Setenv("CONTAINERS_STORAGE_CONF", filepath.Join(own, "storage.conf"))
+	conf := fmt.Sprintf("[storage]\ndriver = \"vfs\"\ngraphroot = %q\nrunroot = %q\n", filepath.Join(own, "store"), filepath.Join(own, "run"))
+	if err := os.WriteFile(filepath.Join(own, "storage.conf"), []byte(conf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const ref = "ghcr.io/opencharly/web:2026.145.0900"
+	add := exec.Command("podman", "import", "--change", "LABEL "+spec.LabelBox+"=web", "--change", "LABEL "+spec.LabelVersion+"=2026.145.0900", "-", ref)
+	add.Stdin = bytes.NewReader(make([]byte, 1024)) // the end of an archive, so one with no file
+	if out, err := add.CombinedOutput(); err != nil {
+		t.Fatalf("podman import: %v\n%s", err, out)
+	}
+
+	got, err := ResolveBoxRef(context.Background(), nil, "web")
 	if err != nil {
-		t.Skipf("listing local %s images: %v", engine, err)
+		t.Fatal(err)
 	}
-	short := boxOfOneNamedImage(infos)
-	if short == "" {
-		t.Skipf("local %s storage holds no box that exactly one image carries (label %s) — no unambiguous short name to resolve", engine, spec.LabelBox)
+	if got.SourceKind != BoxSourceBootc || got.DiskSource != ref || got.Metadata != nil {
+		t.Errorf("ResolveBoxRef = %+v, want the disk source %q of a bootc image without metadata", got, ref)
 	}
-
-	got, err := ResolveBoxRef(context.Background(), nil, short)
-	if err != nil {
-		// The resolver lists local storage ITSELF, so a box another job builds between this
-		// test's listing and the resolver's makes the name ambiguous after it was chosen — an
-		// environment precondition this test cannot own on a shared host. Skip visibly rather
-		// than fail on someone else's build; the deterministic arm above proves the contract.
-		if ambiguousShortName(err) {
-			t.Skipf("the local store gained a second image for %q while resolving it: %v", short, err)
-		}
-		t.Fatalf("ResolveBoxRef(%q) unexpected error: %v", short, err)
-	}
-	if got.SourceKind != BoxSourceBootc {
-		t.Errorf("SourceKind = %q, want %q", got.SourceKind, BoxSourceBootc)
-	}
-	if got.DiskSource == short || imageRefBase(got.DiskSource) != short {
-		t.Errorf("DiskSource = %q, want a resolved local ref for the box %q (not the raw short name)", got.DiskSource, short)
-	}
-	if strings.Contains(got.DiskSource, ":latest") {
-		t.Errorf("DiskSource = %q — charly is CalVer-only, never :latest", got.DiskSource)
-	}
-	if got.Metadata != nil {
-		t.Errorf("Metadata = %+v, want nil", got.Metadata)
-	}
-}
-
-// boxOfOneNamedImage is a box that a short name can stand for: exactly one image carries it, under its own
-// name. A later build takes the name of an earlier image and leaves its label, so an image without a name is
-// none that a reference finds.
-func boxOfOneNamedImage(infos []kit.LocalImageInfo) string {
-	carried := map[string]int{}
-	for _, info := range infos {
-		if len(info.Names) > 0 {
-			carried[info.Labels[spec.LabelBox]]++
-		}
-	}
-	for _, info := range infos {
-		box := info.Labels[spec.LabelBox]
-		if box != "" && carried[box] == 1 && slices.ContainsFunc(info.Names, func(ref string) bool { return imageRefBase(ref) == box }) {
-			return box
-		}
-	}
-	return ""
-}
-
-func TestBoxOfOneNamedImage(t *testing.T) {
-	image := func(box string, names ...string) kit.LocalImageInfo {
-		return kit.LocalImageInfo{Names: names, Labels: map[string]string{spec.LabelBox: box}}
-	}
-	for name, c := range map[string]struct {
-		infos []kit.LocalImageInfo
-		want  string
-	}{
-		"its own name":                      {[]kit.LocalImageInfo{image("web", "localhost/web:v1")}, "web"},
-		"no name":                           {[]kit.LocalImageInfo{image("web")}, ""},
-		"another name":                      {[]kit.LocalImageInfo{image("web", "localhost/shop:v1")}, ""},
-		"two images":                        {[]kit.LocalImageInfo{image("web", "localhost/web:v1"), image("web", "localhost/web:v2")}, ""},
-		"no box":                            {[]kit.LocalImageInfo{image("", "docker.io/library/debian:13")}, ""},
-		"an earlier image without its name": {[]kit.LocalImageInfo{image("web"), image("web", "localhost/web:v2")}, "web"},
-	} {
-		if got := boxOfOneNamedImage(c.infos); got != c.want {
-			t.Errorf("%s: got %q, want %q", name, got, c.want)
-		}
-	}
-}
-
-// imageRefBase strips the tag or digest and the registry path from an image
-// reference, returning the bare repository name.
-func imageRefBase(ref string) string {
-	name := ref
-	if i := strings.LastIndex(name, "@"); i >= 0 {
-		name = name[:i]
-	}
-	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
-		name = name[:i]
-	}
-	if i := strings.LastIndex(name, "/"); i >= 0 {
-		name = name[i+1:]
-	}
-	return name
 }
 
 // TestResolveBoxRef_VmSnapshot proves the vm:@snapshot arm resolves the
@@ -317,10 +246,4 @@ func TestResolveBoxRef_VmSnapshot(t *testing.T) {
 			t.Fatalf("error = %v, want it to refuse an internal snapshot", err)
 		}
 	})
-}
-
-// ambiguousShortName reports whether err is the resolver refusing an ambiguous short name, which is
-// the one failure the live short-name arm must not treat as a defect: the store changed under it.
-func ambiguousShortName(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "ambiguous short name")
 }

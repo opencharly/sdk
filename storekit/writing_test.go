@@ -112,7 +112,7 @@ func TestABlobIsAFile(t *testing.T) {
 // nothingUnfinished checks that nothing is left in the staging directory beside the store.
 func nothingUnfinished(t *testing.T, s *Store) {
 	t.Helper()
-	staging, err := s.staging()
+	staging, err := s.Staging()
 	if err != nil {
 		t.Fatal(err)
 	}

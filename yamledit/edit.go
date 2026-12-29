@@ -1,4 +1,4 @@
-package kit
+package yamledit
 
 import (
 	"bytes"
@@ -11,23 +11,24 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// EditYAML applies edit to the root mapping of one YAML document and returns the document with only
+// Edit applies edit to the root mapping of one YAML document and returns the document with only
 // the changed entries written anew: every other byte, blank lines, comments, quotes and indentation
 // included, stays as it was. What it returns has exactly the values edit made, or it is an error. A
-// comment around a key stays as it is in the document, whatever edit does to it.
-func EditYAML(data []byte, edit func(root *yaml.Node) error) ([]byte, error) {
-	before, err := yamlRoot(data)
+// comment is written where edit puts it with a key: above a new key, or above and below a key that takes
+// the place of another. Where a key keeps its place and its value, so does each comment around it.
+func Edit(data []byte, edit func(root *yaml.Node) error) ([]byte, error) {
+	before, err := documentRoot(data)
 	if err != nil {
 		return nil, err
 	}
-	after, err := yamlRoot(data)
+	after, err := documentRoot(data)
 	if err != nil {
 		return nil, err
 	}
 	if err := edit(after); err != nil {
 		return nil, err
 	}
-	s := newYAMLSplicer(data, before)
+	s := newSplicer(data, before)
 	if len(before.Content) == 0 || before.Style&yaml.FlowStyle != 0 {
 		err = s.document(before, after)
 	} else {
@@ -37,18 +38,18 @@ func EditYAML(data []byte, edit func(root *yaml.Node) error) ([]byte, error) {
 		return nil, err
 	}
 	out := s.apply()
-	got, err := yamlRoot(out)
+	got, err := documentRoot(out)
 	if err != nil {
 		return nil, fmt.Errorf("the changed document does not read back: %w", err)
 	}
-	if !sameYAMLValue(got, after) {
+	if !sameValue(got, after) {
 		return nil, errors.New("this change cannot be written without rewriting other parts of the document")
 	}
 	return out, nil
 }
 
-// yamlRoot reads the one document of data; a document without content is an empty mapping.
-func yamlRoot(data []byte) (*yaml.Node, error) {
+// documentRoot reads the one document of data; a document without content is an empty mapping.
+func documentRoot(data []byte) (*yaml.Node, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc, second yaml.Node
 	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
@@ -77,21 +78,21 @@ func yamlRoot(data []byte) (*yaml.Node, error) {
 	return root, nil
 }
 
-type yamlSplice struct {
+type splice struct {
 	from, to int
 	text     string
 }
 
-type yamlSplicer struct {
+type splicer struct {
 	data    []byte
 	line    []int // the offset each line starts at
 	indent  int   // of a mapping in a mapping
 	compact bool  // a sequence in a mapping starts at the column of its key
-	splices []yamlSplice
+	splices []splice
 }
 
-func newYAMLSplicer(data []byte, root *yaml.Node) *yamlSplicer {
-	s := &yamlSplicer{data: data, line: []int{0}, indent: 2}
+func newSplicer(data []byte, root *yaml.Node) *splicer {
+	s := &splicer{data: data, line: []int{0}, indent: 2}
 	for i, b := range data {
 		if b == '\n' {
 			s.line = append(s.line, i+1)
@@ -124,17 +125,24 @@ func newYAMLSplicer(data []byte, root *yaml.Node) *yamlSplicer {
 
 // mapping splices the entries of the block mapping before that differ in after. end is the offset the
 // mapping's lines end at.
-func (s *yamlSplicer) mapping(before, after *yaml.Node, end int) error {
+func (s *splicer) mapping(before, after *yaml.Node, end int) error {
 	column := before.Content[0].Column
-	insert := s.start(before.Content[0]) // where the next new entry goes
+	insert := s.head(before.Content[0]) // where the next new entry goes
 	b := 0
 	for a := 0; a+1 < len(after.Content); a += 2 {
 		key, value := after.Content[a], after.Content[a+1]
-		at := yamlKeyIndex(before, key.Value)
+		at := keyIndex(before, key.Value)
 		if at < 0 {
-			text, err := s.entry(key, value, column)
+			text, err := s.entry(key, value, before, nil, column)
 			if err != nil {
 				return err
+			}
+			if b < len(before.Content) && keyIndex(after, before.Content[b].Value) < 0 { // it takes the place of one that goes
+				from, to := s.head(before.Content[b]), s.valueEnd(before.Content[b], s.next(before, b, end))
+				s.put(from, s.beforeLostComments(before.Content[b+1], from, to), text)
+				insert = to
+				b += 2
+				continue
 			}
 			s.put(insert, insert, text)
 			continue
@@ -147,7 +155,7 @@ func (s *yamlSplicer) mapping(before, after *yaml.Node, end int) error {
 		}
 		next := s.next(before, b, end)
 		from, to := s.start(before.Content[b]), s.valueEnd(before.Content[b], next)
-		if err := s.value(before.Content[b], before.Content[b+1], key, value, from, to, next); err != nil {
+		if err := s.value(before, b, key, value, from, to, next); err != nil {
 			return err
 		}
 		insert = to
@@ -159,8 +167,10 @@ func (s *yamlSplicer) mapping(before, after *yaml.Node, end int) error {
 	return nil
 }
 
-func (s *yamlSplicer) value(oldKey, before, key, after *yaml.Node, from, to, next int) error {
-	if sameYAML(before, after) {
+// value splices the entry i of the mapping in, whose lines are from to to, where after differs from its value.
+func (s *splicer) value(in *yaml.Node, i int, key, after *yaml.Node, from, to, next int) error {
+	oldKey, before := in.Content[i], in.Content[i+1]
+	if same(before, after) {
 		return nil
 	}
 	block := before.Line > oldKey.Line && len(before.Content) > 0 && len(after.Content) > 0 &&
@@ -170,7 +180,7 @@ func (s *yamlSplicer) value(oldKey, before, key, after *yaml.Node, from, to, nex
 		return s.mapping(before, after, next)
 	}
 	if n := len(before.Content); block && before.Kind == yaml.SequenceNode && len(after.Content) > n &&
-		slices.EqualFunc(before.Content, after.Content[:n], sameYAML) {
+		slices.EqualFunc(before.Content, after.Content[:n], same) {
 		text, err := s.render(&yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: after.Content[n:]}, before.Column)
 		if err != nil {
 			return err
@@ -178,7 +188,10 @@ func (s *yamlSplicer) value(oldKey, before, key, after *yaml.Node, from, to, nex
 		s.put(to, to, text)
 		return nil
 	}
-	text, err := s.entry(key, after, oldKey.Column)
+	if key.HeadComment != "" && key.HeadComment != oldKey.HeadComment {
+		from = s.head(oldKey) // it is another key of the same name, and its comment takes the place of the old one
+	}
+	text, err := s.entry(key, after, in, oldKey, oldKey.Column)
 	if err != nil {
 		return err
 	}
@@ -186,32 +199,37 @@ func (s *yamlSplicer) value(oldKey, before, key, after *yaml.Node, from, to, nex
 	return nil
 }
 
-func (s *yamlSplicer) remove(m *yaml.Node, i, end int) {
+func (s *splicer) remove(m *yaml.Node, i, end int) {
 	key := m.Content[i]
-	first := key.Line
-	for first > 1 && key.HeadComment != "" && s.isComment(first-1) {
-		first-- // the comment above an entry is about the entry
-	}
-	s.put(s.line[first-1], s.valueEnd(key, s.next(m, i, end)), "")
+	s.put(s.head(key), s.valueEnd(key, s.next(m, i, end)), "")
 }
 
-func (s *yamlSplicer) isComment(line int) bool {
+// head is the offset of the first line of an entry: the comment above a key is about its entry.
+func (s *splicer) head(key *yaml.Node) int {
+	first := key.Line
+	for first > 1 && key.HeadComment != "" && s.isComment(first-1) {
+		first--
+	}
+	return s.line[first-1]
+}
+
+func (s *splicer) isComment(line int) bool {
 	return strings.HasPrefix(strings.TrimLeft(s.text(line), " \t"), "#")
 }
 
 // next is the offset of the line after the lines of the entry i of m, comments of its successor included.
-func (s *yamlSplicer) next(m *yaml.Node, i, end int) int {
+func (s *splicer) next(m *yaml.Node, i, end int) int {
 	if i+2 < len(m.Content) {
 		return s.start(m.Content[i+2])
 	}
 	return end
 }
 
-func (s *yamlSplicer) start(key *yaml.Node) int { return s.line[key.Line-1] }
+func (s *splicer) start(key *yaml.Node) int { return s.line[key.Line-1] }
 
 // valueEnd is the offset after the last line of an entry's value: blank lines and the comments that
 // are not indented below the key belong to what follows.
-func (s *yamlSplicer) valueEnd(key *yaml.Node, next int) int {
+func (s *splicer) valueEnd(key *yaml.Node, next int) int {
 	last := key.Line
 	for l := last + 1; l <= len(s.line) && s.line[l-1] < next; l++ {
 		if text := s.text(l); strings.TrimSpace(text) == "" || s.isComment(l) && indentation(text) < key.Column {
@@ -224,7 +242,7 @@ func (s *yamlSplicer) valueEnd(key *yaml.Node, next int) int {
 
 // beforeLostComments is the offset before the comments at the end of the lines from to to that the
 // tree of the value does not hold: rendering the value loses them, so they stay where they are.
-func (s *yamlSplicer) beforeLostComments(value *yaml.Node, from, to int) int {
+func (s *splicer) beforeLostComments(value *yaml.Node, from, to int) int {
 	last := value
 	for len(last.Content) > 0 && last.Style&yaml.FlowStyle == 0 {
 		last = last.Content[len(last.Content)-1]
@@ -248,7 +266,7 @@ func (s *yamlSplicer) beforeLostComments(value *yaml.Node, from, to int) int {
 	return s.lineEnd(l)
 }
 
-func (s *yamlSplicer) text(l int) string { return string(s.data[s.line[l-1]:s.lineEnd(l)]) }
+func (s *splicer) text(l int) string { return string(s.data[s.line[l-1]:s.lineEnd(l)]) }
 
 func indentation(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
 
@@ -261,22 +279,30 @@ func holdsComment(n *yaml.Node, comment string) bool {
 	return slices.ContainsFunc(n.Content, func(c *yaml.Node) bool { return holdsComment(c, comment) })
 }
 
-func (s *yamlSplicer) lineEnd(l int) int {
+func (s *splicer) lineEnd(l int) int {
 	if l < len(s.line) {
 		return s.line[l]
 	}
 	return len(s.data)
 }
 
-// entry renders `key: value` at column, without the comments around the key, which stay in the document.
-func (s *yamlSplicer) entry(key, value *yaml.Node, column int) (string, error) {
+// entry renders `key: value` at column for the mapping in of the document, in the place of the key old or as a new one.
+// The comment above old, and the one below a key of in, stand in the document already and are not written.
+func (s *splicer) entry(key, value, in, old *yaml.Node, column int) (string, error) {
 	k := *key
-	k.HeadComment, k.FootComment = "", ""
+	if old != nil && k.HeadComment == old.HeadComment {
+		k.HeadComment = ""
+	}
+	for i := 0; i < len(in.Content); i += 2 {
+		if k.FootComment == in.Content[i].FootComment {
+			k.FootComment = ""
+		}
+	}
 	return s.render(&yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{&k, value}}, column)
 }
 
-func (s *yamlSplicer) render(n *yaml.Node, column int) (string, error) {
-	out, err := yaml.Dump(cloneYAML(n), yaml.WithV3Defaults(), yaml.WithIndent(s.indent), yaml.WithCompactSeqIndent(s.compact), yaml.WithLineWidth(-1))
+func (s *splicer) render(n *yaml.Node, column int) (string, error) {
+	out, err := yaml.Dump(clone(n), yaml.WithV3Defaults(), yaml.WithIndent(s.indent), yaml.WithCompactSeqIndent(s.compact), yaml.WithLineWidth(-1))
 	if err != nil {
 		return "", err
 	}
@@ -292,8 +318,8 @@ func (s *yamlSplicer) render(n *yaml.Node, column int) (string, error) {
 }
 
 // document renders a document that has no block mapping to keep.
-func (s *yamlSplicer) document(before, after *yaml.Node) error {
-	if sameYAML(before, after) {
+func (s *splicer) document(before, after *yaml.Node) error {
+	if same(before, after) {
 		return nil
 	}
 	root := *after
@@ -310,14 +336,14 @@ func (s *yamlSplicer) document(before, after *yaml.Node) error {
 	return nil
 }
 
-func (s *yamlSplicer) put(from, to int, text string) {
+func (s *splicer) put(from, to int, text string) {
 	if text != "" && from > 0 && s.data[from-1] != '\n' {
 		text = "\n" + text
 	}
-	s.splices = append(s.splices, yamlSplice{from, to, text})
+	s.splices = append(s.splices, splice{from, to, text})
 }
 
-func (s *yamlSplicer) apply() []byte {
+func (s *splicer) apply() []byte {
 	var out bytes.Buffer
 	at := 0
 	for _, p := range s.splices {
@@ -329,17 +355,17 @@ func (s *yamlSplicer) apply() []byte {
 	return out.Bytes()
 }
 
-// cloneYAML copies a tree: yaml.Dump removes the tags of the nodes it is given.
-func cloneYAML(n *yaml.Node) *yaml.Node {
+// clone copies a tree: yaml.Dump removes the tags of the nodes it is given.
+func clone(n *yaml.Node) *yaml.Node {
 	c := *n
 	c.Content = make([]*yaml.Node, len(n.Content))
 	for i, child := range n.Content {
-		c.Content[i] = cloneYAML(child)
+		c.Content[i] = clone(child)
 	}
 	return &c
 }
 
-func yamlKeyIndex(m *yaml.Node, key string) int {
+func keyIndex(m *yaml.Node, key string) int {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
 			return i
@@ -348,14 +374,62 @@ func yamlKeyIndex(m *yaml.Node, key string) int {
 	return -1
 }
 
-func sameYAML(a, b *yaml.Node) bool {
+func same(a, b *yaml.Node) bool {
 	return a.Style == b.Style && a.Anchor == b.Anchor && a.HeadComment == b.HeadComment &&
-		a.LineComment == b.LineComment && a.FootComment == b.FootComment && equalYAML(a, b, sameYAML)
+		a.LineComment == b.LineComment && a.FootComment == b.FootComment && equal(a, b, same)
 }
 
-func sameYAMLValue(a, b *yaml.Node) bool { return equalYAML(a, b, sameYAMLValue) }
+func sameValue(a, b *yaml.Node) bool { return equal(a, b, sameValue) }
 
-func equalYAML(a, b *yaml.Node, content func(a, b *yaml.Node) bool) bool {
+func equal(a, b *yaml.Node, content func(a, b *yaml.Node) bool) bool {
 	return a.Kind == b.Kind && a.ShortTag() == b.ShortTag() && a.Value == b.Value &&
 		slices.EqualFunc(a.Content, b.Content, content)
+}
+
+// LostComments is every line of a comment that the document before has more often than after.
+func LostComments(before, after []byte) ([]string, error) {
+	kept, err := commentLines(after)
+	if err != nil {
+		return nil, err
+	}
+	had, err := commentLines(before)
+	if err != nil {
+		return nil, err
+	}
+	var lost []string
+	for _, line := range had {
+		if i := slices.Index(kept, line); i >= 0 {
+			kept = slices.Delete(kept, i, i+1)
+		} else {
+			lost = append(lost, line)
+		}
+	}
+	return lost, nil
+}
+
+// commentLines are the lines of the comments of a document, in its order.
+func commentLines(data []byte) ([]string, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	var lines []string
+	add := func(comment string) {
+		for line := range strings.SplitSeq(comment, "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				lines = append(lines, line)
+			}
+		}
+	}
+	var walk func(n *yaml.Node)
+	walk = func(n *yaml.Node) {
+		add(n.HeadComment)
+		add(n.LineComment)
+		for _, child := range n.Content {
+			walk(child)
+		}
+		add(n.FootComment)
+	}
+	walk(&doc)
+	return lines, nil
 }

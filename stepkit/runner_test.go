@@ -45,40 +45,10 @@ func TestEffectiveEnv_NoHostVarsReturnsBase(t *testing.T) {
 	}
 }
 
-// TestProbeNeverHang_HonorsAuthorTimeout: the per-probe ceiling is the floor (ProbeTimeout) unless the
-// author declared a LONGER timeout:, which must be honored (+ a small buffer) so a
-// legitimately-slow probe is never cut short.
-func TestProbeNeverHang_HonorsAuthorTimeout(t *testing.T) {
-	r := NewRunner(RunnerConfig{ProbeTimeout: 120 * time.Second})
-	cases := []struct {
-		name    string
-		timeout string
-		want    time.Duration
-	}{
-		{"no timeout → floor", "", 120 * time.Second},
-		{"shorter timeout → floor", "10s", 120 * time.Second},
-		{"longer timeout → honored + buffer", "5m", 5*time.Minute + 30*time.Second},
-		{"unparseable → floor", "nonsense", 120 * time.Second},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := r.ProbeNeverHang(&spec.Step{Timeout: tc.timeout})
-			if got != tc.want {
-				t.Errorf("ProbeNeverHang(timeout=%q) = %s, want %s", tc.timeout, got, tc.want)
-			}
-		})
-	}
-	// A zero-value RunnerConfig falls back to the package's defensive const.
-	if got := NewRunner(RunnerConfig{}).ProbeNeverHang(&spec.Step{}); got != runnerProbeNeverHangFallback {
-		t.Errorf("zero-value ProbeTimeout: got %s, want the stepkit fallback %s", got, runnerProbeNeverHangFallback)
-	}
-}
-
 // blockingExecutor blocks RunCapture until the per-probe context is cancelled for any
 // command containing blockOn (simulating a wedged `podman exec` under heavy load), and
-// delegates everything else to a canned response. It HONORS the passed ctx (the
-// never-hang contract), so the only thing that can unblock it is the per-probe deadline
-// RunOne wraps every dispatch in.
+// delegates everything else to a canned response. It HONORS the passed
+// ctx, so the only thing that can unblock it is the deadline RunOne gives every attempt.
 type blockingExecutor struct {
 	blockOn     string
 	otherPrefix string
@@ -110,22 +80,20 @@ func (c *commandVerbResolver) RunVerb(ctx context.Context, op *spec.Step) (spec.
 	return spec.CheckOutput{ExitStatus: exit, Stdout: stdout, Stderr: stderr}, true, err
 }
 
-// TestRunner_PerProbeNeverHang: a single wedged probe
-// must be cancelled INDIVIDUALLY (at ProbeTimeout) and the pass must continue to the next
-// probe — instead of hanging the whole pass until an outer watchdog kills the whole
-// process. Driven via a tight 100ms ProbeTimeout directly on RunnerConfig (no wire change
-// needed, no real waits) through the REAL r.Run(ctx, checks) path, so RunOne's own
-// per-probe ctx-shadow (not test-local plumbing) is what cancels the wedge.
-func TestRunner_PerProbeNeverHang(t *testing.T) {
+// TestRunner_AWedgedStepEndsAlone: a single wedged probe
+// must be cancelled INDIVIDUALLY, at its timeout, and the pass must continue to the next
+// probe instead of hanging until an outer watchdog kills the whole process. It runs through
+// the REAL r.Run(ctx, checks) path, so RunOne's own deadline is what cancels the wedge.
+func TestRunner_AWedgedStepEndsAlone(t *testing.T) {
 	be := &blockingExecutor{blockOn: "WEDGEPROBE", otherPrefix: "echo healthy", otherStdout: "ok\n", otherExit: 0}
 	r := NewRunner(RunnerConfig{
-		Exec: be, Mode: spec.CheckModeLive, Env: map[string]string{}, ProbeTimeout: 100 * time.Millisecond,
+		Exec: be, Mode: spec.CheckModeLive, Env: map[string]string{},
 		Verbs: &commandVerbResolver{exec: be},
 	})
 
 	checks := []spec.Step{
-		{Verb: "command", Input: map[string]any{"command": "WEDGEPROBE check"}}, // wedges → must be cancelled at ProbeTimeout
-		{Verb: "command", Input: map[string]any{"command": "echo healthy"}},     // must still run after the wedge
+		{Verb: "command", Timeout: "100ms", Input: map[string]any{"command": "WEDGEPROBE check"}}, // wedges → must be cancelled at its timeout
+		{Verb: "command", Input: map[string]any{"command": "echo healthy"}},                       // must still run after the wedge
 	}
 
 	done := make(chan []CheckResult, 1)
@@ -137,13 +105,13 @@ func TestRunner_PerProbeNeverHang(t *testing.T) {
 			t.Fatalf("want 2 results, got %d", len(results))
 		}
 		if results[0].Status != spec.StatusFail {
-			t.Errorf("wedged probe: want spec.StatusFail (cancelled at per-probe deadline), got %v (%s)", results[0].Status, results[0].Message)
+			t.Errorf("wedged probe: want spec.StatusFail (cancelled at its timeout), got %v (%s)", results[0].Status, results[0].Message)
 		}
 		if results[1].Status != spec.StatusPass {
 			t.Errorf("probe after the wedge: want spec.StatusPass (pass continued), got %v (%s)", results[1].Status, results[1].Message)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("r.Run hung on the wedged probe — per-probe never-hang not enforced (the whole-pass-guillotine regression)")
+		t.Fatal("r.Run hung on the wedged probe — its timeout is not enforced")
 	}
 }
 
