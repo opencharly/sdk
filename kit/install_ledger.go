@@ -75,7 +75,7 @@ type LedgerLock struct {
 // LedgerTxLockPath returns the LEDGER TRANSACTION lock path for one LedgerPaths: the
 // config path + ".ledger.lock". This is NOT paths.LockFile, and the separation is load-bearing:
 // paths.LockFile guards the per-host charly.yml read-modify-write — the SAME brief exclusion every
-// writer of that FILE shares (mutateLedger here, deploykit.MutateDeployConfig/SaveDeployConfig),
+// writer of that FILE shares (mutateLedger here and the writers of the per-host document),
 // all of them through spec/perhost's one lock, read and atomic write.
 // The ledger TRANSACTION lock is a different logical resource: the deploy-del/add transaction
 // bracket (resolve → members-down → node-del-dispatch) holds it for the WHOLE operation —

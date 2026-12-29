@@ -3,7 +3,7 @@ package vmshared
 // poll_reexport.go — the poll/readiness primitive moved to the floor-legal
 // package spec (spec/poll (poll.go + readiness.go)) so kernel-floor charly files
 // reach these bounds without a vmshared import. These thin re-exports keep every
-// existing vmshared.X consumer (sdk/deploykit, sdk/kit, the VM/check/preempt/spice
+// existing vmshared.X consumer (sdk/kit, the VM/check/preempt/spice
 // plugins) compiling unchanged — the SAME sdk-side re-export pattern as
 // spec_aliases.go. ONE home per symbol: the definitions live in poll.
 

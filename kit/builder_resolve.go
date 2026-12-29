@@ -19,7 +19,7 @@ package kit
 // and passes them in BuilderResolveInput, so kit needs no cache-mount render engine and the
 // emitted bytes stay byte-identical to the former embedded-vocabulary render.
 //
-// Selection stays host-side (deploykit.NeedsBuilder: a detect file, or a manager declaration the
+// Selection stays host-side (a detect file, or a manager declaration the
 // image's tag chain selects); the host computes the full BuilderResolveInput (builder ref, stage
 // name, target identity, filesystem-detected manifest/lockfile/build-script, manager
 // packages/options, pre-rendered cache mounts) and
@@ -146,7 +146,7 @@ RUN {{.CacheMountsOwned}}{{.InstallCmd}} && mise reshim
 // The builder reply's REQUIRED `output` discriminator (spec schema, DESIGN §4.4): a reply that
 // does not name its shape is invalid at receipt, so a plugin built against the older contract
 // fails at its first message instead of shipping a payload nothing installs
-// (opencharly/sdk#615). The host checks the pair (deploykit.ValidateBuilderResolveReply).
+// (opencharly/sdk#615).
 const (
 	BuilderOutputPackage = "package"
 	BuilderOutputFiles   = "files"

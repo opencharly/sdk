@@ -247,7 +247,7 @@ func mergeRuntimeVars(env map[string]string, meta *spec.BoxMetadata, c *Containe
 	// VOLUME_PATH / VOLUME_CONTAINER_PATH — short name comes from either the
 	// volume's charly-<image>- (or charly-<image>-<instance>-) prefix or the image
 	// metadata's Volumes list. BareVolumeName handles both prefix forms
-	// uniformly — same helper deploykit's deploy-config code uses.
+	// uniformly.
 	destToShort := map[string]string{}
 	if meta != nil && meta.Box != "" {
 		for _, v := range meta.Volume {

@@ -2,8 +2,7 @@ package stepkit
 
 // render.go — the pure step→shell render helpers: the shell quoting forms, the task preamble,
 // RenderRunCommand and RenderWriteScript. They operate on spec.Step and plain values only (no
-// executor, no os.*, no provider registry), so one copy serves deploykit's Containerfile
-// emitter, kit's host-venue plan walk and an out-of-process plugin's plan walk. Producing a
+// executor, no os.*, no provider registry), so one copy serves kit's host-venue plan walk and an out-of-process plugin's plan walk. Producing a
 // rendered document is the host's leg, behind RenderSeam (planrun.go); the functions here
 // render a step's shell and write the bytes the seam produced, so they stay self-contained
 // and importable by a leaf module.

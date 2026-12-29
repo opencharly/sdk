@@ -7,7 +7,7 @@ import (
 
 // The ledger TRANSACTION lock (AcquireLedgerLock — held for a WHOLE deploy del/add, minutes, network
 // fetches included) and the per-host charly.yml read-modify-write lock (paths.LockFile — the brief
-// exclusion shared by writeLedger and deploykit.MutateDeployConfig/SaveDeployConfig) are two files.
+// exclusion every writer of that file shares) are two files.
 // flock is per-open-file-description, so two acquires of one path in ONE process conflict: with one
 // file for both, every config write inside a transaction would wait for the transaction's own lock
 // until perhost.LockWait, and fail.

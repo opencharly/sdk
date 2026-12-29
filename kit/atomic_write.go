@@ -10,8 +10,8 @@ import (
 // (same filesystem, so rename is atomic) is written, chmod'd, then renamed over
 // path. A concurrent reader sees either the old complete file or the new complete
 // file, never a partial write; concurrent writers of identical content converge
-// (last rename wins, bytes identical). Relocated from charly core (P8) so the
-// build render engine (sdk/deploykit) and charly's staging primitives share it.
+// (last rename wins, bytes identical). One implementation,
+// shared by every staging writer.
 func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -13,7 +13,7 @@ import (
 // picks the phase.install.container template, and renders it — all over sdk types
 // (FormatDef = spec.Format, Phase = spec enum, DistroConfig = spec.DistroConfig via
 // the buildkit alias, NewInstallContext/RenderTemplate buildkit). The core stepEmitSystemPackages keeps the
-// wire-view → concrete-step reconstruction (deploykit-coupled) and threads the
+// wire-view → concrete-step reconstruction and threads the
 // pure scalars in.
 
 // RenderSystemPackagesFragment renders the container-venue Containerfile fragment

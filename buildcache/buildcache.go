@@ -575,7 +575,7 @@ func buildTarget(srcDir string) (target, buildDir string) {
 
 // SafePluginBinName flattens a candy key (which may be an @github ref with slashes/colons) to a
 // single filesystem-safe component. Exported because
-// sdk/deploykit/bake_plugins.go needs the same flattening for the baked binary's filename.
+// the writer of a baked binary's filename needs the same flattening.
 func SafePluginBinName(name string) string {
 	return strings.Map(func(r rune) rune {
 		switch {

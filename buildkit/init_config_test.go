@@ -139,7 +139,7 @@ func TestInitConfigResolveInitSystem(t *testing.T) {
 	t.Run("explicit override selects among triggered inits", func(t *testing.T) {
 		// An override SELECTS among the inits candies already trigger; it cannot
 		// INTRODUCE one. Resolution must always name a key of ActiveInit, because
-		// EmitInitAssembly enables system units through the resolved init only
+		// the init assembly enables system units through the resolved init only
 		// (`if initName == img.InitSystem`) — a resolved name that is not active
 		// matches nothing and silently enables no units at all.
 		// TWO triggered inits, and the override names the one auto-detect would

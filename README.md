@@ -21,9 +21,6 @@ NOT own or generate them). What this repo owns:
 - **`yamledit/`** — changes a YAML document and keeps the bytes of what does not
   change (`Edit`), and gives a plain value the comments and the order of the YAML
   it replaces (`Reshape`).
-- **`deploykit/`** — the InstallPlan step VOCABULARY: the concrete deploy/render
-  steps (quadlet, volumes, VM addressing, artifact retrieval, candy adapters)
-  plugins compose over the shared IR.
 - **`buildkit/`** — the pure Containerfile render/compute machinery.
 - **`enginekit/`** — the container-engine client mechanism (the single place
   that talks to podman/docker).

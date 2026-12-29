@@ -25,10 +25,7 @@ func SanitizeDeployName(s string) string {
 // BareVolumeName strips the "charly-<box>[-<instance>]-" prefix from a resolved
 // volume name.
 //
-// P12a: relocated from sdk/deploykit/quadlet.go (a pure string helper with no
-// deploykit-specific coupling) so this file's mergeRuntimeVars can call it
-// without a kit→deploykit import (deploykit already imports kit — the reverse
-// direction would cycle). deploykit's own caller now calls kit.BareVolumeName.
+// It is a pure string helper, which mergeRuntimeVars calls.
 func BareVolumeName(volumeName, boxName, instance string) string {
 	// The shared-namespace prefix is spec/volname's, not a literal here (D-VOL-3).
 	if p := volname.SharedVolumePrefix(boxName); strings.HasPrefix(volumeName, p) {

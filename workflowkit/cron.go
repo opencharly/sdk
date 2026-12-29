@@ -10,8 +10,7 @@ import (
 
 // cron.go — the ONE cron→systemd conversion. A pipeline's `triggers.schedule.cron`
 // is a plain 5-field cron (the grammar deploy.schedule, a k8s CronJob, and GitHub
-// Actions `on.schedule` all share); a timer-backed engine (plugin-lobster, via
-// deploykit's GenerateSystemdTimer) needs a systemd `OnCalendar` expression. One
+// Actions `on.schedule` all share); a timer-backed engine (plugin-lobster) needs a systemd `OnCalendar` expression. One
 // implementation, so every consumer agrees.
 
 // cronMacros expands the @-descriptors robfig's parser accepts into their 5-field
@@ -41,7 +40,7 @@ var cronDows = []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
 // ONE cron form is REJECTED rather than lowered: a restricted day-of-month AND a
 // restricted day-of-week in the same expression (`0 3 1 * 1`). cron fires when EITHER of
 // those two fields matches; systemd's calendar spec requires BOTH. A single
-// `OnCalendar=` line cannot express that OR, and GenerateSystemdTimer writes exactly one
+// `OnCalendar=` line cannot express that OR, and a timer carries exactly one
 // — so the conversion returns an error naming the cause instead of a schedule that fires
 // on the wrong days. Either field restricted ALONE (`0 3 1 * *`, `0 3 * * 1`) is
 // unaffected: an unrestricted field is not a restriction.

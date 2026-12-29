@@ -64,7 +64,7 @@ func TestCronToOnCalendarRejectsBadInput(t *testing.T) {
 // TestCronToOnCalendarRejectsRestrictedDomAndDow is the cron/systemd divergence guard.
 // With BOTH day-of-month and day-of-week restricted, cron fires when EITHER matches while
 // systemd requires BOTH, and one `OnCalendar=` line cannot express that OR
-// (GenerateSystemdTimer writes exactly one). Lowering it silently produced a schedule
+// (a timer carries exactly one). Lowering it silently produced a schedule
 // that fires on the wrong days, so the conversion must refuse loudly instead.
 func TestCronToOnCalendarRejectsRestrictedDomAndDow(t *testing.T) {
 	got, err := CronToOnCalendar("0 3 1 * 1")

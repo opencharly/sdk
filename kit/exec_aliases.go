@@ -6,8 +6,8 @@ package kit
 // executors (ShellExecutor/SSHExecutor/NestedExecutor), their SSH readiness
 // waits, VenueDescriptor re-materialization, the podman builder-run engine, the
 // container-infra-failure classifier, and the charly-into-venue delivery all live
-// in spec/exec now; these aliases keep every existing kit.X caller (charly core,
-// sdk/deploykit, the ~85 plugins) compiling unchanged (R3, single source — the
+// in spec/exec now; these aliases keep every existing kit.X caller (charly core
+// and the plugins) compiling unchanged (R3, single source — the
 // buildkit/vmshared re-export pattern).
 
 import (

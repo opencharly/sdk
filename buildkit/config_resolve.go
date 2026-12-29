@@ -3,9 +3,9 @@ package buildkit
 import (
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/spec/deploy"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -84,7 +84,7 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 			// "testing" (charly's generate.go) — inlined directly since resolveStatus itself stays
 			// charly-core-only (used by other status collection paths this move doesn't touch).
 			Status:     "testing",
-			Info:       firstDescriptionLine(img.Description),
+			Info:       deploy.DescriptionInfo(img.Description),
 			CheckLevel: kit.ResolveCheckLevel(img.CheckLevel),
 		},
 	}
@@ -150,7 +150,7 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	resolved.BuilderCapabilities = builderCapabilities(resolved.Builder)
 
 	// DNS / Tunnel / Engine do not resolve from image config — they are
-	// deployment choices and flow through MergeDeployOntoMetadata → BoxMetadata directly.
+	// deployment choices.
 
 	// VM configuration lives on `kind: vm` entities in vm.yml, NOT on box: entries.
 
@@ -181,20 +181,6 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 	}
 
 	return resolved, nil
-}
-
-// firstDescriptionLine returns d's first line (trimmed), or "" — byte-identical to
-// deploykit.DescriptionInfo. Duplicated here (rather than imported) because deploykit imports
-// buildkit, so the reverse import is a cycle; both copies are pure, tiny, and kept in lockstep.
-func firstDescriptionLine(d string) string {
-	d = strings.TrimSpace(d)
-	if d == "" {
-		return ""
-	}
-	if before, _, ok := strings.Cut(d, "\n"); ok {
-		return strings.TrimSpace(before)
-	}
-	return d
 }
 
 // resolveBase resolves a box's starting point: its from: chain of boxes ends at a source, and

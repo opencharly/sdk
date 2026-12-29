@@ -6,9 +6,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// builder_output_test.go — every BUILT-IN builder reply names its output. The host refuses a reply
-// without the discriminator (deploykit.ValidateBuilderResolveReply), so a built-in that stopped
-// stamping it would be refused at runtime with nothing in the unit suite to say why
+// builder_output_test.go — every BUILT-IN builder reply names its output. The spec schema requires the
+// discriminator, and no other test here would notice a built-in that stopped stamping it
 // (opencharly/sdk#615). Each case here fails if the corresponding `Output:` stamp is removed.
 func TestBuilderResolveStampsTheOutputPerBuilder(t *testing.T) {
 	want := map[string]string{

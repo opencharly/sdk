@@ -23,6 +23,6 @@ type (
 // already resolved to a spec.* type (DistroConfig/BuilderConfig/ResolvedDistro/
 // ResolvedInit/AggregatedCandyCaps/BakedLabelSet are all CUE-generated), so the wrapper
 // carried zero buildkit-only content. This is now a zero-churn alias — every existing
-// buildkit/deploykit/candy call site (composite literals, field selectors) compiles
+// buildkit/candy call site (composite literals, field selectors) compiles
 // unchanged.
 type ResolvedBox = spec.BuildResolvedBox

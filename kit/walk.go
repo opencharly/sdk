@@ -82,8 +82,7 @@ func WalkPlans(ctx context.Context, exec DeployExecutor, plans []spec.InstallPla
 	var reverse []spec.ReverseOp
 	sawShellHook := false
 	// The deferred {{.Home}} token is resolved against the VENUE's home before any step
-	// runs. The OCI target does this at emit (OCITarget.emitPlan → spec.ResolveHome); the
-	// machine-venue walk had no equivalent, so a home-relative `copy:`/`download:` `to:`
+	// runs: without it a home-relative `copy:`/`download:` `to:`
 	// reached PutFile carrying the literal token and created a directory named
 	// "{{.Home}}" in the venue instead of landing in the real home.
 	//
@@ -359,8 +358,8 @@ func ensureVenueManagedBlock(ctx context.Context, exec DeployExecutor, opts Walk
 // IsNotFound reports whether err means "the path does not exist". It is the ONE classifier for
 // a missing file read back over the DeployExecutor reverse channel, shared by every GetFile
 // caller that must tolerate absence: the env.d managed-block read above, the substrate deploy
-// ledger (install_ledger.go, where a fresh guest legitimately has no charly.yml yet), and
-// deploykit's `optional:` artifact retrieval. It recognizes a local not-found sentinel
+// ledger (install_ledger.go, where a fresh guest legitimately has no charly.yml yet).
+// It recognizes a local not-found sentinel
 // (`errors.Is(err, fs.ErrNotExist)`, so a wrapped one counts too) as well as
 // the text a remote read produces — `ssh cat` reports "No such file or directory", `ls`
 // reports "cannot access", and a tool that names the path without the errno wording reports a

@@ -6,7 +6,7 @@
 # must be a charly project.
 #
 # What this manifest is NOT. sdk is the plugin SDK (`github.com/opencharly/sdk`): a Go
-# module of mechanism packages (`deploykit`, `buildkit`, `vmshared`, `kit`, `candywalk`,
+# module of mechanism packages (`buildkit`, `vmshared`, `kit`, `candywalk`,
 # …). It ships NO image, composes NO box, and installs NO package. The ONE candy below
 # is a CONCEPT candy: its `plan:` is a `true` no-op, it composes nothing, and it appears
 # in no image — so the `skill:` nodes add NOTHING to any `ai.opencharly.skill` OCI label.
@@ -40,7 +40,7 @@ sdk-skill-shelf:
     candy:
         description: |-
             Concept candy owning the SDK's own skills — the ones whose source of truth is a
-            mechanism package in this module (`deploykit`, `vmshared`, `kit`, `candywalk`). It
+            mechanism package in this module (`vmshared`, `kit`, `candywalk`). It
             ships no install content and composes no image; it carries the `skill:` nodes, and each
             skill's prose is its own file under `.agents/skills/` at this repo's root.
         plan:
@@ -49,25 +49,11 @@ sdk-skill-shelf:
               context:
                   - build
               command: "true"
-capabilities-skill:
-    skill:
-        name: capabilities
-        family: internals
-        owner: sdk-skill-shelf
-        triggers:
-            - "OCI labels / capabilities contract"
 cloud-init-renderer-skill:
     skill:
         name: cloud-init-renderer
         family: internals
         owner: sdk-skill-shelf
-generate-source-skill:
-    skill:
-        name: generate-source
-        family: internals
-        owner: sdk-skill-shelf
-        triggers:
-            - "`charly box build` / `charly box generate` / Containerfile"
 libvirt-renderer-skill:
     skill:
         name: libvirt-renderer
