@@ -25,10 +25,10 @@ The `InstallPlan` IR (see `/charly-internals:install-plan`) is the central data 
 | `spec/exec/builder_run.go` | `podman run <builder>` wrapper for compile-needing layers | `BuilderRun`, `BuilderRunOpts`, `UserScopeBindMounts`, `UserScopeEnv` |
 | `sdk/kit/profile.go` | bash/zsh/fish detection + managed-block fencing + env.d I/O | `ShellKind`, `DetectShellFromPath`, `EnvdDir`, `RenderEnvdBody`, `RemoveEnvdFile`, `ManagedBlockBody`, `RemoveManagedBlockAt` (the per-candy `shell_snippet:` teardown strip, called by `reverseRemoveManaged`), `ShellInitFilePath` |
 | `sdk/kit/reverse_ops.go` | Execute `ReverseOp` slices in LIFO order via per-kind handlers + render each `ReverseOpPackageRemove`'s host removal command from the format's `uninstall_template` at record time | `RunReverseOps`, `ReverseExecutor` interface, 15 reverse handlers, `FillReverseUninstallCmds` (called by `candy/plugin-fleet`'s `recordDeploy` before ledger-persist — the aur builder emits an EMPTY `UninstallCmd` and defers to this host render; `reversePackageRemove` errors loudly on an empty command at teardown) |
-
-**Managed block is written by the deploy walk's finalizer.** The env.d-sourcing block is written by `kit.WalkPlans`'s finalizer (`ensureVenueManagedBlock`) over the served executor — `GetFile` the existing rc, merge the fenced block, `PutFile` it back — for BOTH the external `local:` deploy (the host executor) AND the external `vm:` deploy (the guest `SSHExecutor`, so it lands on the guest fs). The helpers for its body, its path and the splice are in `sdk/kit/profile.go` (`ManagedBlockBody`, `ShellInitFilePath`). The env.d-sourcing global block's teardown is the symmetric concern of that same walk; the per-candy `shell_snippet:` block is stripped on teardown by `reverseRemoveManaged` → `RemoveManagedBlockAt` (local) or its rendered in-place strip script (remote). `home` is the DESTINATION user's home — the guest home for a VM deploy (see `/charly-internals:vm-deploy-target`).
 | `sdk/deploykit/compile_service_steps.go` | Render `ServiceEntry` → systemd unit / supervisord INI | `CompileServiceSteps` |
 | `candy/plugin-fleet/deploy_ref.go` | Unified 4-form ref resolver | `DeployRef`, `RefKind`, `RefSource`, `ResolveDeployRef`, `classifyYAMLFile` |
+
+**Managed block is written by the deploy walk's finalizer.** The env.d-sourcing block is written by `kit.WalkPlans`'s finalizer (`ensureVenueManagedBlock`) over the served executor — `GetFile` the existing rc, merge the fenced block, `PutFile` it back — for BOTH the external `local:` deploy (the host executor) AND the external `vm:` deploy (the guest `SSHExecutor`, so it lands on the guest fs). The helpers for its body, its path and the splice are in `sdk/kit/profile.go` (`ManagedBlockBody`, `ShellInitFilePath`). The env.d-sourcing global block's teardown is the symmetric concern of that same walk; the per-candy `shell_snippet:` block is stripped on teardown by `reverseRemoveManaged` → `RemoveManagedBlockAt` (local) or its rendered in-place strip script (remote). `home` is the DESTINATION user's home — the guest home for a VM deploy (see `/charly-internals:vm-deploy-target`).
 
 ## Credential-free SSHExecutor
 
@@ -50,7 +50,7 @@ Pattern mirrors `sdk/kit/profile.go` (the env.d managed block in `~/.profile` / 
 
 ## Ledger at `~/.config/charly/installed/`
 
-Every target:local deploy writes a `DeployRecord` and per-layer `CandyRecord`s with `deployed_by:` refcount semantics. See the file map above for the JSON shapes.
+Every target:local deploy writes a `DeployRecord` and per-layer `CandyRecord`s with `deployed_by:` refcount semantics. See the file map above for the record types.
 
 Each record is **egress-validated** (`ValidateEgressValue` against `#DeployRecord` / `#CandyRecord`) before the JSON is written — on the host and guest (`*Via` executor heredoc) paths alike — so a record missing its identity/time fields fails the deploy instead of silently corrupting teardown. Owned by `/charly-internals:egress`.
 

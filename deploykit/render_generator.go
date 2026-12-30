@@ -14,8 +14,7 @@ import (
 // DAG is one-way deploykit→buildkit, so a buildkit-hosted Generator would cycle.
 // buildkit stays the low keystone layer (ResolvedBox, RenderTemplate).
 //
-// No render in this package calls the seam fields below: the type and its seams
-// stay until the package is deleted (opencharly/sdk#1124).
+// No render in this package calls the seam fields below.
 type Generator struct {
 	Dir            string
 	Candies        map[string]CandyModel
