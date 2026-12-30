@@ -263,7 +263,7 @@ func findDeployNodePtr(members []spec.Member, name string) *DeployNode {
 }
 
 // IsAutoVmDeployEntry reports whether a VM deploy entry carries NOTHING beyond
-// the fields SaveVmDeployState auto-sets — target: vm, vm:, and vm_state. Such
+// the fields a VM deploy-state save auto-sets — target: vm, vm:, and vm_state. Such
 // an entry is a pure runtime-state record (e.g. a disposable check-bed VM) that
 // `charly vm destroy` should delete so it doesn't accumulate. Any OTHER non-zero
 // field means operator-authored per-host config (preemptible, env, tunnel,
@@ -478,7 +478,7 @@ func applyDeployState(dc *DeployConfig, boxName, instance string, input SaveDepl
 	if input.Target != "" && entry.Target == "" {
 		entry.Target = input.Target
 	}
-	// ResolvedImage: the latest overlay build wins (clobber). Only PrepareVenue sets it.
+	// ResolvedImage: the latest overlay build wins (clobber). Only preparing the venue sets it.
 	if input.ResolvedImage != "" {
 		entry.ResolvedImage = input.ResolvedImage
 	}

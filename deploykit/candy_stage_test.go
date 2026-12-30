@@ -11,9 +11,8 @@ import (
 )
 
 // TestCandyCopySource covers CandyCopySource's local-vs-remote build-context path
-// resolution, which lives in this package as real production code (used by EmitScratchStages,
-// GenerateInitFragments's stage_fragment_copy rendering, and the pod-overlay
-// build path).
+// resolution, which lives in this package as real production code (used by the scratch stages,
+// the stage_fragment_copy rendering, and the pod-overlay build path).
 func TestCandyCopySource(t *testing.T) {
 	g := &Generator{
 		Candies: map[string]CandyModel{
@@ -172,7 +171,7 @@ func TestEmitScratchStage_CommandOnlyCandyIsStaged(t *testing.T) {
 				RunOps:    []vmshared.Step{{Command: "pacman -S --noconfirm --needed nodejs"}},
 			}, spec.CandyView{}),
 			// A command-only run step renders through EmitCmd
-			// (deploykit/tasks_render.go) and mounts `from=yay`.
+			// and mounts `from=yay`.
 			"yay": NewSpecCandyModel(spec.CandyModel{
 				Name:      "yay",
 				SourceDir: filepath.Join(root, "candy", "yay"),

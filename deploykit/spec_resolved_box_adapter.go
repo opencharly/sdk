@@ -66,8 +66,8 @@ func NewSpecResolvedBox(v spec.ResolvedBoxView, distro map[string]*spec.Resolved
 	box.DistroConfig = &buildkit.DistroConfig{Distro: distro}
 	box.DistroDef = box.DistroConfig.ResolveDistro(box.Distro)
 	box.BuilderConfig = &buildkit.BuilderConfig{Builder: builder}
-	// Re-attach the build-RENDER caches (#67 render-DRIVE move). Filled by the host
-	// render-prep → projector; the deploykit render reads them WITHOUT the live graph.
+	// Re-attach the build-RENDER caches the envelope carries; the deploykit render reads
+	// them WITHOUT the live graph.
 	box.BakedMetadata = v.BakedMetadata
 	box.RenderCandyOrder = v.RenderCandyOrder
 	box.InitSystem = v.InitSystem

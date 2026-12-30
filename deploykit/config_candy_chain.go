@@ -47,7 +47,7 @@ func BoxOwner(cfg *spec.Config, boxName string) (*spec.Config, string, spec.BoxC
 
 // BoxCandyChain returns the ordered, de-duplicated candy map-keys for boxName across its FULL
 // base-image chain (box → base → base's base), candy-order per level. This is the ONE walk every
-// BASE-CHAIN field collector shares (CollectHooks, CollectShell, CollectDescriptions,
+// BASE-CHAIN field collector shares (CollectHooks, CollectShell,
 // CollectBoxVolume, CollectBoxEndpoints) — so a contribution a base box makes (a volume, a check
 // check, a published port) is inherited by every box built on it. De-duplication is
 // first-occurrence-wins by candy key.
@@ -83,7 +83,7 @@ func BoxCandyChain(cfg *spec.Config, layers map[string]CandyModel, boxName strin
 
 // BoxDirectCandies returns the ordered, transitively-resolved candy map-keys for boxName's OWN
 // candies only — NO base-chain traversal. The shared walk for LEAF-SPECIFIC fields
-// (CollectSecurity, CollectBoxAlias) that intentionally do NOT inherit from a base box.
+// (CollectBoxAlias among them) that intentionally do NOT inherit from a base box.
 // boxName may be namespace-qualified (BoxOwner).
 func BoxDirectCandies(cfg *spec.Config, layers map[string]CandyModel, boxName string) ([]string, error) {
 	_, leaf, img, ok := BoxOwner(cfg, boxName)

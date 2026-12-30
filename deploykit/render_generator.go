@@ -10,23 +10,12 @@ import (
 
 // Generator is the build-mode RENDER engine, homed in sdk/deploykit.
 //
-// WHY deploykit and not buildkit: the render calls the build-compile helpers
-// CompileLocalPkgStep / CompileShellSnippetSteps
-// (sdk/deploykit/install_build.go) and reads deploykit.CandyModel. The import
-// DAG is one-way deploykit→buildkit, so a buildkit-hosted render would cycle.
-// deploykit already holds the build-compile foundation, so the render belongs
-// here; buildkit stays the low keystone layer (ResolvedBox, RenderTemplate).
+// WHY deploykit and not buildkit: it reads deploykit.CandyModel, and the import
+// DAG is one-way deploykit→buildkit, so a buildkit-hosted Generator would cycle.
+// buildkit stays the low keystone layer (ResolvedBox, RenderTemplate).
 //
-// The render operates over CandyModel (never the charly-side *Candy) and over
-// buildkit.ResolvedBox. Every host-coupled dependency the render needs — the
-// Config/Candy-graph label aggregators (CollectBox*/Collect*/Aggregate*), init
-// resolution (ActiveInit/ResolveInitSystem), the registry/plugin Invoke legs
-// (OpResolve/OpEmit), the registry image probe
-// (InspectImageUser), and the few Config/BoxConfig reads — is threaded
-// in as a function-value SEAM field (one per host dependency a render
-// method reaches). The caller builds this value and fills the seams; the
-// podman orchestration (runBoxBuild/runBoxGenerate/push/retry/manifest)
-// lives in plugin-build.
+// No render in this package calls the seam fields below: the type and its seams
+// stay until the package is deleted (opencharly/sdk#1124).
 type Generator struct {
 	Dir            string
 	Candies        map[string]CandyModel
@@ -35,7 +24,7 @@ type Generator struct {
 	BuildDir       string
 	Containerfiles map[string]string // cached content per image (build pipes via stdin)
 	GlobalOrder    []string          // popularity-weighted global candy order for cache reuse
-	RequestedBoxes []string          // scopes which Containerfiles Generate() writes; empty = all
+	RequestedBoxes []string          // the boxes asked for; empty = all
 
 	// DevPackaging is the charly-packaging node a check instance's image build installs the build
 	// under test from (D-CHK-4) — resolved from the envelope (DevPackagingNode) for a check
@@ -55,18 +44,13 @@ type Generator struct {
 	// `<CandyDir>/charly.yml` are used.
 	LocalPkgBuild *spec.LocalPkgBuildContext
 
-	// Config + InitConfig are the RESOLVE-side inputs the host render-prep pass
-	// (RenderPrepBox/RenderPrepAll in render_prep.go) reads to fill the
-	// per-box build-render caches (RenderCandyOrder/CandyCaps/ActiveInits/
-	// InitSystem/InitDef/BakedMetadata) before the resolved-project envelope is
-	// projected. The caller sets both from its resolved state;
-	// the plugin-build render path (NewRenderGeneratorFromProject) leaves them nil
-	// and reads the pre-computed caches from the envelope instead, so it never
-	// invokes render-prep.
+	// Config + InitConfig are the RESOLVE-side inputs of the per-box build-render
+	// caches. NewRenderGeneratorFromProject leaves them nil and reads the caches from
+	// the envelope.
 	Config     *spec.Config
 	InitConfig *buildkit.InitConfig
 
-	// Content is how render-prep asks the content kinds what their owned nodes contribute to a box
+	// Content is how a driver asks the content kinds what their owned nodes contribute to a box
 	// (the content row; owned_content.go). The plugin driving the build wires Ask to the relay and
 	// Kinds to the envelope's content_kinds; empty Kinds means no kind contributes.
 	Content OwnedContentSource
@@ -109,34 +93,32 @@ type Generator struct {
 	// kind:init + verb:egress dispatch, no host round-trip (both are
 	// connected-in). compile_service_steps.go's renderServiceViaSeam reuses THIS SAME
 	// renderSeamCaller.renderService now, so both the build-time (this field) and
-	// deploy-time paths share one implementation. Used by GenerateInitFragments
-	// (fragment_assembly model).
+	// deploy-time paths share one implementation.
 	RenderService func(name string, entry *spec.Service, def *spec.ResolvedInit, ctx spec.ServiceRenderContext) (*spec.RenderedService, error)
 
 	// RewriteHeaderCopyForRemote rewrites a stage_header_copy COPY line so its
 	// source points at a materialized remote build-config asset (host fs write).
 	// Wraps core rewriteHeaderCopyForRemote → materializeBuildConfigAsset (host
-	// fs, stays core). Used by EmitInitFragmentStages.
+	// fs, stays core).
 	RewriteHeaderCopyForRemote func(headerCopy string) (string, error)
 
 	// ExternalizedBuilders is the set of builder words whose inline render crosses
 	// to a plugin's OpResolve (vs the embedded builder: vocabulary install_template).
-	// Wired from core's externalizedBuilders registry fact. Read by WriteCandySteps
-	// to pick the inline-builder branch.
+	// Wired from core's externalizedBuilders registry fact. It picks the inline-builder
+	// branch.
 	ExternalizedBuilders map[string]bool
 
 	// RenderLocalPkgImageInstall renders a check instance's install of the build under test for
 	// the image build (D-CHK-4): the package is built on the HOST via the release-package plugin
 	// (localPkgBuild; nil → discovered defaults) and COPY+installed. A PURE sdk/deploykit function
 	// (deploykit.RenderLocalPkgImageInstall in localpkg.go) — NOT a host-coupled seam like its
-	// siblings above; the bare constructor wires it directly. Used by WriteCandySteps.
+	// siblings above; the bare constructor wires it directly.
 	RenderLocalPkgImageInstall func(step *LocalPkgInstallStep, localPkgBuild *spec.LocalPkgBuildContext, imageDir, boxName string) (string, error)
 
 	// ResolveInlineBuilder OpResolves an externalized INLINE builder and returns its in-candy
 	// fragment — plugin-side peer-dispatch, sharing the
 	// ONE resolveBuilderStage its detection/external siblings below use. The builder plugin is
 	// connected from its declared manifest, so no separate EnsureBuildersConnected seam exists.
-	// Used by WriteCandySteps.
 	ResolveInlineBuilder func(candyName, builderName string, bDef *buildkit.BuilderDef, ctx *spec.BuildStageContext, img *spec.ResolvedBox) (inlineFragment string, err error)
 
 	// ResolveDetectionBuilderStage resolves + Invokes an externalized DETECTION-builder
@@ -155,15 +137,12 @@ type Generator struct {
 	ResolveExternalBuilderStage func(word, candyName string, img *spec.ResolvedBox) (spec.BuilderResolveReply, error)
 
 	// EmitBakedPlugins bakes each composing candy's `bake_plugin:` out-of-tree plugin
-	// binaries into the FINAL image at /usr/lib/charly/plugins/. The deploykit render
-	// calls this seam post-main-FROM (after EmitExternalBuilderArtifacts). The host
-	// (live path) wires the charly emitBakedPlugins closure; plugin-build calls
-	// deploykit.EmitBakedPlugins directly. Used by generateContainerfile.
+	// binaries into the FINAL image at /usr/lib/charly/plugins/.
 	EmitBakedPlugins func(b *strings.Builder, boxName string, candyOrder []string) error
 
 	// CollectBoxVolume returns an image's aggregated volume mounts. Wraps the core
 	// CollectBoxVolume(cfg, layers, boxName, img, home, nil) aggregator (which reads the core
-	// Config + Candy graph — RESOLVE-side, stays core). Used by generateDataImageContainerfile.
+	// Config + Candy graph — RESOLVE-side, stays core).
 	CollectBoxVolume func(boxName string, home string) ([]VolumeMount, error)
 }
 

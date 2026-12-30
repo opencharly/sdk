@@ -3,10 +3,7 @@ package deploykit
 import (
 	"encoding/json"
 	"reflect"
-	"strings"
 	"testing"
-
-	"github.com/opencharly/spec/spec"
 )
 
 // skillBody builds the authored shape of one `skill:` node — only `owner` matters to this projection.
@@ -94,35 +91,6 @@ func TestCandyModelOwnedSkillsRejectsMalformedBody(t *testing.T) {
 	}
 	if _, err := CandyModelOwnedSkills(skills, "charly-internals"); err == nil {
 		t.Fatal("a skill body that does not decode must be an error, not a skip")
-	}
-}
-
-// TestProjectCandy_ProjectsOwnedSkills pins the ONE candy projection both resolve scopes use: the
-// candy's owned skill nodes ride its wire model. An import namespace's fold that bypassed it left
-// an imported skill-owning candy looking empty (opencharly/sdk#598).
-func TestProjectCandy_ProjectsOwnedSkills(t *testing.T) {
-	c := NewSpecCandyModel(spec.CandyModel{Name: "carrier"}, spec.CandyView{Name: "carrier"})
-	skills := map[string]json.RawMessage{
-		"arch":   json.RawMessage(`{"family":"distros","owner":"carrier"}`),
-		"other":  json.RawMessage(`{"family":"distros","owner":"someone-else"}`),
-		"arch-b": json.RawMessage(`{"family":"distros","owner":"carrier"}`),
-	}
-	m, v, ok, err := ProjectCandy(c, "carrier", skills)
-	if err != nil || !ok {
-		t.Fatalf("ProjectCandy = ok %v, err %v", ok, err)
-	}
-	if v.Name != "carrier" {
-		t.Fatalf("view name = %q, want the candy's", v.Name)
-	}
-	if strings.Join(m.Skills, ",") != "arch,arch-b" {
-		t.Fatalf("model Skills = %q, want exactly the carrier's owned nodes, sorted", m.Skills)
-	}
-
-	if m, _, _, err := ProjectCandy(c, "carrier", nil); err != nil || m.Skills != nil {
-		t.Fatalf("with no skill nodes: Skills = %q, err %v; want nil, nil", m.Skills, err)
-	}
-	if _, _, _, err := ProjectCandy(c, "carrier", map[string]json.RawMessage{"bad": json.RawMessage(`{"owner":`)}); err == nil {
-		t.Fatal("a malformed skill node was projected silently; want an error")
 	}
 }
 

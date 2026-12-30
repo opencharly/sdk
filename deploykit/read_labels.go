@@ -1,7 +1,7 @@
 package deploykit
 
 // read_labels.go — RE-EXPORT shim. The OCI-label → BoxMetadata extraction mechanism (the READ
-// half of the OCI-label emission pair; WriteLabels in write_labels.go is the FORMAT-only emitter)
+// half of the OCI-label contract)
 // lives in the spec/container fabric slice, github.com/opencharly/spec/container/box_metadata_coneb.go
 // -- one canonical home (R3 single-source). This file re-exports ExtractMetadata + InspectLabels so
 // every deploykit.ExtractMetadata / deploykit.InspectLabels call site (the candies -- plugin-check,

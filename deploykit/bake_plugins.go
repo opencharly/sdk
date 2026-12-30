@@ -15,7 +15,7 @@ import (
 
 // bake_plugins.go -- the baked-plugin BUILD-side seam: bakes each composing candy's
 // `bake_plugin:` out-of-tree plugin binaries into the FINAL image at
-// bakedPluginDir (/usr/lib/charly/plugins/), so a DEPLOYED container (which has neither the candy
+// bakedPluginImageDir, so a DEPLOYED container (which has neither the candy
 // source nor a go toolchain) can run an external plugin its in-container charly needs at runtime.
 //
 // THIS FILE HOLDS THE CONSTANTS AND THE EMIT LOGIC, wired by NewRenderGeneratorFromProject. The
@@ -23,12 +23,8 @@ import (
 //
 // EmitBakedPlugins runs in-process, with zero host round-trip.
 
-// bakedPluginDir is the FHS system path a candy's `bake_plugin:` step copies a pre-built provider
-// binary to at image-build time.
-const bakedPluginDir = "/usr/lib/charly/plugins"
-
 // bakedPluginImageDir is where an IMAGE bake writes its provider binaries — deliberately NOT
-// bakedPluginDir, which the DISTRO PACKAGE owns. charly's own package installs
+// /usr/lib/charly/plugins, which the DISTRO PACKAGE owns. charly's own package installs
 // /usr/lib/charly/plugins/** and its file list is authoritative there, so a build step writing
 // into that directory collides with the package transaction that installs charly in the SAME
 // image (issue #595):
@@ -48,7 +44,7 @@ const bakedPluginDir = "/usr/lib/charly/plugins"
 // the deployed container while the package's own plugins stay reachable from the FHS path.
 const bakedPluginImageDir = "/usr/local/lib/charly/plugins"
 
-// bakedPluginFileName is the filename a baked plugin binary takes under bakedPluginDir. Keys by the
+// bakedPluginFileName is the filename a baked plugin binary takes under bakedPluginImageDir. Keys by the
 // plugin candy's LEAF name (the last path segment) — STABLE across how the candy is referenced.
 func bakedPluginFileName(name string) string {
 	return buildcache.SafePluginBinName(filepath.Base(name))

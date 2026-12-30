@@ -7,7 +7,7 @@ import "github.com/opencharly/spec/spec"
 //
 // Every spec.CandyReader double already in this repo (deploykit's specCandyAdapter behind
 // NewSpecCandyModel, and the test helpers of deploykit built on top of it —
-// deploy_host_helpers_test.go's testArtifactCandy, graph_shim_relocated_test.go's testCandy,
+// graph_shim_relocated_test.go's testCandy and
 // spec_candy_adapter_test.go) lives in a package buildkit
 // cannot import: deploykit already imports buildkit (buildkit_aliases.go), so
 // buildkit -> deploykit would be a cycle.

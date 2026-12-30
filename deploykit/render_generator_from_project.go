@@ -208,8 +208,8 @@ func NewRenderGeneratorFromProject(ctx context.Context, ex *sdk.Executor, rp *sp
 		return rewriteHeaderCopyForRemote(dg.Candies, dir, dg.BuildDir, headerCopy)
 	}
 
-	// RenderLocalPkgImageInstall: direct call, NO host round-trip. The caller (candy_steps.go) already builds
-	// the step via CompileLocalPkgStep(layer, img, HostContext{}) using dg.Candies/dg.Boxes —
+	// RenderLocalPkgImageInstall: direct call, NO host round-trip. A step is built by
+	//  CompileLocalPkgStep(layer, img, HostContext{}) using dg.Candies/dg.Boxes —
 	// data ALREADY present in this envelope-hydrated Generator — so RenderLocalPkgImageInstall
 	// needs nothing the host has that the plugin doesn't; it operates purely on the step it's
 	// given (deploykit.RenderLocalPkgImageInstall, sdk/deploykit/localpkg.go).

@@ -1,7 +1,6 @@
 package deploykit
 
 import (
-	"github.com/opencharly/sdk/rawbody"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,84 +8,6 @@ import (
 
 	"github.com/opencharly/spec/spec"
 )
-
-// Hand-building a 13-field ServiceRenderContext from the entry is dead work: RenderService then
-// applies BuildServiceRenderContext, which OVERWRITES every
-// entry-derived field — so all of that was dead — except After/Before, which it
-// APPENDS. Pre-seeding those double-listed every ordering directive.
-//
-// Worse, the fields it should have carried were the ones absent: without Home, the
-// home-expansion pass is skipped, so `%(ENV_HOME)s` reaches a systemd unit verbatim
-// (supervisord expands it natively, which is why this stayed hidden), and without the
-// unit dirs a `scope: user` unit has nowhere to land.
-func TestGenerateInitFragmentsRenderContextIsNotDoubleSeeded(t *testing.T) {
-	var seen []spec.ServiceRenderContext
-	capture := func(name string, entry *spec.Service, def *spec.ResolvedInit, ctx spec.ServiceRenderContext) (*spec.RenderedService, error) {
-		ctx = spec.BuildServiceRenderContext(name, entry, ctx)
-		seen = append(seen, ctx)
-		return &spec.RenderedService{UnitText: "[program:" + ctx.Name + "]\n"}, nil
-	}
-
-	tmpDir := t.TempDir()
-	g := &Generator{
-		BuildDir: tmpDir,
-		Candies: map[string]CandyModel{
-			"svc": NewSpecCandyModel(spec.CandyModel{
-				Name: "svc",
-				Service: rawbody.Encode(map[string]spec.Service{
-					"svc": {
-						Exec:  "~/.local/bin/svc",
-						After: []spec.Name{"network.target"},
-					},
-				}, "service"),
-			}, spec.CandyView{}),
-		},
-		Boxes: map[string]*ResolvedBox{
-			"test-image": {ResolvedBox: spec.ResolvedBox{Home: "/home/user"}},
-		},
-		RenderService: capture,
-	}
-
-	def := &spec.ResolvedInit{
-		Model:         "fragment_assembly",
-		FragmentDir:   "supervisor",
-		ServiceSchema: &spec.InitServiceSchema{ServiceTemplate: "[program:{{.Name}}]\n"},
-	}
-	if err := g.GenerateInitFragments("test-image", "supervisord", def, []string{"svc"}); err != nil {
-		t.Fatalf("GenerateInitFragments: %v", err)
-	}
-	if len(seen) != 1 {
-		t.Fatalf("expected 1 rendered entry, got %d", len(seen))
-	}
-	ctx := seen[0]
-
-	// The defect: After/Before arrive twice because the caller seeded what
-	// BuildServiceRenderContext appends to.
-	if got := len(ctx.After); got != 1 {
-		t.Errorf("After double-listed: got %d entries %v, want exactly 1 — the caller "+
-			"seeded a field BuildServiceRenderContext appends to", got, ctx.After)
-	}
-
-	// The other half: the context must carry what the entry cannot supply.
-	if ctx.Home != "/home/user" {
-		t.Errorf("Home = %q, want the image home — without it the home-expansion pass "+
-			"never runs and %%(ENV_HOME)s reaches a systemd unit verbatim", ctx.Home)
-	}
-	if !strings.HasPrefix(ctx.Exec, "/home/user/") {
-		t.Errorf("Exec = %q, want the home token expanded", ctx.Exec)
-	}
-	if ctx.SystemUnitDir == "" || ctx.UserUnitDir == "" {
-		t.Errorf("unit dirs unset (system=%q user=%q): a scope: user unit has nowhere to land",
-			ctx.SystemUnitDir, ctx.UserUnitDir)
-	}
-	if ctx.Candy != "svc" {
-		t.Errorf("Candy = %q, want svc — the one field BuildServiceRenderContext cannot derive", ctx.Candy)
-	}
-
-	if _, err := os.Stat(filepath.Join(tmpDir, "test-image", "supervisor", "01-svc.conf")); err != nil {
-		t.Errorf("fragment not written: %v", err)
-	}
-}
 
 // `#Box.init` is declared in the schema and generated into the Box model, and every
 // ResolveInitSystem call site passed a hardcoded "" — so authoring `init: systemd`

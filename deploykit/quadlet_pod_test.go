@@ -8,65 +8,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-func TestGeneratePodQuadlet(t *testing.T) {
-	cfg := QuadletConfig{
-		BoxName:     "my-app",
-		Ports:       []string{"443:18789", "8080:8080"},
-		BindAddress: "127.0.0.1",
-		Network:     "charly",
-	}
-
-	content := GeneratePodQuadlet(cfg)
-
-	// Check pod name
-	if !strings.Contains(content, "PodName=charly-my-app") {
-		t.Error("missing PodName")
-	}
-
-	// Dual networking: pod stays on bridge network
-	if !strings.Contains(content, "Network=charly") {
-		t.Error("missing Network=charly (dual networking: pod must stay on bridge)")
-	}
-
-	// Check port mappings moved to pod
-	if !strings.Contains(content, "PodmanArgs=-p 127.0.0.1:443:18789") {
-		t.Error("missing port mapping 443:18789")
-	}
-	if !strings.Contains(content, "PodmanArgs=-p 127.0.0.1:8080:8080") {
-		t.Error("missing port mapping 8080:8080")
-	}
-
-	// Check install section
-	if !strings.Contains(content, "WantedBy=default.target") {
-		t.Error("missing WantedBy")
-	}
-}
-
-func TestGeneratePodQuadlet_Instance(t *testing.T) {
-	cfg := QuadletConfig{
-		BoxName:  "my-app",
-		Instance: "staging",
-		Ports:    []string{"443:18789"},
-	}
-
-	content := GeneratePodQuadlet(cfg)
-	if !strings.Contains(content, "PodName=charly-my-app-staging") {
-		t.Error("missing instance in PodName")
-	}
-}
-
-func TestGeneratePodQuadlet_ShmSize(t *testing.T) {
-	cfg := QuadletConfig{
-		BoxName:  "my-app",
-		Network:  "charly",
-		Security: vmshared.SecurityConfig{ShmSize: "1g"},
-	}
-	content := GeneratePodQuadlet(cfg)
-	if !strings.Contains(content, "PodmanArgs=--shm-size=1g") {
-		t.Error("pod must have --shm-size when ShmSize is set (infra container owns /dev/shm)")
-	}
-}
-
 func TestGenerateQuadlet_PodMode_NoShmSize(t *testing.T) {
 	cfg := QuadletConfig{
 		BoxName:    "my-app",
@@ -79,99 +20,6 @@ func TestGenerateQuadlet_PodMode_NoShmSize(t *testing.T) {
 	content := GenerateQuadlet(cfg)
 	if strings.Contains(content, "ShmSize=") {
 		t.Error("ShmSize must NOT be on container in pod mode (infra container owns /dev/shm)")
-	}
-}
-
-func TestGenerateSidecarQuadlet(t *testing.T) {
-	sc := ResolvedSidecar{
-		Name:  "tailscale",
-		Image: "ghcr.io/tailscale/tailscale:latest",
-		Env: map[string]string{
-			"TS_STATE_DIR":  "/var/lib/tailscale",
-			"TS_USERSPACE":  "false",
-			"TS_ACCEPT_DNS": "true",
-		},
-		Volume: []VolumeMount{
-			{VolumeName: "charly-my-app-tailscale-state", ContainerPath: "/var/lib/tailscale"},
-		},
-		Secret: []CollectedSecret{
-			{Name: "charly-my-app-tailscale-ts-authkey", Env: "TS_AUTHKEY"},
-		},
-		Security: vmshared.SecurityConfig{
-			CapAdd:  []string{"NET_ADMIN", "SYS_MODULE"},
-			Devices: []string{"/dev/net/tun:/dev/net/tun"},
-		},
-	}
-
-	content := GenerateSidecarQuadlet(sc, "charly-my-app")
-
-	// Check pod reference
-	if !strings.Contains(content, "Pod=charly-my-app.pod") {
-		t.Error("missing Pod directive")
-	}
-
-	// Check container name
-	if !strings.Contains(content, "ContainerName=charly-my-app-tailscale") {
-		t.Error("missing ContainerName")
-	}
-
-	// Check image
-	if !strings.Contains(content, "Image=ghcr.io/tailscale/tailscale:latest") {
-		t.Error("missing Image")
-	}
-
-	// Check volume
-	if !strings.Contains(content, "Volume=charly-my-app-tailscale-state:/var/lib/tailscale") {
-		t.Error("missing volume")
-	}
-
-	// Check env vars (sorted)
-	if !strings.Contains(content, "Environment=TS_ACCEPT_DNS=true") {
-		t.Error("missing TS_ACCEPT_DNS")
-	}
-	if !strings.Contains(content, "Environment=TS_STATE_DIR=/var/lib/tailscale") {
-		t.Error("missing TS_STATE_DIR")
-	}
-	if !strings.Contains(content, "Environment=TS_USERSPACE=false") {
-		t.Error("missing TS_USERSPACE")
-	}
-
-	// Check secret
-	if !strings.Contains(content, "Secret=charly-my-app-tailscale-ts-authkey,type=env,target=TS_AUTHKEY") {
-		t.Error("missing secret")
-	}
-
-	// Check capabilities
-	if !strings.Contains(content, "AddCapability=NET_ADMIN") {
-		t.Error("missing NET_ADMIN capability")
-	}
-	if !strings.Contains(content, "AddCapability=SYS_MODULE") {
-		t.Error("missing SYS_MODULE capability")
-	}
-
-	// Check device
-	if !strings.Contains(content, "AddDevice=/dev/net/tun:/dev/net/tun") {
-		t.Error("missing tun device")
-	}
-
-	// No TS_SERVE_CONFIG when tunnel is nil
-	if strings.Contains(content, "TS_SERVE_CONFIG") {
-		t.Error("should not have TS_SERVE_CONFIG without tunnel")
-	}
-}
-
-func TestGenerateSidecarQuadlet_NoAutoServeConfig(t *testing.T) {
-	// Sidecar should NOT auto-inject TS_SERVE_CONFIG even when tunnel is configured.
-	// The host tunnel handles port exposure; the sidecar handles routing only.
-	sc := ResolvedSidecar{
-		Name:  "tailscale",
-		Image: "ts:latest",
-	}
-
-	content := GenerateSidecarQuadlet(sc, "charly-my-app")
-
-	if strings.Contains(content, "TS_SERVE_CONFIG") {
-		t.Error("sidecar should NOT have TS_SERVE_CONFIG (host tunnel handles port exposure)")
 	}
 }
 
@@ -273,23 +121,5 @@ func TestGenerateQuadlet_HostTunnelWithSidecar(t *testing.T) {
 	}
 	if !strings.Contains(content, "ExecStopPost=-tailscale serve") {
 		t.Error("host tailscale serve cleanup should be present")
-	}
-}
-
-// TestSortedSidecarEnv relocated from charly/sidecar_test.go (P11b): it exercises the
-// unexported sortedSidecarEnv helper the sidecar quadlet generator uses, so it lives
-// WITH the engine (R5).
-func TestSortedSidecarEnv(t *testing.T) {
-	env := map[string]string{
-		"TS_USERSPACE":  "false",
-		"TS_ACCEPT_DNS": "true",
-		"TS_STATE_DIR":  "/var/lib/tailscale",
-	}
-	sorted := sortedSidecarEnv(env)
-	if len(sorted) != 3 {
-		t.Fatalf("expected 3, got %d", len(sorted))
-	}
-	if sorted[0] != "TS_ACCEPT_DNS=true" {
-		t.Errorf("sorted[0] = %q, want TS_ACCEPT_DNS=true", sorted[0])
 	}
 }

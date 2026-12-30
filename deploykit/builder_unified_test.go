@@ -1,7 +1,6 @@
 package deploykit
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,15 +44,6 @@ func vocabulary() *buildkit.BuilderConfig {
 	return cfg
 }
 
-// preresolved is the deploy pre-pass result for one candy×builder as the builder plugin reports it
-// (its collect leg's package output — kit.BuilderPackageOutput), which plugin-fleet stashes on the
-// host context for the pure compile.
-func preresolved(candy, word string) HostContext {
-	return HostContext{BuilderContext: map[string]BuilderPreresolved{
-		BuilderCtxKey(candy, word): {Package: kit.BuilderPackageOutput(word, candy)},
-	}}
-}
-
 // image returns a resolved image of a distro: arch serves pac with a local_pkg contract, fedora
 // serves rpm.
 func image(distro string) *buildkit.ResolvedBox {
@@ -69,11 +59,11 @@ func image(distro string) *buildkit.ResolvedBox {
 	return img
 }
 
-// declaring returns a candy that declares packages for `manager` under the distro tag `tag`.
-func declaring(t *testing.T, name, tag, manager string) CandyModel {
+// declaring returns a candy that declares packages for `manager` under the distro tag `arch`.
+func declaring(t *testing.T, name, manager string) CandyModel {
 	t.Helper()
 	return NewSpecCandyModel(spec.CandyModel{Name: name, TagSections: map[string]spec.TagPkgConfig{
-		tag: {Managers: map[string]spec.PackageSection{manager: {Packages: []string{name + "-pkg"}}}},
+		"arch": {Managers: map[string]spec.PackageSection{manager: {Packages: []string{name + "-pkg"}}}},
 	}}, spec.CandyView{Name: name})
 }
 
@@ -95,7 +85,7 @@ func TestNeedsBuilderIsOneRuleForEveryBuilder(t *testing.T) {
 	arch, fedora := image("arch"), image("fedora")
 	for _, b := range allBuilders {
 		def := arch.BuilderConfig.Builder[b.word]
-		decl := declaring(t, "c-"+b.word, "arch", b.word)
+		decl := declaring(t, "c-"+b.word, b.word)
 		if !NeedsBuilder(decl, arch, b.word, def) {
 			t.Errorf("%s: an arch-tagged declaration does not trigger the builder on an arch image", b.word)
 		}
@@ -116,7 +106,7 @@ func TestNeedsBuilderIsOneRuleForEveryBuilder(t *testing.T) {
 // builder — for every builder: no definition, no plugin, no route to a builder box.
 func TestRequireBuildersRefusesEveryUnrunnableBuilder(t *testing.T) {
 	for _, b := range allBuilders {
-		candy := declaring(t, "c-"+b.word, "arch", b.word)
+		candy := declaring(t, "c-"+b.word, b.word)
 		cases := map[string]func(g *Generator, img *buildkit.ResolvedBox){
 			"no definition": func(_ *Generator, img *buildkit.ResolvedBox) { delete(img.BuilderConfig.Builder, b.word) },
 			"no vocabulary": func(_ *Generator, img *buildkit.ResolvedBox) { img.BuilderConfig = nil },
@@ -172,44 +162,6 @@ func generatorFor(img *buildkit.ResolvedBox, candies ...CandyModel) *Generator {
 	return g
 }
 
-// A builder's PACKAGE output is installed through the image distro's local_pkg contract when the
-// distro serves its format — from a per-candy directory, so two candies' packages never mix — and
-// its payload is NOT also copied. On a distro that does not serve the format, the payload is what
-// installs, exactly like every other builder's.
-func TestBuilderPackageInstallIsReadFromData(t *testing.T) {
-	for _, tc := range []struct {
-		distro          string
-		wantLocalPkg    bool
-		wantPayloadCopy bool
-	}{{"arch", true, false}, {"fedora", false, true}} {
-		img := image(tc.distro)
-		a, c := declaring(t, "alpha", tc.distro, "aur"), declaring(t, "beta", tc.distro, "aur")
-		g := generatorFor(img, a, c)
-		var stages, arts strings.Builder
-		if err := g.EmitBuilderStages(&stages, tc.distro+"-box", img, []string{"alpha", "beta"}); err != nil {
-			t.Fatalf("%s: stages: %v", tc.distro, err)
-		}
-		if err := g.EmitBuilderArtifacts(&arts, img, []string{"alpha", "beta"}); err != nil {
-			t.Fatalf("%s: artifacts: %v", tc.distro, err)
-		}
-		if got := strings.Contains(arts.String(), "payload /"); got != tc.wantPayloadCopy {
-			t.Errorf("%s: payload copied = %v, want %v:\n%s", tc.distro, got, tc.wantPayloadCopy, arts.String())
-		}
-		var steps strings.Builder
-		if err := g.emitBuilderPackageInstalls(&steps, a, img); err != nil {
-			t.Fatalf("%s: package install: %v", tc.distro, err)
-		}
-		got := steps.String()
-		if tc.wantLocalPkg {
-			if !strings.Contains(got, "pkg-install /tmp/aur-pkgs/alpha/*.pkg.tar.zst") || strings.Contains(got, "/tmp/aur-pkgs/beta") {
-				t.Errorf("%s: the candy's packages are not installed from its own directory through local_pkg:\n%s", tc.distro, got)
-			}
-		} else if got != "" {
-			t.Errorf("%s: a distro without the pac local_pkg contract got a package install:\n%s", tc.distro, got)
-		}
-	}
-}
-
 // A needed builder with no resolved stage is an error, never a silently absent payload.
 func TestEmitBuilderArtifactsRefusesAMissingStage(t *testing.T) {
 	img := image("fedora")
@@ -223,46 +175,12 @@ func TestEmitBuilderArtifactsRefusesAMissingStage(t *testing.T) {
 	}
 }
 
-// Apply mode compiles builders with the SAME trigger, and a builder whose plugin declared a package
-// output (the pre-pass) carries its per-candy package directory, its system scope and the venue's
-// local_pkg contract; a venue that cannot install it is a hard error, never a step that installs
-// nothing.
-func TestCompileBuilderStepsUsesTheSameRule(t *testing.T) {
-	for _, b := range allBuilders {
-		arch := image("arch")
-		steps, err := compileBuilderSteps(declaring(t, "c-"+b.word, "arch", b.word), arch, preresolved("c-"+b.word, b.word))
-		if err != nil || len(steps) != 1 || steps[0].(*BuilderStep).Builder != b.word {
-			t.Errorf("%s: arch declaration compiled to %+v, %v; want one %s step", b.word, steps, err, b.word)
-			continue
-		}
-		fedoraSteps, err := compileBuilderSteps(declaring(t, "c-"+b.word, "arch", b.word), image("fedora"), HostContext{})
-		if err != nil || len(fedoraSteps) != 0 {
-			t.Errorf("%s: an arch-tagged declaration compiled on fedora to %+v, %v; want nothing", b.word, fedoraSteps, err)
-		}
-	}
-	arch := image("arch")
-	steps, _ := compileBuilderSteps(declaring(t, "kde-shell", "arch", "aur"), arch, preresolved("kde-shell", "aur"))
-	st := steps[0].(*BuilderStep)
-	if len(st.Artifacts) != 1 || st.Artifacts[0].ContainerPath != "/tmp/aur-pkgs/kde-shell/" || st.LocalPkg == nil || st.Scope() != spec.ScopeSystem {
-		t.Errorf("aur apply step = artifacts %+v, local_pkg %v, scope %v; want the candy's own package dir, the venue contract, system scope", st.Artifacts, st.LocalPkg, st.Scope())
-	}
-	// On a distro without the pac local_pkg contract the step carries no LocalPkg: an image build
-	// copies the payload, and a HOST venue refuses the step rather than installing nothing.
-	fedoraSteps, err := compileBuilderSteps(declaring(t, "kde-shell", "fedora", "aur"), image("fedora"), preresolved("kde-shell", "aur"))
-	if err != nil || len(fedoraSteps) != 1 || fedoraSteps[0].(*BuilderStep).LocalPkg != nil {
-		t.Fatalf("aur on fedora compiled to %+v, %v; want one step with no LocalPkg", fedoraSteps, err)
-	}
-	if err := RunVenueBuilderStep(context.Background(), nil, "/home/u", nil, nil, fedoraSteps[0].(*BuilderStep), EmitOpts{}); err == nil || !strings.Contains(err.Error(), "local_pkg") {
-		t.Errorf("a host venue applied aur packages it cannot install: %v", err)
-	}
-}
-
 // Plugin connection asks for exactly the builders the render will need — the same rule.
 func TestDetectExternalizedBuildersMatchesNeedsBuilder(t *testing.T) {
 	img := image("fedora")
 	candies := map[string]CandyModel{
 		"web":   carrying(t, "web", "package.json"),
-		"shell": declaring(t, "shell", "arch", "aur"),
+		"shell": declaring(t, "shell", "aur"),
 	}
 	got := DetectExternalizedBuilders([]string{"web", "shell"}, candies, img)
 	if !slices.Equal(got, []string{"npm"}) {
@@ -301,7 +219,7 @@ func TestBuilderCollectInputCarriesTheDetectedManifest(t *testing.T) {
 	if in.Manifest != "Cargo.toml" || !strings.Contains(in.ManifestContent, `name = "rg"`) || in.Home != "/home/user" {
 		t.Errorf("collect input = %+v, want the candy's Cargo.toml and the image home", in)
 	}
-	decl := declaring(t, "shell", "arch", "aur")
+	decl := declaring(t, "shell", "aur")
 	in, err = BuilderCollectInputFor(decl, img, "aur", img.BuilderConfig.Builder["aur"])
 	if err != nil || !slices.Equal(in.Packages, []string{"shell-pkg"}) {
 		t.Errorf("aur collect input = %+v, %v; want the image's declared packages", in, err)
@@ -312,7 +230,7 @@ func TestBuilderCollectInputCarriesTheDetectedManifest(t *testing.T) {
 // candy needs on the image, deduplicated — what the pod overlay ensures before rendering them.
 func TestNeededBuilderImagesMatchTheStages(t *testing.T) {
 	img := image("fedora")
-	g := generatorFor(img, carrying(t, "web", "package.json"), carrying(t, "py", "pixi.toml"), declaring(t, "shell", "arch", "aur"))
+	g := generatorFor(img, carrying(t, "web", "package.json"), carrying(t, "py", "pixi.toml"), declaring(t, "shell", "aur"))
 	got := g.NeededBuilderImages("fedora-box", img, []string{"web", "py", "shell"})
 	if !slices.Equal(got, []string{"localhost/builder:1"}) {
 		t.Errorf("needed builder images = %v, want the one builder box npm and pixi route to (the arch-tagged aur declaration does not reach fedora)", got)

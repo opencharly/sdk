@@ -34,7 +34,7 @@ func NewSpecCandyModel(m spec.CandyModel, v spec.CandyView) CandyModel {
 
 // RawCandy returns the underlying (CandyModel, CandyView) pair this adapter wraps — the escape
 // hatch a caller that needs the RAW wire structs (not the narrower CandyReader method set) can
-// reach via a type assertion: the maps of a ResolvedProject (resolved_project.go) hold them.
+// reach via a type assertion: the maps of a ResolvedProject hold them.
 func (a *specCandyAdapter) RawCandy() (spec.CandyModel, spec.CandyView) { return a.m, a.v }
 
 // identity / scalars
@@ -158,7 +158,7 @@ func (a *specCandyAdapter) GetDescription() string { return a.v.Description }
 // COPY sources.
 func (a *specCandyAdapter) GetSubPathPrefix() string { return a.v.SubPathPrefix }
 
-// OCI-label-collector surface (CollectSecurity/CollectHooks/layer_secrets): direct
+// OCI-label-collector surface (CollectHooks/layer_secrets): direct
 // field reads over the build model, same snapshot-safe shape as every other
 // CandyModel field above.
 func (a *specCandyAdapter) Security() *SecurityConfig { return a.m.Security }

@@ -7,7 +7,7 @@ import (
 // shell_collect.go — the box SHELL-INIT aggregator (relocated from charly/shellcollect.go in the
 // core-min wave-3 build-cluster split). CollectShell is a PURE candy-chain walk (spec.Config +
 // layers, via BoxCandyChain) producing the three-section spec.LabelShellSet, beside its sibling
-// chain-collectors (CollectDescriptions, MergeCandyHooks). Mirrors CollectDescriptions shape:
+// chain-collector MergeCandyHooks. Its shape:
 // dedupe by candy name, walk the composed candies, terminate on visited-image cycle.
 //
 // Section assignment:

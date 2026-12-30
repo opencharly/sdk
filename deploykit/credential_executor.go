@@ -41,7 +41,7 @@ type credentialViaExecReply struct {
 // CredentialAccessViaExecutor bundles verb:credential's resolve+set ops into a CredentialAccess,
 // driven over the given sdk.Executor's relay to the api:credential key (candy/plugin-secrets). Use
 // it anywhere a deploy-time plugin needs to resolve candy secret_requires:/secret_accepts: or an
-// enc passphrase (ResolveSecretForCandy / ResolveEncPassphrase / ResolveHookSecretEnv).
+// enc passphrase (ResolveHookSecretEnv among them).
 func CredentialAccessViaExecutor(ctx context.Context, ex *sdk.Executor) CredentialAccess {
 	return CredentialAccess{
 		Resolve: func(_ /*envVar*/, service, key, defaultVal string) (value, source string) {
@@ -54,7 +54,7 @@ func CredentialAccessViaExecutor(ctx context.Context, ex *sdk.Executor) Credenti
 }
 
 // credentialResolveViaExec resolves one credential via verb:credential. A nil exec or a transport
-// error degrades to (defaultVal, "unavailable"), so the ResolveEncPassphrase / ResolveSecretForCandy
+// error degrades to (defaultVal, "unavailable"), so the
 // fallback chain (env → store → generate/prompt) behaves identically regardless of the backing.
 func credentialResolveViaExec(ctx context.Context, ex *sdk.Executor, service, key, defaultVal string) (value, source string) {
 	if ex == nil {

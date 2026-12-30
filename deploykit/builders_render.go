@@ -66,7 +66,7 @@ func (g *Generator) EmitBuilderStages(b *strings.Builder, boxName string, img *b
 	for _, builderName := range img.BuilderConfig.BuilderNames() {
 		builderDef := img.BuilderConfig.Builder[builderName]
 		if builderDef.Inline {
-			continue // an inline builder renders inside its candy's steps (candy_steps.go), not as a stage
+			continue // an inline builder is no stage
 		}
 		for _, candyName := range candyOrder {
 			layer := g.Candies[candyName]

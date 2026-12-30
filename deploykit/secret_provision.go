@@ -53,8 +53,7 @@ func EnvVarNameToPodmanSecretSlug(envVarName string) string {
 // Used by:
 //   - ProvisionPodmanSecrets — config-time CollectedSecret provisioning when
 //     --password=auto is in effect.
-//   - the plugin-side secret resolver (candy/plugin-deploy-pod's buildOverlay ->
-//     ResolveSecretForCandy -> ResolveCandySecret -> EnsureCandySecret) -- deploy-time
+//   - the plugin-side secret resolver (candy/plugin-deploy-pod's buildOverlay) -- deploy-time
 //     secret_requires resolution on host/VM/SSH targets when
 //     the value is missing (calls this directly, supplying its own CredentialAccess).
 func GenerateAndStoreSecret(service, key string, cred CredentialAccess) (val, source string) {

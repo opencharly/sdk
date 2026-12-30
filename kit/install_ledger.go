@@ -14,8 +14,7 @@ package kit
 // that include this candy. Uninstalling one deploy decrements the set; only when
 // it becomes empty does the candy's steps actually reverse.
 //
-// This file implements I/O (read/write/lock) and ledger-shape types. The actual
-// reverse-execution logic lives in deploy_host_helpers.go.
+// This file implements I/O (read/write/lock) and ledger-shape types.
 
 import (
 	"context"

@@ -23,26 +23,3 @@ func AuthoredInit(cfg *spec.Config, boxName string) string {
 	}
 	return imgCfg.Init
 }
-
-// fragmentRenderContext returns the half of a ServiceRenderContext that
-// BuildServiceRenderContext cannot derive from the entry: which candy the entry came
-// from, and where a rendered unit lands.
-//
-// It is deliberately the ONLY thing the build path seeds. BuildServiceRenderContext
-// overwrites every entry-derived field and APPENDS After/Before, so seeding those
-// was dead at best and double-listed ordering directives at worst. Mirrors
-// compile_service_steps.go's deploy-time context.
-func fragmentRenderContext(candyName string, img *ResolvedBox) spec.ServiceRenderContext {
-	ctx := spec.ServiceRenderContext{
-		Candy:         candyName,
-		SystemUnitDir: "/etc/systemd/system",
-	}
-	// Without Home the home-expansion pass is skipped and `%(ENV_HOME)s` reaches a
-	// systemd unit verbatim; supervisord expands it natively, which is why the gap
-	// stayed invisible on the only init path that had consumers.
-	if img != nil && img.Home != "" {
-		ctx.Home = img.Home
-		ctx.UserUnitDir = img.Home + "/.config/systemd/user"
-	}
-	return ctx
-}

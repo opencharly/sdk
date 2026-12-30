@@ -14,8 +14,7 @@ import (
 
 // volume_pull_engine.go — D-PULL-1 into an engine volume. Such a volume has no directory the host
 // can rely on (the engine gives one that a container created to a subordinate user), so the rows
-// write into a staging directory and one-shot containers read and write the volume, as the
-// `from:` fill does (volume_fill.go).
+// write into a staging directory and one-shot containers read and write the volume.
 
 // EngineVolume is an engine volume a pull fills, and the box whose containers reach it.
 type EngineVolume struct {

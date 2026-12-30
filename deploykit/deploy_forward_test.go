@@ -1,11 +1,12 @@
 package deploykit
 
 import (
-	"github.com/opencharly/spec/spec"
-	"go.yaml.in/yaml/v4"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/opencharly/spec/spec"
+	"go.yaml.in/yaml/v4"
 )
 
 // TestRewriteServerPorts covers the k3s kubeconfig server-rewrite: the retrieved

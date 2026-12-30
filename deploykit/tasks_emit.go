@@ -89,33 +89,11 @@ func EmitVarsEnv(b *strings.Builder, vars map[string]string) {
 	}
 }
 
-// npmCacheDir is the npm build cache. Under /var/cache, not /tmp: a cache mount rooted under
-// /tmp makes BuildKit materialise /tmp at the process umask instead of the lower layer's 1777.
-const npmCacheDir = "/var/cache/charly/npm-cache"
-
 // BuildStepShellHeredoc is the shell every emitted build step runs under: a POSIX sh stub that
 // prefers /bin/bash, reading the script from stdin. A hardcoded bash would make every shell
 // step unbuildable on a base that ships none.
 func BuildStepShellHeredoc() string {
 	return `sh -c 'SH=/bin/sh; [ -x /bin/bash ] && SH=/bin/bash; exec "$SH"' sh`
-}
-
-// emitRun emits one RUN for a run step: its command under its guard (stepkit.RenderRunCommand, the
-// renderer the venue walk uses), with the candy's scratch stage at /ctx and the cache mounts of
-// its user.
-func emitRun(b *strings.Builder, step *spec.Step, layerStage string, img *buildkit.ResolvedBox, userIsRoot bool) {
-	mounts := []string{fmt.Sprintf("--mount=type=bind,from=%s,source=/,target=/ctx", layerStage)}
-	if userIsRoot && img.DistroDef != nil {
-		if formatDef, ok := img.DistroDef.Format[img.Pkg]; ok {
-			if cm := spec.RenderCacheMounts(formatDef.CacheMount, -1, 0, " ", false); cm != "" {
-				mounts = append(mounts, cm)
-			}
-		}
-	} else {
-		mounts = append(mounts, buildkit.OwnedCacheMount(npmCacheDir, img.UID, img.GID).String())
-	}
-	fmt.Fprintf(b, "RUN %s %s <<'OVCMD'\nset -e\n%s\nOVCMD\n", strings.Join(mounts, " "), BuildStepShellHeredoc(),
-		strings.TrimRight(stepkit.RenderRunCommand(step, "", nil), "\n"))
 }
 
 // Build-mode Containerfile emit helpers. ResolvedBox = buildkit.ResolvedBox.

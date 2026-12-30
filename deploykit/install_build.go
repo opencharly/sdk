@@ -11,8 +11,7 @@ package deploykit
 // the same InstallPlan regardless of filesystem or environment. Side
 // effects happen later, inside EmitTarget.Emit implementations.
 //
-// Logic here replaces the per-candy walk inside writeCandySteps
-// (generate.go:1075-1208). Instead of emitting Containerfile text
+// Logic here replaces the per-candy walk of the image build. Instead of emitting Containerfile text
 // directly, we emit structured InstallSteps that know *what* to do —
 // leaving *how* to render up to each target.
 
@@ -103,8 +102,7 @@ func BuildDeployPlan(ctx context.Context, ex *sdk.Executor, layer CandyModel, im
 	// 2.75. `extract:` entries — materialized onto a MACHINE venue (target:local /
 	// target:vm), where the built image filesystem is never used. Emitted BEFORE the
 	// candy's tasks, matching the image build where the extract COPY --from directives
-	// land before WriteCandySteps (generate.go: EmitBuilderArtifacts → EmitExtractedFiles
-	// → WriteCandySteps): a task that consumes an extracted binary finds it in place.
+	// land before the candy's own steps: a task that consumes an extracted binary finds it in place.
 	// The OCI/pod targets emit the Containerfile extract stages directly and never see
 	// these steps (CompileExtractSteps returns nil unless hostCtx.MachineVenue).
 	extractSteps := CompileExtractSteps(layer, hostCtx)
@@ -174,7 +172,7 @@ func CompileLocalPkgStep(layer CandyModel, img *ResolvedBox, hostCtx HostContext
 // (EmitExtractStages / EmitExtractedFiles) and never see these steps.
 //
 // The step carries the candy's `extract:` triple verbatim (Source/Path/Dest) — the
-// executor replicates the COPY --from semantics on the venue (see RunVenueExtractStep).
+// executor replicates the COPY --from semantics on the venue.
 // Ownership is NOT handled here: the candy's own plan steps chown the extracted paths,
 // mirroring the build where COPY --chown is explicit per entry.
 func CompileExtractSteps(layer CandyModel, hostCtx HostContext) []InstallStep {
@@ -606,8 +604,7 @@ func CompileSystemPackageSteps(layer CandyModel, img *ResolvedBox, hostCtx HostC
 
 // ResolveCascadePackages is THE single distro-specificity cascade resolver,
 // shared by EVERY package-emitting path — the deploy compiler
-// (CompileSystemPackageSteps) AND the image-build Containerfile emitter
-// (generate.go writeCandySteps). There is exactly one resolution so build and
+// (CompileSystemPackageSteps) AND the image-build Containerfile emitter. There is exactly one resolution so build and
 // deploy can never diverge.
 //
 // It computes the primary-format package set for a candy on an image: the
@@ -672,14 +669,6 @@ func ResolveBedPackages(layer CandyModel, img *ResolvedBox, devPackaging spec.Ca
 	raw["package"] = kept
 	raw["repo"] = markBuildUnderTest(raw["repo"])
 	return kept, raw, matched
-}
-
-// buildUnderTestRepos reports whether repo blocks belong to a check instance's section whose
-// package is the build under test (markBuildUnderTest). Only such a section renders its repo
-// setup with no package to install; a production section with repos and no package renders
-// nothing, as it always has.
-func buildUnderTestRepos(blocks []map[string]any) bool {
-	return len(blocks) > 0 && blocks[0]["build_under_test"] == true
 }
 
 // markBuildUnderTest copies a section's repo blocks with `build_under_test: true`: the section's
@@ -843,7 +832,7 @@ func compileBuilderSteps(layer CandyModel, img *ResolvedBox, hostCtx HostContext
 		// it serves the format (the package files are pulled out of the builder container; the OCI
 		// target COPYs them directly). When it does not, LocalPkg stays nil and the step's venue
 		// decides: an image build (box or pod overlay) copies the builder's payload in, and a host
-		// venue, which cannot, refuses the step (RunVenueBuilderStep).
+		// venue, which cannot, refuses the step.
 		if pkg := step.Package; pkg != nil {
 			if lp := BuilderPackageInstall(img, pkg); lp != nil {
 				step.Artifacts = []ArtifactRef{{ContainerPath: pkg.Dir + "/"}}

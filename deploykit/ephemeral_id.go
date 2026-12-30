@@ -7,9 +7,7 @@ package deploykit
 // the registry-coupled marshalDeployNode callback that resugars plan steps from the plugin-primaries
 // registry — the same node-form marshal the deploy-state writes require),
 // registerTransientTimer/cancelTransientTimer (systemd-run / systemctl self-exec), and
-// teardownChildrenRec's nested `charly deploy del` self-exec — are genuinely host-only leaves,
-// registered FINAL/K5 credential/loader-family inventory (the SAME pattern
-// sdk/deploykit/secret_candy_resolve.go's EnsureCandySecret documents), not moved here.
+// teardownChildrenRec's nested `charly deploy del` self-exec — are host-only and are not here.
 
 import (
 	"bytes"

@@ -81,7 +81,7 @@ func assertRecord(t *testing.T, cfg, want string) {
 }
 
 // A live daemon whose first probe misses its deadline (a busy host), asked for by a caller
-// with no opinion (deploykit.EmitVmBox passes DaemonOptions{}): Ensure must wait for the
+// with no opinion (DaemonOptions{}): Ensure must wait for the
 // daemon and attach, keeping its record and starting nothing.
 func TestEnsureSlowProbeOnALiveDaemonKeepsItsRecord(t *testing.T) {
 	cfg, record, started := liveDaemonFixture(t)

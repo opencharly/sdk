@@ -70,19 +70,13 @@ A test of a writer starts from a document that also holds a key of another write
 
 `deploykit.CleanDeployEntry` takes one deployment out. It deletes the file only if nothing but that deployment and `provides:` was in it.
 
-## A volume fill does not wait when it has nothing to write
-
-`deploykit.FillVolume` seeds a volume once (D-VOL-4). A fill holds the volume node lock, `<state>/volume/<name>.lock`, until it ends, and a `background: true` pull holds it for its whole run. The fill therefore tries that lock without waiting first (`lock.AcquireFileLock(..., false)`): when it is busy and the volume already holds content with no `.filling` marker, the seed has nothing to do and returns at once; otherwise it waits for the lock and decides again under it.
-
-A lock that guards work is tried before it is waited on. A waiter that has nothing to write should never block on another holder.
-
 ## A merge copy adds one missing entry at a time
 
 A busybox `cp -n` skips an existing directory whole: `cp -n src/. dst/` copies nothing when `dst` exists and still exits 0. `deploykit.mergeCopyScript` is the one merge copy (D-VOL-4): it walks the source with `find`, creates each directory the destination lacks, and copies an entry only when nothing is at its destination. A merge copy runs under the image's own `sh` (`cp -a`) or the busybox scratch-data helper (`cp -dR`); prove a script that relies on `cp` under a real busybox against a temporary tree before trusting it.
 
 ## An encrypted mount's host is its cipher store
 
-`deploykit.encVolumes` (`enc_probe.go`) lists a deployment's encrypted volumes for `verb:enc`. An encrypted `mount:` entry is an implicit inner node configured by `type` and `host` (D-VOL-2): with `host` it keeps its cipher at that host (`kit.ExpandHostHome`), or at `$CHARLY_DATA_HOME/volume/<R>` without one, and its plaintext is always at `$CHARLY_RUNTIME_DIR/volume/<R>` (D-VOL-3). The container mounts the plaintext directory, never the cipher store.
+`verb:enc` lists a deployment's encrypted volumes. An encrypted `mount:` entry is an implicit inner node configured by `type` and `host` (D-VOL-2): with `host` it keeps its cipher at that host (`kit.ExpandHostHome`), or at `$CHARLY_DATA_HOME/volume/<R>` without one, and its plaintext is always at `$CHARLY_RUNTIME_DIR/volume/<R>` (D-VOL-3). The container mounts the plaintext directory, never the cipher store.
 
 ## Large staging lives below the cache root, never in `$TMPDIR`
 

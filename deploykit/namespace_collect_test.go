@@ -3,10 +3,10 @@ package deploykit
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/opencharly/sdk/buildkit"
-	"github.com/opencharly/sdk/rawbody"
 	"strings"
 	"testing"
+
+	"github.com/opencharly/sdk/rawbody"
 
 	"github.com/opencharly/spec/spec"
 )
@@ -129,38 +129,6 @@ func TestBoxDirectCandies_ImportedBoxResolvesOwnCandies(t *testing.T) {
 	}
 }
 
-// TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel is the discriminating guard for the
-// defect: an imported box MUST bake a non-empty ai.opencharly.description, carrying both its
-// candy-chain plans and its own box-level plan. Without the label `charly check box` finds no plan and passes vacuously.
-func TestCollectDescriptions_ImportedBoxBakesNonEmptyLabel(t *testing.T) {
-	root, layers := nsFixture()
-	readers := make(map[string]spec.CandyReader, len(layers))
-	for k, v := range layers {
-		readers[k] = v
-	}
-
-	set := CollectDescriptions(root, readers, "distro.app", nil)
-	if set == nil || set.IsEmpty() {
-		t.Fatal("CollectDescriptions(distro.app) = empty — an imported box must bake its plan into ai.opencharly.description")
-	}
-	if len(set.Candy) != 2 {
-		t.Fatalf("candy sections = %d, want 2 (redis + the base's sshd)", len(set.Candy))
-	}
-	steps := 0
-	for _, ld := range set.Candy {
-		steps += len(ld.Step)
-	}
-	if steps != 2 {
-		t.Errorf("baked candy-chain check steps = %d, want 2", steps)
-	}
-	if len(set.Box) != 1 || set.Box[0].Description != "the app box" {
-		t.Fatalf("box section = %+v, want the imported box's own description + plan", set.Box)
-	}
-	if len(set.Box[0].Step) != 1 {
-		t.Errorf("baked box-level plan = %d steps, want 1", len(set.Box[0].Step))
-	}
-}
-
 func TestCollectBoxEndpoints_ImportedBoxInheritsChainEndpoints(t *testing.T) {
 	root, layers := nsFixture()
 	got, err := CollectBoxEndpoints(root, layers, "distro.app")
@@ -172,36 +140,6 @@ func TestCollectBoxEndpoints_ImportedBoxInheritsChainEndpoints(t *testing.T) {
 	}
 	if want, ports := []string{"2222", "6379"}, ExposePorts(got); len(ports) != 2 || ports[0] != want[0] || ports[1] != want[1] {
 		t.Fatalf("ExposePorts = %v, want %v", ports, want)
-	}
-}
-
-// Two candies providing one endpoint name: identical definitions merge, different ones are an
-// authoring error that every consumer surfaces — the baked
-// labels (render-prep) and the Containerfile EXPOSE — instead of silently keeping one.
-func TestCollectBoxEndpoints_ConflictSurfacesEverywhere(t *testing.T) {
-	cfg := boxCfg(map[string][]string{"app": {"a", "b"}})
-	mk := func(name string, port int) CandyModel {
-		return NewSpecCandyModel(spec.CandyModel{Name: name, Endpoint: map[string]spec.Endpoint{"web": {Port: spec.Port(port), Transport: "tcp"}}}, spec.CandyView{Name: name})
-	}
-	same := map[string]CandyModel{"a": mk("a", 8080), "b": mk("b", 8080)}
-	if eps, err := CollectBoxEndpoints(cfg, same, "app"); err != nil || eps["web"].Port != 8080 {
-		t.Fatalf("identical definitions: got %v %v", eps, err)
-	}
-	clash := map[string]CandyModel{"a": mk("a", 8080), "b": mk("b", 9090)}
-	_, err := CollectBoxEndpoints(cfg, clash, "app")
-	if err == nil || !strings.Contains(err.Error(), `"web"`) || !strings.Contains(err.Error(), "a and b") {
-		t.Fatalf("conflict: want an error naming web, a and b, got %v", err)
-	}
-	g := NewRenderGenerator()
-	g.Config, g.Candies = cfg, clash
-	g.Boxes = map[string]*buildkit.ResolvedBox{"app": {ResolvedBox: spec.ResolvedBox{Name: "app", User: "user", Home: "/home/user"}}}
-	g.CollectBoxEndpoints = func(box string) (map[string]spec.Endpoint, error) { return CollectBoxEndpoints(cfg, clash, box) }
-	var b strings.Builder
-	if err := g.WriteExpose(&b, "app"); err == nil {
-		t.Fatal("WriteExpose must fail on an endpoint conflict")
-	}
-	if _, err := g.buildBakedMetadata("app", []string{"a", "b"}); err == nil {
-		t.Fatal("buildBakedMetadata must fail on an endpoint conflict")
 	}
 }
 
@@ -241,25 +179,6 @@ func TestCollectBoxEndpoints_OneAddressUnderTwoNames(t *testing.T) {
 	}
 }
 
-// A candy-chain walk error (here an unknown candy) is NOT an endpoint conflict: the
-// EXPOSE emission leaves the aggregate empty like every other chain collector, so plugin-box's
-// validation reports the unknown candy with its own wording (did-you-mean) instead of this early,
-// terser error preempting it.
-func TestCollectBoxEndpoints_ChainErrorIsNotFatal(t *testing.T) {
-	cfg := boxCfg(map[string][]string{"app": {"nonexistent"}})
-	layers := map[string]CandyModel{}
-	if _, err := CollectBoxEndpoints(cfg, layers, "app"); err == nil || IsEndpointConflict(err) {
-		t.Fatalf("an unknown candy must be a chain error, not a conflict: %v", err)
-	}
-	g := NewRenderGenerator()
-	g.Config = cfg
-	g.CollectBoxEndpoints = func(box string) (map[string]spec.Endpoint, error) { return CollectBoxEndpoints(cfg, layers, box) }
-	var b strings.Builder
-	if err := g.WriteExpose(&b, "app"); err != nil {
-		t.Fatalf("WriteExpose must not fail on a chain error: %v", err)
-	}
-}
-
 func TestCollectBoxVolume_ImportedBoxCollectsCandyVolumes(t *testing.T) {
 	root, layers := nsFixture()
 	got, err := CollectBoxVolume(root, layers, "distro.app", nil, "/home/user", nil)
@@ -268,21 +187,6 @@ func TestCollectBoxVolume_ImportedBoxCollectsCandyVolumes(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].ContainerPath != "/var/lib/redis" {
 		t.Errorf("CollectBoxVolume(distro.app) = %+v, want the redis candy's /var/lib/redis volume", got)
-	}
-}
-
-func TestCollectSecurity_ImportedBoxMergesCandyAndBox(t *testing.T) {
-	root, layers := nsFixture()
-	got := CollectSecurity(root, layers, "distro.app")
-	caps := map[string]bool{}
-	for _, c := range got.CapAdd {
-		caps[c] = true
-	}
-	if !caps["IPC_LOCK"] {
-		t.Errorf("CapAdd = %v, want the redis candy's IPC_LOCK", got.CapAdd)
-	}
-	if !caps["SYS_PTRACE"] {
-		t.Errorf("CapAdd = %v, want the imported box's own SYS_PTRACE override", got.CapAdd)
 	}
 }
 
@@ -319,39 +223,6 @@ func TestCollectBoxAlias_ImportedBoxCollectsCandyAndBoxAliases(t *testing.T) {
 	}
 	if names["app"] != "/usr/bin/app" {
 		t.Errorf("aliases = %+v, want the imported box's own `app` alias", got)
-	}
-}
-
-// TestCollectChainDataEntries_ImportedBoxCollectsChainData: an imported box has its
-// ai.opencharly.data entries.
-//
-// The assertions are on the entry's CONTENT (volume / staging / candy / dest), not on mere
-// non-emptiness: a length check alone would pass on a wrongly-derived staging path, and the whole
-// point of this label is that a deploy reads the staging path back.
-func TestCollectChainDataEntries_ImportedBoxCollectsChainData(t *testing.T) {
-	root, layers := nsFixture()
-	g := NewRenderGenerator()
-	g.Config = root
-	g.Candies = layers
-
-	got := g.collectChainDataEntries("distro.app")
-	if len(got) != 1 {
-		t.Fatalf("collectChainDataEntries(distro.app) = %+v, want the base chain's one sshd data entry", got)
-	}
-	e := got[0]
-	if e.Volume != "sshconf" {
-		t.Errorf("Volume = %q, want %q", e.Volume, "sshconf")
-	}
-	if e.Candy != "sshd" {
-		t.Errorf("Candy = %q, want %q (the entry must be attributed to the BASE box's candy)", e.Candy, "sshd")
-	}
-	if e.Dest != "keys" {
-		t.Errorf("Dest = %q, want %q", e.Dest, "keys")
-	}
-	// The staging path is what the deploy reads back to find the staged tree; a trailing slash is
-	// load-bearing for the COPY that consumes it.
-	if e.Staging != "/data/sshconf/keys/" {
-		t.Errorf("Staging = %q, want %q", e.Staging, "/data/sshconf/keys/")
 	}
 }
 

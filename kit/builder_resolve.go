@@ -6,8 +6,7 @@ package kit
 // where those carry the per-candy stage context + teardown ops out-of-process, THIS renders
 // the multi-stage build itself out-of-process (via each builder plugin's OpResolve leg), so
 // a builder's build-time multi-stage is resolved BY THE PLUGIN — no longer the in-core
-// embedded builder: vocabulary (the former generate.go emitBuilderStages / emitBuilderArtifacts
-// StageTemplate render).
+// embedded builder: vocabulary StageTemplate render.
 //
 // The four stage templates below are the VERBATIM former embedded builder: vocabulary
 // stage_template / install_template strings (charly/charly.yml), relocated here as the ONE

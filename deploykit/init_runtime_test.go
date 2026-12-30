@@ -24,47 +24,6 @@ func systemdContainerInitDef() *spec.CapabilityInitDef {
 	}
 }
 
-// TestBuildStartArgs_EmitsDeclaredInitRuntime pins the direct-run argv: podman
-// (which has a systemd mode) gets `--systemd=always` and `--stop-signal`, and a
-// nil init contract gets neither.
-func TestBuildStartArgs_EmitsDeclaredInitRuntime(t *testing.T) {
-	args := strings.Join(BuildStartArgs(
-		"podman", false, "img:latest", 0, 0, nil, "svc",
-		nil, nil, false, "127.0.0.1", nil, SecurityConfig{}, []string{"/sbin/init"}, systemdContainerInitDef(), "/work",
-	), " ")
-	for _, want := range []string{"--systemd=always", "--stop-signal=SIGRTMIN+3"} {
-		if !strings.Contains(args, want) {
-			t.Errorf("systemd init argv missing %q: %s", want, args)
-		}
-	}
-
-	control := strings.Join(BuildStartArgs(
-		"podman", false, "img:latest", 0, 0, nil, "svc",
-		nil, nil, false, "127.0.0.1", nil, SecurityConfig{}, []string{"/sbin/init"}, nil, "/work",
-	), " ")
-	for _, unwanted := range []string{"--systemd", "--stop-signal"} {
-		if strings.Contains(control, unwanted) {
-			t.Errorf("control (nil init contract) must not emit %q: %s", unwanted, control)
-		}
-	}
-}
-
-// TestBuildStartArgs_EngineWithoutSystemdModeStillStops pins the capability-driven
-// split: docker has no systemd-mode fact, so the flag is omitted rather than
-// invented, while the engine-neutral stop signal is still emitted.
-func TestBuildStartArgs_EngineWithoutSystemdModeStillStops(t *testing.T) {
-	args := strings.Join(BuildStartArgs(
-		"docker", false, "img:latest", 0, 0, nil, "svc",
-		nil, nil, false, "127.0.0.1", nil, SecurityConfig{}, []string{"/sbin/init"}, systemdContainerInitDef(), "/work",
-	), " ")
-	if strings.Contains(args, "--systemd") {
-		t.Errorf("docker has no systemd mode; the flag must not be invented: %s", args)
-	}
-	if !strings.Contains(args, "--stop-signal=SIGRTMIN+3") {
-		t.Errorf("the stop signal is engine-neutral and must be emitted: %s", args)
-	}
-}
-
 // TestGenerateQuadlet_EmitsDeclaredInitRuntime pins the quadlet surface. There
 // is NO quadlet `Systemd=` key (the generator skips the whole unit on an unknown
 // key, measured), so the engine flag rides `PodmanArgs=` exactly as the argv path

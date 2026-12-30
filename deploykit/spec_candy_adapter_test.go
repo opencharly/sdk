@@ -1,8 +1,9 @@
 package deploykit
 
 import (
-	"github.com/opencharly/sdk/rawbody"
 	"testing"
+
+	"github.com/opencharly/sdk/rawbody"
 
 	"github.com/opencharly/spec/spec"
 )

@@ -10,47 +10,6 @@ import (
 // behavior (gatherPreemptibleHolders/lookupVMClaimant/holderAddrFor/
 // gpu-vendor projection) as pure functions of an already-materialized deploy tree.
 
-func TestFilterPreemptibleHolders(t *testing.T) {
-	tree := map[string]spec.DeployNode{
-		"gpu-workstation": {
-			Target:      "vm",
-			Descent:     &spec.DescentDescriptor{Venue: "ssh"},
-			Preemptible: &spec.PreemptibleConfig{Holds: []string{"nvidia-gpu"}, Restore: "on-success"},
-		},
-		"plain-pod": {
-			Target:  "pod",
-			Descent: &spec.DescentDescriptor{Venue: ""},
-		},
-	}
-	got := FilterPreemptibleHolders(tree)
-	if len(got) != 1 {
-		t.Fatalf("expected exactly 1 holder, got %d: %+v", len(got), got)
-	}
-	h := got[0]
-	if h.Name != "gpu-workstation" {
-		t.Errorf("Name = %q, want gpu-workstation", h.Name)
-	}
-	if len(h.Holds) != 1 || h.Holds[0] != "nvidia-gpu" {
-		t.Errorf("Holds = %v, want [nvidia-gpu]", h.Holds)
-	}
-	if h.Restore != "on-success" {
-		t.Errorf("Restore = %q, want on-success", h.Restore)
-	}
-	if h.Addr.Vm != "gpu-workstation" {
-		t.Errorf("Addr.Vm = %q, want gpu-workstation (falls back to Base when From is empty)", h.Addr.Vm)
-	}
-}
-
-func TestFilterPreemptibleHolders_DefaultRestore(t *testing.T) {
-	tree := map[string]spec.DeployNode{
-		"holder": {Preemptible: &spec.PreemptibleConfig{Holds: []string{"tok"}}},
-	}
-	got := FilterPreemptibleHolders(tree)
-	if len(got) != 1 || got[0].Restore != PreemptRestoreAlways {
-		t.Fatalf("expected default restore %q, got %+v", PreemptRestoreAlways, got)
-	}
-}
-
 func TestFindVMClaimant(t *testing.T) {
 	tree := map[string]spec.DeployNode{
 		"check-gpu-bed": {
@@ -106,59 +65,6 @@ func TestHolderAddrFor_DefaultsTargetToPod(t *testing.T) {
 	}
 	if addr.Vm != "" {
 		t.Errorf("Vm = %q, want empty for a non-ssh-venue node", addr.Vm)
-	}
-}
-
-func TestGpuVendorTokens(t *testing.T) {
-	resources := map[string]*spec.ResolvedResource{
-		"nvidia-gpu":       {Gpu: &spec.ResolvedGpuSelector{Vendor: "0x10de"}},
-		"arbitration-only": nil,
-		"no-gpu-selector":  {},
-	}
-	got := GpuVendorTokens(resources)
-	if len(got) != 1 {
-		t.Fatalf("expected exactly 1 gpu-backed token, got %d: %+v", len(got), got)
-	}
-	if got["nvidia-gpu"] != "0x10de" {
-		t.Errorf("vendor = %q, want 0x10de", got["nvidia-gpu"])
-	}
-}
-
-func TestMergedDeployTree_ProjectOnlyWhenNoLocalConfig(t *testing.T) {
-	// A nil reader → no per-host overlay merge → the project tree passes through unchanged.
-	project := map[string]spec.DeployNode{
-		"a": {Target: "pod"},
-	}
-	merged := MergedDeployTree(project, "test", nil)
-	if len(merged) != 1 || merged["a"].Target != "pod" {
-		t.Errorf("merged = %+v, want the project tree passed through", merged)
-	}
-}
-
-// TestMergedDeployTree_PerHostWinsOverCommittedNode proves the preempt arbiter's node view lets a
-// PER-HOST preemptible (a local deploy property) override the committed project profile that
-// lacks it — so `requires_exclusive` beds can preempt the operator's workstation only where the
-// operator opted in, without committing the flag. The merge is a
-// pure function of two loaded trees, so the fixtures are literals.
-func TestMergedDeployTree_PerHostWinsOverCommittedNode(t *testing.T) {
-	project := map[string]spec.DeployNode{
-		"cachyos-gpu": {Target: "vm", From: "cachyos-gpu"},
-	}
-	read := func() (*DeployConfig, error) {
-		return &DeployConfig{Deploy: map[string]spec.DeployNode{
-			"cachyos-gpu": {Preemptible: &spec.PreemptibleConfig{Holds: []string{"nvidia-gpu"}}},
-		}}, nil
-	}
-	merged := MergedDeployTree(project, "test", read)
-	node, ok := merged["cachyos-gpu"]
-	if !ok {
-		t.Fatal("cachyos-gpu not gathered")
-	}
-	if node.Preemptible == nil || len(node.Preemptible.Holds) != 1 || node.Preemptible.Holds[0] != "nvidia-gpu" {
-		t.Errorf("per-host preemptible did not win over committed project node: got %+v", node.Preemptible)
-	}
-	if node.From != "cachyos-gpu" { // committed field still present after the merge
-		t.Errorf("committed vm field lost in merge: got %q", node.From)
 	}
 }
 

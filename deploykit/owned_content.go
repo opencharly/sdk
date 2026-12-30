@@ -25,9 +25,7 @@ import (
 //     candies with the roots of the repositories that author them, the names that are images, and the
 //     kind's raw nodes from the box's OWNING scope (an imported namespace's own document for
 //     `arch.arch`);
-//   - asks every kind in the envelope's content_kinds through OwnedContentSource (render-prep, where
-//     the live *Config is), keeping the files as the box's render cache (img.OwnedContent) and merging
-//     the labels into the baked labels;
+//   - reaches the content kinds through OwnedContentSource;
 //   - stages those files and installs them with ONE `COPY --chown` onto the image user's home
 //     (EmitOwnedContent), reading nothing but the box — the plugin-build render runs with Config nil.
 //
@@ -47,20 +45,13 @@ import (
 // contentStageDir is the build-dir subdirectory holding the per-box content stages.
 const contentStageDir = "_content"
 
-// OwnedContentSource is how render-prep reaches the content kinds: the kind words that declare
+// OwnedContentSource is how a driver reaches the content kinds: the kind words that declare
 // `contents` (the envelope's content_kinds — a registry fact the host projects, never a word this
 // kit names) and the call that asks one of them (InvokeProvider kind:<word> ops.OpContent, wired by
 // the plugin that drives the build).
 type OwnedContentSource struct {
 	Kinds []string
 	Ask   func(kind string, req spec.OwnedContentRequest) (*spec.OwnedContentReply, error)
-}
-
-// ownedContent is what every content kind contributed to one box: the files to install and the
-// labels to bake.
-type ownedContent struct {
-	files  []spec.ContentFile
-	labels map[string]spec.RawBody
 }
 
 // scopeConfig returns the config that OWNS boxName — an imported namespace's own projection for a
@@ -115,58 +106,7 @@ func OwnedContentRequestFor(cfg *spec.Config, layers map[string]CandyModel, kind
 	return req, nil
 }
 
-// compileOwnedContent asks every content kind what its nodes contribute to boxName. A kind with no
-// node in the box's scope is not asked. A reply's diagnostics fail the build — a skill whose body is
-// missing must not become an image that silently lacks it — and so does a label two kinds both claim.
-func (g *Generator) compileOwnedContent(boxName string, img *ResolvedBox) (ownedContent, error) {
-	var out ownedContent
-	if len(g.Content.Kinds) == 0 {
-		return out, nil
-	}
-	if g.Content.Ask == nil {
-		return out, fmt.Errorf("box %q: %d content kind(s) are declared (%s) but the render has no way to ask them",
-			boxName, len(g.Content.Kinds), strings.Join(g.Content.Kinds, ", "))
-	}
-	kinds := append([]string(nil), g.Content.Kinds...)
-	sort.Strings(kinds)
-	scope := scopeConfig(g.Config, boxName)
-	var problems []string
-	for _, kind := range kinds {
-		if len(scope.PluginKinds[kind]) == 0 {
-			continue
-		}
-		req, err := OwnedContentRequestFor(g.Config, g.Candies, kind, boxName, img)
-		if err != nil {
-			return out, err
-		}
-		reply, err := g.Content.Ask(kind, req)
-		if err != nil {
-			return out, fmt.Errorf("box %q: kind %q content: %w", boxName, kind, err)
-		}
-		if reply == nil {
-			continue
-		}
-		for _, d := range reply.Diagnostics {
-			problems = append(problems, fmt.Sprintf("kind %q: %s", kind, d))
-		}
-		out.files = append(out.files, reply.Files...)
-		for key, value := range reply.Labels {
-			if out.labels == nil {
-				out.labels = map[string]spec.RawBody{}
-			}
-			if _, dup := out.labels[key]; dup {
-				return out, fmt.Errorf("box %q: label %q is contributed by more than one content kind", boxName, key)
-			}
-			out.labels[key] = value
-		}
-	}
-	if len(problems) > 0 {
-		return out, fmt.Errorf("box %q: %s", boxName, strings.Join(problems, "; "))
-	}
-	return out, nil
-}
-
-// EmitOwnedContent stages the box's owned content (img.OwnedContent, filled by render-prep) and emits
+// EmitOwnedContent stages the box's owned content (img.OwnedContent) and emits
 // the ONE `COPY --chown` that installs it under the image user's home. It emits and stages nothing
 // when the box has no owned content.
 func (g *Generator) EmitOwnedContent(b *strings.Builder, boxName string, img *ResolvedBox) error {

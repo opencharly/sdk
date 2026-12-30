@@ -8,10 +8,6 @@ package deploykit
 // DefaultCredentialStore() (a provider-registry-coupled host singleton) and
 // saveDeployConfigNodeForm (loader-seam-coupled) — inseparable from
 // charly-core today, pending the config_image.go OpConfig seam.
-//
-// Its siblings (ensureCandySecret/ResolveCandySecret/ResolveSecretForCandy) are in this package's
-// secret_candy_resolve.go, driven plugin-side by candy/plugin-deploy-pod's buildOverlay over the
-// resolved-project envelope (dg.Candies) rather than by a host loader scan.
 
 import (
 	"strings"

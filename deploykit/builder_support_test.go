@@ -11,13 +11,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// builder_support_test.go — migrated from charly/generate_test.go (P8b render-glue
-// remainder cutover): the charly-core `Generator.collectBuilderRuntimeEnv` was a dead
-// 1-line pass-through (`g.toDeploykit().CollectBuilderRuntimeEnv`) with zero production
-// callers — every real caller already calls deploykit.Generator.CollectBuilderRuntimeEnv
-// directly (candy_env.go, render_prep.go). The shim + its tests are deleted from charly;
-// this file carries the regression coverage forward against the real implementation,
-// using this package's own pixiCandy/testCandy fixtures (intermediates_move_test.go).
+// builder_support_test.go — the tests of Generator.CollectBuilderRuntimeEnv.
 
 // TestCollectBuilderRuntimeEnv_TriggeredEmitsRuntimeEnv is the regression for the
 // 2026-04-29 jupyter-PATH-bug cutover. The pixi builder's runtime env contract

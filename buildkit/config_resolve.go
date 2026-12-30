@@ -81,7 +81,7 @@ func ResolveBox(cfg *spec.Config, name string, calverTag string, dir string, opt
 			Cmd:        img.Cmd,
 			// boxes author no status; the effective rung (worst-of-candy-chain) is computed at
 			// generate time for the ai.opencharly.status label. resolveStatus("") always returned
-			// "testing" (charly's generate.go) — inlined directly since resolveStatus itself stays
+			// "testing" — inlined directly since resolveStatus itself stays
 			// charly-core-only (used by other status collection paths this move doesn't touch).
 			Status:     "testing",
 			Info:       firstDescriptionLine(img.Description),

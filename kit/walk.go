@@ -82,8 +82,7 @@ func WalkPlans(ctx context.Context, exec DeployExecutor, plans []spec.InstallPla
 	var reverse []spec.ReverseOp
 	sawShellHook := false
 	// The deferred {{.Home}} token is resolved against the VENUE's home before any step
-	// runs. The OCI target does this at emit (OCITarget.emitPlan → spec.ResolveHome); the
-	// machine-venue walk had no equivalent, so a home-relative `copy:`/`download:` `to:`
+	// runs: without it a home-relative `copy:`/`download:` `to:`
 	// reached PutFile carrying the literal token and created a directory named
 	// "{{.Home}}" in the venue instead of landing in the real home.
 	//

@@ -21,7 +21,7 @@ import (
 
 // SystemdUnitConfig describes a generated systemd user unit wrapping an engine
 // CLI. The caller supplies already-resolved FOREGROUND argv (from
-// BuildForegroundRunArgs or the provider's start_plan op), so this generator
+// the provider's start_plan op, for one), so this generator
 // stays engine-agnostic: it is the unit WRAPPER, not an argv builder.
 type SystemdUnitConfig struct {
 	// Name is the deployment/container name (also the unit basename).
@@ -31,7 +31,7 @@ type SystemdUnitConfig struct {
 	// StartArgv is the full argv for ExecStart. It must be a FOREGROUND launch
 	// (e.g. nerdctl run --rm … — NO `-d`): systemd supervises the CLI for the
 	// container's lifetime, so a detached argv would make the unit inactive as soon
-	// as the CLI returned. Build it with BuildForegroundRunArgs.
+	// as the CLI returned.
 	StartArgv []string
 	// StopArgv is the argv for ExecStop (e.g. nerdctl stop <name>); optional.
 	StopArgv []string

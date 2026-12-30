@@ -17,8 +17,7 @@ import (
 // tempfile+rename makes a reader never see a torn file, but it does NOT prevent a LOST UPDATE: a
 // writer that loaded the config at T0 and saves at T1 silently discards every entry any other
 // process wrote in between. Four writers already guarded that window with the process-shared flock
-// (SaveDeployState / CleanDeployEntry inline, SaveVmDeployState / RemoveVmDeployEntry via an
-// injected callback) and three candies each carried their OWN identical lock helper; the
+// (SaveDeployState and CleanDeployEntry among them) and three candies each carried their OWN identical lock helper; the
 // candy/plugin-deploy-pod config-setup path and candy/plugin-fleet's import/reset/ephemeral writes
 // carried NONE. Observed consequences on a 32-bed concurrent roster: overlay `resolved_image` refs
 // lost (two beds deployed their BASE image), a RELEASED exclusive arbiter claim resurrected by a
@@ -37,8 +36,8 @@ import (
 // have recorded is the clear case: chosen outside the lock, against a stale dc, two concurrent deploys
 // can choose the same one, though the file write itself is serialized.
 //
-// R3: this is the SINGLE cycle shell. SaveDeployState, CleanDeployEntry, SaveVmDeployState,
-// RemoveVmDeployEntry, candy/plugin-deploy-pod's config-setup writes and candy/plugin-fleet's
+// R3: this is the SINGLE cycle shell. SaveDeployState, CleanDeployEntry,
+// candy/plugin-deploy-pod's config-setup writes and candy/plugin-fleet's
 // import/reset/ephemeral writes all route through it. A new overlay writer adds a mutation closure here, never a
 // lock of its own.
 

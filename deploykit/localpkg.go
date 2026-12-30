@@ -64,7 +64,7 @@ type hostBuilderContext struct {
 // container — the host-side (deploy) analog of the build-time multi-stage, fully config-driven:
 // it renders the builder's phase.install.host cell via the SAME RenderTemplate engine
 // (text/template). HOME/PIXI_CACHE_DIR/NPM_CONFIG_PREFIX/CARGO_HOME are injected by
-// BuilderRunOpts.Env before the script starts. BuildDepPkgsOnHost (this file) and venue_builder.go use it.
+// BuilderRunOpts.Env before the script starts.
 func RenderBuilderScript(s *BuilderStep, hostHome string) (string, error) {
 	if s.BuilderDef == nil {
 		return "", fmt.Errorf("builder %q: no builder definition (BuilderDef unset)", s.Builder)

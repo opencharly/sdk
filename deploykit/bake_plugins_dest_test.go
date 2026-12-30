@@ -48,9 +48,9 @@ func TestEmitBakedPluginsWritesOutsideThePackageOwnedDir(t *testing.T) {
 
 	// THE INVARIANT: no emitted path may land on the distro package's own plugin directory,
 	// or the pacman transaction that installs charly refuses the image build.
-	if strings.Contains(got, " "+bakedPluginDir+"/") {
+	if strings.Contains(got, " /usr/lib/charly/plugins/") {
 		t.Fatalf("bake emits into the package-owned dir %s, which the charly install refuses:\n%s",
-			bakedPluginDir, got)
+			"/usr/lib/charly/plugins", got)
 	}
 
 	// The bare metal: binary AND providers manifest both land in the package-safe image dir.
