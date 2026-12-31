@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d
-	cuelang.org/go v0.18.0
+	cuelang.org/go v0.18.1
 	github.com/alecthomas/kong v1.17.0
 	github.com/containerd/containerd/v2 v2.4.1
 	github.com/expr-lang/expr v1.17.8
