@@ -135,7 +135,7 @@ func TestSchemaRefusesASchemaThatCoreDoesNotTake(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			write(t, "cue.mod/module.cue", "module: \"example.com/kind@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.2026361.404\"\n")
+			write(t, "cue.mod/module.cue", "module: \"example.com/kind@v0\"\nlanguage: version: \"v0.18.1\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.2026365.209\"\n")
 			write(t, "schema/plain.cue", "package "+c.pkg+"\n\nimport \"github.com/opencharly/spec/schema\"\n\n#Plain: {\n\tdescription!: schema.#Text\n\tother?: "+c.field+"\n}\n")
 			r := &recorder{TB: t}
 			plugintest.Schema(r, map[string]map[string]bool{"#Plain": {`{"description":"d"}`: true}})
