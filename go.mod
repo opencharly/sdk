@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d
-	cuelang.org/go v0.18.0
+	cuelang.org/go v0.18.1
 	github.com/alecthomas/kong v1.17.0
 	github.com/containerd/containerd/v2 v2.4.1
 	github.com/expr-lang/expr v1.17.8
@@ -12,7 +12,7 @@ require (
 	github.com/google/renameio/v2 v2.0.2
 	github.com/google/uuid v1.6.0
 	github.com/openai/openai-go/v3 v3.61.0
-	github.com/opencharly/spec v0.2026363.2116
+	github.com/opencharly/spec v0.2026365.209
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/pelletier/go-toml/v2 v2.4.3
